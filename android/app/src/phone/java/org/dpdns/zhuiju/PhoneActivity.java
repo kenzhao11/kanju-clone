@@ -164,6 +164,13 @@ public final class PhoneActivity extends Activity {
         } catch (java.io.IOException error) { return null; }
     }
 
+    private String bootstrapInjection() {
+        String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
+                ? "{playerFullscreen:true}" : "{}";
+        return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
+                + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
+    }
+
     private WebResourceResponse compatiblePage(WebResourceRequest request) {
         HttpURLConnection connection = null;
         try {
@@ -205,8 +212,7 @@ public final class PhoneActivity extends Activity {
             String html = bytes.toString("UTF-8");
             Matcher head = Pattern.compile("<head(?:\\s[^>]*)?>", Pattern.CASE_INSENSITIVE).matcher(html);
             if (!head.find()) return null;
-            String script = "<script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
-            String patched = html.substring(0, head.end()) + script + html.substring(head.end());
+            String patched = html.substring(0, head.end()) + bootstrapInjection() + html.substring(head.end());
             headers.put("Cache-Control", "no-store");
             return new WebResourceResponse("text/html", "UTF-8", status, "OK", headers,
                     new ByteArrayInputStream(patched.getBytes(StandardCharsets.UTF_8)));

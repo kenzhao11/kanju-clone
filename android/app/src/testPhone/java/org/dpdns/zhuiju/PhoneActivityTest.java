@@ -17,6 +17,7 @@ import android.webkit.WebViewClient;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.Map;
+import org.json.JSONObject;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Before;
 import org.junit.Test;
@@ -186,6 +187,18 @@ public class PhoneActivityTest {
         assertFalse((boolean) method.invoke(null, "https://user@zhuiju.dpdns.org", true));
         assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org/path", true));
         assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false));
+    }
+
+    @Test public void downloadBridgeMessageRejectsForeignOriginAndSubframes() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage", String.class, boolean.class, JSONObject.class);
+        method.setAccessible(true);
+        JSONObject download = new JSONObject().put("action", "downloadSync");
+        JSONObject fullscreen = new JSONObject().put("action", "playerFullscreen").put("on", true);
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true, download));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false, download));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true, download));
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true, fullscreen));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true, fullscreen));
     }
 
     @Test public void trustedOriginCheckRejectsOriginDecoration() throws Exception {

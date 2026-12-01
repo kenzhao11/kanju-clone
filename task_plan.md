@@ -23,6 +23,14 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - E Media3离线：本地可播单、九档速度、三种比例、进度/方向/切集；固定审核。
 - F 图标/版本/签名/全量验证：Phone Gradle测试/lint/assemble及TV兼容编译，原目录/iOS/TV差异检查，证书核验，APK SHA256和真实通过数；固定审核后交Ken/Hark。不合main。
 
+## B 批实施设计（2026-12-01）
+- A 固定增量复审30e2b10a已通过，锚点cd0192d。B使用Phone独立SQLiteOpenHelper（事务+showId/epKey唯一键），不增加TV公共依赖；原生记录是唯一事实源。
+- 分离任务持久层与C传输引擎。B先实现入队/快照/暂停/恢复/取消/重试/墓碑/代次校验；进程重启将旧running对账为paused，不假装仍在后台传输。
+- 下载地址不信网页URL：只向固定本站/api/play重新解析，并核showId/idx/verified/kind、HTTPS和非网页扩展。重试必须重新解析；文件名从剧名/集名生成，不采信路径。
+- 下载页面沿用iOS六格；Android取消乐观队列，解析失败回传明确failed。C真实引擎接入并验证前不对用户开放下载动作，防止阶段性假可用。
+- B新增Phone Robolectric覆盖持久重开、幂等、事务、暂停/恢复、取消/删除墓碑、过时代次、失败重试与固定来源解析；先红后绿，不动A旧断言。
+
 ## 状态
+2026-12-01 A已获固定复审通过；当前B实施中。以下为A送审前历史：
 2026-12-01：A批已提交366767a（测试）、3dd899e（实现）；下载能力门红测50a029b、修复5efe781/56a0bbe，本地40/40。固定审核f993bbcb仍不通过：来源可验证桥不支持时bridge.js不运行，但bootstrap仍注入且把缺Android标记视为非Android。当前只处理该降级路径：新增测试先行提交537692c；未修时按桥接不支持分支断言Android标记与空能力前置，红测失败；实现提交待落地。最终Phone本地Robolectric 40项全过，日志 evidence/A-fallback-red.log 与 evidence/A-fallback-green-1.log。独立于桥接能力注入Android平台标记，能力集按DocumentStart桥脚本是否安装取白名单/空集，bootstrap后加载；审核复审前不进入B。iOS/TV路径相对基线无差异，未触及TV、iOS、后端、main；根目录未留TEST-*.xml。禁云CI/模拟器/手机。不创建/改动自动化。
 停止规则按Ken最新澄清：同一个错误连续两种修法均无进展才停止并附完整报错；修正编译错误后的正常重跑不算卡住。

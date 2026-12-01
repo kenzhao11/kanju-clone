@@ -1599,6 +1599,7 @@
 
   /* 批量入队：先逐集解析真实片源，再把整批交给原生那条队列（并发/去重都在原生层）。 */
   function startBatch(nodes) {
+    if (androidHost && !androidSupportsNativeAction('downloadBatch')) { nativeDownloadUnavailable(); return Promise.resolve(0); }
     if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }
     var meta = showMeta();
     var id = String(meta.id || meta.title || '');

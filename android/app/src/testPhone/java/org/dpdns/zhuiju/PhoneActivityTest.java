@@ -133,6 +133,8 @@ public class PhoneActivityTest {
         }
         assertTrue("Android download UI must be capability-gated", bootstrap.contains("__zhuijuAndroidNativeActions"));
         assertTrue("Download click must report unsupported capability", bootstrap.contains("nativeDownloadUnavailable"));
+        assertTrue("Batch download must fail closed before any queue state is created", bootstrap.contains("androidSupportsNativeAction('downloadBatch'))"));
+        assertTrue("Unsupported batch download must resolve without queueing", bootstrap.contains("return Promise.resolve(0);"));
     }
 
     @Test public void androidBridgeAdapterDoesNotForwardUnsupportedNativeActions() throws Exception {

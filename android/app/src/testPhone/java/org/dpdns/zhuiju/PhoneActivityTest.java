@@ -25,6 +25,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
@@ -250,6 +251,78 @@ public class PhoneActivityTest {
         chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);
         activity.onDestroy();
         assertEquals(1, hidden.get());
+    }
+
+    @Test public void retryResolutionRunsOffMainThread() throws Exception {
+        Object queue = field("downloadQueue");
+        JSONObject failed = (JSONObject) queue.getClass().getMethod("enqueueResolutionFailure", String.class, String.class,
+                String.class, String.class, String.class, int.class, String.class)
+                .invoke(queue, "show", "1", "剧", "第1集", "", 1, "初次解析失败");
+        AtomicInteger resolverThread = new AtomicInteger();
+        java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
+        Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
+        Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
+                (proxy, method, args) -> {
+                    resolverThread.set(android.os.Looper.myLooper() == android.os.Looper.getMainLooper() ? 1 : 2);
+                    finished.countDown();
+                    throw new java.io.IOException("fixture stop after thread check");
+                });
+        java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+        resolverField.setAccessible(true);
+        resolverField.set(activity, resolver);
+        java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
+        retry.setAccessible(true);
+        retry.invoke(activity, failed.getString("id"));
+        assertTrue("retry resolver should execute asynchronously", finished.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("resolver must not run on UI/main thread", 2, resolverThread.get());
+    }
+
+    @Test public void destroyWhileRetryResolutionIsInFlightSkipsClosedQueueCallback() throws Exception {
+        Object queue = field("downloadQueue");
+        JSONObject failed = (JSONObject) queue.getClass().getMethod("enqueueResolutionFailure", String.class, String.class,
+                String.class, String.class, String.class, int.class, String.class)
+                .invoke(queue, "show", "2", "剧", "第2集", "", 2, "初次解析失败");
+        Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
+                (proxy, method, args) -> { entered.countDown(); release.await(); throw new java.io.IOException("closed fixture"); });
+        java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+        resolverField.setAccessible(true);
+        resolverField.set(activity, resolver);
+        java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
+        retry.setAccessible(true);
+        retry.invoke(activity, failed.getString("id"));
+        assertTrue("resolver must start before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        activity.onDestroy();
+        release.countDown();
+        Field executorField = PhoneActivity.class.getDeclaredField("downloadExecutor");
+        executorField.setAccessible(true);
+        assertTrue("resolver callback must finish during teardown", ((java.util.concurrent.ExecutorService) executorField.get(activity))
+                .awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+        while (System.nanoTime() < deadline) {
+            try { queue.getClass().getMethod("snapshot").invoke(queue); Thread.sleep(10); }
+            catch (java.lang.reflect.InvocationTargetException expected) { assertTrue(expected.getCause() instanceof IllegalStateException); return; }
+        }
+        fail("queue closer should close only after the resolver callback has terminated");
+    }
+
+    @Test @Config(sdk = 23) public void privateFileDeletionWorksOnMinimumSupportedAndroid() throws Exception {
+        java.io.File root = new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(), "Downloads");
+        assertTrue(root.mkdirs() || root.isDirectory());
+        java.io.File saved = new java.io.File(root, "episode.mp4");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(saved)) { out.write(1); }
+        Class<?> worker = Class.forName("org.dpdns.zhuiju.PhoneDownloadWorker");
+        assertTrue((boolean) worker.getMethod("deletePrivateFile", android.content.Context.class, String.class, String.class)
+                .invoke(null, RuntimeEnvironment.getApplication(), "task", saved.getAbsolutePath()));
+        assertFalse(saved.exists());
+        try (java.io.InputStream bytecode = worker.getResourceAsStream("/org/dpdns/zhuiju/PhoneDownloadWorker.class")) {
+            assertNotNull(bytecode);
+            String constants = new String(bytecode.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+            assertFalse("API 23 worker bytecode must not link java.nio.file.Path", constants.contains("java/nio/file/Path"));
+            assertFalse("API 23 worker bytecode must not link java.nio.file.Files", constants.contains("java/nio/file/Files"));
+        }
     }
 
     private WebResourceRequest resource(String url) {

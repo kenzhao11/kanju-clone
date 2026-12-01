@@ -784,7 +784,9 @@
     if (text.indexOf('/') < 0) return relative;
     if (text === relative) return relative;
     var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;
+    var androidSuffix = '/files/' + DOWNLOADS_FOLDER + '/' + name;
     if (text.length >= legacySuffix.length && text.slice(-legacySuffix.length) === legacySuffix) return relative;
+    if (text.length >= androidSuffix.length && text.slice(-androidSuffix.length) === androidSuffix) return relative;
     return '';
   }
 
@@ -1426,7 +1428,7 @@
       var task = queueTasks[i];
       if (!task || !task.id) continue;
       var status = String(task.status || '');
-      if (status !== 'running' && status !== 'queued' && status !== 'failed') continue;
+      if (status !== 'running' && status !== 'queued' && status !== 'failed' && status !== 'paused') continue;
       seen[String(task.id)] = true;
       rows.push(task);
     }
@@ -1504,6 +1506,17 @@
       }
       inner.appendChild(meta);
       row.appendChild(inner);
+      if (androidHost && status !== 'failed') {
+        var control = document.createElement('button');
+        control.type = 'button'; control.className = 'ip-dl-control';
+        control.textContent = status === 'running' ? '暂停' : '继续';
+        control.setAttribute('data-dl-command', status === 'running' ? 'pause' : 'resume');
+        control.setAttribute('data-dl-task', String(task.id)); row.appendChild(control);
+      } else if (androidHost && status === 'failed') {
+        var retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'ip-dl-control'; retry.textContent = '重试';
+        retry.setAttribute('data-dl-command', 'retry'); retry.setAttribute('data-dl-task', String(task.id)); row.appendChild(retry);
+      }
       var del = document.createElement('button');
       del.className = 'ip-epdel';
       del.type = 'button';
@@ -1610,7 +1623,7 @@
        这里只写内存，不写 localStorage，避免旧缓存变成第二个事实源。 */
     for (var p = 0; p < nodes.length; p++) {
       var pendingKey = epKeyOf(nodes[p]);
-      if (!pendingKey || isDeletedEpisode(id, pendingKey)) continue;
+      if (androidHost || !pendingKey || isDeletedEpisode(id, pendingKey)) continue;
       var pendingId = 'dl-' + (id || 'ep') + '-' + pendingKey + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       var optimistic = null;
       for (var q = 0; q < queueTasks.length; q++) {
@@ -1666,6 +1679,7 @@
           url: results[r].url,
           kind: results[r].kind,
           referer: window.location.origin,
+          line: line,
           name: safeName(String(meta.title || '未命名') + ' ' + label) + (results[r].kind === 'hls' ? '.mp4' : extensionOf(results[r].url))
         });
       }
@@ -1676,9 +1690,10 @@
         show: { id: id, title: meta.title || '', cover: meta.cover || '', total: total },
         items: items
       });
-      announce('已加入下载队列：' + items.length + ' 集'
+      if (!androidHost) announce('已加入下载队列：' + items.length + ' 集'
         + (skipped.length ? '，跳过 ' + skipped.length + ' 集（' + skipped[0] + '）' : '')
         + '；同时最多下 2 集');
+      else announce('正在向本站核验所选剧集…');
       return items.length;
     });
   }
@@ -1734,6 +1749,11 @@
     }
     /* 单集进度条只对当前这一集响应；其它任务照常入库，不改本集状态 */
     if (!downloadState.id || payload.id !== downloadState.id) {
+      if ((event === 'failed' || event === 'cancelled') && !payload.id) {
+        announce(String(payload.reason || (event === 'cancelled' ? '下载已取消' : '下载失败')));
+        renderMinePageIfOpen();
+        return;
+      }
       /* 批量把这一集下完，脚下那行不能还写着「尚未下载」：
          文件是真的、就是这一集，按当前集的真实落盘结果更新这一行。 */
       if (event === 'done' && payload.path && !downloadState.busy && !downloadState.path && isCurrentEp(payload)) {
@@ -1826,6 +1846,8 @@
     return false;
   }
 
+  window.__zhuijuOpenDownloads = function () { openMinePage(); };
+
   window.__zhuijuDownloads = function (kind, tasks) {
     if (kind === 'deleteResult') {
       handleDeleteResult(tasks);
@@ -1835,6 +1857,17 @@
     queueTasks = tasks.filter(function (task) {
       return task && !isDeletedEpisode(task.showId, task.epKey);
     });
+    if (androidHost) {
+      for (var i = 0; i < queueTasks.length; i++) {
+        var task = queueTasks[i];
+        if (task.status === 'done' && task.path) recordDownloaded({
+          id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0
+        }, {
+          id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,
+          epKey: task.epKey, epLabel: task.epLabel
+        });
+      }
+    }
     saveQueue();
     renderDownloadLibrary();
     syncDownloadPage();
@@ -2245,6 +2278,12 @@
   }
 
   function handleAppClick(target, event) {
+    var queueControl = target.closest && target.closest('[data-dl-command]');
+    if (queueControl) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (androidHost) postNative({ action: 'downloadControl', id: queueControl.getAttribute('data-dl-task'), command: queueControl.getAttribute('data-dl-command') });
+      return true;
+    }
     if (hit(target, 'iosSettingsClose') || (hit(target, 'iosSettingsSheet') && !hit(target, 'iosSettingsCard'))) {
       event.preventDefault();
       event.stopImmediatePropagation();

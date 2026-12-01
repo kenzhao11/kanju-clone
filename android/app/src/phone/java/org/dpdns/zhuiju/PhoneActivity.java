@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -51,9 +52,14 @@ public final class PhoneActivity extends Activity {
     private boolean playerFullscreenReported;
     private boolean backDispatchPending;
     private long navigationGeneration;
+    private PhoneDownloadQueue downloadQueue;
+    private PhoneDownloadWorker downloadWorker;
+    private final java.util.concurrent.ExecutorService downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    private static boolean isSupportedNativeAction(String action) {
-        return "playerFullscreen".equals(action);
+    private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
+    private static boolean isSupportedDownloadAction(String action) {
+        return "downloadBatch".equals(action) || "downloadSync".equals(action)
+                || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action);
     }
 
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
@@ -66,6 +72,31 @@ public final class PhoneActivity extends Activity {
                     && uri.getUserInfo() == null && (uri.getPath() == null || uri.getPath().isEmpty())
                     && uri.getQuery() == null && uri.getFragment() == null;
         } catch (RuntimeException ignored) { return false; }
+    }
+
+    private static String bridgeRejectionReason(String origin, boolean mainFrame, JSONObject payload) {
+        if (!mainFrame) return "subframe";
+        if (!isTrustedBridgeMessage(origin, true)) return "untrusted-origin";
+        if (payload == null) return "invalid-payload";
+        String action=payload.optString("action", "");
+        if (!isSupportedNativeAction(action) && !isSupportedDownloadAction(action)) return "unsupported-action";
+        if ("playerFullscreen".equals(action) && (!payload.has("on") || !(payload.opt("on") instanceof Boolean))) return "invalid-fullscreen-payload";
+        if ("downloadBatch".equals(action)) {
+            JSONArray items=payload.optJSONArray("items");
+            if (items==null || items.length()==0 || items.length()>100) return "invalid-download-batch";
+        }
+        if ("downloadControl".equals(action) && (payload.optString("id", "").isEmpty()
+                || !java.util.Arrays.asList("pause","resume","retry","cancel").contains(payload.optString("command", "")))) return "invalid-download-control";
+        if ("deleteDownload".equals(action) && payload.optString("id", "").isEmpty()) return "invalid-download-delete";
+        return null;
+    }
+
+    private static boolean isAcceptedBridgeMessage(String origin, boolean mainFrame, JSONObject payload) {
+        return bridgeRejectionReason(origin, mainFrame, payload) == null;
+    }
+
+    private static void logBridgeRejection(String reason) {
+        android.util.Log.w("PhoneBridge", "discarded message: " + (reason == null ? "untrusted" : reason));
     }
 
     private void installOriginAwareBridge() {
@@ -81,19 +112,22 @@ public final class PhoneActivity extends Activity {
             WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME,
                     java.util.Collections.singleton(TRUSTED_ORIGIN), (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
                         final long generation = navigationGeneration;
-                        if (!nativeBridgeEnabled || !isTrustedBridgeMessage(sourceOrigin.toString(), isMainFrame)) return;
+                        String origin = sourceOrigin == null ? null : sourceOrigin.toString();
+                        if (!nativeBridgeEnabled) { logBridgeRejection("bridge-disabled"); return; }
+                        if (!isTrustedBridgeMessage(origin, isMainFrame)) { logBridgeRejection(bridgeRejectionReason(origin,isMainFrame,null)); return; }
                         String json = message.getData();
-                        if (json == null || json.length() > 8192) return;
+                        if (json == null || json.length() > 8192) { logBridgeRejection("invalid-message-size"); return; }
                         final JSONObject payload;
-                        try { payload = new JSONObject(json); } catch (Exception ignored) { return; }
+                        try { payload = new JSONObject(json); } catch (Exception ignored) { logBridgeRejection("invalid-json"); return; }
+                        String rejection=bridgeRejectionReason(origin,isMainFrame,payload);
+                        if (rejection != null) { logBridgeRejection(rejection); return; }
                         String action = payload.optString("action", "");
-                        if (!isSupportedNativeAction(action) || !payload.has("on")
-                                || !(payload.opt("on") instanceof Boolean)) return;
                         webView.post(() -> {
                             String current = webView.getUrl();
                             if (!nativeBridgeEnabled || generation != navigationGeneration || current == null
                                     || !isSite(Uri.parse(current))) return;
-                            playerFullscreenReported = payload.optBoolean("on");
+                            if ("playerFullscreen".equals(action)) { playerFullscreenReported = payload.optBoolean("on"); return; }
+                            handleDownloadMessage(payload);
                         });
                     });
             String bridgeShim = readBridgeShim();
@@ -144,6 +178,86 @@ public final class PhoneActivity extends Activity {
         return true;
     }
 
+    private void handleDownloadMessage(JSONObject payload) {
+        String action = payload.optString("action");
+        if ("downloadSync".equals(action)) { sendDownloadSnapshot(); return; }
+        if ("myDownloads".equals(action)) { sendToPage("window.__zhuijuOpenDownloads && window.__zhuijuOpenDownloads()"); sendDownloadSnapshot(); return; }
+        if ("downloadBatch".equals(action)) {
+            JSONArray items = payload.optJSONArray("items");
+            if (items == null || items.length() == 0 || items.length() > 100) { sendDownloadEvent("failed", "", "", "", "下载请求无效"); return; }
+            JSONObject show = payload.optJSONObject("show");
+            String showId = show == null ? "" : show.optString("id", "");
+            String title = show == null ? "" : show.optString("title", "");
+            downloadExecutor.execute(() -> {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject item = items.optJSONObject(i);
+                    if (item == null) continue;
+                    String ep = item.optString("epKey", "");
+                    try {
+                        JSONObject resolved = PhoneDownloadResolver.resolve(this, showId, ep, item.optString("line", ""), title, item.optString("epLabel"), HOME);
+                        resolved.put("cover", show == null ? "" : show.optString("cover", ""));
+                        resolved.put("showTotal", show == null ? 0 : show.optInt("total", 0));
+                        JSONObject stored = downloadQueue.enqueue(resolved);
+                        if (stored == null) sendDownloadEvent("failed", "", showId, ep, "片源未通过站内验证");
+                        else { sendDownloadSnapshot(); if (downloadWorker != null) downloadWorker.kick(); }
+                    } catch (Exception failure) {
+                        String reason=failure.getMessage()==null?"片源解析失败":failure.getMessage();
+                        downloadQueue.enqueueResolutionFailure(showId,ep,title,item.optString("epLabel"),show==null?"":show.optString("cover"),show==null?0:show.optInt("total",0),reason);
+                        sendDownloadEvent("failed", "", showId, ep, reason); sendDownloadSnapshot();
+                    }
+                }
+            });
+            return;
+        }
+        String id = payload.optString("id", "");
+        if ("deleteDownload".equals(action)) { String path=payload.optString("path", ""); boolean deleted=downloadWorker != null && downloadWorker.delete(id,path); if(!deleted)sendDeleteResult(false,payload.optString("showId"),payload.optString("epKey"),path,"删除文件失败"); else sendDeleteResult(true,payload.optString("showId"),payload.optString("epKey"),path,""); sendDownloadSnapshot(); return; }
+        if ("downloadControl".equals(action)) {
+            String command = payload.optString("command", "");
+            if ("retry".equals(command)) { retryDownload(id); return; }
+            if (downloadWorker != null) downloadWorker.control(id, command); else downloadQueue.control(id, command); sendDownloadSnapshot();
+        }
+    }
+
+    private void retryDownload(String id) {
+        JSONObject failed = null;
+        JSONArray rows = downloadQueue.snapshot();
+        for (int i = 0; i < rows.length(); i++) if (id.equals(rows.optJSONObject(i).optString("id"))) failed = rows.optJSONObject(i);
+        if (failed == null) { sendDownloadSnapshot(); return; }
+        try {
+            JSONObject resolved = PhoneDownloadResolver.resolve(this, failed.optString("showId"), failed.optString("epKey"), "", failed.optString("title"), failed.optString("epLabel"), HOME);
+            if (downloadQueue.retry(id, resolved) == null) sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试片源校验失败");
+            else if (downloadWorker != null) downloadWorker.kick();
+        } catch (Exception error) { downloadQueue.fail(id,failed.optLong("generation"),"重试解析失败"); sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试解析失败"); }
+        sendDownloadSnapshot();
+    }
+
+    private void sendDeleteResult(boolean ok,String showId,String epKey,String path,String reason) {
+        JSONObject event=new JSONObject();try{event.put("event","deleteResult");event.put("ok",ok);event.put("showId",showId);event.put("epKey",epKey);event.put("path",path);event.put("reason",reason);}catch(Exception ignored){return;}sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('deleteResult',JSON.parse("+JSONObject.quote(event.toString())+"))");
+    }
+
+    private void sendDownloadSnapshot() {
+        JSONArray rows = downloadQueue == null ? new JSONArray() : downloadQueue.snapshot();
+        JSONObject event = new JSONObject();
+        try { event.put("kind", "snapshot"); event.put("tasks", rows); } catch (Exception ignored) { return; }
+        sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('snapshot',JSON.parse(" + JSONObject.quote(rows.toString()) + "))");
+    }
+
+    private void sendDownloadPayload(JSONObject event) {
+        sendToPage("window.__zhuijuDownload && window.__zhuijuDownload(JSON.parse(" + JSONObject.quote(event.toString()) + "))");
+    }
+    private static void taskSafePut(JSONObject object,String key,Object value){try{object.put(key,value);}catch(Exception ignored){}}
+
+    private void sendDownloadEvent(String kind, String id, String showId, String epKey, String reason) {
+        JSONObject event = new JSONObject();
+        try { event.put("event", kind); event.put("id", id); event.put("showId", showId); event.put("epKey", epKey); event.put("reason", reason); } catch (Exception ignored) { return; }
+        sendToPage("window.__zhuijuDownload && window.__zhuijuDownload(JSON.parse(" + JSONObject.quote(event.toString()) + "))");
+    }
+
+    private void sendToPage(String javascript) {
+        if (webView == null) return;
+        webView.post(() -> { String current = webView.getUrl(); if (current != null && isSite(Uri.parse(current))) webView.evaluateJavascript(javascript, null); });
+    }
+
     private void hideFullscreen() {
         if (fullscreenView == null) return;
         WebChromeClient.CustomViewCallback callback = fullscreenCallback;
@@ -166,7 +280,7 @@ public final class PhoneActivity extends Activity {
 
     private String bootstrapInjection() {
         String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
-                ? "{playerFullscreen:true}" : "{}";
+                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true}" : "{}";
         return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
                 + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
     }
@@ -287,6 +401,11 @@ public final class PhoneActivity extends Activity {
             }
         };
         webView.setWebChromeClient(chromeClient);
+        downloadQueue = new PhoneDownloadQueue(this);
+        downloadWorker = new PhoneDownloadWorker(this, downloadQueue, (event, task) -> {
+            if ("snapshot".equals(event)) sendDownloadSnapshot();
+            else { taskSafePut(task,"event",event); sendDownloadPayload(task); sendDownloadSnapshot(); }
+        });
         installOriginAwareBridge();
         container.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 33) {
@@ -340,6 +459,7 @@ public final class PhoneActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         webView.onResume();
+        if (downloadWorker != null) downloadWorker.kick();
     }
 
     @Override protected void onDestroy() {
@@ -348,6 +468,9 @@ public final class PhoneActivity extends Activity {
         webView.destroy();
         closeBridgeForNavigation();
         if (bridgeScriptHandler != null) bridgeScriptHandler.remove();
+        if (downloadWorker != null) downloadWorker.close();
+        if (downloadQueue != null) downloadQueue.close();
+        downloadExecutor.shutdownNow();
         try { WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME); } catch (RuntimeException ignored) { }
         super.onDestroy();
     }

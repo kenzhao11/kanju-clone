@@ -1,0 +1,39 @@
+package org.dpdns.zhuiju;
+
+import android.content.Context;
+import android.webkit.CookieManager;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
+/** Resolves episode sources only through the site's own verified playback endpoint. */
+public final class PhoneDownloadResolver {
+    private PhoneDownloadResolver() { }
+    public static JSONObject validateResolution(String showId,String epKey,String json) {
+        if(showId==null||showId.trim().isEmpty()||epKey==null||!epKey.matches("[0-9]{1,9}")||json==null||json.length()>65536)return null;
+        try {
+            JSONObject source=new JSONObject(json);
+            if(!showId.equals(source.optString("showId"))||Integer.parseInt(epKey)!=source.optInt("idx",-1)||!source.optBoolean("verified",false))return null;
+            String kind=source.optString("kind"), url=source.optString("url");
+            if(!"hls".equals(kind)||!PhoneDownloadQueue.isValidUrl(url,kind))return null;
+            JSONObject item=new JSONObject();item.put("showId",showId);item.put("epKey",epKey);item.put("verified",true);item.put("kind",kind);item.put("url",url);return item;
+        } catch(Exception invalid){return null;}
+    }
+    public static JSONObject resolve(Context context,String showId,String epKey,String line,String title,String label,String referer) throws Exception {
+        String address="https://zhuiju.dpdns.org/api/play?show="+URLEncoder.encode(showId,"UTF-8")+"&ep="+URLEncoder.encode(epKey,"UTF-8")+(line==null||line.isEmpty()?"":"&line="+URLEncoder.encode(line,"UTF-8"));
+        HttpURLConnection connection=(HttpURLConnection)new URL(address).openConnection();
+        try {
+            connection.setConnectTimeout(12000);connection.setReadTimeout(20000);connection.setInstanceFollowRedirects(false);connection.setRequestMethod("GET");connection.setRequestProperty("Accept","application/json");
+            String cookies=CookieManager.getInstance().getCookie("https://zhuiju.dpdns.org/");if(cookies!=null)connection.setRequestProperty("Cookie",cookies);
+            connection.setRequestProperty("Referer",referer==null||referer.isEmpty()?"https://zhuiju.dpdns.org/":referer);
+            int status=connection.getResponseCode();if(status!=200)throw new IllegalStateException("片源解析失败（"+status+"）");
+            ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=connection.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IllegalStateException("解析响应过大");out.write(b,0,n);}}
+            JSONObject verified=validateResolution(showId,epKey,out.toString(StandardCharsets.UTF_8.name()));if(verified==null)throw new IllegalStateException("片源未通过站内验证或已过期");
+            verified.put("title",title==null?"":title);verified.put("epLabel",label==null?"":label);return verified;
+        } finally {connection.disconnect();}
+    }
+}

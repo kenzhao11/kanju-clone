@@ -55,9 +55,9 @@ public class PhoneDownloadQueueTest {
         assertEquals(0, ((JSONArray)call("claim", new Class<?>[0])).length());
         call("close", new Class<?>[0]);
         queue = type.getConstructor(Context.class).newInstance(RuntimeEnvironment.getApplication());
-        int paused=0;
-        for (int i=0;i<snapshot().length();i++) if (snapshot().getJSONObject(i).getString("status").equals("paused")) paused++;
-        assertEquals(2, paused);
+        int queued=0;
+        for (int i=0;i<snapshot().length();i++) if (snapshot().getJSONObject(i).getString("status").equals("queued")) queued++;
+        assertEquals("interrupted in-flight work plus the unclaimed episode remain queued",3,queued);
     }
     @Test public void pauseResumeCancelRejectLateProgressAndDeletionNeverRevives() throws Exception {
         JSONObject task=add("s","0"); String id=task.getString("id");

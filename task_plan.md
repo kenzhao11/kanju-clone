@@ -31,10 +31,10 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - B新增Phone Robolectric覆盖持久重开、幂等、事务、暂停/恢复、取消/删除墓碑、过时代次、失败重试与固定来源解析；先红后绿，不动A旧断言。
 
 ## 状态
-2026-12-01 A已获固定复审通过，复审回执30e2b10a；实现锚点cd0192d。B当前为部分实施，尚未送审：
-- `e21f058` 先提交6项Phone下载队列契约测试；`evidence/B-red-1.log` 为缺实现时6项失败的完整Gradle输出。
-- `c4b7773` 实现Phone专用SQLite队列核心；定向6/6通过（`B-green-2.log`），随后全Phone回归XML合计48/48（40 PhoneActivity + 6 queue + 2 PlaybackSpeeds，fail/error/skip均0），完整运行见`B-full-green-1.log`、`B-full-green-2.log`。
-- 仅持久状态机/幂等去重/最多2个claim/进程重启诚实转paused/暂停恢复取消/代次过期/失败重试新来源校验/未知长度字节进度目前存在。下载页启动、固定本站解析验证、真实单集队列操作、传输服务、进度/失败事件同步、六格/我的下载状态、暂停/重试/删除UI均未接通；不可宣称B完成或暴露下载入口。下一步补B所缺行为测试与解析、UI/桥接，并完整回归后送固定审核；通过后按批次进入C→F。
+2026-12-01 A已获固定复审通过，复审回执30e2b10a；实现锚点cd0192d。B主要实现完成，已送审前最终验证，当前待固定审核：
+- `e21f058` 先提交6项Phone下载队列契约测试；`3ff95b7` 删除私有文件测试，`a0df0d1` 来源门测试。`B-delete-red-3.log`/`B-origin-red-2.log` 是行为红测原始Gradle输出。
+- `c4b7773` Phone专用SQLite队列核心；当前B最终全Phone XML合计56/56（含42 PhoneActivity + 6 Integration + 6 Queue + 2 PlaybackSpeeds，fail/error/skip均0），最终完整日志`evidence/B-full-green-reviewed.log`；TV Java编译最终日志`evidence/B-tv-compile-reviewed.log`。
+- B实现包含SQLite持久队列、固定本站`/api/play`来源校验、逐消息来源门与无正文拒绝日志、六格下载页、我的下载/暂停继续取消重试删除及私有目录直链worker。HLS下载留在C批，当前明确失败提示，不冒称可下载。
 - 当前HEAD `c4b7773`，工作区干净；TV与iOS对基线零diff，仓库根目录无`TEST-*.xml`。仅本地Gradle/Robolectric，未跑云CI/模拟器/手机、未合main、未出APK。
 以下为A送审前历史：
 2026-12-01：A批已提交366767a（测试）、3dd899e（实现）；下载能力门红测50a029b、修复5efe781/56a0bbe，本地40/40。固定审核f993bbcb仍不通过：来源可验证桥不支持时bridge.js不运行，但bootstrap仍注入且把缺Android标记视为非Android。当前只处理该降级路径：新增测试先行提交537692c；未修时按桥接不支持分支断言Android标记与空能力前置，红测失败；实现提交待落地。最终Phone本地Robolectric 40项全过，日志 evidence/A-fallback-red.log 与 evidence/A-fallback-green-1.log。独立于桥接能力注入Android平台标记，能力集按DocumentStart桥脚本是否安装取白名单/空集，bootstrap后加载；审核复审前不进入B。iOS/TV路径相对基线无差异，未触及TV、iOS、后端、main；根目录未留TEST-*.xml。禁云CI/模拟器/手机。不创建/改动自动化。

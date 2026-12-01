@@ -13,7 +13,15 @@
   window.webkit.messageHandlers.iosPlayer = {
     postMessage: function (payload) {
       try {
-        if (!payload || payload.action !== 'playerFullscreen' || typeof payload.on !== 'boolean') return;
+        if (!payload || typeof payload !== 'object') return;
+        var action = payload.action;
+        var downloadAllowed = action === 'downloadBatch' && Array.isArray(payload.items) && payload.items.length > 0 && payload.items.length <= 100
+          || action === 'downloadSync'
+          || action === 'myDownloads'
+          || action === 'downloadControl' && typeof payload.id === 'string' && ['pause','resume','retry','cancel'].indexOf(payload.command) >= 0
+          || action === 'deleteDownload' && typeof payload.id === 'string';
+        if (!payload || payload.action !== 'playerFullscreen' && !downloadAllowed) return;
+        if (action === 'playerFullscreen' && typeof payload.on !== 'boolean') return;
         window.NativeBridge.postMessage(JSON.stringify(payload));
       } catch (error) { }
     }

@@ -54,6 +54,11 @@ public final class PhoneActivity extends Activity {
     private long navigationGeneration;
     private PhoneDownloadQueue downloadQueue;
     private PhoneDownloadWorker downloadWorker;
+    private final Object downloadLifecycleLock = new Object();
+    private boolean destroyed;
+    public interface EpisodeResolver { JSONObject resolve(String show, String episode, String line, String title, String label) throws Exception; }
+    private EpisodeResolver episodeResolver = (show, episode, line, title, label) ->
+            PhoneDownloadResolver.resolve(getApplicationContext(), show, episode, line, title, label, HOME);
     private final java.util.concurrent.ExecutorService downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
@@ -179,6 +184,7 @@ public final class PhoneActivity extends Activity {
     }
 
     private void handleDownloadMessage(JSONObject payload) {
+        synchronized (downloadLifecycleLock) { if (destroyed || downloadQueue == null) return; }
         String action = payload.optString("action");
         if ("downloadSync".equals(action)) { sendDownloadSnapshot(); return; }
         if ("myDownloads".equals(action)) { sendToPage("window.__zhuijuOpenDownloads && window.__zhuijuOpenDownloads()"); sendDownloadSnapshot(); return; }
@@ -194,16 +200,22 @@ public final class PhoneActivity extends Activity {
                     if (item == null) continue;
                     String ep = item.optString("epKey", "");
                     try {
-                        JSONObject resolved = PhoneDownloadResolver.resolve(this, showId, ep, item.optString("line", ""), title, item.optString("epLabel"), HOME);
+                        JSONObject resolved = episodeResolver.resolve(showId, ep, item.optString("line", ""), title, item.optString("epLabel"));
                         resolved.put("cover", show == null ? "" : show.optString("cover", ""));
                         resolved.put("showTotal", show == null ? 0 : show.optInt("total", 0));
-                        JSONObject stored = downloadQueue.enqueue(resolved);
-                        if (stored == null) sendDownloadEvent("failed", "", showId, ep, "片源未通过站内验证");
-                        else { sendDownloadSnapshot(); if (downloadWorker != null) downloadWorker.kick(); }
+                        synchronized (downloadLifecycleLock) {
+                            if (destroyed || downloadQueue == null) return;
+                            JSONObject stored = downloadQueue.enqueue(resolved);
+                            if (stored == null) sendDownloadEvent("failed", "", showId, ep, "片源未通过站内验证");
+                            else { sendDownloadSnapshot(); if (downloadWorker != null) downloadWorker.kick(); }
+                        }
                     } catch (Exception failure) {
-                        String reason=failure.getMessage()==null?"片源解析失败":failure.getMessage();
-                        downloadQueue.enqueueResolutionFailure(showId,ep,title,item.optString("epLabel"),show==null?"":show.optString("cover"),show==null?0:show.optInt("total",0),reason);
-                        sendDownloadEvent("failed", "", showId, ep, reason); sendDownloadSnapshot();
+                        synchronized (downloadLifecycleLock) {
+                            if (destroyed || downloadQueue == null) return;
+                            String reason=failure.getMessage()==null?"片源解析失败":failure.getMessage();
+                            downloadQueue.enqueueResolutionFailure(showId,ep,title,item.optString("epLabel"),show==null?"":show.optString("cover"),show==null?0:show.optInt("total",0),reason);
+                            sendDownloadEvent("failed", "", showId, ep, reason); sendDownloadSnapshot();
+                        }
                     }
                 }
             });
@@ -219,16 +231,38 @@ public final class PhoneActivity extends Activity {
     }
 
     private void retryDownload(String id) {
-        JSONObject failed = null;
-        JSONArray rows = downloadQueue.snapshot();
-        for (int i = 0; i < rows.length(); i++) if (id.equals(rows.optJSONObject(i).optString("id"))) failed = rows.optJSONObject(i);
+        final JSONObject failed;
+        synchronized (downloadLifecycleLock) {
+            if (destroyed || downloadQueue == null) return;
+            failed = findDownload(id);
+        }
         if (failed == null) { sendDownloadSnapshot(); return; }
         try {
-            JSONObject resolved = PhoneDownloadResolver.resolve(this, failed.optString("showId"), failed.optString("epKey"), "", failed.optString("title"), failed.optString("epLabel"), HOME);
-            if (downloadQueue.retry(id, resolved) == null) sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试片源校验失败");
-            else if (downloadWorker != null) downloadWorker.kick();
-        } catch (Exception error) { downloadQueue.fail(id,failed.optLong("generation"),"重试解析失败"); sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试解析失败"); }
-        sendDownloadSnapshot();
+            downloadExecutor.execute(() -> {
+                JSONObject resolved = null;
+                boolean resolutionFailed = false;
+                try { resolved = episodeResolver.resolve(failed.optString("showId"), failed.optString("epKey"), "", failed.optString("title"), failed.optString("epLabel")); }
+                catch (Exception error) { resolutionFailed = true; }
+                synchronized (downloadLifecycleLock) {
+                    if (destroyed || downloadQueue == null) return;
+                    if (resolutionFailed) {
+                        downloadQueue.retryFailedResolution(id, failed.optString("showId"), failed.optString("epKey"),
+                                failed.optString("title"), failed.optString("epLabel"), failed.optString("cover"), failed.optInt("showTotal"), "重试解析失败");
+                        sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试解析失败");
+                    } else if (downloadQueue.retry(id, resolved) == null) {
+                        sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试片源校验失败");
+                    } else if (downloadWorker != null) downloadWorker.kick();
+                    sendDownloadSnapshot();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException shuttingDown) { /* Activity is closing. */ }
+    }
+
+    private JSONObject findDownload(String id) {
+        if (downloadQueue == null) return null;
+        JSONArray rows = downloadQueue.snapshot();
+        for (int i = 0; i < rows.length(); i++) if (id.equals(rows.optJSONObject(i).optString("id"))) return rows.optJSONObject(i);
+        return null;
     }
 
     private void sendDeleteResult(boolean ok,String showId,String epKey,String path,String reason) {
@@ -403,6 +437,7 @@ public final class PhoneActivity extends Activity {
         webView.setWebChromeClient(chromeClient);
         downloadQueue = new PhoneDownloadQueue(this);
         downloadWorker = new PhoneDownloadWorker(this, downloadQueue, (event, task) -> {
+            synchronized (downloadLifecycleLock) { if (destroyed) return; }
             if ("snapshot".equals(event)) sendDownloadSnapshot();
             else { taskSafePut(task,"event",event); sendDownloadPayload(task); sendDownloadSnapshot(); }
         });
@@ -463,14 +498,25 @@ public final class PhoneActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        synchronized (downloadLifecycleLock) { destroyed = true; }
+        downloadExecutor.shutdownNow();
         if (fullscreenView != null) chromeClient.onHideCustomView();
         ((ViewGroup) webView.getParent()).removeView(webView);
         webView.destroy();
         closeBridgeForNavigation();
         if (bridgeScriptHandler != null) bridgeScriptHandler.remove();
-        if (downloadWorker != null) downloadWorker.close();
-        if (downloadQueue != null) downloadQueue.close();
-        downloadExecutor.shutdownNow();
+        PhoneDownloadWorker worker = downloadWorker;
+        PhoneDownloadQueue queue = downloadQueue;
+        if (worker != null) worker.close();
+        Thread queueCloser = new Thread(() -> {
+            try {
+                downloadExecutor.awaitTermination(Long.MAX_VALUE, java.util.concurrent.TimeUnit.NANOSECONDS);
+                if (worker != null) worker.awaitTermination();
+            } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            synchronized (downloadLifecycleLock) { if (queue != null) queue.close(); }
+        }, "phone-download-queue-closer");
+        queueCloser.setDaemon(true);
+        queueCloser.start();
         try { WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME); } catch (RuntimeException ignored) { }
         super.onDestroy();
     }

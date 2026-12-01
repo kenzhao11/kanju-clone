@@ -122,6 +122,14 @@ public final class PhoneDownloadQueue implements Closeable {
         String show=string(freshSource,"showId"),ep=string(freshSource,"epKey"),url=string(freshSource,"url"),kind=string(freshSource,"kind"); if(!old.optString("showId").equals(show)||!old.optString("epKey").equals(ep)||!isValidUrl(url,kind))return null;
         ContentValues v=new ContentValues();v.put("status","queued");v.put("url",url);v.put("kind",kind);v.put("reason","");v.put("received",0);v.put("total",0);v.put("updated",System.currentTimeMillis());db.update(TABLE,v,"id=? AND status='failed'",new String[]{id});try{return findById(id);}catch(JSONException e){throw new IllegalStateException(e);}
     }
+    public synchronized JSONObject retryFailedResolution(String id,String show,String ep,String title,String label,String cover,int showTotal,String reason) {
+        ensureOpen();
+        JSONObject old; try { old = findById(id); } catch (JSONException e) { throw new IllegalStateException(e); }
+        if (old == null || !"failed".equals(old.optString("status")) || !old.optString("showId").equals(show) || !old.optString("epKey").equals(ep)) return null;
+        ContentValues values = new ContentValues(); values.put("url", ""); values.put("reason", reason); values.put("received", 0); values.put("total", 0); values.put("updated", System.currentTimeMillis());
+        db.update(TABLE, values, "id=? AND status='failed'", new String[]{id});
+        try { return findById(id); } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
     public synchronized void deleteUnfinished(String id){ensureOpen();db.delete(TABLE,"id=? AND status!='done'",new String[]{id});}
     public synchronized boolean delete(String id){ensureOpen();return db.delete(TABLE,"id=?",new String[]{id})==1;}
     public synchronized boolean complete(String id,long generation,String path,long size){ensureOpen();if(path==null||path.isEmpty()||size<0)return false;ContentValues v=new ContentValues();v.put("status","done");v.put("reason","");v.put("received",size);v.put("total",size);v.put("path",path);v.put("updated",System.currentTimeMillis());return db.update(TABLE,v,"id=? AND generation=? AND status='running'",new String[]{id,String.valueOf(generation)})==1;}

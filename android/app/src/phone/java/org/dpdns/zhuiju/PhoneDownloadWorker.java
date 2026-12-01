@@ -3,6 +3,8 @@ package org.dpdns.zhuiju;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.system.Os;
+import android.system.OsConstants;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
@@ -37,7 +39,7 @@ public final class PhoneDownloadWorker {
             connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept","*/*");connection.setRequestProperty("Referer","https://zhuiju.dpdns.org/");
             int status=connection.getResponseCode();if(status<200||status>=300)throw new IllegalStateException("片源服务器返回 "+status);
-            long total=connection.getContentLengthLong();File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
+            long total=connection.getContentLength();File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
             String name=task.optString("name","episode.mp4").replaceAll("[^\\p{L}\\p{N} ._()\\-]","_");part=new File(dir,id+".part");
             long received=0;try(InputStream input=connection.getInputStream();FileOutputStream output=new FileOutputStream(part,false)){
                 byte[] buffer=new byte[64*1024];int count;
@@ -55,7 +57,30 @@ public final class PhoneDownloadWorker {
         finally{active.remove(id);if(connection!=null)connection.disconnect();kick();}
     }
     private boolean isRunning(String id,long generation){JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id")))return "running".equals(item.optString("status"))&&generation==item.optLong("generation");}return false;}
-    public static boolean deletePrivateFile(Context context,String id,String path){File root=new File(context.getFilesDir(),"Downloads").getAbsoluteFile();File target;if(path==null||path.isEmpty())target=new File(root,id+".part");else if(path.startsWith("Downloads/"))target=new File(root,path.substring("Downloads/".length()));else target=new File(path).getAbsoluteFile();try{if(!root.exists()&&!root.mkdirs())return false;java.nio.file.Path base=root.toPath().toRealPath();java.nio.file.Path candidate=target.toPath().toAbsolutePath().normalize();if(!candidate.startsWith(base)||target.isDirectory()||java.nio.file.Files.isSymbolicLink(candidate))return false;if(target.exists()&&!target.delete())return false;new File(root,id+".part").delete();return true;}catch(java.io.IOException|SecurityException error){return false;}}
+    public static boolean deletePrivateFile(Context context,String id,String path){
+        try {
+            File root = new File(context.getFilesDir(), "Downloads");
+            if (!root.exists() && !root.mkdirs()) return false;
+            String rootPath = root.getCanonicalPath() + File.separator;
+            File target;
+            if (path == null || path.isEmpty()) target = new File(root, id + ".part");
+            else if (path.startsWith("Downloads/")) target = new File(root, path.substring("Downloads/".length()));
+            else target = new File(path);
+            if (!isPrivateRegularFile(rootPath, target)) return false;
+            if (target.exists() && !target.delete()) return false;
+            File partial = new File(root, id + ".part");
+            if (partial.exists()) {
+                if (!isPrivateRegularFile(rootPath, partial) || !partial.delete()) return false;
+            }
+            return true;
+        } catch (Exception error) { return false; }
+    }
+    private static boolean isPrivateRegularFile(String rootPath, File file) throws Exception {
+        String resolvedPath = file.getCanonicalPath();
+        if (!resolvedPath.startsWith(rootPath) || file.isDirectory()) return false;
+        if (file.exists() && (Os.lstat(file.getAbsolutePath()).st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK) return false;
+        return true;
+    }
     public boolean delete(String id,String ignoredPagePath){
         JSONObject task=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id"))){task=item;break;}}
         if(task==null)return false;
@@ -67,4 +92,5 @@ public final class PhoneDownloadWorker {
     public void control(String id,String command){queue.control(id,command);if("pause".equals(command)||"cancel".equals(command)){HttpURLConnection connection=active.get(id);if(connection!=null)connection.disconnect();}emit("snapshot",new JSONObject());kick();}
 
     public void close(){stopped=true;for(HttpURLConnection connection:active.values())connection.disconnect();executor.shutdownNow();}
+    public void awaitTermination() throws InterruptedException { executor.awaitTermination(Long.MAX_VALUE, java.util.concurrent.TimeUnit.NANOSECONDS); }
 }

@@ -117,6 +117,35 @@ public class PhoneActivityTest {
         }
     }
 
+    @Test public void bridgeActionPolicyAllowsOnlyImplementedPhoneActions() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isSupportedNativeAction", String.class);
+        method.setAccessible(true);
+        assertTrue((boolean) method.invoke(null, "playerFullscreen"));
+        for (String unsupported : new String[]{"downloadBatch", "myDownloads", "playLocal", "openInOtherPlayer", "downloadSync"}) {
+            assertFalse(unsupported, (boolean) method.invoke(null, unsupported));
+        }
+    }
+
+    @Test public void androidBootstrapDisablesDownloadUiWithoutNativeDownloadSupport() throws Exception {
+        String bootstrap;
+        try (java.io.InputStream input = activity.getAssets().open("app-bootstrap.js")) {
+            bootstrap = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertTrue("Android download UI must be capability-gated", bootstrap.contains("__zhuijuAndroidNativeActions"));
+        assertTrue("Download click must report unsupported capability", bootstrap.contains("nativeDownloadUnavailable"));
+    }
+
+    @Test public void androidBridgeAdapterDoesNotForwardUnsupportedNativeActions() throws Exception {
+        String shim;
+        try (java.io.InputStream input = activity.getAssets().open("bridge.js")) {
+            shim = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertTrue("Bridge adapter must expose an explicit action allowlist", shim.contains("payload.action !== 'playerFullscreen'"));
+        for (String unsupported : new String[]{"downloadBatch", "myDownloads", "playLocal", "openInOtherPlayer", "downloadSync"}) {
+            assertFalse("Bridge must not forward " + unsupported, shim.contains("action: '" + unsupported + "'"));
+        }
+    }
+
     @Test public void bridgeIsEnabledOnlyWhenOriginAwareMessagingIsSupported() throws Exception {
         boolean featureSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
                 && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);

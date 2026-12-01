@@ -9,6 +9,14 @@
   }
   if (window.__zhuijuIOSReady) return;
   window.__zhuijuIOSReady = true;
+  var androidHost = window.__zhuijuAndroidHost === true;
+  var androidNativeActions = window.__zhuijuAndroidNativeActions || {};
+  function androidSupportsNativeAction(action) { return !androidHost || androidNativeActions[action] === true; }
+  if (androidHost && !androidSupportsNativeAction('downloadBatch')) {
+    var unsupportedStyle = document.createElement('style');
+    unsupportedStyle.textContent = '[data-pw-act="dl"],#ppDownload,[data-ios-act="open-native-library"],[data-ios-act="play-local"],[data-ios-act="open-in-player"]{display:none!important}';
+    (document.head || document.documentElement).appendChild(unsupportedStyle);
+  }
 
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout !== 'function') {
     AbortSignal.timeout = function (milliseconds) {
@@ -198,6 +206,7 @@
     if (downloadTrigger) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (!androidSupportsNativeAction('downloadBatch')) { nativeDownloadUnavailable(); return; }
       closeMinePage();
       openDownloadPage();
       return;
@@ -461,8 +470,10 @@
     if (typeof Promise !== 'undefined') Promise.resolve().then(restore).then(function () { setTimeout(restore, 0); });
     else setTimeout(restore, 0);
   }, true);
+  function nativeDownloadUnavailable() { hint('Android 版本暂不支持下载'); }
   function postNative(payload) {
     try {
+      if (androidHost && payload && !androidSupportsNativeAction(payload.action)) return;
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosPlayer) {
         window.webkit.messageHandlers.iosPlayer.postMessage(payload);
       }
@@ -2259,16 +2270,16 @@
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
     if (act === 'mine-edit') announce('左滑任意一集即可删除');
-    if (act === 'open-native-library') {
+    if (act === 'open-native-library' && androidSupportsNativeAction('myDownloads')) {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */
       closeSettingsSheet();
       postNative({ action: 'myDownloads' });
     }
-    if (act === 'play-local') {
+    if (act === 'play-local' && androidSupportsNativeAction('playLocal')) {
       var entry = target.closest('[data-dl-path]');
       if (entry) postNative({ action: 'playLocal', path: entry.getAttribute('data-dl-path') });
     }
-    if (act === 'open-in-player') {
+    if (act === 'open-in-player' && androidSupportsNativeAction('openInOtherPlayer')) {
       var external = target.closest('[data-dl-path]');
       if (external) postNative({ action: 'openInOtherPlayer', path: external.getAttribute('data-dl-path') });
     }

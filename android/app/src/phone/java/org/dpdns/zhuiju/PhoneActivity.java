@@ -52,6 +52,10 @@ public final class PhoneActivity extends Activity {
     private boolean backDispatchPending;
     private long navigationGeneration;
 
+    private static boolean isSupportedNativeAction(String action) {
+        return "playerFullscreen".equals(action);
+    }
+
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
         if (!mainFrame || origin == null) return false;
         try {
@@ -83,7 +87,7 @@ public final class PhoneActivity extends Activity {
                         final JSONObject payload;
                         try { payload = new JSONObject(json); } catch (Exception ignored) { return; }
                         String action = payload.optString("action", "");
-                        if (!"playerFullscreen".equals(action) || !payload.has("on")
+                        if (!isSupportedNativeAction(action) || !payload.has("on")
                                 || !(payload.opt("on") instanceof Boolean)) return;
                         webView.post(() -> {
                             String current = webView.getUrl();

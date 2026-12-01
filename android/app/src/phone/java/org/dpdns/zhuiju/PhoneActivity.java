@@ -1,7 +1,6 @@
 package org.dpdns.zhuiju;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
@@ -10,7 +9,6 @@ import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.Gravity;
 import android.window.OnBackInvokedDispatcher;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -20,7 +18,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.Button;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -33,6 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
 public final class PhoneActivity extends Activity {
     private static final String HOME = "https://zhuiju.dpdns.org/";
@@ -43,27 +43,85 @@ public final class PhoneActivity extends Activity {
     private WebChromeClient chromeClient;
     private int previousOrientation;
     private int previousSystemUi;
-    private Button fullscreenSpeed;
-    private float playbackSpeed = 1f;
+    private static final String TRUSTED_ORIGIN = "https://zhuiju.dpdns.org";
+    private static final String BRIDGE_NAME = "NativeBridge";
+    private boolean nativeBridgeEnabled;
+    private boolean originAwareBridgeUnsupported;
+    private androidx.webkit.ScriptHandler bridgeScriptHandler;
+    private boolean playerFullscreenReported;
+    private boolean backDispatchPending;
+    private long navigationGeneration;
 
-    private void selectSpeed() {
-        new AlertDialog.Builder(this).setTitle("播放速度")
-                .setSingleChoiceItems(PlaybackSpeeds.labels(), PlaybackSpeeds.indexOf(playbackSpeed), (dialog, which) -> {
-                    setPlaybackSpeed(PlaybackSpeeds.values()[which]);
-                    dialog.dismiss();
-                }).setNegativeButton("取消", null).show();
+    private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
+        if (!mainFrame || origin == null) return false;
+        try {
+            Uri uri = Uri.parse(origin);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && "zhuiju.dpdns.org".equalsIgnoreCase(uri.getHost())
+                    && (uri.getPort() == -1 || uri.getPort() == 443)
+                    && uri.getUserInfo() == null && (uri.getPath() == null || uri.getPath().isEmpty())
+                    && uri.getQuery() == null && uri.getFragment() == null;
+        } catch (RuntimeException ignored) { return false; }
     }
 
-    private void setPlaybackSpeed(float requested) {
-        String currentUrl = webView.getUrl();
-        if (currentUrl == null || !isSite(Uri.parse(currentUrl))) return;
-        playbackSpeed = PlaybackSpeeds.normalize(requested);
-        if (fullscreenSpeed != null) fullscreenSpeed.setText("倍速 " + playbackSpeed + "×");
-        String speed = playbackSpeed == (int) playbackSpeed ? Integer.toString((int) playbackSpeed) : Float.toString(playbackSpeed);
-        webView.evaluateJavascript("(function(){var speed=" + speed
-                + ";localStorage.setItem('kj-speed',String(speed));"
-                + "var button=document.querySelector('[data-speed=\"'+speed+'\"]');if(button)button.click();"
-                + "Array.prototype.forEach.call(document.querySelectorAll('video'),function(video){video.playbackRate=speed;});})()", null);
+    private void installOriginAwareBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            originAwareBridgeUnsupported = true;
+            return;
+        }
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                originAwareBridgeUnsupported = true;
+                return;
+            }
+            WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME,
+                    java.util.Collections.singleton(TRUSTED_ORIGIN), (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                        final long generation = navigationGeneration;
+                        if (!nativeBridgeEnabled || !isTrustedBridgeMessage(sourceOrigin.toString(), isMainFrame)) return;
+                        String json = message.getData();
+                        if (json == null || json.length() > 8192) return;
+                        final JSONObject payload;
+                        try { payload = new JSONObject(json); } catch (Exception ignored) { return; }
+                        String action = payload.optString("action", "");
+                        if (!"playerFullscreen".equals(action) || !payload.has("on")
+                                || !(payload.opt("on") instanceof Boolean)) return;
+                        webView.post(() -> {
+                            String current = webView.getUrl();
+                            if (!nativeBridgeEnabled || generation != navigationGeneration || current == null
+                                    || !isSite(Uri.parse(current))) return;
+                            playerFullscreenReported = payload.optBoolean("on");
+                        });
+                    });
+            String bridgeShim = readBridgeShim();
+            if (bridgeShim == null) {
+                originAwareBridgeUnsupported = true;
+                return;
+            }
+            bridgeScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, bridgeShim,
+                    java.util.Collections.singleton(TRUSTED_ORIGIN));
+            nativeBridgeEnabled = true;
+        } catch (RuntimeException unsupported) {
+            nativeBridgeEnabled = false;
+            originAwareBridgeUnsupported = true;
+        }
+    }
+
+    private String readBridgeShim() {
+        try (InputStream input = getAssets().open("bridge.js")) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (bytes.size() + count > 16384) return null;
+                bytes.write(buffer, 0, count);
+            }
+            return bytes.toString("UTF-8");
+        } catch (java.io.IOException error) { return null; }
+    }
+
+    private void closeBridgeForNavigation() {
+        navigationGeneration++;
+        nativeBridgeEnabled = false;
     }
 
     private boolean isSite(Uri uri) {
@@ -85,8 +143,6 @@ public final class PhoneActivity extends Activity {
     private void hideFullscreen() {
         if (fullscreenView == null) return;
         WebChromeClient.CustomViewCallback callback = fullscreenCallback;
-        if (fullscreenSpeed != null) container.removeView(fullscreenSpeed);
-        fullscreenSpeed = null;
         container.removeView(fullscreenView);
         fullscreenView = null;
         fullscreenCallback = null;
@@ -179,6 +235,17 @@ public final class PhoneActivity extends Activity {
                 return null;
             }
 
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                closeBridgeForNavigation();
+            }
+
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                navigationGeneration++;
+                nativeBridgeEnabled = isSite(Uri.parse(url)) && !originAwareBridgeUnsupported
+                        && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                        && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return handleNavigation(request.getUrl(), request.isForMainFrame(), request.hasGesture());
             }
@@ -203,21 +270,6 @@ public final class PhoneActivity extends Activity {
                 container.setPadding(0, 0, 0, 0);
                 webView.setVisibility(View.GONE);
                 container.addView(view, new FrameLayout.LayoutParams(-1, -1));
-                fullscreenSpeed = new Button(PhoneActivity.this);
-                fullscreenSpeed.setText("倍速 " + playbackSpeed + "×");
-                fullscreenSpeed.setOnClickListener(button -> selectSpeed());
-                FrameLayout.LayoutParams speedLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-                speedLayout.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
-                speedLayout.rightMargin = speedLayout.topMargin;
-                container.addView(fullscreenSpeed, speedLayout);
-                String currentUrl = webView.getUrl();
-                if (currentUrl != null && isSite(Uri.parse(currentUrl))) {
-                    webView.evaluateJavascript("Number(localStorage.getItem('kj-speed')||1)", value -> {
-                        try { playbackSpeed = PlaybackSpeeds.normalize(Float.parseFloat(value)); }
-                        catch (NumberFormatException ignored) { playbackSpeed = 1f; }
-                        if (fullscreenSpeed != null) fullscreenSpeed.setText("倍速 " + playbackSpeed + "×");
-                    });
-                }
             }
 
             @Override public void onHideCustomView() {
@@ -225,6 +277,7 @@ public final class PhoneActivity extends Activity {
             }
         };
         webView.setWebChromeClient(chromeClient);
+        installOriginAwareBridge();
         container.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -247,9 +300,22 @@ public final class PhoneActivity extends Activity {
     }
 
     private void handleBack() {
+        if (backDispatchPending) return;
+        String current = webView.getUrl();
+        if (nativeBridgeEnabled && current != null && isSite(Uri.parse(current))) {
+            backDispatchPending = true;
+            webView.evaluateJavascript("window.__zhuijuHandleBack ? window.__zhuijuHandleBack() : false", value -> {
+                backDispatchPending = false;
+                if ("true".equals(value)) return;
+                if (fullscreenView != null) chromeClient.onHideCustomView();
+                else if (webView.canGoBack()) webView.goBack();
+                else moveTaskToBack(true);
+            });
+            return;
+        }
         if (fullscreenView != null) chromeClient.onHideCustomView();
         else if (webView.canGoBack()) webView.goBack();
-        else finish();
+        else moveTaskToBack(true);
     }
 
     @Override public void onBackPressed() { handleBack(); }
@@ -270,6 +336,9 @@ public final class PhoneActivity extends Activity {
         if (fullscreenView != null) chromeClient.onHideCustomView();
         ((ViewGroup) webView.getParent()).removeView(webView);
         webView.destroy();
+        closeBridgeForNavigation();
+        if (bridgeScriptHandler != null) bridgeScriptHandler.remove();
+        try { WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME); } catch (RuntimeException ignored) { }
         super.onDestroy();
     }
 }

@@ -139,6 +139,14 @@ public class PhoneActivityTest {
         assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false));
     }
 
+    @Test public void trustedOriginCheckRejectsOriginDecoration() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isTrustedBridgeMessage", String.class, boolean.class);
+        method.setAccessible(true);
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org?x=1", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org#fragment", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org:0", true));
+    }
+
 
     @Test public void blocksUntrustedTopLevelOriginsAndDangerousSchemes() {
         assertFalse(client.shouldOverrideUrlLoading(webView, "https://zhuiju.dpdns.org/player/?id=test"));

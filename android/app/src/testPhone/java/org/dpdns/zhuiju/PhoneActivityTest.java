@@ -2,6 +2,8 @@ package org.dpdns.zhuiju;
 
 import static org.junit.Assert.*;
 
+import androidx.webkit.WebViewFeature;
+
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -82,9 +84,9 @@ public class PhoneActivityTest {
         assertFalse(activity.isFinishing());
     }
 
-    @Test public void backAtRootFinishesActivity() {
+    @Test public void backAtHomeMovesTaskToBackgroundWithoutFinishing() {
         activity.onBackPressed();
-        assertTrue(activity.isFinishing());
+        assertFalse(activity.isFinishing());
     }
 
     @Test public void rotationKeepsTheSameWebViewAndFullscreenSession() throws Exception {
@@ -105,40 +107,38 @@ public class PhoneActivityTest {
         assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
     }
 
-    @Test public void fullscreenHasSpeedControlAndCleansItUpOnExit() throws Exception {
+    @Test public void fullscreenHasNoExtraSpeedControl() {
         chrome.onShowCustomView(new View(activity), () -> { });
-        assertNotNull(field("fullscreenSpeed"));
-        chrome.onHideCustomView();
-        assertNull(field("fullscreenSpeed"));
+        android.widget.FrameLayout container;
+        try { container = (android.widget.FrameLayout) field("container"); }
+        catch (Exception error) { throw new AssertionError(error); }
+        for (int index = 0; index < container.getChildCount(); index++) {
+            assertFalse(container.getChildAt(index) instanceof android.widget.Button);
+        }
     }
 
-    @Test public void fullscreenSpeedUpdatesWebPreferenceAndCurrentVideo() throws Exception {
-        webView.loadUrl("https://zhuiju.dpdns.org/player/?id=test");
-        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("setPlaybackSpeed", float.class);
-        method.setAccessible(true);
-        method.invoke(activity, 2.5f);
-        String script = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
-        assertTrue(script.contains("var speed=2.5"));
-        assertTrue(script.contains("kj-speed"));
-        assertTrue(script.contains("button.click()"));
-        assertTrue(script.contains("video.playbackRate=speed"));
+    @Test public void bridgeIsEnabledOnlyWhenOriginAwareMessagingIsSupported() throws Exception {
+        boolean featureSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        assertEquals(featureSupported, (boolean) field("nativeBridgeEnabled"));
+        assertEquals(!featureSupported, (boolean) field("originAwareBridgeUnsupported"));
     }
 
-    @Test public void nativeSpeedControlDoesNotInjectIntoExternalPage() throws Exception {
-        webView.loadUrl("https://attacker.example/");
-        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("setPlaybackSpeed", float.class);
+    @Test public void bridgeAcceptsOnlyTrustedMainFrameOrigin() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isTrustedBridgeMessage", String.class, boolean.class);
         method.setAccessible(true);
-        method.invoke(activity, 3f);
-        assertNull(Shadows.shadowOf(webView).getLastEvaluatedJavascript());
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org:443", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org:444", true));
+        assertFalse((boolean) method.invoke(null, "http://zhuiju.dpdns.org", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org.attacker.example", true));
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true));
+        assertFalse((boolean) method.invoke(null, "null", true));
+        assertFalse((boolean) method.invoke(null, "https://user@zhuiju.dpdns.org", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org/path", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false));
     }
 
-    @Test public void integerSpeedsMatchWebsiteButtonValues() throws Exception {
-        webView.loadUrl("https://zhuiju.dpdns.org/player/?id=test");
-        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("setPlaybackSpeed", float.class);
-        method.setAccessible(true);
-        method.invoke(activity, 2f);
-        assertTrue(Shadows.shadowOf(webView).getLastEvaluatedJavascript().contains("var speed=2;"));
-    }
 
     @Test public void blocksUntrustedTopLevelOriginsAndDangerousSchemes() {
         assertFalse(client.shouldOverrideUrlLoading(webView, "https://zhuiju.dpdns.org/player/?id=test"));

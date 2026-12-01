@@ -126,6 +126,24 @@ public class PhoneActivityTest {
         }
     }
 
+    @Test public void bootstrapInjectionDeclaresAndroidAndEmptyCapabilitiesBeforeBootstrap() throws Exception {
+        java.lang.reflect.Field handler = PhoneActivity.class.getDeclaredField("bridgeScriptHandler");
+        handler.setAccessible(true);
+        handler.set(activity, null);
+        java.lang.reflect.Field unsupported = PhoneActivity.class.getDeclaredField("originAwareBridgeUnsupported");
+        unsupported.setAccessible(true);
+        unsupported.setBoolean(activity, true);
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("bootstrapInjection");
+        method.setAccessible(true);
+        String injection = (String) method.invoke(activity);
+        int platform = injection.indexOf("window.__zhuijuAndroidHost=true");
+        int capabilities = injection.indexOf("window.__zhuijuAndroidNativeActions=Object.freeze({})");
+        int bootstrap = injection.indexOf("/__zhuiju_app__/bootstrap.js");
+        assertTrue("platform marker must be injected even when origin-aware bridge installation fails", platform >= 0);
+        assertTrue("degraded bridge must expose an empty native-action set", capabilities > platform);
+        assertTrue("fail-closed markers must run before the iOS bootstrap", bootstrap > capabilities);
+    }
+
     @Test public void androidBootstrapDisablesDownloadUiWithoutNativeDownloadSupport() throws Exception {
         String bootstrap;
         try (java.io.InputStream input = activity.getAssets().open("app-bootstrap.js")) {

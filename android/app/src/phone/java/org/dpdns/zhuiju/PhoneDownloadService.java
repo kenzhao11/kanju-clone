@@ -25,9 +25,7 @@ public final class PhoneDownloadService extends Service {
         if(worker!=null&&intent!=null&&ACTION_CONTROL.equals(intent.getAction())) worker.control(intent.getStringExtra("id"),intent.getStringExtra("command"));
         if(worker!=null&&intent!=null&&ACTION_DELETE.equals(intent.getAction())) {
             String id=intent.getStringExtra("id"),path=intent.getStringExtra("path");
-            worker.control(id,"cancel");
-            boolean deleted=PhoneDownloadWorker.deleteStoredDownload(this,id,path);
-            if(deleted)deleted=queue.delete(id);
+            boolean deleted=worker.delete(id,path);
             org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}
             Intent result=new Intent("org.dpdns.zhuiju.DOWNLOAD_EVENT").setPackage(getPackageName()).putExtra("event","deleteResult").putExtra("task",payload.toString());sendBroadcast(result);
             if(!deleted)android.util.Log.w("PhoneDownloadService","private download deletion failed");

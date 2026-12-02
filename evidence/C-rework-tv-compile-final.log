@@ -1,0 +1,25 @@
+Starting a Gradle Daemon, 1 busy and 2 incompatible and 5 stopped Daemons could not be reused, use --status for details
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebug
+> Task :app:generateTvDebugResValues
+> Task :app:checkTvDebugAarMetadata
+> Task :app:mapTvDebugSourceSetPaths
+> Task :app:generateTvDebugResources
+> Task :app:packageTvDebugResources
+> Task :app:createTvDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksTvDebug
+> Task :app:parseTvDebugLocalResources
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:processTvDebugManifestForPackage
+> Task :app:mergeTvDebugResources
+> Task :app:processTvDebugResources
+
+> Task :app:compileTvDebugJavaWithJavac
+注: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 22s
+15 actionable tasks: 15 executed

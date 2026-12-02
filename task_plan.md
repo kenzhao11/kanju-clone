@@ -59,4 +59,21 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 已开始C。测试先行提交`41c80f1`；初版实现`c151ab5`。本轮增量尚未提交：Phone前台服务持有下载Worker与SQLite恢复责任；Activity负责工作入队/广播结果和控制转发；直链私有`.part`验证206/Content-Range再续写，暂停断开连接并保留partial；HLS用稳定partial目录、原子写segment及sidecar身份/SHA核验，活动连接受generation与暂停/取消控制，支持AES-128/MAP/BYTERANGE，离线文件按媒体扩展名输出。
 - 测试先行：前台Service旧实现行为红`evidence/C-foreground-service-red.log`→绿`C-foreground-service-green.log`；Range辅助/实际Worker回归与暂停断网门闩用例先写后实施。离线 H.264 TS fixture `Tests/fixtures/avc-720.ts` 已生成Media3兼容的本地manifest，并由同一Media3 HlsPlaylistParser解析成功；不等于真实硬解码画面。
 - Phone全量 **86/86**（fail/error/skip 0）、lint 0 errors、TV Java compile通过；本轮最新日志`evidence/C-phone-full-review-candidate.log`、`C-phone-lint-review-candidate.log`、`C-tv-compile-review-candidate.log`。所有Gradle与FFmpeg/ffprobe播放验证用`C:\\Users\\kenzh\\hark_tasks\\memcap.py 2048`，播放器测试`-an`静音。Media3 HlsPlaylistParser接受离线清单；独立FFmpeg完整解码退出0，证据`evidence/C-playback-package-final.log`、`C-playback-decode-final-2.log`。
-- C尚未送审：Android系统实际前后台限制/通知弹窗只做 Robolectric，不操作手机；系统强杀恢复未做真机验证。代码层工作项已测全量，等待提交后固定审核开发二复审；审核通过才进入D。未动iOS/TV源码、未合main/CI/模拟器/手机/打包。
+- C首次固定审核不通过（2026-12-02）：报告指出 Service 删除信任网页路径、暂停后恢复跨代执行竞争、HLS 多 MAP/ discontinuity 未保留、短 IV 填充错误、缓存命中后完成大小为零、部分测试/解码证据不足。当前按原问题逐项返修；修复前不得进入D。现阶段真机/系统实际后台与强杀仍未验证；未动iOS/TV源码、未合main/云CI/模拟器/手机/打包。
+
+## C 批返修现状清单（2026-12-03，续接只读核对后）
+目标工作树 `C:/Users/kenzh/Documents/worktrees/kanju-android-b30`，分支 `feat/android-align-ios-b30`，HEAD `9f994067506db8275f9aecb491b58a52db3d315b`（`test(phone): reproduce C review regressions`）。用户点名的六个 Java 文件和本计划均有未提交改动；均保留。另有未跟踪 `evidence/B-review-r1/implementation.patch`，严格不查看/应用/提交。
+
+| 审核项 | 当前证据/状态 | 判定 |
+| --- | --- | --- |
+| Service 删除不信任网页传入路径，按任务记录删除且缺任务拒绝 | `C-rework-focused-green-1.log` 中初次行为测试失败（21 tests，删除断言行103）；`focused-green-2.log` 后 BUILD SUCCESSFUL。测试覆盖 traversal/missing task 和任务文件所有权隔离 | 基本已修；仍需最终全量确认 |
+| 私有文件删除拒绝符号链接/路径穿越，不误删外部文件 | 先前 `C-rework-symlink-test.log`、`-2.log`、`focused-green-5.log` 失败；较新的 `focused-green-8.log` BUILD SUCCESSFUL，最新可读JUnit XML列出 `deletionRefusesSymlinkWithoutFollowingIt` 且 failures/errors 均为0。Windows Robolectric 不能创建真实symlink，故用checker注入覆盖链接拒绝分支 | 定向测试已转绿；最终全量再确认 |
+| 暂停→恢复跨 generation 时旧响应/迟到字节不污染新任务 | 新门闩 `pauseResumeWaitsForOldHlsResponseAndRejectsItsLateBytes` 与 task lock/按代次连接记录已加入；`focused-green-6.log`、`-8.log` 命令成功 | 有整体通过迹象；需最终全量确认 |
+| HLS 多个 `EXT-X-MAP` 与 `DISCONTINUITY` 不静默丢弃 | 当前拒绝不支持的 MAP 切换/discontinuity；最新可读JUnit XML中 `rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage` 为通过，suite failures/errors 0 | 定向测试已转绿；最终全量再确认 |
+| 短 AES IV 左补齐成16字节 | `hex()` 改为从低位填充；最新可读JUnit XML中 `shortHexIvIsLeftPaddedToAes128Width` 为通过，suite failures/errors 0 | 定向测试已转绿；最终全量再确认 |
+| HLS 缓存命中恢复计数与完成包大小正确 | 增加缓存段进度累加、最终目录包大小统计，并有 `cachedHlsSegmentsAreCountedWhenRecoveringMissingManifest`；`focused-green-6.log`、`-8.log` 整体成功但未列用例级报告 | 有修复及通过迹象，最终全量确认 |
+| HLS Range 生产HTTP路径严格验证206/Content-Range/响应体 | 新增 `hlsRangeUsesProductionHttpValidationAndReadsOnlyValidatedBody`；`focused-green-3.log`、`-7.log` 失败，`-4.log`、`-8.log` 成功；最新XML对应测试通过，suite failures/errors 0 | 定向测试已转绿；最终全量再确认 |
+| 静音解码与播放包验证 | 旧 `C-playback-decode-final*.log` 有空文件/旧证据；审核指出证据不足，本轮目标日志尚不存在 | 未完成 |
+| 最终 Phone 全量、Phone lint、TV 编译 | `C-phone-full-rework-baseline.log` 为89项且2失败（新增短IV及MAP/discontinuity）；本轮最终三项日志尚不存在 | 未完成 |
+
+本轮已读 `ios/REGRESSIONS.md`、本计划、`C-rework-focused-green-1..8.log`、两份 symlink 日志、red-review行为日志及Phone baseline；复查最新JUnit XML确认symlink、Range、短IV、MAP/discontinuity、generation门闩与缓存计数用例均在零失败/错误suite中。Phone全量最终实际为 **94/94**（6个JUnit suite，fail/error/skip均0；此前89项基线包含新增测试但当前又增加5条返修测试），lint 0 errors/9 warnings，TV Java编译通过，ffprobe识别H.264 1280x720且FFmpeg `-an`静音完整解码退出0。日志分别为`evidence/C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`；定向红绿可查`C-rework-red-review-behavior.log`、`C-rework-focused-green-9.log`及前序focused日志。下一步按测试/实现拆分提交并固定送「审核开发二」`rework:true`；未复审通过不得进入D。D→E→F、APK及合main遵守原计划门槛，不在C返修中越界。

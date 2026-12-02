@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.PhoneActivityTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:16:15.071Z" hostname="KEN的ROG幻14" time="7.072">
+<testsuite name="org.dpdns.zhuiju.PhoneActivityTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:32:49.419Z" hostname="KEN的ROG幻14" time="9.66">
   <properties/>
-  <testcase name="privateFileDeletionWorksOnMinimumSupportedAndroid" classname="org.dpdns.zhuiju.PhoneActivityTest" time="3.311"/>
-  <testcase name="retryResolutionRunsOffMainThread" classname="org.dpdns.zhuiju.PhoneActivityTest" time="3.653"/>
-  <testcase name="destroyWhileRetryResolutionIsInFlightSkipsClosedQueueCallback" classname="org.dpdns.zhuiju.PhoneActivityTest" time="0.106"/>
+  <testcase name="privateFileDeletionWorksOnMinimumSupportedAndroid" classname="org.dpdns.zhuiju.PhoneActivityTest" time="4.292"/>
+  <testcase name="retryResolutionRunsOffMainThread" classname="org.dpdns.zhuiju.PhoneActivityTest" time="5.288"/>
+  <testcase name="destroyWhileBatchResolutionIsInFlightSkipsClosedQueueCallback" classname="org.dpdns.zhuiju.PhoneActivityTest" time="0.077"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[System.logW: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
 java.lang.Throwable: Explicit termination method 'close' not called
@@ -59,7 +59,7 @@ java.lang.Throwable: Explicit termination method 'close' not called
 	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
 	at java.base/java.lang.Thread.run(Thread.java:840)
 
-Dec 02, 2026 10:16:21 AM com.almworks.sqlite4java.Internal log
+Dec 02, 2026 10:32:58 AM com.almworks.sqlite4java.Internal log
 WARNING: [sqlite] SQLite: cannot set library path, library already loaded
 ]]></system-err>
 </testsuite>

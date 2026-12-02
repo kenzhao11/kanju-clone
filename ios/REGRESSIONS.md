@@ -1,12 +1,5 @@
 # iOS 回归清单
 
-### Android Phone B 批固定审核返修（2026-12-01）
-
-- retry 解析须在线程池，不能在 WebView 主线程执行网络请求；Activity 销毁时，队列保持打开直到后台解析及其回调结束。
-- Phone minSdk 23 的私有下载文件删除不得依赖 API 26 的 `java.nio.file.Path/Files`，且继续拒绝目录外路径与符号链接。
-- Robolectric 回归：`PhoneActivityTest.retryResolutionRunsOffMainThread`、`destroyWhileRetryResolutionIsInFlightSkipsClosedQueueCallback`、`privateFileDeletionWorksOnMinimumSupportedAndroid`。
-- 本轮红测与绿测原始 Gradle 日志及其限制见 `evidence/B-review-r1/`；这不是 iOS 回归。
-
 每次修完真机问题都往这里加一条。**先写复现测试并确认它在修复前失败，再改代码**，然后更新本表。
 「修复版本」写这次修复随包的版本号；`测试名` 是 `node --test ios/Tests/*.test.mjs` 里的用例名，
 能直接用 `--test-name-pattern` 单独跑。

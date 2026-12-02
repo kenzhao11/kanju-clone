@@ -71,7 +71,7 @@ public final class PhoneActivity extends Activity {
         boolean asked=prefs.getBoolean(NOTIFICATION_PERMISSION_ASKED,false);
         boolean granted=checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
         if(!shouldRequestDownloadNotificationPermission(Build.VERSION.SDK_INT,asked,granted)){startDownloadService();return;}
-        pendingDownloadServiceStart=true;prefs.edit().putBoolean(NOTIFICATION_PERMISSION_ASKED,true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3019);
+        pendingDownloadServiceStart=true;prefs.edit().putBoolean(NOTIFICATION_PERMISSION_ASKED,true).apply();runOnUiThread(()->requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3019));
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==3019&&pendingDownloadServiceStart){pendingDownloadServiceStart=false;startDownloadService();}}
 

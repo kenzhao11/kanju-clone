@@ -18,16 +18,16 @@
 > Task :app:bundlePhoneDebugClassesToCompileJar UP-TO-DATE
 > Task :app:prePhoneDebugAndroidTestBuild SKIPPED
 > Task :app:generatePhoneDebugAndroidTestResValues UP-TO-DATE
-> Task :app:generatePhoneDebugAndroidTestLintModel
+> Task :app:generatePhoneDebugAndroidTestLintModel UP-TO-DATE
 > Task :app:extractProguardFiles UP-TO-DATE
-> Task :app:generatePhoneDebugLintReportModel
+> Task :app:generatePhoneDebugLintReportModel UP-TO-DATE
 > Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
-> Task :app:generatePhoneDebugUnitTestLintModel
-> Task :app:lintAnalyzePhoneDebugAndroidTest
-> Task :app:lintAnalyzePhoneDebugUnitTest
-> Task :app:lintAnalyzePhoneDebug
+> Task :app:generatePhoneDebugUnitTestLintModel UP-TO-DATE
+> Task :app:lintAnalyzePhoneDebug UP-TO-DATE
+> Task :app:lintAnalyzePhoneDebugAndroidTest UP-TO-DATE
+> Task :app:lintAnalyzePhoneDebugUnitTest UP-TO-DATE
 > Task :app:lintReportPhoneDebug UP-TO-DATE
 > Task :app:lintPhoneDebug
 
-BUILD SUCCESSFUL in 15s
-26 actionable tasks: 7 executed, 19 up-to-date
+BUILD SUCCESSFUL in 1s
+26 actionable tasks: 1 executed, 25 up-to-date

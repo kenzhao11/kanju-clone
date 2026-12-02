@@ -14,13 +14,12 @@
 > Task :app:processPhoneDebugManifest UP-TO-DATE
 > Task :app:processPhoneDebugManifestForPackage UP-TO-DATE
 > Task :app:processPhoneDebugResources UP-TO-DATE
-
-> Task :app:compilePhoneDebugJavaWithJavac
-注: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadService.java使用或覆盖了已过时的 API。
-注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
-
+> Task :app:compilePhoneDebugJavaWithJavac UP-TO-DATE
+> Task :app:bundlePhoneDebugClassesToRuntimeJar UP-TO-DATE
+> Task :app:bundlePhoneDebugClassesToCompileJar UP-TO-DATE
 > Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac UP-TO-DATE
 > Task :app:mergePhoneDebugShaders UP-TO-DATE
 > Task :app:compilePhoneDebugShaders NO-SOURCE
 > Task :app:generatePhoneDebugAssets UP-TO-DATE
@@ -29,10 +28,7 @@
 > Task :app:generatePhoneDebugUnitTestConfig UP-TO-DATE
 > Task :app:processPhoneDebugJavaRes NO-SOURCE
 > Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
-> Task :app:bundlePhoneDebugClassesToRuntimeJar
-> Task :app:bundlePhoneDebugClassesToCompileJar
-> Task :app:compilePhoneDebugUnitTestJavaWithJavac UP-TO-DATE
-> Task :app:testPhoneDebugUnitTest
+> Task :app:testPhoneDebugUnitTest UP-TO-DATE
 
-BUILD SUCCESSFUL in 20s
-24 actionable tasks: 4 executed, 20 up-to-date
+BUILD SUCCESSFUL in 1s
+24 actionable tasks: 24 up-to-date

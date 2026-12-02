@@ -59,7 +59,7 @@ public final class PhoneDownloadWorker {
                 if(!queue.complete(id,generation,manifest.getAbsolutePath(),transferred.get())) throw new IllegalStateException("HLS 队列状态已变化，拒绝提交完成状态");
                 retryCount.remove(id);JSONObject done=new JSONObject(task.toString());done.put("path",manifest.getAbsolutePath());done.put("name",manifest.getName());done.put("size",transferred.get());done.put("status","done");emit("done",done);
             } catch(InterruptedException stoppedTransfer) { }
-            catch(Exception failure) {boolean marked=queue.fail(id,generation,failure.getMessage());if(marked){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"HLS 下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}} }
+            catch(Exception failure) {disconnectActive(id);boolean marked=queue.fail(id,generation,failure.getMessage());if(marked){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"HLS 下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}} }
             finally { kick(); }
             return;
         }
@@ -68,25 +68,25 @@ public final class PhoneDownloadWorker {
             File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
             String name=task.optString("name","episode.mp4").replaceAll("[^\\p{L}\\p{N} ._()\\-]","_");part=new File(dir,id+".part");
             File partMetadata=new File(dir,id+".part.meta");long resumeAt=part.isFile()&&matchesPartialMetadata(partMetadata,url,part.length())?part.length():0;
-            String expectedEtag=resumeAt>0?partialEtag(partMetadata):"";
+            String[] validators=resumeAt>0?partialValidators(partMetadata):new String[]{"",""};String expectedEtag=validators[0],expectedLastModified=validators[1];if(resumeAt>0&&expectedEtag.isEmpty()&&expectedLastModified.isEmpty())resumeAt=0;
             if(resumeAt==0&&part.isFile()&&!part.delete())throw new IllegalStateException("无法清理来源不匹配的下载分片");
             connection=openConnection(new URL(url));active.put(id,connection);
             connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept","*/*");connection.setRequestProperty("Referer","https://zhuiju.dpdns.org/");
-            if(resumeAt>0){connection.setRequestProperty("Range","bytes="+resumeAt+"-");if(!expectedEtag.isEmpty())connection.setRequestProperty("If-Range",expectedEtag);}
+            if(resumeAt>0){connection.setRequestProperty("Range","bytes="+resumeAt+"-");if(!expectedEtag.isEmpty())connection.setRequestProperty("If-Range",expectedEtag);else if(!expectedLastModified.isEmpty())connection.setRequestProperty("If-Range",expectedLastModified);}
             int status=connection.getResponseCode();
             if(status==416&&resumeAt>0){connection.disconnect();active.remove(id);resumeAt=0;connection=openConnection(new URL(url));active.put(id,connection);connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Accept","*/*");connection.setRequestProperty("Referer","https://zhuiju.dpdns.org/");status=connection.getResponseCode();}
             if(status<200||status>=300)throw new IllegalStateException("片源服务器返回 "+status);
             long contentLength=connection.getContentLength();long total=Math.max(0,contentLength);
-            if(resumeAt>0&&status==206){String responseEtag=connection.getHeaderField("ETag");if(!expectedEtag.isEmpty()&&!expectedEtag.equals(responseEtag))throw new IllegalStateException("Range 来源 ETag 已变化");String contentRange=connection.getHeaderField("Content-Range");java.util.regex.Matcher range=java.util.regex.Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(contentRange==null?"":contentRange);if(!range.matches()||Long.parseLong(range.group(1))!=resumeAt)throw new IllegalStateException("Content-Range 不匹配");long end=Long.parseLong(range.group(2));total=Long.parseLong(range.group(3));if(end<resumeAt||end>=total||(contentLength>=0&&contentLength!=end-resumeAt+1))throw new IllegalStateException("Content-Range 长度不匹配");}
+            if(resumeAt>0&&status==206){String responseEtag=connection.getHeaderField("ETag"),responseLastModified=connection.getHeaderField("Last-Modified");if(!expectedEtag.isEmpty()&&!expectedEtag.equals(responseEtag)||!expectedLastModified.isEmpty()&&!expectedLastModified.equals(responseLastModified))throw new IllegalStateException("Range 来源校验器已变化");String contentRange=connection.getHeaderField("Content-Range");java.util.regex.Matcher range=java.util.regex.Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(contentRange==null?"":contentRange);if(!range.matches()||Long.parseLong(range.group(1))!=resumeAt)throw new IllegalStateException("Content-Range 不匹配");long end=Long.parseLong(range.group(2));total=Long.parseLong(range.group(3));if(end<resumeAt||end>=total||(contentLength>=0&&contentLength!=end-resumeAt+1))throw new IllegalStateException("Content-Range 长度不匹配");}
             else if(resumeAt>0&&status==200){resumeAt=0;}
             else if(status==206&&resumeAt==0)throw new IllegalStateException("服务器返回意外的部分内容");
             if(contentLength>=0&&status==206){String cr=connection.getHeaderField("Content-Range");java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(cr==null?"":cr);if(m.matches())contentLength=Long.parseLong(m.group(2))-Long.parseLong(m.group(1))+1;}
-            String responseEtag=connection.getHeaderField("ETag");
-            writePartialMetadata(partMetadata,url,total,responseEtag);
+            String responseEtag=connection.getHeaderField("ETag"),responseLastModified=connection.getHeaderField("Last-Modified");
+            writePartialMetadata(partMetadata,url,total,responseEtag,responseLastModified);
             long received=resumeAt;try(InputStream input=connection.getInputStream();FileOutputStream output=new FileOutputStream(part,resumeAt>0&&status==206)){
                 byte[] buffer=new byte[64*1024];int count;
-                while((count=input.read(buffer))!=-1){if(stopped||active.get(id)!=connection||!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");output.write(buffer,0,count);received+=count;writePartialMetadata(partMetadata,url,total,responseEtag);queue.progress(id,generation,received,total);JSONObject progress=new JSONObject(task.toString());progress.put("received",received);progress.put("total",total);emit("progress",progress);}
+                while((count=input.read(buffer))!=-1){if(stopped||active.get(id)!=connection||!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");output.write(buffer,0,count);received+=count;writePartialMetadata(partMetadata,url,total,responseEtag,responseLastModified);queue.progress(id,generation,received,total);JSONObject progress=new JSONObject(task.toString());progress.put("received",received);progress.put("total",total);emit("progress",progress);}
                 output.getFD().sync();
             }
             if(stopped||!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");
@@ -103,9 +103,9 @@ public final class PhoneDownloadWorker {
         }
         finally{if(connection!=null)active.remove(id,connection);if(connection!=null)connection.disconnect();if(retryScheduled){Integer retryAttempt=retryCount.get(id);final int attempt=retryAttempt==null?1:retryAttempt;try{executor.execute(()->{try{Thread.sleep(Math.min(4000L,250L<<Math.min(4,attempt)));}catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}if(isRunning(id,generation)&&!stopped)download(task);});}catch(java.util.concurrent.RejectedExecutionException ignored){}}else{if(!"running".equals(findStatus(id)))retryCount.remove(id);kick();}}
     }
-    private static void writePartialMetadata(File metadata,String url,long total,String etag)throws Exception{JSONObject value=new JSONObject().put("url",url).put("total",total).put("etag",etag==null?"":etag);try(FileOutputStream out=new FileOutputStream(metadata)){out.write(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.getFD().sync();}}
+    private static void writePartialMetadata(File metadata,String url,long total,String etag,String lastModified)throws Exception{JSONObject value=new JSONObject().put("url",url).put("total",total).put("etag",etag==null?"":etag).put("lastModified",lastModified==null?"":lastModified);try(FileOutputStream out=new FileOutputStream(metadata)){out.write(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.getFD().sync();}}
     private static boolean matchesPartialMetadata(File metadata,String url,long currentLength){try{JSONObject value=readPartialMetadata(metadata);return value!=null&&url.equals(value.optString("url"))&&value.optLong("total")>=currentLength&&currentLength>0;}catch(Exception ignored){return false;}}
-    private static String partialEtag(File metadata){try{JSONObject value=readPartialMetadata(metadata);return value==null?"":value.optString("etag");}catch(Exception ignored){return "";}}
+    private static String[] partialValidators(File metadata){try{JSONObject value=readPartialMetadata(metadata);return value==null?new String[]{"",""}:new String[]{value.optString("etag"),value.optString("lastModified")};}catch(Exception ignored){return new String[]{"",""};}}
     private static JSONObject readPartialMetadata(File metadata)throws Exception{byte[] bytes=new byte[(int)Math.min(metadata.length(),8192)];try(java.io.FileInputStream in=new java.io.FileInputStream(metadata)){int read=in.read(bytes);if(read<=0)return null;return new JSONObject(new String(bytes,0,read,java.nio.charset.StandardCharsets.UTF_8));}}
     private String findStatus(String id){JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id")))return item.optString("status");}return "";}
     private boolean isRunning(String id,long generation){JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id")))return "running".equals(item.optString("status"))&&generation==item.optLong("generation");}return false;}

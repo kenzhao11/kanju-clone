@@ -30,14 +30,17 @@ public final class PhoneDownloadQueue implements Closeable {
     }
     private final Helper helper;
     private SQLiteDatabase db;
-    public PhoneDownloadQueue(Context context) {
+    public PhoneDownloadQueue(Context context) { this(context,true); }
+    public PhoneDownloadQueue(Context context,boolean recoverInterrupted) {
         helper = new Helper(context.getApplicationContext()); db = helper.getWritableDatabase();
-        db.beginTransaction();
-        try {
-            // The Phone engine claims queued work after startup; interrupted direct transfers retry from byte zero.
-            ContentValues values = new ContentValues(); values.put("status", "queued"); values.put("reason", "应用重启，重新排队"); values.put("updated", System.currentTimeMillis());
-            db.update(TABLE, values, "status=?", new String[]{"running"}); db.setTransactionSuccessful();
-        } finally { db.endTransaction(); }
+        if(recoverInterrupted){
+            db.beginTransaction();
+            try {
+                // Only the process-owning service performs crash recovery; an Activity's parallel SQLite handle must not reset live service jobs.
+                ContentValues values = new ContentValues(); values.put("status", "queued"); values.put("reason", "应用重启，重新排队"); values.put("updated", System.currentTimeMillis());
+                db.update(TABLE, values, "status=?", new String[]{"running"}); db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+        }
     }
     private void ensureOpen() { if (db == null || !db.isOpen()) throw new IllegalStateException("queue closed"); }
     private static String string(JSONObject value, String key) { return value.optString(key, "").trim(); }

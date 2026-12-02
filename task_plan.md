@@ -56,5 +56,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 ## B 批复审第二轮返修（2026-12-02）
 - 固定审核开发二已复审通过，回执`87d7e424-fa43-4073-b5dd-5888371297fe`。旧基线重试线程与销毁竞态均编译成功后因行为断言失败；API23基线 lint/字节码证据成立；iOS相对基线零差异，Android记录归位。
 - 提交：测试`0d82678`、复核/证据`1fc6c9d`、文档/Android回归`c8da1e9`、最终验证`b69b5c2`、证据刷新`55a7232`；B前修复提交`d5d79e2`。Phone全量61/61、TV Java编译通过、Phone lint 0 errors/8 warnings。未合main/未打包。
-- 已开始C。测试先行提交`41c80f1`，临时旧实现上的HLS Worker测试编译成功并因其拒绝HLS而行为失败；C初步实现改为构建应用私有本地HLS清单包。解析测试覆盖最高带宽/同带宽面积选择、query继承、AES-128标签、MAP/BYTERANGE、SAMPLE-AES及非HTTPS拒绝。当前定向测试4/4、Phone全量65/65、Phone lint 0 errors、TV Java compile均通过，日志暂存在忽略的`evidence/C-*.log`，待归档。
-- C仍未完成：未验证实际AES解密/Range端到端/服务生命周期前后台持续/重启断点恢复/错误重试上限；HLS子资源仍由HTTPS生产连接实现。故尚未送C审核，不进入D，不合main，不做CI/模拟器/手机/打包。
+- 已开始C。测试先行提交`41c80f1`；初版实现`c151ab5`。本轮增量尚未提交：Phone前台服务持有下载Worker与SQLite恢复责任；Activity负责工作入队/广播结果和控制转发；直链私有`.part`验证206/Content-Range再续写，暂停断开连接并保留partial；HLS用稳定partial目录、原子写segment及sidecar身份/SHA核验，活动连接受generation与暂停/取消控制，支持AES-128/MAP/BYTERANGE，离线文件按媒体扩展名输出。
+- 测试先行：前台Service旧实现行为红`evidence/C-foreground-service-red.log`→绿`C-foreground-service-green.log`；Range辅助/实际Worker回归与暂停断网门闩用例先写后实施。离线 H.264 TS fixture `Tests/fixtures/avc-720.ts` 已生成Media3兼容的本地manifest，并由同一Media3 HlsPlaylistParser解析成功；不等于真实硬解码画面。
+- Phone全量 **86/86**（fail/error/skip 0）、lint 0 errors、TV Java compile通过；本轮最新日志`evidence/C-phone-full-review-candidate.log`、`C-phone-lint-review-candidate.log`、`C-tv-compile-review-candidate.log`。所有Gradle与FFmpeg/ffprobe播放验证用`C:\\Users\\kenzh\\hark_tasks\\memcap.py 2048`，播放器测试`-an`静音。Media3 HlsPlaylistParser接受离线清单；独立FFmpeg完整解码退出0，证据`evidence/C-playback-package-final.log`、`C-playback-decode-final-2.log`。
+- C尚未送审：Android系统实际前后台限制/通知弹窗只做 Robolectric，不操作手机；系统强杀恢复未做真机验证。代码层工作项已测全量，等待提交后固定审核开发二复审；审核通过才进入D。未动iOS/TV源码、未合main/CI/模拟器/手机/打包。

@@ -53,13 +53,27 @@ public final class PhoneActivity extends Activity {
     private boolean backDispatchPending;
     private long navigationGeneration;
     private PhoneDownloadQueue downloadQueue;
-    private PhoneDownloadWorker downloadWorker;
     private final Object downloadLifecycleLock = new Object();
     private boolean destroyed;
+    private boolean pendingDownloadServiceStart;
+    private static final String DOWNLOAD_PREFS="phone-download-preferences";
+    private static final String NOTIFICATION_PERMISSION_ASKED="notification-permission-asked";
+    private android.content.BroadcastReceiver downloadEventsReceiver;
     public interface EpisodeResolver { JSONObject resolve(String show, String episode, String line, String title, String label) throws Exception; }
     private EpisodeResolver episodeResolver = (show, episode, line, title, label) ->
             PhoneDownloadResolver.resolve(getApplicationContext(), show, episode, line, title, label, HOME);
     private final java.util.concurrent.ExecutorService downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    static boolean shouldRequestDownloadNotificationPermission(int sdk,boolean asked,boolean granted){return sdk>=33&&!asked&&!granted;}
+    private void startDownloadServiceForFirstDownload(){
+        if(Build.VERSION.SDK_INT<33){startDownloadService();return;}
+        android.content.SharedPreferences prefs=getSharedPreferences(DOWNLOAD_PREFS,MODE_PRIVATE);
+        boolean asked=prefs.getBoolean(NOTIFICATION_PERMISSION_ASKED,false);
+        boolean granted=checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!shouldRequestDownloadNotificationPermission(Build.VERSION.SDK_INT,asked,granted)){startDownloadService();return;}
+        pendingDownloadServiceStart=true;prefs.edit().putBoolean(NOTIFICATION_PERMISSION_ASKED,true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3019);
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==3019&&pendingDownloadServiceStart){pendingDownloadServiceStart=false;startDownloadService();}}
 
     private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
     private static boolean isSupportedDownloadAction(String action) {
@@ -207,7 +221,7 @@ public final class PhoneActivity extends Activity {
                             if (destroyed || downloadQueue == null) return;
                             JSONObject stored = downloadQueue.enqueue(resolved);
                             if (stored == null) sendDownloadEvent("failed", "", showId, ep, "片源未通过站内验证");
-                            else { sendDownloadSnapshot(); if (downloadWorker != null) downloadWorker.kick(); }
+                            else { sendDownloadSnapshot(); startDownloadServiceForFirstDownload(); }
                         }
                     } catch (Exception failure) {
                         synchronized (downloadLifecycleLock) {
@@ -222,11 +236,15 @@ public final class PhoneActivity extends Activity {
             return;
         }
         String id = payload.optString("id", "");
-        if ("deleteDownload".equals(action)) { String path=payload.optString("path", ""); boolean deleted=downloadWorker != null && downloadWorker.delete(id,path); if(!deleted)sendDeleteResult(false,payload.optString("showId"),payload.optString("epKey"),path,"删除文件失败"); else sendDeleteResult(true,payload.optString("showId"),payload.optString("epKey"),path,""); sendDownloadSnapshot(); return; }
+        if ("deleteDownload".equals(action)) { String path=payload.optString("path", ""); Intent delete=new Intent(this,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",id).putExtra("path",path).putExtra("showId",payload.optString("showId")).putExtra("epKey",payload.optString("epKey"));try{if(Build.VERSION.SDK_INT>=26)startForegroundService(delete);else startService(delete);}catch(RuntimeException denied){sendDeleteResult(false,payload.optString("showId"),payload.optString("epKey"),path,"删除服务启动失败");}sendDownloadSnapshot();return; }
         if ("downloadControl".equals(action)) {
             String command = payload.optString("command", "");
             if ("retry".equals(command)) { retryDownload(id); return; }
-            if (downloadWorker != null) downloadWorker.control(id, command); else downloadQueue.control(id, command); sendDownloadSnapshot();
+            Intent control = new Intent(this, PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_CONTROL)
+                    .putExtra("id", id).putExtra("command", command);
+            try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(control); else startService(control); }
+            catch (RuntimeException denied) { android.util.Log.e("PhoneDownloadService", "Download control handoff failed", denied); }
+            sendDownloadSnapshot();
         }
     }
 
@@ -251,7 +269,7 @@ public final class PhoneActivity extends Activity {
                         sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试解析失败");
                     } else if (downloadQueue.retry(id, resolved) == null) {
                         sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试片源校验失败");
-                    } else if (downloadWorker != null) downloadWorker.kick();
+                    } else startDownloadService();
                     sendDownloadSnapshot();
                 }
             });
@@ -368,6 +386,7 @@ public final class PhoneActivity extends Activity {
         finally { if (connection != null) connection.disconnect(); }
     }
 
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         container = new FrameLayout(this);
@@ -435,12 +454,18 @@ public final class PhoneActivity extends Activity {
             }
         };
         webView.setWebChromeClient(chromeClient);
-        downloadQueue = new PhoneDownloadQueue(this);
-        downloadWorker = new PhoneDownloadWorker(this, downloadQueue, (event, task) -> {
-            synchronized (downloadLifecycleLock) { if (destroyed) return; }
-            if ("snapshot".equals(event)) sendDownloadSnapshot();
-            else { taskSafePut(task,"event",event); sendDownloadPayload(task); sendDownloadSnapshot(); }
-        });
+        downloadQueue = new PhoneDownloadQueue(this,false);
+        downloadEventsReceiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) {
+                synchronized (downloadLifecycleLock) { if (destroyed) return; }
+                String event=intent.getStringExtra("event"), raw=intent.getStringExtra("task");
+                if (event==null||raw==null) return;
+                try { JSONObject task=new JSONObject(raw); if ("snapshot".equals(event)) sendDownloadSnapshot(); else if ("deleteResult".equals(event)) { sendDeleteResult(task.optBoolean("ok"),task.optString("showId"),task.optString("epKey"),task.optString("path"),task.optString("reason"));sendDownloadSnapshot(); } else { task.put("event",event); sendDownloadPayload(task); sendDownloadSnapshot(); } }
+                catch (Exception invalid) { android.util.Log.w("PhoneDownloadService","Invalid task event",invalid); }
+            }
+        };
+        android.content.IntentFilter filter=new android.content.IntentFilter("org.dpdns.zhuiju.DOWNLOAD_EVENT");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadEventsReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED); else registerReceiver(downloadEventsReceiver,filter);
         installOriginAwareBridge();
         container.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 33) {
@@ -494,24 +519,36 @@ public final class PhoneActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         webView.onResume();
-        if (downloadWorker != null) downloadWorker.kick();
+        if (hasPendingDownloads()) startDownloadService();
+    }
+
+    private boolean hasPendingDownloads(){
+        if(downloadQueue==null)return false;JSONArray rows=downloadQueue.snapshot();
+        for(int i=0;i<rows.length();i++){String status=rows.optJSONObject(i).optString("status");if("queued".equals(status)||"running".equals(status))return true;}
+        return false;
+    }
+
+    private void startDownloadService() {
+        if (isFinishing() || isDestroyed()) return;
+        Intent service = new Intent(this, PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_START);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
+        } catch (RuntimeException denied) { android.util.Log.e("PhoneDownloadService", "Foreground download service start failed", denied); }
     }
 
     @Override protected void onDestroy() {
         synchronized (downloadLifecycleLock) { destroyed = true; }
+        if (downloadEventsReceiver != null) { try { unregisterReceiver(downloadEventsReceiver); } catch (IllegalArgumentException ignored) { } downloadEventsReceiver=null; }
         downloadExecutor.shutdownNow();
         if (fullscreenView != null) chromeClient.onHideCustomView();
         ((ViewGroup) webView.getParent()).removeView(webView);
         webView.destroy();
         closeBridgeForNavigation();
         if (bridgeScriptHandler != null) bridgeScriptHandler.remove();
-        PhoneDownloadWorker worker = downloadWorker;
         PhoneDownloadQueue queue = downloadQueue;
-        if (worker != null) worker.close();
         Thread queueCloser = new Thread(() -> {
             try {
                 downloadExecutor.awaitTermination(Long.MAX_VALUE, java.util.concurrent.TimeUnit.NANOSECONDS);
-                if (worker != null) worker.awaitTermination();
             } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
             synchronized (downloadLifecycleLock) { if (queue != null) queue.close(); }
         }, "phone-download-queue-closer");

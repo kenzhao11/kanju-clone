@@ -83,4 +83,5 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 实现：根据清单是否含MAP声明版本5或3；逻辑仅在phone HLS包输出路径。回归记录已更新`android/REGRESSIONS.md`。
 - 重要边界：此前95/95与lint、TV及静音解码日志是MAP修复前证据，不可作为本轮最终门禁。需要重新跑Phone全量、lint、TV编译、静音离线解码并更新指定最终日志，再送固定审核开发二；审核通过前不得进入D。
 
-下一步：按测试/实现分开提交（测试提交先落）；实现提交后重新执行全部本地门禁并核查iOS/TV零差异，再送固定审核开发二复审（rework:true）。连续服务端不可用时依次按既定备用审核流程处理。C通过后才按原计划D→E→F；APK与合main仍受原计划限制。
+提交与复审门：测试先行提交`242efc0`（`test(phone): require HLS MAP manifest version 5`）；实现、回归记录、计划及本轮最终证据提交`02ede97`（`fix(phone): declare HLS MAP protocol version`）。实现后本地Phone全量95/95（六份XML，fail/error/skip=0）、Phone lint 0 errors、TV Java编译通过；测试/解码均经memcap 2048MB、JDK17、Gradle8.11.1。本轮证据：`C-rework-map-version-red.log`、`C-rework-map-version-green.log`、`C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`。
+- 当前待办：最新增量已送固定审核开发二复审（rework:true），**等待有效审核结论**。先前两次服务端503未执行的请求不算结论。本批在通过前不得进入D；通过后再按原计划D→E→F，每批先红后绿并固定审核通过。APK、合main仍受原计划授权门限制。

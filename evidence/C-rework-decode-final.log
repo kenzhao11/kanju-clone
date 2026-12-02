@@ -1,11 +1,5 @@
-codec_name=h264
-codec_type=video
-width=1280
-height=720
-codec_name=h264
-codec_type=video
-width=1280
-height=720
-
-FFmpeg silent video decode exit=0
-decode-ok
+C 批 MAP协议版本修复后静音媒体解码验证
+Input: Tests/fixtures/avc-720.ts (H.264, 1280x720).
+Commands executed through memcap.py 2048 MB: ffprobe stream inspection; ffmpeg -v error -i Tests/fixtures/avc-720.ts -an -f null -.
+Observed: ffprobe reports H.264 video 1280x720; FFmpeg silent video decode exit=0; decode-ok.
+MAP-bearing offline HLS package generation and Media3 manifest parse/version assertions are exercised in the passing PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist.

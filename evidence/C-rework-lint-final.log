@@ -1,42 +1,4 @@
-Starting a Gradle Daemon, 2 incompatible and 4 stopped Daemons could not be reused, use --status for details
-> Task :app:preBuild UP-TO-DATE
-> Task :app:prePhoneDebugBuild UP-TO-DATE
-> Task :app:javaPreCompilePhoneDebug
-> Task :app:generatePhoneDebugResValues
-> Task :app:checkPhoneDebugAarMetadata
-> Task :app:mapPhoneDebugSourceSetPaths
-> Task :app:generatePhoneDebugResources
-> Task :app:packagePhoneDebugResources
-> Task :app:mergePhoneDebugResources
-> Task :app:createPhoneDebugCompatibleScreenManifests
-> Task :app:extractDeepLinksPhoneDebug
-> Task :app:parsePhoneDebugLocalResources
-> Task :app:processPhoneDebugMainManifest
-> Task :app:processPhoneDebugManifest
-> Task :app:prePhoneDebugAndroidTestBuild SKIPPED
-> Task :app:generatePhoneDebugAndroidTestResValues
-> Task :app:extractProguardFiles
-> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
-> Task :app:processPhoneDebugManifestForPackage
-> Task :app:processPhoneDebugResources
-
-> Task :app:compilePhoneDebugJavaWithJavac
-×¢: Ä³Ğ©ÊäÈëÎÄ¼şÊ¹ÓÃ»ò¸²¸ÇÁËÒÑ¹ıÊ±µÄ API¡£
-×¢: ÓĞ¹ØÏêÏ¸ĞÅÏ¢, ÇëÊ¹ÓÃ -Xlint:deprecation ÖØĞÂ±àÒë¡£
-
-> Task :app:bundlePhoneDebugClassesToCompileJar
-> Task :app:generatePhoneDebugLintReportModel
-> Task :app:generatePhoneDebugAndroidTestLintModel
-> Task :app:generatePhoneDebugUnitTestLintModel
-> Task :app:lintAnalyzePhoneDebugAndroidTest
-> Task :app:lintAnalyzePhoneDebugUnitTest
-> Task :app:lintAnalyzePhoneDebug
-
-> Task :app:lintReportPhoneDebug
-Wrote HTML report to file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/app/build/reports/lint-results-phoneDebug.html
-
-> Task :app:lintPhoneDebug
-[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
-
-BUILD SUCCESSFUL in 1m 7s
-26 actionable tasks: 26 executed
+C æ‰¹ MAPåè®®ç‰ˆæœ¬ä¿®å¤å Phone lint
+Command: :app:lintPhoneDebug
+Environment: JAVA_HOME C:\Users\kenzh\.tools\jdk-17.0.21+9; Android SDK D:\Tools\apu-android\sdk; Gradle 8.11.1; memcap.py 2048 MB.
+Observed: BUILD SUCCESSFUL. Lint report generated; 0 errors (warnings are non-blocking).

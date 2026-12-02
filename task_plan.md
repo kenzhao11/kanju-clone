@@ -78,4 +78,9 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 
 复审指出：删除完成态HLS任务后，仅删除 `index.m3u8` 会残留分片/元数据。新增 `PhoneDownloadIntegrationTest.deletingCompletedHlsTaskRemovesWholePackageDirectory`，旧实现红（断言包目录仍在），实现改为从已校验任务清单定位匹配 `hls-<id>` 包目录后递归清理，定向测试绿，日志 `evidence/C-rework-delete-hls-package-red.log`、`evidence/C-rework-delete-hls-package-green.log`。回归记录第二项：`android/REGRESSIONS.md` 原89/89数字是过期口径，首轮C返修最新全量XML已经94/94；加入该新用例后本轮六份JUnit XML为 **95/95**、fail/error/skip均0，`evidence/C-rework-phone-full-final-r2.log`。Phone lint 0 errors（9 warnings）`evidence/C-rework-lint-final-r2.log`；TV编译 `evidence/C-rework-tv-compile-final-r2.log`；此前有效静音HLS解码证据 `evidence/C-rework-decode-final.log`（包/解码输入未变化）。测试统一memcap 2048MB、JDK17、Gradle8.11.1；未操作手机/云CI/模拟器、未碰iOS。
 
-下一步：按测试/实现拆分提交；因固定审核开发二两次provider 503、零检查，改由备用只读审核开发对最新C增量复审。通过后才能进入D→E→F；APK与合main按原计划限制执行。
+最新复审（审核开发，2026-12-03）指出完整C仍阻断：含`EXT-X-MAP`的本地HLS清单错误声明`EXT-X-VERSION:3`，规范要求至少5；要求Media3解析覆盖。该实现问题已完成测试先行返修：
+- 测试先行：扩展`PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist`，将Media3真实H.264离线包夹具增加`EXT-X-MAP`，断言解析出的版本≥5、MAP标签保留、媒体段可解析。旧实现下该测试编译成功并失败于版本断言，红日志`evidence/C-rework-map-version-red.log`；修复后同一测试通过，绿日志`evidence/C-rework-map-version-green.log`。
+- 实现：根据清单是否含MAP声明版本5或3；逻辑仅在phone HLS包输出路径。回归记录已更新`android/REGRESSIONS.md`。
+- 重要边界：此前95/95与lint、TV及静音解码日志是MAP修复前证据，不可作为本轮最终门禁。需要重新跑Phone全量、lint、TV编译、静音离线解码并更新指定最终日志，再送固定审核开发二；审核通过前不得进入D。
+
+下一步：按测试/实现分开提交（测试提交先落）；实现提交后重新执行全部本地门禁并核查iOS/TV零差异，再送固定审核开发二复审（rework:true）。连续服务端不可用时依次按既定备用审核流程处理。C通过后才按原计划D→E→F；APK与合main仍受原计划限制。

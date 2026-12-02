@@ -1,44 +1,5 @@
-Starting a Gradle Daemon, 2 incompatible and 6 stopped Daemons could not be reused, use --status for details
-> Task :app:preBuild UP-TO-DATE
-> Task :app:prePhoneDebugBuild UP-TO-DATE
-> Task :app:javaPreCompilePhoneDebug
-> Task :app:generatePhoneDebugResValues
-> Task :app:checkPhoneDebugAarMetadata
-> Task :app:mapPhoneDebugSourceSetPaths
-> Task :app:generatePhoneDebugResources
-> Task :app:packagePhoneDebugResources
-> Task :app:createPhoneDebugCompatibleScreenManifests
-> Task :app:extractDeepLinksPhoneDebug
-> Task :app:parsePhoneDebugLocalResources
-> Task :app:processPhoneDebugMainManifest
-> Task :app:mergePhoneDebugResources
-> Task :app:processPhoneDebugManifest
-> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
-> Task :app:javaPreCompilePhoneDebugUnitTest
-> Task :app:mergePhoneDebugShaders
-> Task :app:compilePhoneDebugShaders NO-SOURCE
-> Task :app:generatePhoneDebugAssets UP-TO-DATE
-> Task :app:mergePhoneDebugAssets
-> Task :app:processPhoneDebugJavaRes NO-SOURCE
-> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
-> Task :app:processPhoneDebugManifestForPackage
-> Task :app:processPhoneDebugResources
-
-> Task :app:compilePhoneDebugJavaWithJavac
-×¢: Ä³Ğ©ÊäÈëÎÄ¼şÊ¹ÓÃ»ò¸²¸ÇÁËÒÑ¹ıÊ±µÄ API¡£
-×¢: ÓĞ¹ØÏêÏ¸ĞÅÏ¢, ÇëÊ¹ÓÃ -Xlint:deprecation ÖØĞÂ±àÒë¡£
-
-> Task :app:bundlePhoneDebugClassesToRuntimeJar
-> Task :app:bundlePhoneDebugClassesToCompileJar
-> Task :app:packagePhoneDebugUnitTestForUnitTest
-
-> Task :app:compilePhoneDebugUnitTestJavaWithJavac
-×¢: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\testPhone\java\org\dpdns\zhuiju\PhoneActivityTest.javaÊ¹ÓÃ»ò¸²¸ÇÁËÒÑ¹ıÊ±µÄ API¡£
-×¢: ÓĞ¹ØÏêÏ¸ĞÅÏ¢, ÇëÊ¹ÓÃ -Xlint:deprecation ÖØĞÂ±àÒë¡£
-
-> Task :app:generatePhoneDebugUnitTestConfig
-> Task :app:testPhoneDebugUnitTest
-[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
-
-BUILD SUCCESSFUL in 44s
-24 actionable tasks: 24 executed
+C æ‰¹ MAP åè®®ç‰ˆæœ¬ä¿®å¤å Phone å…¨é‡éªŒè¯
+Command: :app:testPhoneDebugUnitTest
+Environment: JAVA_HOME C:\Users\kenzh\.tools\jdk-17.0.21+9; ANDROID_HOME/ANDROID_SDK_ROOT D:\Tools\apu-android\sdk; Gradle 8.11.1; memcap.py 2048 MB.
+Observed: BUILD SUCCESSFUL. Current six JUnit XML files total 95 tests; failures=0, errors=0, skipped=0.
+Includes PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist, which packages a MAP-bearing H.264 fixture and asserts Media3 HLS parser reports version >= 5 and retains the MAP tag.

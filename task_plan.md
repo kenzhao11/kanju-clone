@@ -36,6 +36,12 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 删除改用API23可用的File规范路径与android.system.Os.lstat，拒绝链接/目录/目录外路径，不提高minSdk，不放松原删除断言。
 - 本轮按已批准计划仅本地Robolectric、Phone lint和TV编译，原始日志/XML进入evidence/B-review-r1/；测试先提交、实现后提交，原固定审核开发二增量复审通过才C。禁云CI/模拟器/手机、main及iOS/TV源码改动。
 
+## C 批设计（2026-12-02）
+- 传输实现限定于 `src/phone`，通过可注入 URLConnection 工厂测试；生产只允许 HTTPS、禁止重定向，限制清单/响应大小、设置连接读取超时，失败最多重试3次。generation 校验贯穿暂停/取消/完成回调；Range 续传必须核实 206 与 Content-Range，服务器不支持时如实从零开始。
+- HLS 以私有目录离线播放包保存（主/媒体清单、segment、init map、AES-128 key），不伪造单个 mp4。master 选择最高带宽、同带宽按分辨率面积；支持 URI query 继承、EXT-X-MAP、EXT-X-BYTERANGE、AES-128/IV；拒绝明文/越站资源、SAMPLE-AES及未知必需标签。manifest 本地化且相对路径可解析。
+- HLS segment 并发上限4、每个资源最多重试3次。取消/暂停须使旧 generation 的晚到回调失效；重启时只对账完整segment，禁止将部分媒体标完成。完成后原子落manifest再提交队列 done。
+- 测试先行，原始红绿日志/XML入 `evidence/C-review/`；覆盖直链200/206/416/无Range/错Range、重试、取消、清单解析/主清单选择、query继承、AES-128、MAP、BYTERANGE、并发与重试上限、路径隔离、重启一致性及本地manifest完整可解析。Phone全量、lint、TV Java编译及iOS/TV零差异通过后送固定审核开发二；过审才进入D。
+
 ## 状态
 2026-12-01 A已获固定复审通过，复审回执30e2b10a；实现锚点cd0192d。B主要实现完成，已送审前最终验证，当前待固定审核：
 - `e21f058` 先提交6项Phone下载队列契约测试；`3ff95b7` 删除私有文件测试，`a0df0d1` 来源门测试。`B-delete-red-3.log`/`B-origin-red-2.log` 是行为红测原始Gradle输出。

@@ -84,4 +84,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 重要边界：此前95/95与lint、TV及静音解码日志是MAP修复前证据，不可作为本轮最终门禁。需要重新跑Phone全量、lint、TV编译、静音离线解码并更新指定最终日志，再送固定审核开发二；审核通过前不得进入D。
 
 提交与复审门：测试先行提交`242efc0`（`test(phone): require HLS MAP manifest version 5`）；实现、回归记录、计划及本轮最终证据提交`02ede97`（`fix(phone): declare HLS MAP protocol version`）。实现后本地Phone全量95/95（六份XML，fail/error/skip=0）、Phone lint 0 errors、TV Java编译通过；测试/解码均经memcap 2048MB、JDK17、Gradle8.11.1。本轮证据：`C-rework-map-version-red.log`、`C-rework-map-version-green.log`、`C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`。
-- 当前待办：最新增量已送固定审核开发二复审（rework:true），**等待有效审核结论**。先前两次服务端503未执行的请求不算结论。本批在通过前不得进入D；通过后再按原计划D→E→F，每批先红后绿并固定审核通过。APK、合main仍受原计划授权门限制。
+- 最新复审增量（审核开发，2026-12-03）：MAP版本问题已关闭；完整C仍阻断于HLS跨源HTTPS资源。原计划明确拒绝越站资源；现`resource()`仅限制HTTPS/userinfo/fragment，未拒绝另一origin的segment、KEY或MAP。
+- 本轮清单：已修并有历史绿证据的包括可信任务路径/删除与HLS包递归删除、symlink拒绝分支、generation隔离、MAP/discontinuity保守拒绝、短IV左补齐、缓存恢复计数、Range生产校验、MAP协议版本≥5及Media3解析；相关历史定向日志为`C-rework-delete-hls-package-{red,green}.log`、`C-rework-symlink-test*.log`、`C-rework-focused-green-*.log`、`C-rework-map-version-{red,green}.log`。本轮尚未完成项：拒绝跨源HTTPS segment/key/MAP；已新增`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`，红测日志目标为`C-rework-cross-origin-red.log`，修复绿测目标为`C-rework-cross-origin-green.log`。修后仍须重跑最终Phone全量、lint、TV编译、静音包解码四门禁并刷新指定final日志，再送固定审核开发二；未获有效C整体验收前不得进入D。
+- 本轮进度（2026-12-03）：新增`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`已通过编译并在旧实现上红；日志`evidence/C-rework-cross-origin-red.log`。测试要求跨源 segment/AES-128 KEY/MAP 全拒绝，同时保留同源 query继承。测试提交后实施最小origin校验，随后定向绿测与全量门禁。
+- 当前待办：提交测试红测及计划检查点，再修复并转绿；完成最终门禁后送固定审核开发二复审（rework:true）。此前服务端503且零检查的请求不算结论。本批通过前不得进入D；通过后再按原计划D→E→F，每批先红后绿并固定审核通过。APK、合main仍受原计划授权门限制。

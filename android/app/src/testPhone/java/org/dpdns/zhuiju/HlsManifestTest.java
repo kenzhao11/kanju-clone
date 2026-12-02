@@ -101,6 +101,26 @@ public class HlsManifestTest {
         assertArrayEquals(clear,HlsDownloadEngine.decrypt(encrypted,key,iv));
     }
 
+    @Test public void rejectsCrossOriginHttpsSegmentsKeysAndMaps() throws Exception {
+        URL playlist = new URL("https://cdn.example/video/index.m3u8?token=abc");
+        String[] crossOrigin = {
+                "#EXTM3U\n#EXTINF:2,\nhttps://attacker.example/a.ts\n",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://attacker.example/key.bin\"\n#EXTINF:2,\na.ts\n",
+                "#EXTM3U\n#EXT-X-MAP:URI=\"https://attacker.example/init.mp4\"\n#EXTINF:2,\na.m4s\n"
+        };
+        for (String manifest : crossOrigin) {
+            try {
+                HlsDownloadEngine.parseMediaPlaylist(playlist, manifest);
+                fail("cross-origin HTTPS resource must be rejected");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("跨源"));
+            }
+        }
+        List<HlsDownloadEngine.Segment> sameOrigin = HlsDownloadEngine.parseMediaPlaylist(
+                playlist, "#EXTM3U\n#EXTINF:2,\nsegment.ts\n");
+        assertEquals("https://cdn.example/video/segment.ts?token=abc", sameOrigin.get(0).url.toString());
+    }
+
     @Test public void rejectsUnsupportedEncryptionAndNonHttpsResources() throws Exception {
         try {
             HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),

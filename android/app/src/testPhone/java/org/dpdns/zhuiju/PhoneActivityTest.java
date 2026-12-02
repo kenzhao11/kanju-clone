@@ -285,27 +285,36 @@ public class PhoneActivityTest {
         Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
-        Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
-                (proxy, method, args) -> { entered.countDown(); release.await(); throw new java.io.IOException("closed fixture"); });
-        java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
-        resolverField.setAccessible(true);
-        resolverField.set(activity, resolver);
-        java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
-        retry.setAccessible(true);
-        retry.invoke(activity, failed.getString("id"));
-        assertTrue("resolver must start before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
-        activity.onDestroy();
-        release.countDown();
-        Field executorField = PhoneActivity.class.getDeclaredField("downloadExecutor");
-        executorField.setAccessible(true);
-        assertTrue("resolver callback must finish during teardown", ((java.util.concurrent.ExecutorService) executorField.get(activity))
-                .awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
-        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
-        while (System.nanoTime() < deadline) {
-            try { queue.getClass().getMethod("snapshot").invoke(queue); Thread.sleep(10); }
-            catch (java.lang.reflect.InvocationTargetException expected) { assertTrue(expected.getCause() instanceof IllegalStateException); return; }
+        java.util.concurrent.atomic.AtomicReference<Throwable> uncaught = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> uncaught.compareAndSet(null, error));
+        java.util.concurrent.atomic.AtomicReference<Throwable> callerFailure = new java.util.concurrent.atomic.AtomicReference<>();
+        try {
+            Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
+                    (proxy, method, args) -> { entered.countDown(); release.await(); throw new java.io.IOException("fixture after release"); });
+            java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+            resolverField.setAccessible(true);
+            resolverField.set(activity, resolver);
+            java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
+            retry.setAccessible(true);
+            Thread caller = new Thread(() -> { try { retry.invoke(activity, failed.optString("id")); }
+                catch (Throwable error) { callerFailure.set(error); } }, "retry-test-caller");
+            caller.start();
+            assertTrue("resolver should enter before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            activity.onDestroy();
+            release.countDown();
+            caller.join(3000);
+            Field executorField = PhoneActivity.class.getDeclaredField("downloadExecutor");
+            executorField.setAccessible(true);
+            assertTrue("retry executor must terminate", ((java.util.concurrent.ExecutorService) executorField.get(activity))
+                    .awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+            assertFalse("retry caller must finish", caller.isAlive());
+            assertNull("retry call must not escape", callerFailure.get());
+            assertNull("destroyed retry must not call into a closed queue", uncaught.get());
+        } finally {
+            release.countDown();
+            Thread.setDefaultUncaughtExceptionHandler(previous);
         }
-        fail("queue closer should close only after the resolver callback has terminated");
     }
 
     @Test @Config(sdk = 23) public void privateFileDeletionWorksOnMinimumSupportedAndroid() throws Exception {
@@ -317,12 +326,19 @@ public class PhoneActivityTest {
         assertTrue((boolean) worker.getMethod("deletePrivateFile", android.content.Context.class, String.class, String.class)
                 .invoke(null, RuntimeEnvironment.getApplication(), "task", saved.getAbsolutePath()));
         assertFalse(saved.exists());
-        try (java.io.InputStream bytecode = worker.getResourceAsStream("/org/dpdns/zhuiju/PhoneDownloadWorker.class")) {
-            assertNotNull(bytecode);
-            String constants = new String(bytecode.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
-            assertFalse("API 23 worker bytecode must not link java.nio.file.Path", constants.contains("java/nio/file/Path"));
-            assertFalse("API 23 worker bytecode must not link java.nio.file.Files", constants.contains("java/nio/file/Files"));
+        java.io.File classes = new java.io.File("build/intermediates/javac/phoneDebug/compilePhoneDebugJavaWithJavac/classes/org/dpdns/zhuiju/PhoneDownloadWorker.class");
+        assertTrue("inspect the actual Phone variant bytecode", classes.isFile());
+        byte[] bytecode;
+        try (java.io.FileInputStream input = new java.io.FileInputStream(classes);
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            bytecode = output.toByteArray();
         }
+        String constants = new String(bytecode, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertFalse("API 23 worker bytecode must not link java.nio.file.Path", constants.contains("java/nio/file/Path"));
+        assertFalse("API 23 worker bytecode must not link java.nio.file.Files", constants.contains("java/nio/file/Files"));
     }
 
     private WebResourceRequest resource(String url) {

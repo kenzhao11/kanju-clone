@@ -83,6 +83,12 @@ public class PhoneDownloadWorkerTest {
         java.io.File metadata=new java.io.File(partial.getParentFile(),item.getString("id")+".part.meta");assertTrue("resume is bounded to this validated URL/total source metadata",metadata.isFile());
     }
 
+    @Test public void cancellingDirectTransferDisconnectsActiveNetworkAndMarksCancelled() throws Exception {
+        JSONObject request=new JSONObject().put("showId","cancel-show").put("epKey","1").put("title","Cancel").put("epLabel","第1集").put("url","https://media.example/episode.mp4").put("kind","mp4").put("verified",true);JSONObject item=queue.enqueue(request);
+        java.util.concurrent.CountDownLatch reading=new java.util.concurrent.CountDownLatch(1),disconnected=new java.util.concurrent.CountDownLatch(1);PhoneDownloadWorker.setTestConnectionFactory(url->new HttpURLConnection(url){@Override public void disconnect(){disconnected.countDown();}@Override public boolean usingProxy(){return false;}@Override public void connect(){}@Override public int getResponseCode(){return 200;}@Override public int getContentLength(){return 4;}@Override public InputStream getInputStream(){return new InputStream(){@Override public int read()throws java.io.IOException{reading.countDown();try{disconnected.await(5,TimeUnit.SECONDS);}catch(InterruptedException e){throw new java.io.IOException(e);}throw new java.io.IOException("cancelled");}};}});
+        worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{});worker.kick();assertTrue(reading.await(5,TimeUnit.SECONDS));worker.control(item.getString("id"),"cancel");assertTrue(disconnected.await(5,TimeUnit.SECONDS));assertEquals("cancelled",queue.snapshot().getJSONObject(0).getString("status"));
+    }
+
     @Test public void hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist() throws Exception {
         java.io.File fixture=new java.io.File("../../Tests/fixtures/avc-720.ts");assertTrue("repository H.264 transport-stream fixture missing",fixture.isFile());byte[] media=java.nio.file.Files.readAllBytes(fixture.toPath());
         HlsDownloadEngine.setTestFetcher((url,offset,length)->{String path=url.getPath();if(path.endsWith("master.m3u8"))return "#EXTM3U\n#EXTINF:0.060,\nvideo.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(path.endsWith("video.ts"))return media;throw new IllegalArgumentException("unexpected fixture URI "+url);});

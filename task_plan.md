@@ -45,3 +45,11 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 以下为A送审前历史：
 2026-12-01：A批已提交366767a（测试）、3dd899e（实现）；下载能力门红测50a029b、修复5efe781/56a0bbe，本地40/40。固定审核f993bbcb仍不通过：来源可验证桥不支持时bridge.js不运行，但bootstrap仍注入且把缺Android标记视为非Android。当前只处理该降级路径：新增测试先行提交537692c；未修时按桥接不支持分支断言Android标记与空能力前置，红测失败；实现提交待落地。最终Phone本地Robolectric 40项全过，日志 evidence/A-fallback-red.log 与 evidence/A-fallback-green-1.log。独立于桥接能力注入Android平台标记，能力集按DocumentStart桥脚本是否安装取白名单/空集，bootstrap后加载；审核复审前不进入B。iOS/TV路径相对基线无差异，未触及TV、iOS、后端、main；根目录未留TEST-*.xml。禁云CI/模拟器/手机。不创建/改动自动化。
 停止规则按Ken最新澄清：同一个错误连续两种修法均无进展才停止并附完整报错；修正编译错误后的正常重跑不算卡住。
+
+
+## B 批复审第二轮返修（2026-12-02）
+- 返修范围仅三项：旧基线真实行为红测、API23兼容证据、Android回归记录归位；未开始C。`ios/`相对HEAD零差异。
+- 测试先行提交：`0d82678`。临时detached worktree位于`C:/Users/kenzh/Documents/worktrees/kanju-b30-baseline-r2`，基线`7630bdf`；仅给基线加保持同步语义的EpisodeResolver测试接缝，方便测试行为注入。重试线程与销毁竞态测试皆编译成功，并因目标行为断言失败；原始日志/XML见`evidence/B-review-r2/`。修复后同两测试及API23字节码/删除测试全绿。
+- API23基线实测`:app:lintPhoneDebug`发现`toPath`、Path/Files方法多个NewApi(minSdk23要求API26)；同一测试检查实际Phone变体javac class，旧class含`java/nio/file/Path`而修复class不含，宿主JVM运行删除不作为设备API23证明。基线旧实现同时暴露既有`getContentLengthLong` API24错误。
+- Phone全量Robolectric 61/61、fail/error/skip均0；TV Java compile与Phone lint通过，lint 0 errors/8 warnings。日志/XML在`evidence/B-review-r2/`。
+- 当前待补充evidence、android/REGRESSIONS.md提交并送固定审核开发二；审核前不开始C、不合main、不做云CI/模拟器/手机/打包。

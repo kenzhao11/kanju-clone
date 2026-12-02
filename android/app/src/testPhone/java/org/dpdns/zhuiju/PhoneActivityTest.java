@@ -277,40 +277,43 @@ public class PhoneActivityTest {
         assertEquals("resolver must not run on UI/main thread", 2, resolverThread.get());
     }
 
-    @Test public void destroyWhileRetryResolutionIsInFlightSkipsClosedQueueCallback() throws Exception {
+    @Test public void destroyWhileBatchResolutionIsInFlightSkipsClosedQueueCallback() throws Exception {
         Object queue = field("downloadQueue");
-        JSONObject failed = (JSONObject) queue.getClass().getMethod("enqueueResolutionFailure", String.class, String.class,
-                String.class, String.class, String.class, int.class, String.class)
-                .invoke(queue, "show", "2", "剧", "第2集", "", 2, "初次解析失败");
         Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<Throwable> uncaught = new java.util.concurrent.atomic.AtomicReference<>();
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> uncaught.compareAndSet(null, error));
-        java.util.concurrent.atomic.AtomicReference<Throwable> callerFailure = new java.util.concurrent.atomic.AtomicReference<>();
         try {
             Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
-                    (proxy, method, args) -> { entered.countDown(); release.await(); throw new java.io.IOException("fixture after release"); });
+                    (proxy, method, args) -> {
+                        entered.countDown();
+                        boolean released = false;
+                        while (!released) {
+                            try { release.await(); released = true; }
+                            catch (InterruptedException ignored) { /* keep the parser blocked until the test releases it */ }
+                        }
+                        throw new java.io.IOException("fixture after release");
+                    });
             java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
             resolverField.setAccessible(true);
             resolverField.set(activity, resolver);
-            java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
-            retry.setAccessible(true);
-            Thread caller = new Thread(() -> { try { retry.invoke(activity, failed.optString("id")); }
-                catch (Throwable error) { callerFailure.set(error); } }, "retry-test-caller");
-            caller.start();
-            assertTrue("resolver should enter before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            JSONObject episode = new JSONObject().put("epKey", "2").put("epLabel", "第2集");
+            JSONObject payload = new JSONObject().put("action", "downloadBatch")
+                    .put("show", new JSONObject().put("id", "show").put("title", "剧").put("total", 2))
+                    .put("items", new org.json.JSONArray().put(episode));
+            java.lang.reflect.Method handle = PhoneActivity.class.getDeclaredMethod("handleDownloadMessage", JSONObject.class);
+            handle.setAccessible(true);
+            handle.invoke(activity, payload);
+            assertTrue("batch resolver should enter before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
             activity.onDestroy();
             release.countDown();
-            caller.join(3000);
             Field executorField = PhoneActivity.class.getDeclaredField("downloadExecutor");
             executorField.setAccessible(true);
-            assertTrue("retry executor must terminate", ((java.util.concurrent.ExecutorService) executorField.get(activity))
+            assertTrue("batch resolver must terminate", ((java.util.concurrent.ExecutorService) executorField.get(activity))
                     .awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
-            assertFalse("retry caller must finish", caller.isAlive());
-            assertNull("retry call must not escape", callerFailure.get());
-            assertNull("destroyed retry must not call into a closed queue", uncaught.get());
+            assertNull("destroyed batch callback must not access a closed queue", uncaught.get());
         } finally {
             release.countDown();
             Thread.setDefaultUncaughtExceptionHandler(previous);

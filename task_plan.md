@@ -62,7 +62,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - C首次固定审核不通过（2026-12-02）：报告指出 Service 删除信任网页路径、暂停后恢复跨代执行竞争、HLS 多 MAP/ discontinuity 未保留、短 IV 填充错误、缓存命中后完成大小为零、部分测试/解码证据不足。当前按原问题逐项返修；修复前不得进入D。现阶段真机/系统实际后台与强杀仍未验证；未动iOS/TV源码、未合main/云CI/模拟器/手机/打包。
 
 ## C 批返修现状清单（2026-12-03，续接只读核对后）
-目标工作树 `C:/Users/kenzh/Documents/worktrees/kanju-android-b30`，分支 `feat/android-align-ios-b30`，HEAD `9f994067506db8275f9aecb491b58a52db3d315b`（`test(phone): reproduce C review regressions`）。用户点名的六个 Java 文件和本计划均有未提交改动；均保留。另有未跟踪 `evidence/B-review-r1/implementation.patch`，严格不查看/应用/提交。
+目标工作树 `C:/Users/kenzh/Documents/worktrees/kanju-android-b30`，分支 `feat/android-align-ios-b30`。续接时HEAD `940092e`；原有测试、实现和计划提交均保留，未重置/暂存丢弃。未跟踪 `evidence/B-review-r1/implementation.patch` 保持未查看、未应用、未提交。C复审新增问题：完成态HLS删除应移除完整包目录；测试先红后绿，见下文。
 
 | 审核项 | 当前证据/状态 | 判定 |
 | --- | --- | --- |
@@ -76,4 +76,6 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 | 静音解码与播放包验证 | 旧 `C-playback-decode-final*.log` 有空文件/旧证据；审核指出证据不足，本轮目标日志尚不存在 | 未完成 |
 | 最终 Phone 全量、Phone lint、TV 编译 | `C-phone-full-rework-baseline.log` 为89项且2失败（新增短IV及MAP/discontinuity）；本轮最终三项日志尚不存在 | 未完成 |
 
-本轮已读 `ios/REGRESSIONS.md`、本计划、`C-rework-focused-green-1..8.log`、两份 symlink 日志、red-review行为日志及Phone baseline；复查最新JUnit XML确认symlink、Range、短IV、MAP/discontinuity、generation门闩与缓存计数用例均在零失败/错误suite中。Phone全量最终实际为 **94/94**（6个JUnit suite，fail/error/skip均0；此前89项基线包含新增测试但当前又增加5条返修测试），lint 0 errors/9 warnings，TV Java编译通过，ffprobe识别H.264 1280x720且FFmpeg `-an`静音完整解码退出0。日志分别为`evidence/C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`；定向红绿可查`C-rework-red-review-behavior.log`、`C-rework-focused-green-9.log`及前序focused日志。测试与返修行为证据提交`f0f169d`，实现/回归记录/最终验证证据提交`c26180c`；当前均已提交，保留且未触碰未跟踪`evidence/B-review-r1/implementation.patch`。已送固定「审核开发二」`rework:true` 复审，审核通过前不得进入D。D→E→F、APK及合main遵守原计划门槛，不在C返修中越界。
+复审指出：删除完成态HLS任务后，仅删除 `index.m3u8` 会残留分片/元数据。新增 `PhoneDownloadIntegrationTest.deletingCompletedHlsTaskRemovesWholePackageDirectory`，旧实现红（断言包目录仍在），实现改为从已校验任务清单定位匹配 `hls-<id>` 包目录后递归清理，定向测试绿，日志 `evidence/C-rework-delete-hls-package-red.log`、`evidence/C-rework-delete-hls-package-green.log`。回归记录第二项：`android/REGRESSIONS.md` 原89/89数字是过期口径，首轮C返修最新全量XML已经94/94；加入该新用例后本轮六份JUnit XML为 **95/95**、fail/error/skip均0，`evidence/C-rework-phone-full-final-r2.log`。Phone lint 0 errors（9 warnings）`evidence/C-rework-lint-final-r2.log`；TV编译 `evidence/C-rework-tv-compile-final-r2.log`；此前有效静音HLS解码证据 `evidence/C-rework-decode-final.log`（包/解码输入未变化）。测试统一memcap 2048MB、JDK17、Gradle8.11.1；未操作手机/云CI/模拟器、未碰iOS。
+
+下一步：按测试/实现拆分提交；因固定审核开发二两次provider 503、零检查，改由备用只读审核开发对最新C增量复审。通过后才能进入D→E→F；APK与合main按原计划限制执行。

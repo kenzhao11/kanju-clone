@@ -1,0 +1,22 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebug UP-TO-DATE
+> Task :app:checkTvDebugAarMetadata UP-TO-DATE
+> Task :app:generateTvDebugResValues UP-TO-DATE
+> Task :app:mapTvDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateTvDebugResources UP-TO-DATE
+> Task :app:mergeTvDebugResources UP-TO-DATE
+> Task :app:packageTvDebugResources UP-TO-DATE
+> Task :app:parseTvDebugLocalResources UP-TO-DATE
+> Task :app:createTvDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksTvDebug UP-TO-DATE
+> Task :app:processTvDebugMainManifest UP-TO-DATE
+> Task :app:processTvDebugManifest UP-TO-DATE
+> Task :app:processTvDebugManifestForPackage UP-TO-DATE
+> Task :app:processTvDebugResources UP-TO-DATE
+> Task :app:compileTvDebugJavaWithJavac UP-TO-DATE
+
+BUILD SUCCESSFUL in 14s
+15 actionable tasks: 15 up-to-date

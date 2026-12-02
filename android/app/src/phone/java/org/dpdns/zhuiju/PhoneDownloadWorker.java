@@ -149,12 +149,27 @@ public final class PhoneDownloadWorker {
         return !target.exists()||target.delete();
     }
     static boolean deleteStoredDownload(Context context,String id,String storedPath){return deletePrivateFile(context,id,storedPath);}
+    private static boolean deleteStoredTaskFiles(Context context,String id,String storedPath){
+        if(storedPath==null||storedPath.isEmpty())return deletePrivateFile(context,id,storedPath);
+        try{
+            File root=new File(context.getFilesDir(),"Downloads");File manifest=privateTarget(root,storedPath,id);
+            if(manifest==null)return false;
+            if("index.m3u8".equals(manifest.getName())){
+                File packageDir=manifest.getParentFile();
+                if(packageDir!=null&&("hls-"+id).equals(packageDir.getName())){
+                    String rootPath=root.getCanonicalPath();
+                    return deletePrivateTree(rootPath,packageDir);
+                }
+            }
+            return deletePrivateFile(context,id,storedPath);
+        }catch(Exception error){return false;}
+    }
     public boolean delete(String id,String ignoredPagePath){
         if(id==null||id.isEmpty())return false;
         JSONObject task=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id"))){task=item;break;}}
         if(task==null)return false;
         String trustedPath=task.optString("path","");
-        synchronized(queue){long generation=activeGeneration(id);queue.control(id,"cancel");disconnectActive(id,generation);if(!deletePrivateFile(context,id,trustedPath))return false;return queue.delete(id);}
+        synchronized(queue){long generation=activeGeneration(id);queue.control(id,"cancel");disconnectActive(id,generation);if(!deleteStoredTaskFiles(context,id,trustedPath))return false;return queue.delete(id);}
     }
     private ConcurrentHashMap<Long,HttpURLConnection> directConnections(String id){synchronized(activeDirect){ConcurrentHashMap<Long,HttpURLConnection> byGeneration=activeDirect.get(id);if(byGeneration==null){byGeneration=new ConcurrentHashMap<>();activeDirect.put(id,byGeneration);}return byGeneration;}}
     private void disconnectActive(String id,long generation){ConcurrentHashMap<Long,HttpURLConnection> direct=activeDirect.get(id);if(direct!=null){HttpURLConnection connection=direct.get(generation);if(connection!=null)connection.disconnect();}ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> hls=activeHls.get(id);if(hls!=null){java.util.Set<HttpURLConnection> connections=hls.get(generation);if(connections!=null)for(HttpURLConnection connection:connections)connection.disconnect();}}

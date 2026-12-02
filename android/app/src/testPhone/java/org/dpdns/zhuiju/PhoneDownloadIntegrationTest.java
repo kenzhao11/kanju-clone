@@ -129,6 +129,17 @@ public class PhoneDownloadIntegrationTest {
         controller.destroy();
     }
 
+    @Test public void deletingCompletedHlsTaskRemovesWholePackageDirectory() throws Exception {
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","delete-package").put("epKey","3").put("url","https://media.example/3.m3u8").put("kind","hls").put("verified",true));
+        java.io.File root=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());
+        java.io.File packageDir=new java.io.File(root,"hls-"+item.getString("id"));assertTrue(packageDir.mkdirs());java.io.File manifest=new java.io.File(packageDir,"index.m3u8"),segment=new java.io.File(packageDir,"segment-00001.ts"),metadata=new java.io.File(packageDir,"package.json");
+        try(java.io.FileOutputStream out=new java.io.FileOutputStream(manifest)){out.write(1);}try(java.io.FileOutputStream out=new java.io.FileOutputStream(segment)){out.write(2);}try(java.io.FileOutputStream out=new java.io.FileOutputStream(metadata)){out.write(3);}
+        queue.getClass().getMethod("claim").invoke(queue);queue.getClass().getMethod("complete",String.class,long.class,String.class,long.class).invoke(queue,item.getString("id"),1L,manifest.getAbsolutePath(),3L);
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
+        controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")),0,1);
+        assertFalse("deleting the task must remove its complete HLS package directory",packageDir.exists());controller.destroy();
+    }
+
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     @Test public void startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker() throws Exception {
         JSONObject req=new JSONObject().put("showId","service-show").put("epKey","9").put("title","Service HLS").put("epLabel","第9集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);

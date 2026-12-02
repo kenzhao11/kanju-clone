@@ -63,7 +63,8 @@ public final class HlsDownloadEngine {
         int resolvedPort=resolved.getPort()<0?("https".equalsIgnoreCase(resolved.getProtocol())?443:80):resolved.getPort();int basePort=base.getPort()<0?("https".equalsIgnoreCase(base.getProtocol())?443:80):base.getPort();
         boolean sameOrigin=resolved.getProtocol().equalsIgnoreCase(base.getProtocol())
                 && resolved.getHost().equalsIgnoreCase(base.getHost()) && resolvedPort==basePort;
-        if (sameOrigin && resolved.getQuery()==null && base.getQuery()!=null) {
+        if (!sameOrigin) throw new IllegalArgumentException("HLS 子资源不得跨源访问");
+        if (resolved.getQuery()==null && base.getQuery()!=null) {
             String path=resolved.getPath(); String query=base.getQuery();
             resolved=new URL(resolved.getProtocol(),resolved.getHost(),resolved.getPort(),path+"?"+query);
         }

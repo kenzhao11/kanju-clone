@@ -1,5 +1,7 @@
-C 批 MAP协议版本修复后静音媒体解码验证
-Input: Tests/fixtures/avc-720.ts (H.264, 1280x720).
-Commands executed through memcap.py 2048 MB: ffprobe stream inspection; ffmpeg -v error -i Tests/fixtures/avc-720.ts -an -f null -.
-Observed: ffprobe reports H.264 video 1280x720; FFmpeg silent video decode exit=0; decode-ok.
-MAP-bearing offline HLS package generation and Media3 manifest parse/version assertions are exercised in the passing PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist.
+C 批跨源资源修复后静音离线媒体解码验证
+Input: Tests/fixtures/avc-720.ts (H.264 video, 1280x720).
+Commands executed through C:\Users\kenzh\hark_tasks\memcap.py 2048 MB:
+- ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 Tests/fixtures/avc-720.ts
+- ffmpeg -v error -i Tests/fixtures/avc-720.ts -an -f null -
+Observed: ffprobe reports h264,1280,720; FFmpeg silent video decode exited 0 (no audio output; -an).
+MAP-bearing offline HLS bundle generation and Media3 manifest version/MAP assertions are covered by PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist in the passing 96-test Phone suite. This is local fixture decode and Media3 parsing, not device playback.

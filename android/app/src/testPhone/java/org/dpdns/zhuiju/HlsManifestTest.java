@@ -36,6 +36,20 @@ public class HlsManifestTest {
         assertEquals(4.0, segments.get(1).duration, 0.001);
     }
 
+    @Test public void shortHexIvIsLeftPaddedToAes128Width() throws Exception {
+        List<HlsDownloadEngine.Segment> segments=HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x1\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n");
+        assertArrayEquals(new byte[15],java.util.Arrays.copyOf(segments.get(0).explicitIv,15));
+        assertEquals(1,segments.get(0).explicitIv[15]);
+    }
+
+    @Test public void rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage() throws Exception {
+        String[] unsupported={
+                "#EXTM3U\n#EXT-X-MAP:URI=\"init-a.mp4\"\n#EXTINF:1,\na.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"init-b.mp4\"\n#EXTINF:1,\nb.m4s\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n"
+        };
+        for(String playlist:unsupported){try{HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),playlist);fail("unsupported init-map transition or discontinuity must not be marked playable");}catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("不支持"));}}
+    }
+
     @Test public void cancelledHlsFetchDoesNotRetryAfterGenerationBecomesInvalid() throws Exception {
         java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
         HlsDownloadEngine.setTestFetcher((url,offset,length)->{calls.incrementAndGet();throw new java.io.IOException("connection disconnected");});

@@ -94,6 +94,17 @@ public class PhoneDownloadIntegrationTest {
         controller.destroy();
     }
 
+    @Test public void deleteServiceIgnoresUntrustedPathAndUsesTaskRecord() throws Exception {
+        JSONObject req=new JSONObject().put("showId","delete-show").put("epKey","7").put("title","Delete").put("epLabel","第7集").put("url","https://media.example/v.m3u8").put("kind","hls").put("verified",true);
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,req);
+        java.io.File files=RuntimeEnvironment.getApplication().getFilesDir();java.io.File victim=new java.io.File(files,"victim.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(victim)){out.write(1);}
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
+        controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")).putExtra("path","Downloads/../victim.mp4"),0,1);
+        assertTrue("service must not delete an arbitrary path supplied by the WebView",victim.exists());
+        assertEquals("a path mismatch must not remove the task",1,((JSONArray)queue.getClass().getMethod("snapshot").invoke(queue)).length());
+        controller.destroy();
+    }
+
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     @Test public void startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker() throws Exception {
         JSONObject req=new JSONObject().put("showId","service-show").put("epKey","9").put("title","Service HLS").put("epLabel","第9集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);

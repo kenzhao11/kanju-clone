@@ -94,14 +94,38 @@ public class PhoneDownloadIntegrationTest {
         controller.destroy();
     }
 
-    @Test public void deleteServiceIgnoresUntrustedPathAndUsesTaskRecord() throws Exception {
-        JSONObject req=new JSONObject().put("showId","delete-show").put("epKey","7").put("title","Delete").put("epLabel","第7集").put("url","https://media.example/v.m3u8").put("kind","hls").put("verified",true);
-        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,req);
-        java.io.File files=RuntimeEnvironment.getApplication().getFilesDir();java.io.File victim=new java.io.File(files,"victim.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(victim)){out.write(1);}
+    @Test public void deleteServiceRejectsTraversalAndMissingTaskWithoutTouchingVictim() throws Exception {
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","delete-show").put("epKey","7").put("title","Delete").put("epLabel","第7集").put("url","https://media.example/v.m3u8").put("kind","hls").put("verified",true));
+        java.io.File files=RuntimeEnvironment.getApplication().getFilesDir();java.io.File downloads=new java.io.File(files,"Downloads");assertTrue(downloads.mkdirs()||downloads.isDirectory());java.io.File victim=new java.io.File(files,"victim.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(victim)){out.write(1);}
         org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
         controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")).putExtra("path","Downloads/../victim.mp4"),0,1);
         assertTrue("service must not delete an arbitrary path supplied by the WebView",victim.exists());
-        assertEquals("a path mismatch must not remove the task",1,((JSONArray)queue.getClass().getMethod("snapshot").invoke(queue)).length());
+        assertEquals("valid task deletion may remove its own row, but must not follow the caller's path",0,((JSONArray)queue.getClass().getMethod("snapshot").invoke(queue)).length());
+        controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id","missing-task").putExtra("path","Downloads/victim.mp4"),0,2);
+        assertTrue("deletion must refuse a missing task record",victim.exists());
+        controller.destroy();
+    }
+
+    @Test public void deletionRefusesSymlinkWithoutFollowingIt() throws Exception {
+        PhoneDownloadWorker.setTestSymlinkChecker(file->file.getName().equals("linked.mp4"));
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","symlink-delete").put("epKey","1").put("url","https://media.example/1.m3u8").put("kind","hls").put("verified",true));
+        java.io.File root=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());java.io.File outside=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"outside.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(outside)){out.write(1);}java.io.File link=new java.io.File(root,"linked.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(link)){out.write(2);}
+        assertFalse("private deletion must reject a symlink component",PhoneDownloadWorker.deletePrivateFile(RuntimeEnvironment.getApplication(),item.getString("id"),"Downloads/linked.mp4"));
+        assertTrue("symlink target outside private storage must survive",outside.exists());PhoneDownloadWorker.setTestSymlinkChecker(null);
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")).putExtra("path",link.getAbsolutePath()),0,1);
+        assertTrue("service ignores the untrusted link path",outside.exists());controller.destroy();
+    }
+
+    @Test public void serviceDeleteUsesStoredTaskPathAndPreservesAnotherTasksFile() throws Exception {
+        JSONObject first=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","delete-a").put("epKey","1").put("url","https://media.example/1.m3u8").put("kind","hls").put("verified",true));
+        JSONObject second=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","delete-b").put("epKey","2").put("url","https://media.example/2.m3u8").put("kind","hls").put("verified",true));
+        java.io.File root=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());java.io.File firstFile=new java.io.File(root,"first.m3u8"),secondFile=new java.io.File(root,"second.m3u8");try(java.io.FileOutputStream out=new java.io.FileOutputStream(firstFile)){out.write(1);}try(java.io.FileOutputStream out=new java.io.FileOutputStream(secondFile)){out.write(2);}
+        queue.getClass().getMethod("claim").invoke(queue);
+        queue.getClass().getMethod("complete",String.class,long.class,String.class,long.class).invoke(queue,first.getString("id"),1L,firstFile.getAbsolutePath(),1L);
+        queue.getClass().getMethod("complete",String.class,long.class,String.class,long.class).invoke(queue,second.getString("id"),1L,secondFile.getAbsolutePath(),1L);
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
+        controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",first.getString("id")).putExtra("path",secondFile.getAbsolutePath()),0,1);
+        assertFalse("stored path for selected task should be removed",firstFile.exists());assertTrue("another task file must survive",secondFile.exists());
         controller.destroy();
     }
 

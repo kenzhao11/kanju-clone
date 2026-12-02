@@ -44,7 +44,7 @@ public class HlsManifestTest {
 
     @Test public void rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage() throws Exception {
         String[] unsupported={
-                "#EXTM3U\n#EXT-X-MAP:URI=\"init-a.mp4\"\n#EXTINF:1,\na.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"init-b.mp4\"\n#EXTINF:1,\nb.m4s\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXT-X-MAP:URI=\"init-a.mp4\"\n#EXTINF:1,\na.m4s\n#EXT-X-MAP:URI=\"init-b.mp4\"\n#EXTINF:1,\nb.m4s\n#EXT-X-ENDLIST\n",
                 "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n"
         };
         for(String playlist:unsupported){try{HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),playlist);fail("unsupported init-map transition or discontinuity must not be marked playable");}catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("不支持"));}}
@@ -58,6 +58,20 @@ public class HlsManifestTest {
             fail("cancelled generation must abort before trying network resources");
         } catch (InterruptedException expected) { assertEquals(0,calls.get()); }
         finally { HlsDownloadEngine.setTestFetcher(null); }
+    }
+
+    @Test public void hlsRangeUsesProductionHttpValidationAndReadsOnlyValidatedBody() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> range=new java.util.concurrent.atomic.AtomicReference<>();
+        HlsDownloadEngine.setTestConnectionFactory(url->new java.net.HttpURLConnection(url){
+            @Override public void disconnect(){} @Override public boolean usingProxy(){return false;} @Override public void connect(){}
+            @Override public void setRequestProperty(String key,String value){if("Range".equals(key))range.set(value);}
+            @Override public int getResponseCode(){return 206;} @Override public String getHeaderField(String key){return "Content-Range".equals(key)?"bytes 4-7/12":null;}
+            @Override public java.io.InputStream getInputStream(){return new java.io.ByteArrayInputStream(new byte[]{4,5,6,7});}
+        });
+        try{assertArrayEquals(new byte[]{4,5,6,7},HlsDownloadEngine.fetchRangeForTest(new URL("https://cdn.example/blob"),4,4));assertEquals("bytes=4-7",range.get());}
+        finally{HlsDownloadEngine.setTestConnectionFactory(null);}
+        HlsDownloadEngine.setTestConnectionFactory(url->new java.net.HttpURLConnection(url){@Override public void disconnect(){} @Override public boolean usingProxy(){return false;} @Override public void connect(){} @Override public void setRequestProperty(String key,String value){} @Override public int getResponseCode(){return 200;} @Override public String getHeaderField(String key){return null;} @Override public java.io.InputStream getInputStream(){return new java.io.ByteArrayInputStream(new byte[]{1,2,3,4});}});
+        try{HlsDownloadEngine.fetchRangeForTest(new URL("https://cdn.example/blob"),4,4);fail("production path must reject a server that ignores Range");}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}finally{HlsDownloadEngine.setTestConnectionFactory(null);}
     }
 
     @Test public void hlsRangeRequiresExact206ContentRangeAndBodyLength() throws Exception {

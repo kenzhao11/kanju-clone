@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.PhoneDownloadQueueTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:29:34.976Z" hostname="KEN的ROG幻14" time="0.428">
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadQueueTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:34:20.220Z" hostname="KEN的ROG幻14" time="0.365">
   <properties/>
-  <testcase name="failureRetryRequiresFreshValidatedSource" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.087"/>
-  <testcase name="episodeIdentityIsIdempotentAndSurvivesReopen" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.081"/>
-  <testcase name="claimsAtMostTwoAndPersistsInterruptionHonestly" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.088"/>
-  <testcase name="pauseResumeCancelRejectLateProgressAndDeletionNeverRevives" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.069"/>
-  <testcase name="invalidOrUnverifiedRequestsNeverPersist" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.042"/>
-  <testcase name="unknownLengthDoesNotInventPercentAndSnapshotsAreDetached" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.06"/>
+  <testcase name="failureRetryRequiresFreshValidatedSource" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.059"/>
+  <testcase name="episodeIdentityIsIdempotentAndSurvivesReopen" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.057"/>
+  <testcase name="claimsAtMostTwoAndPersistsInterruptionHonestly" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.081"/>
+  <testcase name="pauseResumeCancelRejectLateProgressAndDeletionNeverRevives" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.062"/>
+  <testcase name="invalidOrUnverifiedRequestsNeverPersist" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.05"/>
+  <testcase name="unknownLengthDoesNotInventPercentAndSnapshotsAreDetached" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.055"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

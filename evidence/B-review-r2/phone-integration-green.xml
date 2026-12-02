@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:29:34.607Z" hostname="KEN的ROG幻14" time="0.353">
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:34:19.935Z" hostname="KEN的ROG幻14" time="0.276">
   <properties/>
-  <testcase name="bridgeHasOnlyNeededDownloadActionsAndKeepsOriginAwareMessaging" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.056"/>
-  <testcase name="deleteRemovesOnlyFilesInsidePrivateDownloadsAndQueueRecord" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.071"/>
-  <testcase name="rejectsUnverifiedMismatchedWebAndExpiredSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.049"/>
-  <testcase name="acceptsOnlyMatchingVerifiedHttpsHlsSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.058"/>
-  <testcase name="downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.052"/>
-  <testcase name="queueSupportsRetryAndPermanentDeletionWithoutResurrection" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.067"/>
+  <testcase name="bridgeHasOnlyNeededDownloadActionsAndKeepsOriginAwareMessaging" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.048"/>
+  <testcase name="deleteRemovesOnlyFilesInsidePrivateDownloadsAndQueueRecord" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.059"/>
+  <testcase name="rejectsUnverifiedMismatchedWebAndExpiredSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.04"/>
+  <testcase name="acceptsOnlyMatchingVerifiedHttpsHlsSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.046"/>
+  <testcase name="queueSupportsRetryAndPermanentDeletionWithoutResurrection" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.045"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[System.logW: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
 java.lang.Throwable: Explicit termination method 'close' not called

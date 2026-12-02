@@ -32,7 +32,22 @@ public final class PhoneDownloadWorker {
     private void download(JSONObject task){
         String id=task.optString("id"),url=task.optString("url"),kind=task.optString("kind");long generation=task.optLong("generation");
         if(!PhoneDownloadQueue.isValidUrl(url,kind)){queue.fail(id,generation,"拒绝非法下载地址");emit("failed",task);kick();return;}
-        if("hls".equals(kind)){queue.fail(id,generation,"HLS 下载引擎将在阶段 C 接入");emit("failed",task);kick();return;}
+        if("hls".equals(kind)){
+            try {
+                java.util.concurrent.atomic.AtomicLong transferred=new java.util.concurrent.atomic.AtomicLong();
+                File manifest=HlsDownloadEngine.download(context,queue,task,()->!stopped&&isRunning(id,generation),(received,total)->{
+                    transferred.set(received);
+                    // HLS received is bytes; until every resource length is known, do not fabricate a byte total.
+                    queue.progress(id,generation,received,0);
+                    try { JSONObject update=new JSONObject(task.toString());update.put("received",received);update.put("total",0);emit("progress",update); } catch(Exception ignored) { }
+                });
+                if(!queue.complete(id,generation,manifest.getAbsolutePath(),transferred.get())) throw new IllegalStateException("HLS 队列状态已变化，拒绝提交完成状态");
+                JSONObject done=new JSONObject(task.toString());done.put("path",manifest.getAbsolutePath());done.put("name",manifest.getName());done.put("size",transferred.get());done.put("status","done");emit("done",done);
+            } catch(InterruptedException stoppedTransfer) { }
+            catch(Exception failure) { boolean marked=queue.fail(id,generation,failure.getMessage());if(marked){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"HLS 下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}} }
+            finally { kick(); }
+            return;
+        }
         HttpURLConnection connection=null;File part=null;
         try{
             connection=(HttpURLConnection)new URL(url).openConnection();active.put(id,connection);

@@ -54,8 +54,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 
 
 ## B 批复审第二轮返修（2026-12-02）
-- 返修范围仅三项：旧基线真实行为红测、API23兼容证据、Android回归记录归位；未开始C。`ios/`相对HEAD零差异。
-- 测试先行提交：`0d82678`。临时detached worktree位于`C:/Users/kenzh/Documents/worktrees/kanju-b30-baseline-r2`，基线`7630bdf`；仅给基线加保持同步语义的EpisodeResolver测试接缝，方便测试行为注入。重试线程与销毁竞态测试皆编译成功，并因目标行为断言失败；原始日志/XML见`evidence/B-review-r2/`。修复后同两测试及API23字节码/删除测试全绿。
-- API23基线实测`:app:lintPhoneDebug`发现`toPath`、Path/Files方法多个NewApi(minSdk23要求API26)；同一测试检查实际Phone变体javac class，旧class含`java/nio/file/Path`而修复class不含，宿主JVM运行删除不作为设备API23证明。基线旧实现同时暴露既有`getContentLengthLong` API24错误。
-- Phone全量Robolectric 61/61、fail/error/skip均0；TV Java compile与Phone lint通过，lint 0 errors/8 warnings。日志/XML在`evidence/B-review-r2/`。
-- 当前待补充evidence、android/REGRESSIONS.md提交并送固定审核开发二；审核前不开始C、不合main、不做云CI/模拟器/手机/打包。
+- 固定审核开发二已复审通过，回执`87d7e424-fa43-4073-b5dd-5888371297fe`。旧基线重试线程与销毁竞态均编译成功后因行为断言失败；API23基线 lint/字节码证据成立；iOS相对基线零差异，Android记录归位。
+- 提交：测试`0d82678`、复核/证据`1fc6c9d`、文档/Android回归`c8da1e9`、最终验证`b69b5c2`、证据刷新`55a7232`；B前修复提交`d5d79e2`。Phone全量61/61、TV Java编译通过、Phone lint 0 errors/8 warnings。未合main/未打包。
+- 已开始C。测试先行提交`41c80f1`，临时旧实现上的HLS Worker测试编译成功并因其拒绝HLS而行为失败；C初步实现改为构建应用私有本地HLS清单包。解析测试覆盖最高带宽/同带宽面积选择、query继承、AES-128标签、MAP/BYTERANGE、SAMPLE-AES及非HTTPS拒绝。当前定向测试4/4、Phone全量65/65、Phone lint 0 errors、TV Java compile均通过，日志暂存在忽略的`evidence/C-*.log`，待归档。
+- C仍未完成：未验证实际AES解密/Range端到端/服务生命周期前后台持续/重启断点恢复/错误重试上限；HLS子资源仍由HTTPS生产连接实现。故尚未送C审核，不进入D，不合main，不做CI/模拟器/手机/打包。

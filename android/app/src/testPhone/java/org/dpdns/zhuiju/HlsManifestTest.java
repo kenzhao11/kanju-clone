@@ -1,0 +1,60 @@
+package org.dpdns.zhuiju;
+
+import static org.junit.Assert.*;
+import java.net.URL;
+import java.util.List;
+import org.junit.Test;
+
+public class HlsManifestTest {
+    @Test public void selectsHighestBandwidthThenAreaAndKeepsInheritedQuery() throws Exception {
+        String master = "#EXTM3U\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720\n720/index.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=640x360\nlow.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080\nhi.m3u8\n";
+        URL selected = HlsDownloadEngine.selectVariant(new URL("https://cdn.example/master.m3u8?token=abc"), master);
+        assertEquals("https://cdn.example/hi.m3u8?token=abc", selected.toString());
+    }
+
+    @Test public void parsesMapByteRangeAes128AndMediaSequence() throws Exception {
+        String media = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n"
+                + "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n"
+                + "#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"16@0\"\n"
+                + "#EXTINF:4.0,\n#EXT-X-BYTERANGE:100@16\nseg.ts?part=1\n"
+                + "#EXTINF:4.0,\n#EXT-X-BYTERANGE:100\nseg.ts?part=1\n#EXT-X-ENDLIST\n";
+        List<HlsDownloadEngine.Segment> segments = HlsDownloadEngine.parseMediaPlaylist(
+                new URL("https://cdn.example/video/index.m3u8?token=abc"), media);
+        assertEquals(2, segments.size());
+        assertEquals(7, segments.get(0).sequence);
+        assertEquals(4.0, segments.get(0).duration, 0.001);
+        assertEquals("https://cdn.example/video/key.bin?token=abc", segments.get(0).keyUrl.toString());
+        assertEquals("https://cdn.example/video/init.mp4?token=abc", segments.get(0).mapUrl.toString());
+        assertEquals(0, segments.get(0).mapOffset);
+        assertEquals(100, segments.get(0).rangeLength);
+        assertEquals(16, segments.get(0).rangeOffset);
+        assertEquals(116, segments.get(1).rangeOffset);
+        assertEquals(100, segments.get(1).rangeLength);
+        assertEquals(4.0, segments.get(1).duration, 0.001);
+    }
+
+    @Test public void decryptsAes128CbcSegmentWithExplicitIv() throws Exception {
+        byte[] key=new byte[16],iv=new byte[16];
+        byte[] clear="segment payload".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.IvParameterSpec(iv));
+        byte[] encrypted=cipher.doFinal(clear);
+        assertArrayEquals(clear,HlsDownloadEngine.decrypt(encrypted,key,iv));
+    }
+
+    @Test public void rejectsUnsupportedEncryptionAndNonHttpsResources() throws Exception {
+        try {
+            HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),
+                    "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key\"\n#EXTINF:2,\na.ts\n");
+            fail("unsupported DRM scheme was accepted");
+        } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("SAMPLE-AES")); }
+        try {
+            HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),
+                    "#EXTM3U\n#EXTINF:2,\nhttp://evil.example/a.ts\n");
+            fail("insecure child URI was accepted");
+        } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("HTTPS")); }
+    }
+}

@@ -27,6 +27,7 @@ public class PhoneDownloadWorkerTest {
     }
 
     @After public void tearDown() throws Exception {
+        HlsDownloadEngine.setTestFetcher(null);
         if (worker != null) {
             worker.close();
             worker.awaitTermination();
@@ -35,6 +36,12 @@ public class PhoneDownloadWorkerTest {
     }
 
     @Test public void hlsQueueItemMustBeProcessedInsteadOfRejectedAsNotImplemented() throws Exception {
+        HlsDownloadEngine.setTestFetcher((url, offset, length) -> {
+            String path=url.getPath();
+            if(path.endsWith("master.m3u8")) return ("#EXTM3U\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(path.endsWith("seg.ts")) return new byte[]{1,2,3,4};
+            throw new IllegalArgumentException("unexpected fixture URI "+url);
+        });
         JSONObject request = new JSONObject()
                 .put("showId", "hls-test")
                 .put("epKey", "1")
@@ -48,17 +55,29 @@ public class PhoneDownloadWorkerTest {
         CountDownLatch terminal = new CountDownLatch(1);
         AtomicReference<String> event = new AtomicReference<>();
         AtomicReference<String> reason = new AtomicReference<>("");
+        AtomicReference<String> eventPath = new AtomicReference<>("");
         worker = new PhoneDownloadWorker(RuntimeEnvironment.getApplication(), queue, (name, task) -> {
             if ("done".equals(name) || "failed".equals(name)) {
                 event.set(name);
                 reason.set(task.optString("reason"));
+                if ("failed".equals(name)) reason.set("failed:" + task.optString("reason"));
+                eventPath.set(task.optString("path"));
                 terminal.countDown();
             }
         });
         worker.kick();
 
-        assertTrue("worker did not report a terminal HLS result", terminal.await(5, TimeUnit.SECONDS));
-        assertEquals("HLS must be downloaded and packaged, not rejected as unimplemented", "done", event.get());
-        assertFalse(reason.get(), reason.get().contains("将在阶段 C 接入"));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (terminal.getCount() != 0 && System.nanoTime() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            terminal.await(10, TimeUnit.MILLISECONDS);
+        }
+        assertEquals("HLS must be processed, not rejected as unimplemented; reason="+reason.get(), "done", event.get());
+        assertFalse(reason.get().contains("将在阶段 C 接入"));
+        java.io.File manifest=new java.io.File(eventPath.get());
+        assertTrue(manifest.isFile());
+        String localized=new String(java.nio.file.Files.readAllBytes(manifest.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(localized.contains("segment-000000.bin"));
+        assertArrayEquals(new byte[]{1,2,3,4},java.nio.file.Files.readAllBytes(new java.io.File(manifest.getParentFile(),"segment-000000.bin").toPath()));
     }
 }

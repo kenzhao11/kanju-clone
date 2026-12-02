@@ -48,6 +48,16 @@ public class PhoneDownloadQueueTest {
         assertTrue(first.getString("name").contains("中文"));
         assertFalse(first.getString("name").contains("/"));
     }
+    @Test public void activityHandleDoesNotResetServiceOwnedRunningTaskButServiceStartupRecoversIt() throws Exception {
+        JSONObject first=add("service-owner","1");
+        call("claim",new Class<?>[0]);
+        call("close",new Class<?>[0]);queue=type.getConstructor(Context.class,boolean.class).newInstance(RuntimeEnvironment.getApplication(),false);
+        assertEquals("running",snapshot().getJSONObject(0).getString("status"));
+        call("close",new Class<?>[0]);queue=type.getConstructor(Context.class,boolean.class).newInstance(RuntimeEnvironment.getApplication(),true);
+        assertEquals("queued",snapshot().getJSONObject(0).getString("status"));
+        assertEquals(first.getString("id"),snapshot().getJSONObject(0).getString("id"));
+    }
+
     @Test public void claimsAtMostTwoAndPersistsInterruptionHonestly() throws Exception {
         add("s","0"); add("s","1"); add("s","2");
         JSONArray claimed = (JSONArray) call("claim", new Class<?>[0]);

@@ -190,6 +190,13 @@ public class PhoneActivityTest {
         assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false));
     }
 
+    @Test public void notificationPermissionIsRequestedOnlyOnceOnFirstDownloadAndDenialDoesNotBlockService() {
+        assertTrue(PhoneActivity.shouldRequestDownloadNotificationPermission(33,false,false));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(33,false,true));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(33,true,false));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(32,false,false));
+    }
+
     @Test public void downloadBridgeMessageRejectsForeignOriginAndSubframes() throws Exception {
         java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage", String.class, boolean.class, JSONObject.class);
         method.setAccessible(true);

@@ -36,6 +36,34 @@ public class HlsManifestTest {
         assertEquals(4.0, segments.get(1).duration, 0.001);
     }
 
+    @Test public void cancelledHlsFetchDoesNotRetryAfterGenerationBecomesInvalid() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        HlsDownloadEngine.setTestFetcher((url,offset,length)->{calls.incrementAndGet();throw new java.io.IOException("connection disconnected");});
+        try {
+            HlsDownloadEngine.fetchForTest(new URL("https://cdn.example/segment.ts"),()->false);
+            fail("cancelled generation must abort before trying network resources");
+        } catch (InterruptedException expected) { assertEquals(0,calls.get()); }
+        finally { HlsDownloadEngine.setTestFetcher(null); }
+    }
+
+    @Test public void hlsRangeRequiresExact206ContentRangeAndBodyLength() throws Exception {
+        HlsDownloadEngine.validateRangeForTest(206,"bytes 4-7/20",4,4,20);
+        try { HlsDownloadEngine.validateRangeForTest(200,null,4,4,20);fail("server ignored Range"); }
+        catch(IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("206")); }
+        try { HlsDownloadEngine.validateRangeForTest(206,"bytes 3-6/20",4,4,20);fail("wrong range start"); }
+        catch(IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("Content-Range")); }
+        try { HlsDownloadEngine.validateRangeForTest(206,"bytes 4-7/21",4,4,20);fail("wrong total size"); }
+        catch(IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("Content-Range")); }
+    }
+
+    @Test public void transientHlsResourceFailureIsRetriedAtMostThreeTimes() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        HlsDownloadEngine.setTestFetcher((url,offset,length)->{calls.incrementAndGet();throw new java.io.IOException("fixture failure");});
+        try { HlsDownloadEngine.fetchForTest(new URL("https://cdn.example/segment.ts"),()->true);fail("four failed attempts should propagate"); }
+        catch(java.io.IOException expected) { assertEquals("one initial attempt plus three retries",4,calls.get()); }
+        finally { HlsDownloadEngine.setTestFetcher(null); }
+    }
+
     @Test public void decryptsAes128CbcSegmentWithExplicitIv() throws Exception {
         byte[] key=new byte[16],iv=new byte[16];
         byte[] clear="segment payload".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -51,6 +79,16 @@ public class HlsManifestTest {
                     "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key\"\n#EXTINF:2,\na.ts\n");
             fail("unsupported DRM scheme was accepted");
         } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("SAMPLE-AES")); }
+        try {
+            HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),
+                    "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,KEYFORMAT=\"com.example.drm\",URI=\"key.bin\"\n#EXTINF:2,\na.ts\n");
+            fail("non-identity key format must not be accepted as AES-128");
+        } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("KEYFORMAT")); }
+        try {
+            HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),
+                    "#EXTM3U\n#EXT-X-PART:DURATION=0.5,URI=\"part.m4s\"\n#EXTINF:2,\na.ts\n");
+            fail("LL-HLS part must be explicitly rejected rather than silently omitted");
+        } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("低延迟")); }
         try {
             HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"),
                     "#EXTM3U\n#EXTINF:2,\nhttp://evil.example/a.ts\n");

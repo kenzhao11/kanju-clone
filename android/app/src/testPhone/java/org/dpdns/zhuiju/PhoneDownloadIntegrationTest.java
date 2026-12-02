@@ -67,6 +67,49 @@ public class PhoneDownloadIntegrationTest {
         assertTrue(source.contains("NativeBridge.postMessage"));
         assertTrue(source.contains("window.top !== window"));
     }
+    @Test public void phoneDeclaresRuntimeNotificationPermissionForFirstDownloadPrompt() throws Exception {
+        android.content.pm.PackageInfo info=RuntimeEnvironment.getApplication().getPackageManager().getPackageInfo(RuntimeEnvironment.getApplication().getPackageName(),android.content.pm.PackageManager.GET_PERMISSIONS);
+        assertTrue(java.util.Arrays.asList(info.requestedPermissions).contains("android.permission.POST_NOTIFICATIONS"));
+    }
+
+    @Test public void phoneManifestDeclaresForegroundDownloadService() throws Exception {
+        android.content.pm.PackageManager pm=RuntimeEnvironment.getApplication().getPackageManager();
+        android.content.pm.PackageInfo info=pm.getPackageInfo(RuntimeEnvironment.getApplication().getPackageName(),android.content.pm.PackageManager.GET_SERVICES);
+        boolean found=false;
+        if(info.services!=null) for(android.content.pm.ServiceInfo service:info.services) {
+            if("org.dpdns.zhuiju.PhoneDownloadService".equals(service.name)) {
+                found=true;
+                assertEquals("org.dpdns.zhuiju.PhoneDownloadService",service.name);
+            }
+        }
+        assertTrue("downloads must be backed by a declared foreground service",found);
+    }
+
+    @Test public void foregroundDownloadServiceBuildsOngoingDownloadNotification() throws Exception {
+        // BuildService invokes onCreate/startForeground and models the Android service lifecycle.
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
+        android.app.Notification notification=org.robolectric.Shadows.shadowOf((android.app.NotificationManager)RuntimeEnvironment.getApplication().getSystemService(Context.NOTIFICATION_SERVICE)).getNotification(3019);
+        assertNotNull("download service must publish foreground notification",notification);
+        assertTrue((notification.flags & android.app.Notification.FLAG_ONGOING_EVENT)!=0);
+        controller.destroy();
+    }
+
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    @Test public void startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker() throws Exception {
+        JSONObject req=new JSONObject().put("showId","service-show").put("epKey","9").put("title","Service HLS").put("epLabel","第9集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);
+        JSONObject queued=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,req);
+        HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return "#EXTM3U\n#EXTINF:0.060,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(url.getPath().endsWith("segment.ts"))return new byte[]{1,2,3};throw new IllegalArgumentException(url.toString());});
+        java.util.concurrent.CountDownLatch terminal=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> completed=new java.util.concurrent.atomic.AtomicReference<>();
+        android.content.BroadcastReceiver receiver=new android.content.BroadcastReceiver(){@Override public void onReceive(Context context,android.content.Intent intent){if(!"done".equals(intent.getStringExtra("event")))return;try{JSONObject payload=new JSONObject(intent.getStringExtra("task"));if(queued.getString("id").equals(payload.optString("id"))){completed.set(payload);terminal.countDown();}}catch(Exception ignored){}}};
+        RuntimeEnvironment.getApplication().registerReceiver(receiver,new android.content.IntentFilter("org.dpdns.zhuiju.DOWNLOAD_EVENT"));
+        org.robolectric.android.controller.ServiceController<PhoneDownloadService> controller=org.robolectric.Robolectric.buildService(PhoneDownloadService.class).create();
+        controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_START),0,1);
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(terminal.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();terminal.await(10,TimeUnit.MILLISECONDS);}
+        assertTrue("foreground service must finish the persisted queued task",terminal.getCount()==0);
+        assertEquals("done",completed.get().getString("status"));assertTrue(new java.io.File(completed.get().getString("path")).isFile());
+        controller.destroy();RuntimeEnvironment.getApplication().unregisterReceiver(receiver);HlsDownloadEngine.setTestFetcher(null);
+    }
+
     @Test public void downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired() throws Exception {
         String source=new String(RuntimeEnvironment.getApplication().getAssets().open("bridge.js").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(source.contains("downloadBatch"));

@@ -243,7 +243,7 @@ public class PhoneActivityTest {
     }
 
     @Test public void mainFrameLoadFailureShowsOfflineLibraryEntry() throws Exception {
-        client.onReceivedError(webView,resource("https://zhuiju.dpdns.org/"),null);
+        client.onReceivedError(webView,mainFrameResource("https://zhuiju.dpdns.org/"),null);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         View entry=((android.widget.FrameLayout)field("container")).findViewWithTag("phone-offline-library");
         assertNotNull("offline library entry should appear after main-frame load failure",entry);
@@ -359,6 +359,7 @@ public class PhoneActivityTest {
         assertFalse("API 23 worker bytecode must not link java.nio.file.Files", constants.contains("java/nio/file/Files"));
     }
 
+    private WebResourceRequest mainFrameResource(String url){return new WebResourceRequest(){@Override public Uri getUrl(){return Uri.parse(url);}@Override public boolean isForMainFrame(){return true;}@Override public boolean isRedirect(){return false;}@Override public boolean hasGesture(){return false;}@Override public String getMethod(){return "GET";}@Override public Map<String,String> getRequestHeaders(){return Collections.emptyMap();}};}
     private WebResourceRequest resource(String url) {
         return new WebResourceRequest() {
             @Override public Uri getUrl() { return Uri.parse(url); }

@@ -39,6 +39,8 @@ public class PhoneDownloadLibraryTest {
         assertFalse(PhoneDownloadLibrary.isShareableCompletedFile(downloads,"done",hls.getAbsolutePath()));
     }
 
+    @Test public void onlyLeftwardHorizontalSwipeTriggersDelete(){assertTrue(PhoneDownloadLibraryActivity.isDeleteSwipe(-180,20));assertFalse(PhoneDownloadLibraryActivity.isDeleteSwipe(180,20));assertFalse(PhoneDownloadLibraryActivity.isDeleteSwipe(-180,170));}
+
     @Test public void diskUsageUsesFilesRatherThanTaskRecordedSize() throws Exception {
         File root=Files.createTempDirectory("library-size").toFile();
         File episode=new File(root,"episode.mp4");Files.write(episode.toPath(),new byte[17]);

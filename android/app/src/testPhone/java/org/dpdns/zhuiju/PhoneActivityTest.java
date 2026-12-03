@@ -242,7 +242,7 @@ public class PhoneActivityTest {
         response.getData().close();
     }
 
-    @Test public void mainFrameLoadFailureShowsOfflineLibraryEntry() {
+    @Test public void mainFrameLoadFailureShowsOfflineLibraryEntry() throws Exception {
         client.onReceivedError(webView,resource("https://zhuiju.dpdns.org/"),null);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         View entry=((android.widget.FrameLayout)field("container")).findViewWithTag("phone-offline-library");

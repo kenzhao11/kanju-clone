@@ -21,7 +21,7 @@ public class PhoneDownloadIntegrationTest {
         resolver=Class.forName("org.dpdns.zhuiju.PhoneDownloadResolver");
         queue=Class.forName("org.dpdns.zhuiju.PhoneDownloadQueue").getConstructor(Context.class).newInstance(RuntimeEnvironment.getApplication());
     }
-    @After public void close() throws Exception { if(queue!=null)queue.getClass().getMethod("close").invoke(queue); }
+    @After public void close() throws Exception { PhoneDownloadWorker.setTestSymlinkChecker(null);if(queue!=null)queue.getClass().getMethod("close").invoke(queue); }
     private Object resolve(String show,String ep,String json) throws Exception {
         return resolver.getMethod("validateResolution",String.class,String.class,String.class).invoke(null,show,ep,json);
     }
@@ -104,6 +104,22 @@ public class PhoneDownloadIntegrationTest {
         controller.get().onStartCommand(new android.content.Intent(RuntimeEnvironment.getApplication(),PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id","missing-task").putExtra("path","Downloads/victim.mp4"),0,2);
         assertTrue("deletion must refuse a missing task record",victim.exists());
         controller.destroy();
+    }
+
+    @Test public void deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents() throws Exception {
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","symlink-root-delete").put("epKey","1").put("url","https://media.example/1.m3u8").put("kind","hls").put("verified",true));
+        java.io.File root=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());java.io.File victim=new java.io.File(root,"victim.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(victim)){out.write(7);}
+        PhoneDownloadWorker.setTestSymlinkChecker(file->file.equals(root));
+        assertFalse("deletion must reject the Downloads root itself when it is a symlink",PhoneDownloadWorker.deletePrivateFile(RuntimeEnvironment.getApplication(),item.getString("id"),"Downloads/victim.mp4"));
+        assertTrue("a Downloads-root symlink must never lead deletion into its target",victim.exists());PhoneDownloadWorker.setTestSymlinkChecker(null);
+    }
+
+    @Test public void deletionRechecksDownloadsRootDuringTraversal() throws Exception {
+        JSONObject item=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,new JSONObject().put("showId","symlink-root-race").put("epKey","1").put("url","https://media.example/1.m3u8").put("kind","hls").put("verified",true));
+        java.io.File root=new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());java.io.File victim=new java.io.File(root,"victim.mp4");try(java.io.FileOutputStream out=new java.io.FileOutputStream(victim)){out.write(8);}
+        java.util.concurrent.atomic.AtomicInteger rootChecks=new java.util.concurrent.atomic.AtomicInteger();PhoneDownloadWorker.setTestSymlinkChecker(file->file.equals(root)&&rootChecks.incrementAndGet()>=4);
+        assertFalse("a Downloads root that changes to a symlink during traversal must abort deletion",PhoneDownloadWorker.deletePrivateFile(RuntimeEnvironment.getApplication(),item.getString("id"),"Downloads/victim.mp4"));
+        assertTrue("aborting a root-path race must preserve the file",victim.exists());
     }
 
     @Test public void deletionRefusesSymlinkWithoutFollowingIt() throws Exception {

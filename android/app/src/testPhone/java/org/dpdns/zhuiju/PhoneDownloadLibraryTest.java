@@ -39,6 +39,8 @@ public class PhoneDownloadLibraryTest {
         assertFalse(PhoneDownloadLibrary.isShareableCompletedFile(downloads,"done",hls.getAbsolutePath()));
     }
 
+    @Test public void failedDeleteKeepsAnExplicitRetryMessage(){assertTrue(PhoneDownloadLibraryActivity.deleteFailureMessage(false).contains("任务记录已保留"));assertEquals("",PhoneDownloadLibraryActivity.deleteFailureMessage(true));}
+
     @Test public void onlyLeftwardHorizontalSwipeTriggersDelete(){assertTrue(PhoneDownloadLibraryActivity.isDeleteSwipe(-180,20));assertFalse(PhoneDownloadLibraryActivity.isDeleteSwipe(180,20));assertFalse(PhoneDownloadLibraryActivity.isDeleteSwipe(-180,170));}
 
     @Test public void diskUsageUsesFilesRatherThanTaskRecordedSize() throws Exception {

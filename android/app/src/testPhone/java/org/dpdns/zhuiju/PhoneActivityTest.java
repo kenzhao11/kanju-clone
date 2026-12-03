@@ -245,7 +245,7 @@ public class PhoneActivityTest {
     @Test public void mainFrameLoadFailureShowsOfflineLibraryEntry() {
         client.onReceivedError(webView,resource("https://zhuiju.dpdns.org/"),null);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-        View entry=activity.findViewById(android.R.id.content).findViewWithTag("phone-offline-library");
+        View entry=((android.widget.FrameLayout)field("container")).findViewWithTag("phone-offline-library");
         assertNotNull("offline library entry should appear after main-frame load failure",entry);
         assertEquals("离线片库",((android.widget.Button)entry).getText().toString());
     }

@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## D 批先行测试（2026-12-03）
+
+- `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：片库按剧归并，含活动任务的剧置顶，集内按状态/集号排序。
+- `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享仅允许下载目录内已完成的支持格式，拒绝运行态、外部路径及HLS manifest。
+- `PhoneDownloadLibraryTest.diskUsageUsesFilesRatherThanTaskRecordedSize`：占用统计读磁盘文件长度而非任务字段。
+- 新测试先在旧实现上因逻辑类不存在编译失败（另首次运行曾因测试未启用Robolectric导致Android JSON方法不可用；加入Robolectric runner后重跑）。提交 `3cc48d0`。
+
 ## B 批复审返修（2026-12-02）
 
 - `PhoneActivityTest.retryResolutionRunsOffMainThread`：重试解析必须在后台执行器中进行。

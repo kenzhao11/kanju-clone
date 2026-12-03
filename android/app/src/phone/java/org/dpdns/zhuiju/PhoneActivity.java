@@ -201,7 +201,7 @@ public final class PhoneActivity extends Activity {
         synchronized (downloadLifecycleLock) { if (destroyed || downloadQueue == null) return; }
         String action = payload.optString("action");
         if ("downloadSync".equals(action)) { sendDownloadSnapshot(); return; }
-        if ("myDownloads".equals(action)) { sendToPage("window.__zhuijuOpenDownloads && window.__zhuijuOpenDownloads()"); sendDownloadSnapshot(); return; }
+        if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
         if ("downloadBatch".equals(action)) {
             JSONArray items = payload.optJSONArray("items");
             if (items == null || items.length() == 0 || items.length() > 100) { sendDownloadEvent("failed", "", "", "", "下载请求无效"); return; }
@@ -423,6 +423,8 @@ public final class PhoneActivity extends Activity {
                         && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
             }
 
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,android.webkit.WebResourceError error){if(request!=null&&request.isForMainFrame())showOfflineFallback();}
+            @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){if(request!=null&&request.isForMainFrame()&&response!=null&&response.getStatusCode()>=500)showOfflineFallback();}
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return handleNavigation(request.getUrl(), request.isForMainFrame(), request.hasGesture());
             }
@@ -487,6 +489,8 @@ public final class PhoneActivity extends Activity {
         webView.saveState(outState);
         super.onSaveInstanceState(outState);
     }
+
+    private void showOfflineFallback(){if(isFinishing())return;runOnUiThread(()->{if(isFinishing()||container==null)return;View old=container.findViewWithTag("phone-offline-library");if(old!=null)return;android.widget.Button button=new android.widget.Button(this);button.setTag("phone-offline-library");button.setText("离线片库");FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER);container.addView(button,lp);button.setOnClickListener(v->startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)));});}
 
     private void handleBack() {
         if (backDispatchPending) return;

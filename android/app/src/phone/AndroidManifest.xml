@@ -9,6 +9,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".PhoneDownloadLibraryActivity" android:exported="false" />
         <service android:name=".PhoneDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <provider android:name=".PhoneDownloadFileProvider" android:authorities="${applicationId}.downloads" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/phone_download_paths" />
+        </provider>
     </application>
 </manifest>

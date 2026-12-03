@@ -25,7 +25,9 @@ public final class PhoneDownloadService extends Service {
         if(worker!=null&&intent!=null&&ACTION_CONTROL.equals(intent.getAction())) worker.control(intent.getStringExtra("id"),intent.getStringExtra("command"));
         if(worker!=null&&intent!=null&&ACTION_DELETE.equals(intent.getAction())) {
             String id=intent.getStringExtra("id"),path=intent.getStringExtra("path");
+            org.json.JSONObject before=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row!=null&&id.equals(row.optString("id"))){before=row;break;}}
             boolean deleted=worker.delete(id,path);
+            if(deleted&&before!=null)PhoneDownloadCoverCache.cleanupIfUnused(this,before.optString("showId"),queue.snapshot());
             org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}
             Intent result=new Intent("org.dpdns.zhuiju.DOWNLOAD_EVENT").setPackage(getPackageName()).putExtra("event","deleteResult").putExtra("task",payload.toString());sendBroadcast(result);
             if(!deleted)android.util.Log.w("PhoneDownloadService","private download deletion failed");
@@ -38,5 +40,5 @@ public final class PhoneDownloadService extends Service {
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onDestroy(){if(worker!=null)worker.close();if(queue!=null){PhoneDownloadQueue closing=queue;PhoneDownloadWorker closingWorker=worker;new Thread(()->{try{if(closingWorker!=null)closingWorker.awaitTermination();}catch(InterruptedException e){Thread.currentThread().interrupt();}closing.close();},"phone-download-service-close").start();}super.onDestroy();}
     private void ensureChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel channel=new NotificationChannel(CHANNEL,"下载任务",NotificationManager.IMPORTANCE_LOW);channel.setDescription("显示正在执行的下载任务");((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);}}
-    private Notification buildNotification(){Intent open=new Intent(this,PhoneActivity.class);PendingIntent content=PendingIntent.getActivity(this,0,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT:PendingIntent.FLAG_UPDATE_CURRENT);return new NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("追剧 AI 下载").setContentText("下载任务正在后台运行").setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).build();}
+    private Notification buildNotification(){Intent open=new Intent(this,PhoneDownloadLibraryActivity.class);PendingIntent content=PendingIntent.getActivity(this,0,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT:PendingIntent.FLAG_UPDATE_CURRENT);return new NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("追剧 AI 下载").setContentText("下载任务正在后台运行").setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).build();}
 }

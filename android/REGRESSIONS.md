@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## D 批片库与封面缓存（2026-12-03）
+- `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：分组/排序业务契约。
+- `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享范围/状态/类型门禁。
+- `PhoneDownloadLibraryTest.diskUsageUsesFilesRatherThanTaskRecordedSize`：以文件系统占用为准。
+- `PhoneDownloadCoverCacheTest.savesValidatedHttpsImageAsPrivateRelativeCover`：有效图片应进入私有缓存、调用方只拿相对文件名。先红后绿见 `evidence/D-cover-cache-red.log` / `D-cover-cache-green.log`。
+
 ## D 批先行测试（2026-12-03）
 
 - `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：片库按剧归并，含活动任务的剧置顶，集内按状态/集号排序。

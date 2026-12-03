@@ -4,7 +4,10 @@
 - `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：分组/排序业务契约。
 - `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享范围/状态/类型门禁。
 - `PhoneDownloadLibraryTest.diskUsageUsesFilesRatherThanTaskRecordedSize`：以文件系统占用为准。
-- `PhoneDownloadCoverCacheTest.savesValidatedHttpsImageAsPrivateRelativeCover`：有效图片应进入私有缓存、调用方只拿相对文件名。先红后绿见 `evidence/D-cover-cache-red.log` / `D-cover-cache-green.log`。
+- `PhoneDownloadCoverCacheTest.savesValidatedHttpsImageAsPrivateRelativeCover`：有效图片应进入私有缓存、调用方只拿相对文件名；`removesPosterOnlyAfterLastEpisodeForShowIsDeleted`：末集删除后清缓存，仍有剧记录时保留缓存；`coverCacheRejectsNonHttpsAndUnreferencedRowsBeforeNetwork`：拒绝HTTP/未引用记录且不发请求。先红后绿的主缓存行为见 `evidence/D-cover-cache-red.log` / `D-cover-cache-green.log`，最终封面套件见 `evidence/D-cover-cache-final.log`。
+- `PhoneActivityTest.mainFrameLoadFailureShowsOfflineLibraryEntry`：主文档错误显示离线片库入口。旧实现业务断言红 `evidence/D-offline-entry-red.log`，修复绿 `evidence/D-offline-entry-green.log`。
+- `PhoneDownloadLibraryTest.onlyLeftwardHorizontalSwipeTriggersDelete`：左向水平手势判定，右向与纵向不能触发。旧实现红 `evidence/D-swipe-red.log`，包含新类缺失造成编译失败，并非纯业务断言证据。
+- `PhoneDownloadLibraryTest.failedDeleteKeepsAnExplicitRetryMessage`：删除失败提示记录仍保留。业务断言红 `evidence/D-delete-feedback-red.log`，修复绿 `evidence/D-delete-feedback-green.log`。
 
 ## D 批先行测试（2026-12-03）
 

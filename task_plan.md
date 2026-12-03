@@ -12,6 +12,14 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - WebViewCompat.addWebMessageListener，来源/主frame/导航代次验证；不支持即禁原生能力，不回退JavascriptInterface。
 - Phone 0.1.19/code30；既有debug.keystore证书AD:73:95:39:E1:4F:C0:00:8E:E4:AB:60:75:36:5A:E3:60:80:FE:2D:9C:50:FF:35:59:5A:02:F9:75:2A:A3:86，不匹配停。
 
+## D 批续接与设计（2026-12-03）
+- 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。
+- 开工实查分支 `feat/android-align-ios-b30` / HEAD `2e94f33`；保留既有未提交 `PhoneDownloadWorkerTest.java` fMP4夹具修改、`Tests/fixtures/offline-fmp4/`、旧final日志及未跟踪patch，不纳入D提交，不恢复/覆盖。
+- D唯一交付：Phone原生两级片库。Activity从本地SQLite快照分组排序；原生入口与网络错误入口均离线可达。只左滑触发确认（单集/整剧），服务继续拥有取消及安全删除；失败保留记录并报告部分失败。
+- 封面独立私有DownloadCovers，以showId摘要命名、记录仅相对名；HTTPS不重定向、大小/图片解码校验，网络错误可重试，仅404/410负缓存；落盘前核活动引用，末集删后清图。扫描真实普通文件占用、StatFs可用空间，不信记录字节。
+- 分享用Phone专用只读FileProvider子类，固定Downloads范围且再次校验完成任务归属/普通文件/扩展名，拒绝write权限、路径穿越/链接、封面及HLS包；长按完成集菜单，ts/mkv系统打开，HLS多文件包明确不提供单文件分享。
+- 实现前新测试提交；本地Robolectric先红后绿，Phone全量/lint/TV编译，证据 `evidence/D-*`。保持min23，不改iOS/TV/后端，不云CI/模拟器/手机/合main/出APK。D送固定审核后停，未通过不进E。
+
 ## 最小架构
 保留Java Activity/WebView和现有Media3依赖。Phone assets直接复制iOS AppBootstrap.js（记录原始哈希），Android薄shim只适配宿主桥/返回。Phone原生单独来源门、下载队列/存储/前台服务、片库和离线播放器，避免触及TV公共行为。测试沿既有JUnit/Robolectric，实际WebView来源/解码/后台限制留设备验收，不能冒称单测证明真机行为。
 
@@ -41,6 +49,20 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - HLS 以私有目录离线播放包保存（主/媒体清单、segment、init map、AES-128 key），不伪造单个 mp4。master 选择最高带宽、同带宽按分辨率面积；支持 URI query 继承、EXT-X-MAP、EXT-X-BYTERANGE、AES-128/IV；拒绝明文/越站资源、SAMPLE-AES及未知必需标签。manifest 本地化且相对路径可解析。
 - HLS segment 并发上限4、每个资源最多重试3次。取消/暂停须使旧 generation 的晚到回调失效；重启时只对账完整segment，禁止将部分媒体标完成。完成后原子落manifest再提交队列 done。
 - 测试先行，原始红绿日志/XML入 `evidence/C-review/`；覆盖直链200/206/416/无Range/错Range、重试、取消、清单解析/主清单选择、query继承、AES-128、MAP、BYTERANGE、并发与重试上限、路径隔离、重启一致性及本地manifest完整可解析。Phone全量、lint、TV Java编译及iOS/TV零差异通过后送固定审核开发二；过审才进入D。
+
+## 最新审核路由（2026-12-03）
+- 根目录符号链接增量已提交：测试 `c13d729`、修复 `2e94f33`。固定审核开发二派单 `f46d597a-dbb2-43e0-80f0-76ab47f53edc` 因 HTTP503/model_not_found 失败，零检查，不算通过/不通过。依 Ken 本轮备用授权转送审核开发；请求与证据边界见 `evidence/C-review-request.md`。
+- 本轮只读核对现存六份 XML 为98/98（零失败/错误/跳过），但包含未提交 fMP4 测试修改，不能把它归属已提交HEAD的全量结果；96/96为前序口径。保留所有既有未提交测试/日志/夹具，不擅改旧断言、不采纳到提交。iOS/TV对基线56a07c6零diff；未重跑测试、云CI、模拟器、手机、打包或main操作。
+- C完整审核未返回，D/E/F未开始；APK与main须先问Ken，覆盖F旧计划可能暗含的打包动作。
+
+## D 批当前检查点（2026-12-03）
+- D变更提交按阶段留痕：`3cc48d0`/`a422a2a` D基础测试与记录；`b4a7e9b` 封面缓存契约红测；`40c196c` 私有封面缓存实现与绿测；`33da8ec` 左滑判定测试；`bc1dffa`/`00f293d`/`fa6eb76`/`847d0c5` 离线入口测试与修正；`1095f1f` 删除失败反馈测试；`094e129` 片库/分享/离线入口/删除监听实现；`c053a9b` 封面缓存拒绝/末集清理测试。实现及分项测试均及时提交，除最新回归记录与最终日志提交尚待。
+- D实现：两层离线库列表，按剧/集排序，真实文件占用和StatFs空间；封面HTTPS限重定向/体积/图片尺寸，缓存进私有目录相对文件名，404/410负缓存但网络失败可再试；通知直达原生库，网页桥`myDownloads`改为原生打开，主文档网络错误/5xx展示离线入口；删除事件接收器重读队列快照刷新，失败提示记录保留；左滑确认、长按播放/分享/删除；限制已完成、私有Downloads范围的FileProvider，拒绝写模式并核队列中完成任务归属。真实recipient系统行为、真实触摸设备行为仍需Hark设备验收。
+- 红绿证据：缓存 `D-cover-cache-red/green/final.log`；离线入口 `D-offline-entry-red/green.log`（最终测试是业务断言失败）；左滑 `D-swipe-red.log`仅因类缺失而编译失败，后置测试通过见`D-library-and-cover-green.log`；删除失败反馈业务红绿 `D-delete-feedback-red/green.log`；删除服务监听及其客户端快照刷新已在代码实现，但尚无端到端Robolectric服务-Activity广播测试。分享测试仅纯业务边界函数，不等于FileProvider系统行为验证。
+- D最新本地门禁（分支HEAD `c053a9b`）：Phone 108/108、fail/error/skip 0（8份XML）；Phone lint 0 errors/11 warnings；TV Java compile BUILD SUCCESSFUL；静音H.264夹具ffprobe/FFmpeg `-an`均退出0。日志 `evidence/D-phone-full-final.log`、`evidence/D-playback-silent-final.log`。Gradle命令经`C:/Users/kenzh/hark_tasks/memcap.py 2048`；ffmpeg运行用`-an`。
+- 已完成D源代码与测试提交范围但尚未固定审核：最终提交候选`c053a9b`（测试）之前实现锚点`094e129`；其他按序提交如本节所列。回归清单及计划更新本次提交。需要审核重点：独立 Activity 的受限 receiver 监听结果后重新读SQLite快照；通知意图直达原生库；封面末集清理由Service删除成功后执行；FileProvider依据queue task ownership判断访问；仍需审核系统跨进程分享URI的read-only语义及左滑真机UX，未做设备验证。
+- 既有C遗留原样未提交/未跟踪保留：`android/app/src/testPhone/java/org/dpdns/zhuiju/PhoneDownloadWorkerTest.java` 的fMP4差异、`evidence/C-rework-phone-full-final.log`、`Tests/fixtures/offline-fmp4/`、`evidence/B-review-r1/implementation.patch`、`evidence/C-review-request.md`，不包含于D提交。C遗留仍与D全量共享工作树门禁，原因是新增fMP4覆盖对下载包的完整Media3清单验证有价值；本轮保留、未另提交，避免跨批改历史测试断言及夹具混入D。未清理任何材料。
+- 下一步：送固定审核开发二审核D；审核通过后再开始E测试先行。若本次审核派单失败/不可用，按Ken授权另交审核开发；若无可用派单，写`evidence/D-review-request.md`并仅开始E测试先行（不写E实现），依据Ken本轮要求。F中的APK/合main须另问Ken。
 
 ## 状态
 2026-12-01 A已获固定复审通过，复审回执30e2b10a；实现锚点cd0192d。B主要实现完成，已送审前最终验证，当前待固定审核：
@@ -87,4 +109,5 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 最新复审增量（审核开发，2026-12-03）：MAP版本问题已关闭；完整C仍阻断于HLS跨源HTTPS资源。原计划明确拒绝越站资源；现`resource()`仅限制HTTPS/userinfo/fragment，未拒绝另一origin的segment、KEY或MAP。
 - 本轮清单：已修并有历史绿证据的包括可信任务路径/删除与HLS包递归删除、symlink拒绝分支、generation隔离、MAP/discontinuity保守拒绝、短IV左补齐、缓存恢复计数、Range生产校验、MAP协议版本≥5及Media3解析；相关历史定向日志为`C-rework-delete-hls-package-{red,green}.log`、`C-rework-symlink-test*.log`、`C-rework-focused-green-*.log`、`C-rework-map-version-{red,green}.log`。本轮尚未完成项：拒绝跨源HTTPS segment/key/MAP；已新增`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`，红测日志目标为`C-rework-cross-origin-red.log`，修复绿测目标为`C-rework-cross-origin-green.log`。修后仍须重跑最终Phone全量、lint、TV编译、静音包解码四门禁并刷新指定final日志，再送固定审核开发二；未获有效C整体验收前不得进入D。
 - 本轮进度（2026-12-03）：新增`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`已通过编译并在旧实现上红；日志`evidence/C-rework-cross-origin-red.log`。测试要求跨源 segment/AES-128 KEY/MAP全拒绝，同时保留同源query继承。测试提交`4c9d449`。实现`resource()` scheme/host/effective-port同源校验后，定向测试转绿，日志`evidence/C-rework-cross-origin-green.log`；已补`android/REGRESSIONS.md`。返修全量门禁：Phone **96/96**、fail/error/skip 0（六份XML），`C-rework-phone-full-final.log`；Phone lint 0 errors/9 warnings，`C-rework-lint-final.log`；TV Java compile通过，`C-rework-tv-compile-final.log`；FFmpeg `-an`静音解码退出0及Media3 MAP包解析回归，`C-rework-decode-final.log`。均使用memcap 2048MB、JDK17/Gradle8.11.1。下一步提交实现及验证记录，送固定审核开发二复审。
-- 当前待办：提交测试红测及计划检查点，再修复并转绿；完成最终门禁后送固定审核开发二复审（rework:true）。此前服务端503且零检查的请求不算结论。本批通过前不得进入D；通过后再按原计划D→E→F，每批先红后绿并固定审核通过。APK、合main仍受原计划授权门限制。
+- 2026-12-03 C完整复审：审核开发结论不通过，理由为Phone全量证据未能归属HEAD（98项XML含未提交fMP4测试差异，HEAD原全量口径96）及真实symlink无文件系统证明、仍有TOCTOU窗口。本轮未改旧测试或未提交现场；创建隔离detached worktree于 `C:/Users/kenzh/Documents/worktrees/kanju-c-head-verify`，固定HEAD `2e94f33`（含提交的HLS测试夹具依赖 `Tests/fixtures/avc-720.ts`），经memcap 2048/JDK17/Gradle 8.11.1重跑Phone全量，六份XML **98/98、fail/error/skip=0**，原始日志 `evidence/C-head-phone-full-verified.log`，XML在隔离worktree `android/app/build/test-results/testPhoneDebugUnitTest/`。同一隔离HEAD Phone lint成功、0 errors/9 warnings，TV Java编译成功，原始日志 `evidence/C-head-lint-tv-verified.log`；FFprobe及FFmpeg `-an`静音解码退出0，`evidence/C-rework-decode-head-verified.log`。真实NTFS symlink能力探测失败（Windows错误1314，当前进程无创建符号链接权限）；故symlink仅注入判定器测试证明，不能宣称真实链接验证。实现重复检查仍有TOCTOU边界，文档已如实说明，未在本轮改用原子目录句柄删除方案。
+- 当前待办：C仍未获通过；需将此HEAD证据和真实symlink/TOCTOU边界交审核开发二增量复审（rework:true）。审核开发二当前因503不可用时才转审核开发。过审前不得进入D；后续D→E→F每批先红后绿并固定审核通过。APK、合main仍须先问Ken。

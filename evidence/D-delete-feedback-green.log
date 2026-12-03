@@ -31,11 +31,11 @@ Daemon will be stopped at the end of the build
 > Task :app:generatePhoneDebugUnitTestConfig UP-TO-DATE
 > Task :app:processPhoneDebugJavaRes NO-SOURCE
 > Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
-> Task :app:bundlePhoneDebugClassesToRuntimeJar
 > Task :app:bundlePhoneDebugClassesToCompileJar
-> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+> Task :app:bundlePhoneDebugClassesToRuntimeJar
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac UP-TO-DATE
 > Task :app:testPhoneDebugUnitTest
 [Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
 
-BUILD SUCCESSFUL in 24s
-24 actionable tasks: 5 executed, 19 up-to-date
+BUILD SUCCESSFUL in 23s
+24 actionable tasks: 4 executed, 20 up-to-date

@@ -1,0 +1,7 @@
+静音H.264 fixture decode — committed D HEAD
+ffprobe: 
+h264,1280,720
+
+h264,1280,720
+ffprobe exit=0
+ffmpeg -an decode exit=0

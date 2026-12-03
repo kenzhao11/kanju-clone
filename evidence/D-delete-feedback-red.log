@@ -18,56 +18,42 @@ Daemon will be stopped at the end of the build
 > Task :app:processPhoneDebugResources UP-TO-DATE
 
 > Task :app:compilePhoneDebugJavaWithJavac
-C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java:204: 错误: 找不到符号
-        if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
-                                                                          ^
-  符号:   类 PhoneDownloadLibraryActivity
-  位置: 类 PhoneActivity
-C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java:493: 错误: 找不到符号
-    private void showOfflineFallback(){if(isFinishing())return;runOnUiThread(()->{if(isFinishing()||container==null)return;View old=container.findViewWithTag("phone-offline-library");if(old!=null)return;android.widget.Button button=new android.widget.Button(this);button.setTag("phone-offline-library");button.setText("离线片库");FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER);container.addView(button,lp);button.setOnClickListener(v->startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)));});}
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^
-  符号:   类 PhoneDownloadLibraryActivity
-  位置: 类 PhoneActivity
-C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadService.java:43: 错误: 找不到符号
-    private Notification buildNotification(){Intent open=new Intent(this,PhoneDownloadLibraryActivity.class);PendingIntent content=PendingIntent.getActivity(this,0,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT:PendingIntent.FLAG_UPDATE_CURRENT);return new NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("追剧 AI 下载").setContentText("下载任务正在后台运行").setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).build();}
-                                                                         ^
-  符号:   类 PhoneDownloadLibraryActivity
-  位置: 类 PhoneDownloadService
 注: 某些输入文件使用或覆盖了已过时的 API。
 注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
-3 个错误
 
-> Task :app:compilePhoneDebugJavaWithJavac FAILED
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
+> Task :app:mergePhoneDebugShaders UP-TO-DATE
+> Task :app:compilePhoneDebugShaders NO-SOURCE
+> Task :app:generatePhoneDebugAssets UP-TO-DATE
+> Task :app:mergePhoneDebugAssets UP-TO-DATE
+> Task :app:packagePhoneDebugUnitTestForUnitTest UP-TO-DATE
+> Task :app:generatePhoneDebugUnitTestConfig UP-TO-DATE
+> Task :app:processPhoneDebugJavaRes NO-SOURCE
+> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
+> Task :app:bundlePhoneDebugClassesToCompileJar
+> Task :app:bundlePhoneDebugClassesToRuntimeJar
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac UP-TO-DATE
+
+> Task :app:testPhoneDebugUnitTest
+
+PhoneDownloadLibraryTest > failedDeleteKeepsAnExplicitRetryMessage FAILED
+    java.lang.AssertionError at PhoneDownloadLibraryTest.java:42
+
+1 test completed, 1 failed
+
+> Task :app:testPhoneDebugUnitTest FAILED
 [Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
 
 FAILURE: Build failed with an exception.
 
 * What went wrong:
-Execution failed for task ':app:compilePhoneDebugJavaWithJavac'.
-> Compilation failed; see the compiler output below.
-  注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
-  注: 某些输入文件使用或覆盖了已过时的 API。
-  C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java:204: 错误: 找不到符号
-          if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
-                                                                            ^
-    符号:   类 PhoneDownloadLibraryActivity
-    位置: 类 PhoneActivity
-  C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java:493: 错误: 找不到符号
-      private void showOfflineFallback(){if(isFinishing())return;runOnUiThread(()->{if(isFinishing()||container==null)return;View old=container.findViewWithTag("phone-offline-library");if(old!=null)return;android.widget.Button button=new android.widget.Button(this);button.setTag("phone-offline-library");button.setText("离线片库");FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER);container.addView(button,lp);button.setOnClickListener(v->startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)));});}
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^
-    符号:   类 PhoneDownloadLibraryActivity
-    位置: 类 PhoneActivity
-  C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadService.java:43: 错误: 找不到符号
-      private Notification buildNotification(){Intent open=new Intent(this,PhoneDownloadLibraryActivity.class);PendingIntent content=PendingIntent.getActivity(this,0,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT:PendingIntent.FLAG_UPDATE_CURRENT);return new NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("追剧 AI 下载").setContentText("下载任务正在后台运行").setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).build();}
-                                                                           ^
-    符号:   类 PhoneDownloadLibraryActivity
-    位置: 类 PhoneDownloadService
-  3 个错误
+Execution failed for task ':app:testPhoneDebugUnitTest'.
+> There were failing tests. See the report at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/app/build/reports/tests/testPhoneDebugUnitTest/index.html
 
 * Try:
-> Check your code and dependencies to fix the compilation error(s)
 > Run with --scan to get full insights.
 
-BUILD FAILED in 17s
-15 actionable tasks: 1 executed, 14 up-to-date
+BUILD FAILED in 23s
+24 actionable tasks: 4 executed, 20 up-to-date
 [memcap] exit 1 (limit 2048MB; if out of memory, the code under test likely loops/leaks)

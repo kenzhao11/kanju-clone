@@ -1,0 +1,7 @@
+Command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File evidence/run-root-symlink-test.ps1
+Task: testPhoneDebugUnitTest --tests org.dpdns.zhuiju.PhoneDownloadIntegrationTest --no-daemon
+Baseline: reverted PhoneDownloadWorker root-symlink checks to pre-fix implementation; retained both new regression tests.
+Result: BUILD FAILED as expected. PhoneDownloadIntegrationTest: 16 tests completed, 2 failed:
+- deletionRechecksDownloadsRootDuringTraversal FAILED (PhoneDownloadIntegrationTest.java:121)
+- deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents FAILED (PhoneDownloadIntegrationTest.java:113)
+[memcap] exit 1 (limit 2048MB).

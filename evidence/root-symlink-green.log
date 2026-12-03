@@ -1,0 +1,4 @@
+Command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File evidence/run-root-symlink-test.ps1
+Task: testPhoneDebugUnitTest --tests org.dpdns.zhuiju.PhoneDownloadIntegrationTest --no-daemon
+Result: BUILD SUCCESSFUL (Gradle 8.11.1, JDK 17, memcap 2048MB). PhoneDownloadIntegrationTest suite passed; includes both new root symlink and root-path-race regressions, plus existing integration cases.
+Environment limitation: Robolectric host did not create real symlink objects. Tests inject the production symlink predicate to simulate the Downloads root being a symlink and changing during traversal; they verify deletion is refused and target files remain.

@@ -124,11 +124,10 @@ public final class PhoneDownloadWorker {
         try {
             File root = new File(context.getFilesDir(), "Downloads");
             if (!root.exists()) return path == null || path.isEmpty();
-            String rootPath = root.getCanonicalPath();
             File target = privateTarget(root,path,id);
-            if (target == null || !deletePrivateTree(rootPath,target)) return false;
+            if (target == null || !deletePrivateTree(root,target)) return false;
             File[] leftovers={new File(root,id+".part"),new File(root,id+".part.meta"),new File(root,".hls-"+id+".partial")};
-            for(File leftover:leftovers)if(leftover.exists()&&!deletePrivateTree(rootPath,leftover))return false;
+            for(File leftover:leftovers)if(leftover.exists()&&!deletePrivateTree(root,leftover))return false;
             return true;
         } catch (Exception error) { return false; }
     }
@@ -136,16 +135,19 @@ public final class PhoneDownloadWorker {
         File target;if(path==null||path.isEmpty())target=new File(root,id+".part");
         else if(path.startsWith("Downloads/"))target=new File(root,path.substring("Downloads/".length()));
         else target=new File(path);
+        File rootParent=root.getAbsoluteFile().getParentFile();if(rootParent==null||isSymbolicLink(rootParent)||isSymbolicLink(root))return null;
         String base=root.getCanonicalPath(),resolved=target.getCanonicalPath();
         if(!resolved.startsWith(base+File.separator))return null;
-        File rootParent=root.getAbsoluteFile().getParentFile();if(rootParent==null||isSymbolicLink(rootParent))return null;
         return target;
     }
-    private static boolean deletePrivateTree(String rootPath,File target)throws Exception{
-        String canonical=target.getCanonicalPath();if(!canonical.startsWith(rootPath+File.separator))return false;
-        String current=rootPath;String relative=target.getAbsolutePath().substring(new File(rootPath).getAbsolutePath().length());
-        for(String component:relative.split(java.util.regex.Pattern.quote(File.separator))){if(component.isEmpty())continue;current+=File.separator+component;File node=new File(current);if(!node.exists())continue;if(isSymbolicLink(node))return false;}
-        if(target.isDirectory()){File[] children=target.listFiles();if(children==null)return false;for(File child:children)if(!deletePrivateTree(rootPath,child))return false;}
+    private static boolean deletePrivateTree(File root,File target)throws Exception{
+        File rootParent=root.getAbsoluteFile().getParentFile();if(rootParent==null||isSymbolicLink(rootParent)||isSymbolicLink(root))return false;
+        String rootPath=root.getCanonicalPath(),canonical=target.getCanonicalPath();if(!canonical.startsWith(rootPath+File.separator))return false;
+        String current=root.getAbsolutePath();String relative=target.getAbsolutePath().substring(current.length());
+        for(String component:relative.split(java.util.regex.Pattern.quote(File.separator))){if(component.isEmpty())continue;current+=File.separator+component;File node=new File(current);if(!root.getCanonicalPath().equals(rootPath)||isSymbolicLink(root))return false;if(!node.exists())continue;if(isSymbolicLink(node))return false;}
+        if(!root.getCanonicalPath().equals(rootPath)||isSymbolicLink(root))return false;
+        if(target.isDirectory()){File[] children=target.listFiles();if(children==null)return false;for(File child:children)if(!deletePrivateTree(root,child))return false;}
+        if(!root.getCanonicalPath().equals(rootPath)||isSymbolicLink(root))return false;
         return !target.exists()||target.delete();
     }
     static boolean deleteStoredDownload(Context context,String id,String storedPath){return deletePrivateFile(context,id,storedPath);}
@@ -157,8 +159,7 @@ public final class PhoneDownloadWorker {
             if("index.m3u8".equals(manifest.getName())){
                 File packageDir=manifest.getParentFile();
                 if(packageDir!=null&&("hls-"+id).equals(packageDir.getName())){
-                    String rootPath=root.getCanonicalPath();
-                    return deletePrivateTree(rootPath,packageDir);
+                    return deletePrivateTree(root,packageDir);
                 }
             }
             return deletePrivateFile(context,id,storedPath);

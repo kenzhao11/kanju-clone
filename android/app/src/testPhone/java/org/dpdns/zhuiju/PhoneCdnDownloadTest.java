@@ -51,7 +51,7 @@ public class PhoneCdnDownloadTest {
     }
     @Test public void publicDnsCidrBoundariesDoNotRejectAdjacentCdnAddresses()throws Exception{
         URL url=new URL(BASE);
-        for(String ip:new String[]{"192.0.1.1","192.0.3.1","192.2.1.1","198.51.99.255","198.51.101.0","203.0.112.255","203.0.114.0","198.17.255.255","198.20.0.0"})
+        for(String ip:new String[]{"192.0.0.9","192.0.0.10","192.0.1.1","192.0.3.1","192.2.1.1","198.51.99.255","198.51.101.0","203.0.112.255","203.0.114.0","198.17.255.255","198.20.0.0"})
             DownloadAddressPolicy.publicAddress(url,InetAddress.getByName(ip));
     }
     @Test public void reservedDnsCidrsRejectTheirFirstAndLastAddresses()throws Exception{

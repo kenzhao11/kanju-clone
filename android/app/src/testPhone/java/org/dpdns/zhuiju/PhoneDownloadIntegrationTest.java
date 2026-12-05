@@ -25,11 +25,11 @@ public class PhoneDownloadIntegrationTest {
     private Object resolve(String show,String ep,String json) throws Exception {
         return resolver.getMethod("validateResolution",String.class,String.class,String.class).invoke(null,show,ep,json);
     }
-    @Test public void phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version() throws Exception {
+    @Test public void phoneLauncherIdentityUsesAdaptiveIconAndBuild31Version() throws Exception {
         Context app=RuntimeEnvironment.getApplication();
         android.content.pm.PackageInfo info=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
-        assertEquals("0.1.19",info.versionName);
-        assertEquals(30,info.versionCode);
+        assertEquals("0.1.20",info.versionName);
+        assertEquals(31,info.versionCode);
         int iconId=app.getResources().getIdentifier("ic_launcher","mipmap",app.getPackageName());
         assertTrue("Phone launcher mipmap resource must exist",iconId!=0);
         assertEquals("Phone application must reference the adaptive launcher resource",iconId,app.getApplicationInfo().icon);

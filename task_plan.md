@@ -12,6 +12,12 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - WebViewCompat.addWebMessageListener，来源/主frame/导航代次验证；不支持即禁原生能力，不回退JavascriptInterface。
 - Phone 0.1.19/code30；既有debug.keystore证书AD:73:95:39:E1:4F:C0:00:8E:E4:AB:60:75:36:5A:E3:60:80:FE:2D:9C:50:FF:35:59:5A:02:F9:75:2A:A3:86，不匹配停。
 
+## D→F 最终收尾（2026-12-05）
+- D-r2、E-r2、F均已获固定审核开发二通过：分别为8492533c（HEAD 3bb48dc）、e4c388f5（HEAD 335afdb，关闭E初审三项阻断）、85332cdf（HEAD a042d7f，无代码阻断）。本节覆盖下方各阶段历史“待审/下一步”状态。F备用审核503未执行，不计作审核结论。
+- 收尾独立核对保存证据，未重跑测试/构建：D/E-r2/F共32份XML的SHA256均匹配，分别114/114、127/127、128/128，失败/错误/跳过全0；保存lint分别0 errors/11、15、32 warnings，三批联合门禁均BUILD SUCCESSFUL并包含TV Java编译。D/E静音H.264夹具解码exit0。F旧图标红测1项业务断言失败、新资源1项通过；E返修3项旧实现均AssertionError；iOS图标源SHA与记录一致。
+- Phone版本0.1.19/code30。ios/、TV与Android shared相对f234d1c无提交差异；现存C遗留未改未提交。结果来自含C遗留的当前工作树，不是隔离固定HEAD全量。最终日志evidence/D-r2-gates-final.log、E-r2-gates-final.log、F-gates-final.log及各results目录；完整交付说明evidence/D-to-F-final-handoff.md。
+- 本次D→F授权范围内代码、本地验证、固定审核已收尾。真实系统分享接收方、Media3设备解码/音频焦点/旋转手感、launcher裁切仍NOT RUN；未操作手机/模拟器/云CI，未assemble/生成APK/签名或合并main。后续APK和main必须Ken另行批准。
+
 ## D→F 本轮执行状态（2026-12-05）
 - 唯一主交付：补齐D复审后依次E/F；本轮明确只本地JVM/Robolectric，不运行云CI/模拟器/手机，不改ios/，不套用patch；出APK或合main前另问Ken。
 - 开工核对：指定worktree、分支feat/android-align-ios-b30、HEAD f234d1c8c45d0a9563aa87a02053c5a2dbb529a3相符。C遗留的Worker测试、旧日志、fMP4夹具及patch均原样保留。

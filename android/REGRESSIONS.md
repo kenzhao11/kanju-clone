@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## D 批复审第二轮（2026-12-05）
+- 封面竞态：`PhoneDownloadCoverCacheTest.doesNotCommitCoverWhenLastEpisodeDisappearsDuringFetch` 在fetch期间真实SQLite删除末集并清图；旧实现编译成功但在assertNull失败（`evidence/D-r2-cover-race-red.log`）。落盘前重新读SQLite引用、commit/cleanup互斥、临时文件finally清理，封面4/4通过（`D-r2-cover-race-green.log`）。
+- 删除链路：`PhoneDownloadDeleteFlowTest` 运行真实Service→包限定广播→Activity接收刷新；验证删除成功移除记录和文件、剩余集保留封面、末集在结果广播前清图、删除失败保留记录/文件并提示。返回剧列表后广播错误重开分集页的新增行为红测，重置currentShowId后3/3绿；证据 `D-r2-delete-flow-red.log` / `D-r2-delete-flow-green.log`。
+- 分享临时只读权限：`PhoneDownloadShareIntentTest` 捕获真实share/chooser Intent，验证仅FLAG_GRANT_READ_URI_PERMISSION、单项匹配ClipData、content URI不含私有绝对路径；拒绝非Downloads、未完成/HLS；Provider拒写、记录删除后拒读。旧chooser缺ClipData行为红，显式传递后2/2绿；`D-r2-share-intent-red.log` / `D-r2-share-intent-green.log`。
+- **真机待验（NOT RUN）**：真实系统应用作为接收方跨进程读取/生命周期后撤销授权、第三方播放器兼容/音频焦点及手势触感。Robolectric只证明本地Intent/Provider契约，不证明系统接收方验收；本轮未操作手机或模拟器。
+
 ## D 批片库与封面缓存（2026-12-03）
 - `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：分组/排序业务契约。
 - `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享范围/状态/类型门禁。

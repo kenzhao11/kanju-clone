@@ -40,7 +40,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - F实现提交 `342a3a9`：素材为iOS `AppIcon-1024.png`，Phone flavor新增五档legacy launcher PNG与Android 26+ adaptive foreground/background，phone manifest仅覆盖Phone图标；TV/iOS/main共享文件未改。定向回归通过，`evidence/F-icon-green.log`。
 - F最终本地门禁：Phone **128/128**、fail/error/skip均0（11 XML，SHA摘要 `evidence/F-results/summary.json`）；lint无Errors（32 warnings）；TV Java编译BUILD SUCCESSFUL。联合原始日志 `evidence/F-gates-final.log`；XML及lint报告在`evidence/F-results/`。JDK17、指定SDK/Gradle、memcap2048。当前工作树含未动C遗留，非隔离HEAD；真实launcher显示仍待设备验收。
 - 变更范围差异已核：Phone图标、Phone manifest、Phone回归测试及文档；TV/iOS/Android shared相对F前HEAD无变化。APK/签名/assemble、设备、云CI、模拟器、合main均未运行。
-- 当前HEAD `342a3a9c74c2b61a385010baee8a81afb68ac3fb`；下一步固定审核开发二只读审查 `evidence/F-review-request.md` 指定的F提交与证据。审核通过后方可收尾F；APK与合main仍需Ken另行批准。
+- 当前实现/验证锚点：`342a3a9`、`47e8206`、`0142e41`；F最终送审时由派单固定当时HEAD，审查入口 `evidence/F-review-request.md`。审核通过后方可收尾F；APK与合main仍需Ken另行批准。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

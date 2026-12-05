@@ -13,6 +13,9 @@ import java.nio.charset.StandardCharsets;
 /** Resolves episode sources only through the site's own verified playback endpoint. */
 public final class PhoneDownloadResolver {
     private PhoneDownloadResolver() { }
+    interface ConnectionFactory { HttpURLConnection open(URL url) throws Exception; }
+    private static volatile ConnectionFactory testConnectionFactory;
+    static void setTestConnectionFactory(ConnectionFactory factory) { testConnectionFactory=factory; }
     public static JSONObject validateResolution(String showId,String epKey,String json) {
         if(showId==null||showId.trim().isEmpty()||epKey==null||!epKey.matches("[0-9]{1,9}")||json==null||json.length()>65536)return null;
         try {
@@ -25,7 +28,8 @@ public final class PhoneDownloadResolver {
     }
     public static JSONObject resolve(Context context,String showId,String epKey,String line,String title,String label,String referer) throws Exception {
         String address="https://zhuiju.dpdns.org/api/play?show="+URLEncoder.encode(showId,"UTF-8")+"&ep="+URLEncoder.encode(epKey,"UTF-8")+(line==null||line.isEmpty()?"":"&line="+URLEncoder.encode(line,"UTF-8"));
-        HttpURLConnection connection=(HttpURLConnection)new URL(address).openConnection();
+        ConnectionFactory factory=testConnectionFactory;
+        HttpURLConnection connection=factory==null?(HttpURLConnection)new URL(address).openConnection():factory.open(new URL(address));
         try {
             connection.setConnectTimeout(12000);connection.setReadTimeout(20000);connection.setInstanceFollowRedirects(false);connection.setRequestMethod("GET");connection.setRequestProperty("Accept","application/json");
             String cookies=CookieManager.getInstance().getCookie("https://zhuiju.dpdns.org/");if(cookies!=null)connection.setRequestProperty("Cookie",cookies);

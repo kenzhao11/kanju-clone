@@ -7,7 +7,7 @@ worktree C:/Users/kenzh/Documents/worktrees/kanju-android-b30；分支 feat/andr
 2. 真实MediaEngine准备期间position返回pendingResume，READY先seek再清待恢复值。新增生产ExoPlayer position0/非READY时stop/destroy仍保留42秒测试，不用Fake掩盖异步准备。
 3. rotationBlocked随Bundle保存恢复。新增Activity recreate后横持角度仍不重进、物理回竖才解锁测试。
 
-测试04e5279：evidence/E-r2-player-red.log与E-r2-red-results/原始XML，旧实现编译成功3/3业务断言失败；实现1048beb：E-r2-player-green.log整个播放器14/14绿。旧测试断言未改。
+测试04e5279：evidence/E-r2-player-red.log与E-r2-red-results/原始XML，旧实现编译成功3/3业务断言失败；实现1048beb：E-r2-player-green.log整个播放器13/13绿。旧测试断言未改。
 
 ## 门禁与边界
 - E-r2-gates-final.log：Phone127/127、fail/error/skip0，lint0 errors/15 warnings，TV Java编译通过。E-r2-results/固定11XML、SHA摘要及lint XML；可独立重算。

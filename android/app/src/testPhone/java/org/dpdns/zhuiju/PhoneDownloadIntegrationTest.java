@@ -25,6 +25,18 @@ public class PhoneDownloadIntegrationTest {
     private Object resolve(String show,String ep,String json) throws Exception {
         return resolver.getMethod("validateResolution",String.class,String.class,String.class).invoke(null,show,ep,json);
     }
+    @Test public void phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version() throws Exception {
+        Context app=RuntimeEnvironment.getApplication();
+        android.content.pm.PackageInfo info=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
+        assertEquals("0.1.19",info.versionName);
+        assertEquals(30,info.versionCode);
+        android.graphics.drawable.Drawable icon=app.getPackageManager().getApplicationIcon(app.getPackageName());
+        assertTrue("Phone launcher icon must use Android adaptive foreground/background layers",icon instanceof android.graphics.drawable.AdaptiveIconDrawable);
+        android.graphics.drawable.AdaptiveIconDrawable adaptive=(android.graphics.drawable.AdaptiveIconDrawable)icon;
+        assertNotNull(adaptive.getForeground());
+        assertNotNull(adaptive.getBackground());
+    }
+
     @Test public void acceptsOnlyMatchingVerifiedHttpsHlsSources() throws Exception {
         String valid="{\"showId\":\"s\",\"idx\":2,\"verified\":true,\"kind\":\"hls\",\"url\":\"https://media.example/v/2.m3u8?token=x\"}";
         JSONObject result=(JSONObject)resolve("s","2",valid);

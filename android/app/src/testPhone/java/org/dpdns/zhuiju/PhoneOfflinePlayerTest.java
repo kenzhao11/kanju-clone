@@ -12,6 +12,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.Config;
 
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28)
 public class PhoneOfflinePlayerTest {
@@ -73,7 +74,7 @@ public class PhoneOfflinePlayerTest {
     }
     @Test public void orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait()throws Exception{
         JSONObject item=done("rotation","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
-        try{java.lang.reflect.Method angle=PhoneOfflinePlayerActivity.class.getDeclaredMethod("onDeviceAngle",int.class);angle.setAccessible(true);angle.invoke(c.get(),90);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());c.get().onBackPressed();angle.invoke(c.get(),90);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);angle.invoke(c.get(),270);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());
+        try{java.lang.reflect.Method angle=PhoneOfflinePlayerActivity.class.getDeclaredMethod("onDeviceAngle",int.class);angle.setAccessible(true);angle.invoke(c.get(),90);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());c.get().onBackPressed();android.content.res.Configuration forcedPortrait=new android.content.res.Configuration(c.get().getResources().getConfiguration());forcedPortrait.orientation=android.content.res.Configuration.ORIENTATION_PORTRAIT;c.get().onConfigurationChanged(forcedPortrait);angle.invoke(c.get(),90);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);angle.invoke(c.get(),270);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());
         }finally{c.pause().stop().destroy();}
     }
     @Test public void defaultMedia3AdapterUsesLocalItemAndRestoresProgressOnlyAwayFromTail()throws Exception{
@@ -87,6 +88,7 @@ public class PhoneOfflinePlayerTest {
         var controller=Robolectric.buildActivity(PhoneActivity.class).setup();
         try{java.lang.reflect.Method accept=PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage",String.class,boolean.class,JSONObject.class);accept.setAccessible(true);JSONObject message=new JSONObject().put("action","offlineSpeed").put("speed",0.75);assertEquals(true,accept.invoke(null,"https://zhuiju.dpdns.org",true,message));assertEquals(false,accept.invoke(null,"https://evil.example",true,message));assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",false,message));assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","offlineSpeed").put("speed",4)));
             java.lang.reflect.Method handle=PhoneActivity.class.getDeclaredMethod("handleDownloadMessage",JSONObject.class);handle.setAccessible(true);handle.invoke(controller.get(),message);assertEquals(0.75f,context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).getFloat("kj-speed",1f),0f);
+            context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).edit().putFloat("kj-speed",2.5f).commit();handle.invoke(controller.get(),new JSONObject().put("action","downloadSync").put("speed",1));assertEquals("page reload must not overwrite newer native preference",2.5f,context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).getFloat("kj-speed",1f),0f);
         }finally{controller.pause().stop().destroy();}
     }
     private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}

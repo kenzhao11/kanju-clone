@@ -27,6 +27,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - E扩展回归：首版实现工作树定向7/7绿，日志E-player-green.log；增补方向锁/真实Media3接线/尾声续播契约后9项中2项缺少待实现入口（NoSuchMethodException，非业务红），日志E-orientation-resume-red.log。测试先提交，接下来增加设备角度门/尾声归零单一计算入口，再做全量；不将此日志冒称旧行为复现。
 - E倍速同步先行：新增受信任主frame offlineSpeed消息/九档验证，当前1项在桥拒绝合法0.75倍消息的业务断言红；evidence/E-speed-sync-red.log。Phone桥适配器已扩展、不改复制的iOS bootstrap，在线localStorage与原生偏好双向同步。
 - E实现完成待全量：PhoneOfflinePlaylist筛选持久done、文件存在/私有路径/链接拒绝，Media3解析完整HLS并逐项锁本地manifest/segment/MAP/KEY允许集；DataSource仅FileDataSource委托，拒绝HTTP/未列文件。PhoneOfflinePlayerActivity接入真实ExoPlayer+PlayerView（焦点/耳机拔出暂停）、九档速度/三比例/进度/切集/结束续集/前后台释放及方向门。片库点击完成集/长按播放启动内部Activity，仅传任务ID。在线桥offlineSpeed仅可信主frame九档数值，Android shim同步localStorage，不触碰iOS。定向最终10/10、fail/error/skip0，evidence/E-player-green-final.log。下一步提交实现、全量/lint/TV/静音门禁，然后固定审核；F尚未开始。
+- E自查增量：已按Media3要求显式OptIn，首轮全量门禁通过；随后修正页面重载读取最新原生倍速，防旧document-start脚本覆盖（不改iOS bootstrap）。方向新增真实Configuration竖屏回调→仍横持场景，E-rotation-config-red.log在可见性业务断言失败（非缺方法）；下一步保留退出锁直到物理姿态回竖屏，再全量门禁。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

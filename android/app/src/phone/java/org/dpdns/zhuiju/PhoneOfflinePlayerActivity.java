@@ -50,6 +50,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         buildLayout();
+        rotationBlocked=state!=null&&state.getBoolean("rotationBlocked",false);
         orientationListener=new OrientationEventListener(this){@Override public void onOrientationChanged(int angle){onDeviceAngle(angle);}};
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         try (PhoneDownloadQueue queue = new PhoneDownloadQueue(this,false)) {
@@ -107,17 +108,20 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         setContentView(root);applyStageSize();
     }
 
-    private void loadCurrent() throws Exception {
-        JSONObject item=current();if(item==null||engine==null)return;
-        PhoneOfflinePlaylist.allowedFiles(this,item); // Revalidate after navigation or a library deletion.
-        completed=false;error.setText("");
-        engine.load(item,preferences().getLong(progressKey(item),0));engine.speed(speed);engine.play();
+    private void loadCurrent() throws Exception { loadAt(index); }
+    private void loadAt(int selected) throws Exception {
+        JSONObject item=episodes.optJSONObject(selected);if(item==null||engine==null)return;
+        PhoneOfflinePlaylist.allowedFiles(this,item); // Validate before changing identity or the loaded media.
+        try { engine.load(item,preferences().getLong(progressKey(item),0)); }
+        catch(Exception failure) { engine.release();engine=null;throw failure; } // A partial load must never be resumable under another identity.
+        index=selected;completed=false;error.setText("");
+        engine.speed(speed);engine.play();
         title.setText(item.optString("title")+" · "+item.optString("epLabel"));speedButton.setText(speed+"x");applyMode();
         previous.setEnabled(index>0);next.setEnabled(index+1<episodes.length());
         list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,episodeLabels()));
     }
     private String[] episodeLabels(){String[] labels=new String[episodes.length()];for(int i=0;i<labels.length;i++)labels[i]=(i==index?"▶ ":"")+episodes.optJSONObject(i).optString("epLabel");return labels;}
-    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();index=selected;try{loadCurrent();}catch(Exception e){engine.pause();showError("离线文件不可用，请返回片库检查");}}
+    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();showError("离线文件不可用，请返回片库检查");}}
     private void chooseEpisode(){new AlertDialog.Builder(this).setTitle("选集（仅本地已完成）").setItems(episodeLabels(),(d,p)->select(p)).setNegativeButton("取消",null).show();}
     private void chooseSpeed(){String[] labels=new String[SPEEDS.length];for(int i=0;i<labels.length;i++)labels[i]=SPEEDS[i]+"x";new AlertDialog.Builder(this).setTitle("播放倍速").setItems(labels,(d,p)->{speed=SPEEDS[p];preferences().edit().putFloat("kj-speed",speed).apply();if(engine!=null)engine.speed(speed);speedButton.setText(labels[p]);}).setNegativeButton("取消",null).show();}
     private void applyMode(){int[] modes={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};mode=Math.max(0,Math.min(2,mode));video.setResizeMode(modes[mode]);modeButton.setText(new String[]{"默认","拉伸","平铺"}[mode]);}
@@ -133,7 +137,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     @Override public void onBackPressed(){if(fullscreen){setFullscreen(false,true);return;}saveProgress();finish();}
     @Override protected void onStart(){super.onStart();released=false;if(orientationListener!=null&&orientationListener.canDetectOrientation())orientationListener.enable();if(engine!=null)handler.post(ticker);}
     @Override protected void onStop(){if(orientationListener!=null)orientationListener.disable();handler.removeCallbacks(ticker);saveProgress();if(engine!=null)engine.pause();super.onStop();}
-    @Override protected void onSaveInstanceState(Bundle state){saveProgress();JSONObject item=current();if(item!=null)state.putString("id",item.optString("id"));state.putBoolean("fullscreen",fullscreen);state.putBoolean("playing",engine!=null&&engine.playing());state.putInt("mode",mode);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){saveProgress();JSONObject item=current();if(item!=null)state.putString("id",item.optString("id"));state.putBoolean("fullscreen",fullscreen);state.putBoolean("rotationBlocked",rotationBlocked);state.putBoolean("playing",engine!=null&&engine.playing());state.putInt("mode",mode);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){handler.removeCallbacks(ticker);saveProgress();released=true;if(engine!=null)engine.release();video.setPlayer(null);super.onDestroy();}
 
     /** Only explicitly validated local files can be opened, including all HLS subresources. */
@@ -151,8 +155,8 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     };}
     private static final class MediaEngine implements Engine {
         private final PhoneOfflinePlayerActivity owner;private final ExoPlayer player;private long pendingResume;
-        MediaEngine(PhoneOfflinePlayerActivity owner,PlayerView view){this.owner=owner;player=new ExoPlayer.Builder(owner).build();player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);player.setHandleAudioBecomingNoisy(true);view.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY&&pendingResume>0){long saved=pendingResume;pendingResume=0;long target=resumePosition(saved,player.getDuration());if(target>0)player.seekTo(target);}if(state==Player.STATE_ENDED)owner.playbackEnded();}@Override public void onPlayerError(PlaybackException error){owner.showError("离线播放失败，请返回片库检查文件");}});}
+        MediaEngine(PhoneOfflinePlayerActivity owner,PlayerView view){this.owner=owner;player=new ExoPlayer.Builder(owner).build();player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);player.setHandleAudioBecomingNoisy(true);view.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY&&pendingResume>0){long target=resumePosition(pendingResume,player.getDuration());if(target>0)player.seekTo(target);pendingResume=0;}if(state==Player.STATE_ENDED)owner.playbackEnded();}@Override public void onPlayerError(PlaybackException error){owner.showError("离线播放失败，请返回片库检查文件");}});}
         public void load(JSONObject item,long position)throws Exception{pendingResume=position;MediaItem media=new MediaItem.Builder().setMediaId(item.getString("id")).setUri(Uri.fromFile(new File(item.getString("path")))).setMimeType("hls".equals(item.optString("kind"))?MimeTypes.APPLICATION_M3U8:null).build();DefaultMediaSourceFactory factory=new DefaultMediaSourceFactory(localSource(owner,PhoneOfflinePlaylist.allowedFiles(owner,item)));player.setMediaSource(factory.createMediaSource(media));player.prepare();}
-        public void play(){player.play();}public void pause(){player.pause();}public void seek(long p){pendingResume=0;player.seekTo(p);}public void speed(float s){player.setPlaybackSpeed(s);}public long position(){return player.getCurrentPosition();}public long duration(){return Math.max(0,player.getDuration());}public boolean playing(){return player.getPlayWhenReady();}public void release(){player.release();}
+        public void play(){player.play();}public void pause(){player.pause();}public void seek(long p){pendingResume=0;player.seekTo(p);}public void speed(float s){player.setPlaybackSpeed(s);}public long position(){return pendingResume>0?pendingResume:player.getCurrentPosition();}public long duration(){return Math.max(0,player.getDuration());}public boolean playing(){return player.getPlayWhenReady();}public void release(){player.release();}
     }
 }

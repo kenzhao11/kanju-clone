@@ -20,9 +20,10 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - Step 3 红测已完成：新增PhoneDownloadDeleteFlowTest，真实SQLite+Service发广播+已启动Activity接收，成功单集/末集删除及封面在广播前清理、失败保留/提示已覆盖。3项中2项过、1项业务断言失败：返回剧列表后晚到删除广播错误重开分集页。日志 evidence/D-r2-delete-flow-red.log（exit 1，3 tests/1 failed/0 skipped）；测试提交771544b。已仅修renderShows重置currentShowId，3/3转绿（0跳过），日志 evidence/D-r2-delete-flow-green.log。下一步分享Intent授权回归。
 - Step 4 红测完成：新增PhoneDownloadShareIntentTest，捕获Activity真实ACTION_CHOOSER/ACTION_SEND，验证READ-only flags/ClipData/content URI/目录与Provider拒写及归属。2项中1项在chooser缺ClipData业务断言失败，日志 evidence/D-r2-share-intent-red.log。Robolectric FileProvider静态路径缓存和MimeTypeMap fixture已隔离，不改旧断言；前期setup探测日志留存但不算业务红证据。测试提交e4e8db8后，已显式给send/chooser设置ClipData与唯一临时READ授权，2/2绿、0跳过，日志 evidence/D-r2-share-intent-green.log；真接收方已在android/REGRESSIONS.md列设备待验。下一步D全量门禁。
 - Step 5 已完成：D当前工作树Phone 114/114、fail/error/skip=0（10份XML）；Phone lint 0 errors/11 warnings；TV Java编译通过；ffprobe+FFmpeg -an静音H.264解码exit0，均经memcap 2048MB。最终联合原始日志 evidence/D-r2-gates-final.log；phone-full/lint/tv-compile-final.log是同一原始联合运行的副本，不冒称独立重跑；静音日志 D-r2-playback-silent-final.log，固定XML/摘要/lint报告 D-r2-results/。新测试最初lint缺receiver标注，ContextCompat在API28 fixture权限不完整；最终按原API28注册加范围限定lint注解，旧断言未改，最终全量重新通过。失败尝试日志保留为attempt，不作通过证据。
-- Step 6 进行中：写evidence/D-r2-review-request.md并提交最终测试/计划/证据后，优先审核开发二；如503才转审核开发。没有D通过结论前不进入E实现。
+- Step 6 已完成：固定审核开发二8492533c-4b05-4270-9f73-4850625b3ac6对HEAD 3bb48dc通过（仅D-r2）。本轮核对固定10份XML摘要/源码及边界，114项仍属含原样C遗留的工作树，不冒称隔离HEAD。D两项缺口关闭，准入E。
+- E 设计/测试计划：Phone独立原生Activity，Media3 PlayerView/ExoPlayer，本地数据源仅FileDataSource、无HTTP factory；播放单只从SQLite done记录中按集号筛选存在且安全的私有文件/HLS完整包。九档kj-speed、默认/拉伸/平铺、按剧集持久化进度（尾声从零）、上一/下一/选集/结束续集、全屏横屏/竖持退出/返回先退出全屏、后台保存暂停/销毁释放。采用可注入播放器接口对Activity真实控件/生命周期验证，生产适配器单独检验Media3接线。先新增测试，日志evidence/E-player-red.log；实现后定向绿、全量/lint/TV/静音门禁并固定审核。真实解码/旋转手感/系统音频焦点留设备NOT RUN。F先做图标/版本/证书与允许的验证，不运行assemble/APK或main。
 - 证据归属：按Ken要求在当前工作树运行，含原样C遗留，不是隔离HEAD测试；C源/夹具内容SHA已固定以供对照，未提交它们。ios/、TV与main共享源码相对f234d1c零差异；git diff --check唯一既有报错来自未改的C旧日志尾空格。
-- E/F 待办：按下方批次定义先测试→实现→门禁→固定审核；本轮F仅完成允许的源码/验证收尾，APK/main等待Ken。
+- E测试先行已完成：PhoneOfflinePlayerTest两项编译成功，在片库点击无原生启动Intent、无本地播放单两处业务断言失败（2 tests/2 failed/0 skipped）；evidence/E-player-red.log。下一步只在Phone实现Media3离线单/Activity，并补控件/进度/生命周期回归后门禁审核。F尚未开始，APK/main等待Ken。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

@@ -70,7 +70,7 @@ public final class PhoneDownloadWorker {
                 if(!queue.complete(id,generation,manifest.getAbsolutePath(),packageSize)) throw new IllegalStateException("HLS 队列状态已变化，拒绝提交完成状态");
                 retryCount.remove(id);JSONObject done=new JSONObject(task.toString());done.put("path",manifest.getAbsolutePath());done.put("name",manifest.getName());done.put("size",packageSize);done.put("status","done");emit("done",done);
             } catch(InterruptedException stoppedTransfer) { }
-            catch(Exception failure) {disconnectActive(id,generation);boolean marked=queue.fail(id,generation,failure.getMessage());if(marked){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"HLS 下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}} }
+            catch(Exception failure) {DownloadDiagnostics.failure("hls-worker",null,failure);disconnectActive(id,generation);String reason=DownloadDiagnostics.message(failure);boolean marked=queue.fail(id,generation,reason);if(marked){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",reason);failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}} }
             finally { kick(); }
             return;
         }
@@ -87,7 +87,7 @@ public final class PhoneDownloadWorker {
             if(resumeAt>0){connection.setRequestProperty("Range","bytes="+resumeAt+"-");if(!expectedEtag.isEmpty())connection.setRequestProperty("If-Range",expectedEtag);else if(!expectedLastModified.isEmpty())connection.setRequestProperty("If-Range",expectedLastModified);}
             int status=connection.getResponseCode();
             if(status==416&&resumeAt>0){connection.disconnect();active.remove(id,connection);activeDirect.get(id).remove(generation,connection);resumeAt=0;connection=openConnection(new URL(url));active.put(id,connection);activeDirect.get(id).put(generation,connection);connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Accept","*/*");connection.setRequestProperty("Referer","https://zhuiju.dpdns.org/");status=connection.getResponseCode();}
-            if(status<200||status>=300)throw new IllegalStateException("片源服务器返回 "+status);
+            if(status<200||status>=300){DownloadDiagnostics.event("direct-http",new URL(url),status,"http-error");throw new IllegalStateException("片源服务器返回 "+status);}
             long contentLength=connection.getContentLength();long total=Math.max(0,contentLength);
             if(resumeAt>0&&status==206){String responseEtag=connection.getHeaderField("ETag"),responseLastModified=connection.getHeaderField("Last-Modified");if(!expectedEtag.isEmpty()&&!expectedEtag.equals(responseEtag)||!expectedLastModified.isEmpty()&&!expectedLastModified.equals(responseLastModified))throw new IllegalStateException("Range 来源校验器已变化");String contentRange=connection.getHeaderField("Content-Range");java.util.regex.Matcher range=java.util.regex.Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(contentRange==null?"":contentRange);if(!range.matches()||Long.parseLong(range.group(1))!=resumeAt)throw new IllegalStateException("Content-Range 不匹配");long end=Long.parseLong(range.group(2));total=Long.parseLong(range.group(3));if(end<resumeAt||end>=total||(contentLength>=0&&contentLength!=end-resumeAt+1))throw new IllegalStateException("Content-Range 长度不匹配");}
             else if(resumeAt>0&&status==200){resumeAt=0;}
@@ -108,6 +108,7 @@ public final class PhoneDownloadWorker {
             JSONObject done=new JSONObject(task.toString());done.put("path",completed.getAbsolutePath());done.put("size",received);done.put("name",completed.getName());done.put("received",received);done.put("total",total);done.put("status","done");emit("done",done);
         }catch(InterruptedException ignored){ /* Keep the private .part file for a future validated Range retry. */ }
         catch(Exception failure){
+            DownloadDiagnostics.failure("direct-worker",connection==null?null:connection.getURL(),failure);
             Integer previousRetryCount=retryCount.get(id);int prior=previousRetryCount==null?0:previousRetryCount;
             if(isRunning(id,generation)&&prior<3){retryCount.put(id,prior+1);retryScheduled=true;emit("retry",task);}
             else {retryCount.remove(id);boolean markedFailed=queue.fail(id,generation,failure.getMessage());if(markedFailed){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}}else emit("snapshot",task);}

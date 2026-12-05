@@ -1,3 +1,28 @@
+# build31 下载阻断返修计划
+
+## 目标与授权
+- Ken 2026-12-05：修S20谷雨下载失败，Phone 0.1.19/code31；本地Phone全量/lint/TV编译/静音解码，固定审核开发二（503才备用），通过后干净release worktree打同证书包。
+- 不改ios/，不合main/云CI/手机/模拟器；真机Hark负责。本工作树fix/android-download-b31从e6fa45c独立检出，原build30 C遗留不动。
+
+## 根因与设计
+- HlsDownloadEngine.resource将scheme/host/port严格同源，拒绝lf1.wikjdd.cn到p3.wikjdd.cn真实子资源。
+- PhoneDownloadResolver HTTP异常未统一区分线路不可用；Activity retry吞异常。验证失败与HTTP失败必须分开。
+- Phone专用Guava Android公共后缀表支持完整eTLD+1（含私有后缀），拒绝不同注册域，不加跨域白名单。HTTPS、无userinfo/fragment、默认443、拒IP/localhost/内网名称；真实连接前核DNS全地址拒私网/保留范围，禁止重定向。相同host原query继承保留；跨子域只保留子资源自己的签名，不传播playlist query。
+- BYTERANGE生产下载本来发送明确Range且强制206/Content-Range/body长度；新增真实结构的打包、缓存恢复、坏Range测试，确认偏移68而非整PNG。完成段恢复，未完成段重取指定range，不声称段内字节续传。
+- logcat ApuDownload仅记阶段/host/status/异常类型，不写URL/query/Cookie/异常原文；UI错误保持安全可读。
+- code31非debuggable；沿用旧Android Debug签名证书（只表示签名身份，与debuggable无关）。Phone专用release构建与签名；不修改TV/iOS源码。
+
+## 阶段
+1. [进行中] 新增回归测试，旧实现运行确认业务红，独立提交测试（本机，不推云CI）。旧128用例保留；仅版本断言30→31属于包版本契约，先交审核确认再改。
+2. [待做] 实现最小修法、日志及版本，更新android/REGRESSIONS.md。
+3. [待做] Phone全量、lint、TV编译、静音解码，归档XML/SHA与明确exit；固定审核。
+4. [待做] 审核通过后从固定HEAD新建干净release工作树，重新全量门禁/静音解码；一致后构建非debuggable APK、同证书签名、验包、SHA；outputs交付。
+5. [待做] 固定审核验包证据、交付commit/审核/APK/SHA；设备项NOT RUN。
+
+---
+
+## build30 历史计划（保留）
+
 # Android Phone 对齐 iOS build30：阶段1执行计划
 
 ## 授权与边界

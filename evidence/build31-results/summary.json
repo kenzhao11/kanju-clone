@@ -1,0 +1,63 @@
+{
+  "tests": 141,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "xml_files": 13,
+  "reports": [
+    {
+      "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
+      "sha256": "1c0456e9df6df16f4f7e8262b17f75f9c7107f94bfd68c565c98d8f49c15878e"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
+      "sha256": "7d8ad2487c340a56e45dcd7728b588856f37b138091238c7b31eb7e508612b02"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneCdnDownloadTest.xml",
+      "sha256": "35d2d936cc73761c14b6a1c58c19aaad90d94e12ac96f4226a9c9df876825f86"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
+      "sha256": "281929b626f76eec230f4d99b53cc3bf1bb297451aded32a3f1f4b23b089b0b2"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
+      "sha256": "92efc3094e682233f6abac6026b391a56b8df7ca9494c5190a81fd41db83df5e"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadFailureTest.xml",
+      "sha256": "83e4a4977e5b848fb8915dcb93ae89ed1c55675b77ad3ee948fa741f74d56301"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
+      "sha256": "7bfc0a5d1891460d51230e866b5d1cfdd9c43b6397d3c6fbd29b376b5f5766fa"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
+      "sha256": "e50770e9924fdd2c0580b1c30c6de3675c5dfeaa9c036823df7a3e53aefe577d"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
+      "sha256": "c0fa9433ea9279c91cbdefbacd9e38b4dd3f006995ac7aa6875e83525f05b865"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
+      "sha256": "1b5b7e443258d9bfd40e929d73083af03bbce557ff352face51b553e7df26097"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
+      "sha256": "8d9f3a05c71b246f33e29567d653283d70fddc3784e3868defa6c443759717f9"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneOfflinePlayerTest.xml",
+      "sha256": "0c2dab3df029abfa89fff6796f04a59e10ff7a6b6dfb9b1100cc535f596fba51"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "sha256": "8051df13742d1c7189e9e553c0ffa314ce1be63d42e33cbb1a79d071f42cfd26"
+    }
+  ],
+  "lint_errors": 0,
+  "lint_warnings": 32
+}

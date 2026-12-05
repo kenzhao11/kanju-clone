@@ -1,5 +1,14 @@
 # Android 回归记录
 
+## build31 S20 谷雨 HLS 下载阻断（2026-12-05，版本更新待固定审核确认）
+- 新增真实形状夹具：lf1.wikjdd.cn清单到p3.wikjdd.cn，544个.png分片、每段独立verify及BYTERANGE @68。旧严格同源规则在3项业务断言红，测试提交b76cb85；不同域名、HTTP、KEY/MAP等所有旧拒绝断言保持不变。
+- PhoneDownloadFailureTest：502线路不可用、拒绝host及HLS HTTP日志3项旧实现红，测试/连接注入提交97575d7；新增Activity重试保持502文案的用例在隔离97575d7基线上业务红（build31-retry-red.log/XML）。生产修复区与原b30 C遗留隔离。
+- 使用Guava Android PSL比较可注册域（含私有后缀）；同域子域可用，不同域不白名单。只HTTPS/默认443/无userinfo或fragment；域名预检拒IP/localhost/内网后缀，实际OkHttp DNS核用于建连的所有地址拒私网，禁重定向与代理绕过。跨子域不继承playlist query，子资源自带签名保留；同host旧query规则不变。
+- BYTERANGE生产HTTP夹具验证Range=bytes=68-71、206/精确Content-Range/正文长度，拒200/错偏移/短体/全PNG/溢出/总量越界；失败后恢复复用完整已校验分片，未完成分片重新取准确range（不是段内字节级续传）。本地包写.ts，无远端地址、verify或BYTERANGE；真实H264 TS范围包经Media3解析并FFmpeg -an静音解码通过。
+- logcat ApuDownload只输出phase/host/status/异常类，不输出完整URL/query/响应体/Cookie/Throwable。HTTP502显示线路暂时不可用，重试不丢原安全文案。日志失败不可影响下载，原纯JVM测试不改断言。
+- 当前版本仍0.1.19/code30：Phone全量141/141，fail/error/skip0，13XML/SHA见evidence/build31-results；lint0 errors/32 warnings、TV编译exit0，静音新CDN范围包与原H264 TS exit0。旧test-hls-playback带合成8字节MAP仅为解析fixture，不能解码：保留失败日志build31-legacy-synthetic-map-not-decodable.log，未改旧断言、不冒称其通过解码。
+- 下一门：审核确认唯一旧版本断言30→31的迁移后再改版本并重跑全部门禁；固定审核通过后新干净release worktree门禁、不可调试同证书APK。无main/云CI/手机/模拟器，真机Hark待验。
+
 ## F Phone 图标与 build30 身份（2026-12-05）
 - `PhoneDownloadIntegrationTest.phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`：Phone package版本须为0.1.19/code30，且launcher mipmap解析成Android AdaptiveIconDrawable并具foreground/background层。旧普通vector图标使adaptive断言失败、版本断言通过，红证据 `evidence/F-icon-red.log` 与 `F-icon-red-results/`；Phone flavor图标资源/manifest覆盖后定向绿，`evidence/F-icon-green.log`。素材来自iOS `AppIcon-1024.png`（SHA256 `e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa`），生成五档legacy PNG及Android 26+ adaptive layers；本次不改TV/iOS。未生成APK、未签名、未合main；实机桌面图标/各launcher mask需设备验收。
 

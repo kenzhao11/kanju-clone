@@ -34,10 +34,10 @@ public final class PhoneDownloadResolver {
             connection.setConnectTimeout(12000);connection.setReadTimeout(20000);connection.setInstanceFollowRedirects(false);connection.setRequestMethod("GET");connection.setRequestProperty("Accept","application/json");
             String cookies=CookieManager.getInstance().getCookie("https://zhuiju.dpdns.org/");if(cookies!=null)connection.setRequestProperty("Cookie",cookies);
             connection.setRequestProperty("Referer",referer==null||referer.isEmpty()?"https://zhuiju.dpdns.org/":referer);
-            int status=connection.getResponseCode();if(status!=200)throw new IllegalStateException("片源解析失败（"+status+"）");
+            int status=connection.getResponseCode();if(status!=200){DownloadDiagnostics.event("resolve-http",new URL(address),status,"http-error");throw new IllegalStateException(status>=500?"线路暂时不可用（HTTP "+status+"）":"片源解析失败（HTTP "+status+"）");}
             ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=connection.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IllegalStateException("解析响应过大");out.write(b,0,n);}}
             JSONObject verified=validateResolution(showId,epKey,out.toString(StandardCharsets.UTF_8.name()));if(verified==null)throw new IllegalStateException("片源未通过站内验证或已过期");
             verified.put("title",title==null?"":title);verified.put("epLabel",label==null?"":label);return verified;
-        } finally {connection.disconnect();}
+        } catch(Exception error){DownloadDiagnostics.failure("resolve",new URL(address),error);throw error;} finally {connection.disconnect();}
     }
 }

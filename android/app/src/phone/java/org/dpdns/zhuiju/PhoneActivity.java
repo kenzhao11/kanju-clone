@@ -270,15 +270,15 @@ public final class PhoneActivity extends Activity {
         try {
             downloadExecutor.execute(() -> {
                 JSONObject resolved = null;
-                boolean resolutionFailed = false;
+                String resolutionFailure = null;
                 try { resolved = episodeResolver.resolve(failed.optString("showId"), failed.optString("epKey"), "", failed.optString("title"), failed.optString("epLabel")); }
-                catch (Exception error) { resolutionFailed = true; }
+                catch (Exception error) { DownloadDiagnostics.failure("retry-resolve",null,error); resolutionFailure = DownloadDiagnostics.message(error); }
                 synchronized (downloadLifecycleLock) {
                     if (destroyed || downloadQueue == null) return;
-                    if (resolutionFailed) {
+                    if (resolutionFailure != null) {
                         downloadQueue.retryFailedResolution(id, failed.optString("showId"), failed.optString("epKey"),
-                                failed.optString("title"), failed.optString("epLabel"), failed.optString("cover"), failed.optInt("showTotal"), "重试解析失败");
-                        sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试解析失败");
+                                failed.optString("title"), failed.optString("epLabel"), failed.optString("cover"), failed.optInt("showTotal"), resolutionFailure);
+                        sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), resolutionFailure);
                     } else if (downloadQueue.retry(id, resolved) == null) {
                         sendDownloadEvent("failed", id, failed.optString("showId"), failed.optString("epKey"), "重试片源校验失败");
                     } else startDownloadService();

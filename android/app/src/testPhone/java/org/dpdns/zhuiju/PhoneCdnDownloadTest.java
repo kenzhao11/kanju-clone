@@ -42,6 +42,30 @@ public class PhoneCdnDownloadTest {
         }
         try{HlsDownloadEngine.resource(new URL("https://one.github.io/a"),"https://two.github.io/a");fail("private suffix tenants are separate sites");}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
     }
+    @Test public void dnsRejectsPrivateAndMixedAddressesButAcceptsPublic()throws Exception{
+        URL url=new URL(BASE);
+        for(String ip:new String[]{"127.0.0.1","10.1.2.3","172.16.1.1","192.168.1.1","169.254.169.254","100.64.0.1","0.0.0.0","224.0.0.1","::1","fc00::1","fe80::1"}){
+            try{DownloadAddressPolicy.publicAddress(url,InetAddress.getByName(ip));fail("private DNS result accepted: "+ip);}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
+        }
+        DownloadAddressPolicy.publicAddress(url,InetAddress.getByName("8.8.8.8"));
+    }
+    @Test public void rejectsImpossibleAndOverflowingContentRanges()throws Exception{
+        for(String range:new String[]{"bytes 68-71/70","bytes 68-71/0","bytes 9223372036854775806-9223372036854775807/9223372036854775807"}){
+            try{HlsDownloadEngine.validateRangeForTest(206,range,range.contains("922337")?Long.MAX_VALUE-1:68,4,range.contains("922337")?Long.MAX_VALUE:range.endsWith("/0")?0:70);fail("impossible Content-Range accepted");}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
+        }
+    }
+    @Test public void pngRangeRejectsIgnoredOffsetWrongRangeShortAndOversizedBodies()throws Exception{
+        for(int mode=0;mode<4;mode++){
+            final int scenario=mode;
+            HlsDownloadEngine.setTestConnectionFactory(url->new HttpURLConnection(url){
+                public void disconnect(){} public boolean usingProxy(){return false;} public void connect(){}
+                public int getResponseCode(){return scenario==0?200:206;}
+                public String getHeaderField(String key){return "Content-Range".equals(key)?(scenario==1?"bytes 0-3/80":"bytes 68-71/80"):null;}
+                public InputStream getInputStream(){return new ByteArrayInputStream(new byte[scenario==2?3:80]);}
+            });
+            try{HlsDownloadEngine.fetchRangeForTest(new URL("https://p3.wikjdd.cn/a.png?verify=SECRET"),68,4);fail("corrupt range accepted, mode="+mode);}catch(Exception expected){assertNotNull(expected.getMessage());}
+        }
+    }
     private HttpURLConnection connection(URL url,String playlist,AtomicInteger first,AtomicInteger second,boolean failSecond,List<String> ranges){return new HttpURLConnection(url){
         String range;
         public void disconnect(){} public boolean usingProxy(){return false;} public void connect(){}
@@ -50,6 +74,22 @@ public class PhoneCdnDownloadTest {
         public String getHeaderField(String k){return "Content-Range".equals(k)?"bytes 68-71/80":null;}
         public InputStream getInputStream(){if(url.getPath().endsWith(".m3u8"))return new ByteArrayInputStream(playlist.getBytes(StandardCharsets.UTF_8));assertEquals("bytes=68-71",range);return new ByteArrayInputStream(new byte[]{0x47,1,2,3});}
     };}
+    @Test public void packagesPngByteRangeVideoForSilentDecodeThroughRealHttpPath()throws Exception{
+        byte[] video=Files.readAllBytes(new File("../../Tests/fixtures/avc-720.ts").toPath());
+        String playlist="#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:0.060,\n#EXT-X-BYTERANGE:"+video.length+"@68\nhttps://p3.wikjdd.cn/kj-resources/fixture/segment_000000.png?verify=SEGMENT_SECRET\n#EXT-X-ENDLIST\n";
+        HlsDownloadEngine.setTestConnectionFactory(url->new HttpURLConnection(url){
+            String range;
+            public void disconnect(){}public boolean usingProxy(){return false;}public void connect(){}
+            public void setRequestProperty(String key,String value){if("Range".equals(key))range=value;}
+            public int getResponseCode(){return url.getPath().endsWith(".m3u8")?200:206;}
+            public String getHeaderField(String key){return "Content-Range".equals(key)?"bytes 68-"+(67+video.length)+"/"+(68+video.length):null;}
+            public InputStream getInputStream(){if(url.getPath().endsWith(".m3u8"))return new ByteArrayInputStream(playlist.getBytes(StandardCharsets.UTF_8));assertEquals("bytes=68-"+(67+video.length),range);return new ByteArrayInputStream(video);}
+        });
+        File local=HlsDownloadEngine.download(context,queue,task("cdn-decode"),()->true,(a,b)->{},null);
+        File probe=new File("build/test-hls-cdn-playback");assertTrue(probe.mkdirs()||probe.isDirectory());
+        Files.copy(local.toPath(),new File(probe,"index.m3u8").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        File segment=new File(local.getParentFile(),"segment-000000.ts");assertArrayEquals(video,Files.readAllBytes(segment.toPath()));Files.copy(segment.toPath(),new File(probe,segment.getName()).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
     @Test public void pngByteRangesUseProductionHttpAndResumeCompletedSegmentsWithoutPngHeaders()throws Exception{
         JSONObject task=task("cdn-resume");AtomicInteger first=new AtomicInteger(),second=new AtomicInteger();List<String> ranges=Collections.synchronizedList(new ArrayList<>());
         HlsDownloadEngine.setTestConnectionFactory(url->connection(url,manifest(2),first,second,true,ranges));

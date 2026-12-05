@@ -268,6 +268,17 @@ public class PhoneActivityTest {
         assertEquals(1, hidden.get());
     }
 
+    @Test public void retryKeepsUnavailableLineReasonInQueue() throws Exception {
+        PhoneDownloadQueue queue=(PhoneDownloadQueue)field("downloadQueue");
+        JSONObject failed=queue.enqueueResolutionFailure("show-unavailable","1","谷雨","第1集","",1,"old");
+        java.lang.reflect.Field resolverField=PhoneActivity.class.getDeclaredField("episodeResolver");resolverField.setAccessible(true);
+        resolverField.set(activity,(PhoneActivity.EpisodeResolver)(s,e,l,t,n)->{throw new IllegalStateException("线路暂时不可用（HTTP 502）");});
+        java.lang.reflect.Method retry=PhoneActivity.class.getDeclaredMethod("retryDownload",String.class);retry.setAccessible(true);retry.invoke(activity,failed.getString("id"));
+        java.util.concurrent.ExecutorService executor=(java.util.concurrent.ExecutorService)field("downloadExecutor");executor.submit(()->{}).get(3,java.util.concurrent.TimeUnit.SECONDS);
+        JSONObject result=null;org.json.JSONArray rows=queue.snapshot();for(int i=0;i<rows.length();i++)if(failed.getString("id").equals(rows.getJSONObject(i).getString("id")))result=rows.getJSONObject(i);
+        assertNotNull(result);assertEquals("failed",result.getString("status"));assertEquals("线路暂时不可用（HTTP 502）",result.getString("reason"));
+    }
+
     @Test public void retryResolutionRunsOffMainThread() throws Exception {
         Object queue = field("downloadQueue");
         JSONObject failed = (JSONObject) queue.getClass().getMethod("enqueueResolutionFailure", String.class, String.class,

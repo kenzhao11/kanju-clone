@@ -29,23 +29,18 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - E实现完成待全量：PhoneOfflinePlaylist筛选持久done、文件存在/私有路径/链接拒绝，Media3解析完整HLS并逐项锁本地manifest/segment/MAP/KEY允许集；DataSource仅FileDataSource委托，拒绝HTTP/未列文件。PhoneOfflinePlayerActivity接入真实ExoPlayer+PlayerView（焦点/耳机拔出暂停）、九档速度/三比例/进度/切集/结束续集/前后台释放及方向门。片库点击完成集/长按播放启动内部Activity，仅传任务ID。在线桥offlineSpeed仅可信主frame九档数值，Android shim同步localStorage，不触碰iOS。定向最终10/10、fail/error/skip0，evidence/E-player-green-final.log。下一步提交实现、全量/lint/TV/静音门禁，然后固定审核；F尚未开始。
 - E自查增量：已按Media3要求显式OptIn，首轮全量门禁通过；随后修正页面重载读取最新原生倍速，防旧document-start脚本覆盖（不改iOS bootstrap）。方向新增真实Configuration竖屏回调→仍横持场景，E-rotation-config-red.log在可见性业务断言失败（非缺方法）；已保留退出锁直到物理姿态回竖屏；最终全量门禁Phone124/124（11 XML、fail/error/skip0）、lint0 errors/15 warnings、TV编译通过，evidence/E-gates-final.log及E-results/summary.json；静音解码E-playback-silent-final.log exit0。全部memcap2048，本地不云CI/模拟器/手机/APK/main。下一步固定审核E，通过后F。
 
-## F 批（2026-12-05，E-r2通过后开始）
-- E固定审核开发二回执8492533c-4b05-4270-9f73-4850625b3ac6通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围并未在该增量中复审。审核指出播放器用例实际13/13（原10项+新增3），已更正计划/回归/审核材料计数。
-- Phone版本0.1.19/code30按现配置核验。iOS AppIcon-1024.png（SHA256 e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa）作为启动器图标素材，只改Phone资源与Phone manifest，TV不变。
-- F红测已提交 `eff744e`：新增Phone启动器图标及版本契约 `phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`；旧图标在业务断言处失败、版本断言通过。日志 `evidence/F-icon-red.log`，JUnit `evidence/F-icon-red-results/TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml`。下一步提交Phone专属图标实现与绿测证据。
-- 图标实现已完成：iOS AppIcon-1024.png生成Phone flavor五档legacy PNG及Android 26+ adaptive foreground/background，Phone manifest定向覆盖，TV/main icon未改；使用 `evidence/run-F-icon-test.ps1 green` 后 `evidence/F-icon-green.log` 为BUILD SUCCESSFUL。下一步提交图标/manifest/绿证据。
-- 完成后仅跑本地Phone全量、lint、TV编译和配置/差异检查；不assemble/package/sign、不导出APK或合并main，不读/用密钥，不操作设备/模拟器/云CI。APK、签名验包及main须Ken另外明确批准。
-
 ## E 固定复审返修（2026-12-05）
 - 固定审核开发二cbb8a149对e78befa不通过：切集失败身份错配、准备期间零进度覆盖续播、重建丢方向退出锁。已核实三条源码路径，F仍未准入。
 - 测试先行：新增三项真实Activity回归，包含生产Media3准备未READY时stop/destroy、文件删除后切集失败、横持退出后Activity recreate。旧实现编译成功，3/3均在业务断言失败（日志evidence/E-r2-player-red.log，原始XML evidence/E-r2-red-results/）。下一步：切集先验证/加载后提交身份；准备阶段持久化保留续播值直到READY落定；Bundle保存恢复物理方向锁。旧断言不改，C遗留不动，修复后定向绿与全量门禁，再送原固定审核。
 - 修复已完成：loadAt在文件验证/engine.load成功后提交index；部分加载异常直接释放该engine并禁用，验证失败则保留旧身份暂停。MediaEngine准备期间position返回pendingResume，READY先seek后清标志。rotationBlocked随Bundle恢复。播放器全类13/13、fail/error/skip0，日志evidence/E-r2-player-green.log；全量门禁完成：Phone127/127、fail/error/skip0（11XML+SHA summary），lint0 errors/15 warnings，TV编译及memcap静音H.264解码exit0；evidence/E-r2-gates-final.log、E-r2-results/、E-r2-playback-silent-final.log。实现1048beb、测试04e5279；当前工作树含原样C遗留，不是隔离HEAD。下一步固定审核开发二返修复审，通过后才F；APK/main未授权。
 
-## F 批（2026-12-05，E-r2通过后开始）
-- E固定审核开发二回执8492533c-4b05-4270-9f73-4850625b3ac6通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围并未在该增量中复审。审核发现播放器用例为13/13（原10项+新增3），已修正所有当前计数口径。
-- F范围：Phone launcher icon/版本收尾与本地兼容门禁。现有iOS AppIcon-1024.png作为素材候选（SHA256 e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa）；应只新增Phone flavor资源，保持TV代码/资源不动。Phone身份核为0.1.19/code30。
-- F测试先行：新增启动器图标/Phone版本回归测试，旧实现应在业务断言失败；红日志 evidence/F-icon-red.log。之后补Phone专属launcher资源并重跑同测试为绿，逐步更新日志/计划并小步提交。
-- 禁止assemble/package/sign、APK导出/验包与合并main，直到Ken另行明确批准；不读取/使用密钥，不操作设备、模拟器或云CI。允许本地Phone全量、lint、TV编译与配置/文件差异核验。设备接收方/真实媒体播放仍为NOT RUN。
+## F 批（2026-12-05，E-r2通过）
+- E固定审核开发二回执8492533c-4b05-4270-9f73-4850625b3ac6通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围未在该增量中复审。播放器类实数13/13（原10项+新增3），已统一更正。
+- F红测提交 `eff744e`：`phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`在旧普通vector图标处业务断言失败，Phone版本0.1.19/code30断言通过；日志 `evidence/F-icon-red.log`、原始XML `evidence/F-icon-red-results/`。
+- F实现提交 `342a3a9`：素材为iOS `AppIcon-1024.png`，Phone flavor新增五档legacy launcher PNG与Android 26+ adaptive foreground/background，phone manifest仅覆盖Phone图标；TV/iOS/main共享文件未改。定向回归通过，`evidence/F-icon-green.log`。
+- F最终本地门禁：Phone **128/128**、fail/error/skip均0（11 XML，SHA摘要 `evidence/F-results/summary.json`）；lint无Errors（32 warnings）；TV Java编译BUILD SUCCESSFUL。联合原始日志 `evidence/F-gates-final.log`；XML及lint报告在`evidence/F-results/`。JDK17、指定SDK/Gradle、memcap2048。当前工作树含未动C遗留，非隔离HEAD；真实launcher显示仍待设备验收。
+- 变更范围差异已核：Phone图标、Phone manifest、Phone回归测试及文档；TV/iOS/Android shared相对F前HEAD无变化。APK/签名/assemble、设备、云CI、模拟器、合main均未运行。
+- 当前HEAD `342a3a9c74c2b61a385010baee8a81afb68ac3fb`；下一步固定审核开发二只读审查 `evidence/F-review-request.md` 指定的F提交与证据。审核通过后方可收尾F；APK与合main仍需Ken另行批准。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

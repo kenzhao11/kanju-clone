@@ -7,7 +7,7 @@
 - `failedEpisodeSwitchKeepsEngineIdentityAndDoesNotWriteTargetProgress`：第一集42秒，第二集文件在切集前删除，失败后engine/Bundle身份仍为第一集；后台保存不得覆盖第二集既有19秒。目标验证/加载成功才提交index；若引擎部分load抛异常，释放并禁用该引擎以免恢复旧媒体。
 - `stoppingDuringRealMedia3PreparationPreservesSavedResumePosition`：生产ExoPlayer尚未READY且position=0时立即stop/destroy，仍保留42秒续播。准备期间position接口返回待恢复值；READY时先应用seek再清待恢复值，避免定时保存/生命周期覆盖。
 - `physicalRotationExitLockSurvivesActivityRecreation`：横持退出全屏后recreate，90度回调仍保留页内，物理回竖后才允许再横屏；rotationBlocked随Bundle保存恢复。
-- 三项旧实现业务断言红：`evidence/E-r2-player-red.log`、`E-r2-red-results/`；修后播放器13/13通过（原11项+新增3），`E-r2-player-green.log`。最终全量127/127、fail/error/skip0（11 XML），lint0 errors/15 warnings、TV Java编译成功，evidence/E-r2-gates-final.log和E-r2-results/summary.json；memcap2048静音ffprobe/FFmpeg -an成功，E-r2-playback-silent-final.log。当前工作树含原样C遗留，不是隔离HEAD。真实解码/旋转手感/系统焦点仍NOT RUN。
+- 三项旧实现业务断言红：`evidence/E-r2-player-red.log`、`E-r2-red-results/`；修后播放器13/13通过（原10项+新增3），`E-r2-player-green.log`。最终全量127/127、fail/error/skip0（11 XML），lint0 errors/15 warnings、TV Java编译成功，evidence/E-r2-gates-final.log和E-r2-results/summary.json；memcap2048静音ffprobe/FFmpeg -an成功，E-r2-playback-silent-final.log。当前工作树含原样C遗留，不是隔离HEAD。真实解码/旋转手感/系统焦点仍NOT RUN。
 
 ## E 批 Media3 离线播放器（2026-12-05）
 - `PhoneOfflinePlayerTest.libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser`：片库完成集点击/长按播放启动内部原生播放器，仅传任务ID。旧实现无Intent业务红，`evidence/E-player-red.log`；本地播放单同轮缺类以明确断言红，不是编译失败。

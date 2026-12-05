@@ -49,6 +49,17 @@ public class PhoneCdnDownloadTest {
         }
         DownloadAddressPolicy.publicAddress(url,InetAddress.getByName("8.8.8.8"));
     }
+    @Test public void publicDnsCidrBoundariesDoNotRejectAdjacentCdnAddresses()throws Exception{
+        URL url=new URL(BASE);
+        for(String ip:new String[]{"192.0.1.1","192.0.3.1","192.2.1.1","198.51.99.255","198.51.101.0","203.0.112.255","203.0.114.0","198.17.255.255","198.20.0.0"})
+            DownloadAddressPolicy.publicAddress(url,InetAddress.getByName(ip));
+    }
+    @Test public void reservedDnsCidrsRejectTheirFirstAndLastAddresses()throws Exception{
+        URL url=new URL(BASE);
+        for(String ip:new String[]{"192.0.0.0","192.0.0.255","192.0.2.0","192.0.2.255","198.51.100.0","198.51.100.255","203.0.113.0","203.0.113.255","198.18.0.0","198.19.255.255"}){
+            try{DownloadAddressPolicy.publicAddress(url,InetAddress.getByName(ip));fail("reserved DNS result accepted: "+ip);}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
+        }
+    }
     @Test public void rejectsImpossibleAndOverflowingContentRanges()throws Exception{
         for(String range:new String[]{"bytes 68-71/70","bytes 68-71/0","bytes 9223372036854775806-9223372036854775807/9223372036854775807"}){
             try{HlsDownloadEngine.validateRangeForTest(206,range,range.contains("922337")?Long.MAX_VALUE-1:68,4,range.contains("922337")?Long.MAX_VALUE:range.endsWith("/0")?0:70);fail("impossible Content-Range accepted");}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}

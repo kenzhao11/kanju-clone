@@ -25,6 +25,30 @@ public class PhoneDownloadFailureTest {
         List<ShadowLog.LogItem> logs=ShadowLog.getLogsForTag("ApuDownload");assertFalse("HTTP failure must be diagnosable",logs.isEmpty());
         assertTrue(logs.stream().anyMatch(item->item.msg.contains("502")&&item.msg.contains("zhuiju.dpdns.org")));
     }
+    @Test public void hlsPlaylist502PersistsUnavailableReasonInQueue()throws Exception{assertHls502QueueReason(false);}
+    @Test public void hlsRangeSegment502PersistsUnavailableBeforeInspectingRange()throws Exception{assertHls502QueueReason(true);}
+    private void assertHls502QueueReason(boolean segmentFailure)throws Exception{
+        android.content.Context context=RuntimeEnvironment.getApplication();context.deleteDatabase("phone-downloads.db");
+        HlsDownloadEngine.setTestConnectionFactory(url->new HttpURLConnection(url){
+            public void disconnect(){}public boolean usingProxy(){return false;}public void connect(){}
+            public int getResponseCode(){return segmentFailure&&url.getPath().endsWith(".m3u8")?200:502;}
+            public String getHeaderField(String key){fail("502 must be classified before reading Content-Range");return null;}
+            public InputStream getInputStream(){assertTrue(segmentFailure&&url.getPath().endsWith(".m3u8"));return new ByteArrayInputStream(("#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:4@68\nhttps://p3.wikjdd.cn/a.png?verify=SECRET\n#EXT-X-ENDLIST\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        });
+        try(PhoneDownloadQueue queue=new PhoneDownloadQueue(context)){
+            queue.enqueue(new org.json.JSONObject().put("showId","http502").put("epKey","1").put("url","https://lf1.wikjdd.cn/index.m3u8?verify=SECRET").put("verified",true).put("kind","hls"));
+            java.util.concurrent.CountDownLatch failed=new java.util.concurrent.CountDownLatch(1);
+            PhoneDownloadWorker worker=new PhoneDownloadWorker(context,queue,(event,task)->{if("failed".equals(event))failed.countDown();});
+            try{
+                worker.kick();long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+                while(failed.getCount()>0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();failed.await(10,java.util.concurrent.TimeUnit.MILLISECONDS);}
+                assertEquals("worker must emit failure",0,failed.getCount());
+                org.json.JSONObject task=queue.snapshot().getJSONObject(0);assertEquals("failed",task.getString("status"));
+                assertEquals("线路暂时不可用（HTTP 502）",task.getString("reason"));
+                for(ShadowLog.LogItem item:ShadowLog.getLogsForTag("ApuDownload")){assertFalse(item.msg.contains("SECRET"));assertFalse(item.msg.contains("verify="));assertNull(item.throwable);}
+            }finally{worker.close();worker.awaitTermination();}
+        }
+    }
     @Test public void rejectedHostIsLoggedWithoutVerifyCookieOrUrl()throws Exception{
         try{HlsDownloadEngine.resource(new URL("https://lf1.wikjdd.cn/index.m3u8?verify=PLAYLIST_SECRET"),"https://attacker.com/a.png?verify=SEGMENT_SECRET");fail("unrelated domain accepted");}catch(IllegalArgumentException expected){}
         List<ShadowLog.LogItem> logs=ShadowLog.getLogsForTag("ApuDownload");assertFalse(logs.isEmpty());assertTrue(logs.stream().anyMatch(item->item.msg.contains("attacker.com")));

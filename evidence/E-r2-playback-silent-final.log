@@ -1,0 +1,7 @@
+COMMAND C:\Users\kenzh\scoop\apps\python\current\python.exe C:/Users/kenzh/hark_tasks/memcap.py 2048 C:\Users\kenzh\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.0.1-full_build\bin\ffprobe.exe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 Tests/fixtures/avc-720.ts
+h264,1280,720
+
+h264,1280,720
+EXIT_CODE 0
+COMMAND C:\Users\kenzh\scoop\apps\python\current\python.exe C:/Users/kenzh/hark_tasks/memcap.py 2048 C:\Users\kenzh\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.0.1-full_build\bin\ffmpeg.exe -v error -nostdin -i Tests/fixtures/avc-720.ts -an -f null -
+EXIT_CODE 0

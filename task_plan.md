@@ -32,7 +32,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 ## E 固定复审返修（2026-12-05）
 - 固定审核开发二cbb8a149对e78befa不通过：切集失败身份错配、准备期间零进度覆盖续播、重建丢方向退出锁。已核实三条源码路径，F仍未准入。
 - 测试先行：新增三项真实Activity回归，包含生产Media3准备未READY时stop/destroy、文件删除后切集失败、横持退出后Activity recreate。旧实现编译成功，3/3均在业务断言失败（日志evidence/E-r2-player-red.log，原始XML evidence/E-r2-red-results/）。下一步：切集先验证/加载后提交身份；准备阶段持久化保留续播值直到READY落定；Bundle保存恢复物理方向锁。旧断言不改，C遗留不动，修复后定向绿与全量门禁，再送原固定审核。
-- 修复已完成：loadAt在文件验证/engine.load成功后提交index；部分加载异常直接释放该engine并禁用，验证失败则保留旧身份暂停。MediaEngine准备期间position返回pendingResume，READY先seek后清标志。rotationBlocked随Bundle恢复。播放器全类14/14、fail/error/skip0，日志evidence/E-r2-player-green.log；下一步全量/lint/TV/静音及证据固定，然后原审核返修复审。
+- 修复已完成：loadAt在文件验证/engine.load成功后提交index；部分加载异常直接释放该engine并禁用，验证失败则保留旧身份暂停。MediaEngine准备期间position返回pendingResume，READY先seek后清标志。rotationBlocked随Bundle恢复。播放器全类14/14、fail/error/skip0，日志evidence/E-r2-player-green.log；全量门禁完成：Phone127/127、fail/error/skip0（11XML+SHA summary），lint0 errors/15 warnings，TV编译及memcap静音H.264解码exit0；evidence/E-r2-gates-final.log、E-r2-results/、E-r2-playback-silent-final.log。实现1048beb、测试04e5279；当前工作树含原样C遗留，不是隔离HEAD。下一步固定审核开发二返修复审，通过后才F；APK/main未授权。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

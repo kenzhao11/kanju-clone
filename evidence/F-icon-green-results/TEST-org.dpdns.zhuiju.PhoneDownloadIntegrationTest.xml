@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-05T02:09:27" hostname="KEN的ROG幻14" time="3.594">
+  <properties/>
+  <testcase name="phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="3.594"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

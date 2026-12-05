@@ -1,5 +1,8 @@
 # Android 回归记录
 
+## F Phone 图标与 build30 身份（2026-12-05）
+- `PhoneDownloadIntegrationTest.phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`：Phone package版本须为0.1.19/code30，且launcher mipmap解析成Android AdaptiveIconDrawable并具foreground/background层。旧普通vector图标使adaptive断言失败、版本断言通过，红证据 `evidence/F-icon-red.log` 与 `F-icon-red-results/`；Phone flavor图标资源/manifest覆盖后定向绿，`evidence/F-icon-green.log`。素材来自iOS `AppIcon-1024.png`（SHA256 `e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa`），生成五档legacy PNG及Android 26+ adaptive layers；本次不改TV/iOS。未生成APK、未签名、未合main；实机桌面图标/各launcher mask需设备验收。
+
 ## E 固定复审返修（2026-12-05）
 - `failedEpisodeSwitchKeepsEngineIdentityAndDoesNotWriteTargetProgress`：第一集42秒，第二集文件在切集前删除，失败后engine/Bundle身份仍为第一集；后台保存不得覆盖第二集既有19秒。目标验证/加载成功才提交index；若引擎部分load抛异常，释放并禁用该引擎以免恢复旧媒体。
 - `stoppingDuringRealMedia3PreparationPreservesSavedResumePosition`：生产ExoPlayer尚未READY且position=0时立即stop/destroy，仍保留42秒续播。准备期间position接口返回待恢复值；READY时先应用seek再清待恢复值，避免定时保存/生命周期覆盖。

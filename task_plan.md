@@ -32,7 +32,8 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 ## F 批（2026-12-05，E-r2通过后开始）
 - E固定审核开发二回执8492533c-4b05-4270-9f73-4850625b3ac6通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围并未在该增量中复审。审核指出播放器用例实际13/13（原10项+新增3），已更正计划/回归/审核材料计数。
 - Phone版本0.1.19/code30按现配置核验。iOS AppIcon-1024.png（SHA256 e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa）作为启动器图标素材，只改Phone资源与Phone manifest，TV不变。
-- F红测：新增Phone启动器图标及版本契约 `phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`；旧图标在业务断言处失败、版本断言通过。日志 `evidence/F-icon-red.log`，JUnit `android/app/build/test-results/testPhoneDebugUnitTest/TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml`。红测试/记录提交后再实现。
+- F红测已提交 `eff744e`：新增Phone启动器图标及版本契约 `phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`；旧图标在业务断言处失败、版本断言通过。日志 `evidence/F-icon-red.log`，JUnit `evidence/F-icon-red-results/TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml`。下一步提交Phone专属图标实现与绿测证据。
+- 图标实现已完成：iOS AppIcon-1024.png生成Phone flavor五档legacy PNG及Android 26+ adaptive foreground/background，Phone manifest定向覆盖，TV/main icon未改；使用 `evidence/run-F-icon-test.ps1 green` 后 `evidence/F-icon-green.log` 为BUILD SUCCESSFUL。下一步提交图标/manifest/绿证据。
 - 完成后仅跑本地Phone全量、lint、TV编译和配置/差异检查；不assemble/package/sign、不导出APK或合并main，不读/用密钥，不操作设备/模拟器/云CI。APK、签名验包及main须Ken另外明确批准。
 
 ## E 固定复审返修（2026-12-05）

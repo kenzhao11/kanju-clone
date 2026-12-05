@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadWorkerTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-05T04:55:11" hostname="KEN的ROG幻14" time="4.534">
+  <properties/>
+  <testcase name="cancellingDirectTransferDisconnectsActiveNetworkAndMarksCancelled" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.072"/>
+  <testcase name="pausingHlsTransferDisconnectsActiveSegmentConnection" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.066"/>
+  <testcase name="workerSendsRangeAndCommitsOnlyValidatedPartialResponse" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.082"/>
+  <testcase name="hlsWorkerStopsAfterThreeTransientRetriesAndRecordsFailure" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.079"/>
+  <testcase name="directTransferHasOnlyThreeRetriesAfterInitialAttempt" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="3.604"/>
+  <testcase name="workerNeverResumesPartialWithoutMatchingSourceMetadata" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.092"/>
+  <testcase name="cachedHlsSegmentsAreCountedWhenRecoveringMissingManifest" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.08"/>
+  <testcase name="hlsWorkerDecryptsAes128SegmentsIntoLocallyPlayablePlaylist" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.081"/>
+  <testcase name="pauseResumeWaitsForOldHlsResponseAndRejectsItsLateBytes" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.092"/>
+  <testcase name="hlsQueueItemMustBeProcessedInsteadOfRejectedAsNotImplemented" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.075"/>
+  <testcase name="hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.108"/>
+  <testcase name="directTransferResumesFromExistingPartialOnlyAfterValid206Range" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.041"/>
+  <testcase name="pausingDirectTransferDisconnectsActiveNetworkAndKeepsQueuePaused" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.062"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

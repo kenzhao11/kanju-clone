@@ -13,11 +13,11 @@
 - code31非debuggable；沿用旧Android Debug签名证书（只表示签名身份，与debuggable无关）。Phone专用release构建与签名；不修改TV/iOS源码。
 
 ## 阶段
-1. [进行中] 新增回归测试，旧实现运行确认业务红，独立提交测试（本机，不推云CI）。旧128用例保留；仅版本断言30→31属于包版本契约，先交审核确认再改。
-2. [待做] 实现最小修法、日志及版本，更新android/REGRESSIONS.md。
-3. [待做] Phone全量、lint、TV编译、静音解码，归档XML/SHA与明确exit；固定审核。
-4. [待做] 审核通过后从固定HEAD新建干净release工作树，重新全量门禁/静音解码；一致后构建非debuggable APK、同证书签名、验包、SHA；outputs交付。
-5. [待做] 固定审核验包证据、交付commit/审核/APK/SHA；设备项NOT RUN。
+1. [完成] 跨子域PNG BYTERANGE及API错误初始红测已提交b76cb85/97575d7；首审返修红测a434de2在旧实现下3项业务断言失败、边界拒绝1项通过，XML/log已保存。
+2. [完成] 生产代码先修d6e29b8，首审返修6c169fe；精确CIDR判定和HLS 5xx先处理状态再校验Range。版本契约/记录单独提交7a2bd22：Phone 0.1.20/code31；仅将授权的版本断言30改31，其他旧断言保留。Phone release设debuggable=false并沿用先前debug-keystore签名以保覆盖安装。
+3. [完成，待复审] Phone全量145/145、fail/error/skip0，13份XML+SHA；lint0errors/32warnings、TV编译成功，H.264离线Range包与基准TS均静音解码exit0。记录在evidence/G-*.log、G-results/。Gradle/FFmpeg经memcap 2048MB。当前固定HEAD打包证据已交固定审核开发二复审。
+4. [待审核后] 审核通过后，从通过的commit在独立干净release worktree重跑Phone/lint/TV/静音门禁；一致后构建non-debuggable phoneRelease，核对同证书签名、aapt2身份、APK SHA。
+5. [待做] 固定审核验包证据、交付各commit/回执/APK/SHA；设备项NOT RUN。不得合main。
 
 ---
 

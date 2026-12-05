@@ -29,6 +29,10 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - E实现完成待全量：PhoneOfflinePlaylist筛选持久done、文件存在/私有路径/链接拒绝，Media3解析完整HLS并逐项锁本地manifest/segment/MAP/KEY允许集；DataSource仅FileDataSource委托，拒绝HTTP/未列文件。PhoneOfflinePlayerActivity接入真实ExoPlayer+PlayerView（焦点/耳机拔出暂停）、九档速度/三比例/进度/切集/结束续集/前后台释放及方向门。片库点击完成集/长按播放启动内部Activity，仅传任务ID。在线桥offlineSpeed仅可信主frame九档数值，Android shim同步localStorage，不触碰iOS。定向最终10/10、fail/error/skip0，evidence/E-player-green-final.log。下一步提交实现、全量/lint/TV/静音门禁，然后固定审核；F尚未开始。
 - E自查增量：已按Media3要求显式OptIn，首轮全量门禁通过；随后修正页面重载读取最新原生倍速，防旧document-start脚本覆盖（不改iOS bootstrap）。方向新增真实Configuration竖屏回调→仍横持场景，E-rotation-config-red.log在可见性业务断言失败（非缺方法）；已保留退出锁直到物理姿态回竖屏；最终全量门禁Phone124/124（11 XML、fail/error/skip0）、lint0 errors/15 warnings、TV编译通过，evidence/E-gates-final.log及E-results/summary.json；静音解码E-playback-silent-final.log exit0。全部memcap2048，本地不云CI/模拟器/手机/APK/main。下一步固定审核E，通过后F。
 
+## E 固定复审返修（2026-12-05）
+- 固定审核开发二cbb8a149对e78befa不通过：切集失败身份错配、准备期间零进度覆盖续播、重建丢方向退出锁。已核实三条源码路径，F仍未准入。
+- 测试先行：新增三项真实Activity回归，包含生产Media3准备未READY时stop/destroy、文件删除后切集失败、横持退出后Activity recreate。旧实现编译成功，3/3均在业务断言失败（日志evidence/E-r2-player-red.log，原始XML evidence/E-r2-red-results/）。下一步：切集先验证/加载后提交身份；准备阶段持久化保留续播值直到READY落定；Bundle保存恢复物理方向锁。旧断言不改，C遗留不动，修复后定向绿与全量门禁，再送原固定审核。
+
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。
 - 开工实查分支 `feat/android-align-ios-b30` / HEAD `2e94f33`；保留既有未提交 `PhoneDownloadWorkerTest.java` fMP4夹具修改、`Tests/fixtures/offline-fmp4/`、旧final日志及未跟踪patch，不纳入D提交，不恢复/覆盖。

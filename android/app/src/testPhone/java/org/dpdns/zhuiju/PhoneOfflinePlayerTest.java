@@ -91,6 +91,25 @@ public class PhoneOfflinePlayerTest {
             context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).edit().putFloat("kj-speed",2.5f).commit();handle.invoke(controller.get(),new JSONObject().put("action","downloadSync").put("speed",1));assertEquals("page reload must not overwrite newer native preference",2.5f,context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).getFloat("kj-speed",1f),0f);
         }finally{controller.pause().stop().destroy();}
     }
+    @Test public void failedEpisodeSwitchKeepsEngineIdentityAndDoesNotWriteTargetProgress()throws Exception{
+        JSONObject one=done("switch-failure","1",".mp4"),two=done("switch-failure","2",".mp4");FakeEngine fake=new FakeEngine();var c=launch(one,fake);
+        String targetKey="progress:"+android.net.Uri.encode(two.getString("showId"))+"|"+android.net.Uri.encode(two.getString("epKey"));
+        var prefs=context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE);prefs.edit().putLong(targetKey,19000).commit();
+        try{fake.position=42000;assertTrue(new File(two.getString("path")).delete());tagged(c.get(),"offline-next").performClick();assertEquals(one.getString("id"),fake.id);assertFalse(fake.playing);c.pause().stop();assertEquals("failed switch must not overwrite the unavailable episode with the old engine position",19000,prefs.getLong(targetKey,-1));
+            android.os.Bundle saved=new android.os.Bundle();c.saveInstanceState(saved);assertEquals("saved identity must still match the loaded engine",one.getString("id"),saved.getString("id"));tagged(c.get(),"offline-play").performClick();assertEquals(one.getString("id"),fake.id);
+        }finally{c.destroy();}
+    }
+    @Test public void stoppingDuringRealMedia3PreparationPreservesSavedResumePosition()throws Exception{
+        JSONObject item=done("pending-resume","1",".mp4");String key="progress:"+android.net.Uri.encode(item.getString("showId"))+"|"+android.net.Uri.encode(item.getString("epKey"));var prefs=context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE);prefs.edit().putLong(key,42000).commit();
+        var c=Robolectric.buildActivity(PhoneOfflinePlayerActivity.class,new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.getString("id"))).create().start().resume();
+        try{var player=findVideo(c.get().findViewById(android.R.id.content)).getPlayer();assertNotNull(player);assertEquals(0,player.getCurrentPosition());assertNotEquals(androidx.media3.common.Player.STATE_READY,player.getPlaybackState());c.pause().stop();assertEquals("preparing position zero must not erase the saved resume",42000,prefs.getLong(key,-1));}
+        finally{c.destroy();}assertEquals("destroy before READY must also retain the resume",42000,prefs.getLong(key,-1));
+    }
+    @Test public void physicalRotationExitLockSurvivesActivityRecreation()throws Exception{
+        JSONObject item=done("recreated-rotation","1",".mp4");var c=launch(item,new FakeEngine());
+        try{c.get().onDeviceAngle(90);c.get().onBackPressed();assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());c.recreate();c.get().onDeviceAngle(90);assertEquals("recreation while still landscape must retain the physical portrait unlock requirement",View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());c.get().onDeviceAngle(0);c.get().onDeviceAngle(90);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());}
+        finally{c.pause().stop().destroy();}
+    }
     private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

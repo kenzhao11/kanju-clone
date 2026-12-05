@@ -12,6 +12,16 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - WebViewCompat.addWebMessageListener，来源/主frame/导航代次验证；不支持即禁原生能力，不回退JavascriptInterface。
 - Phone 0.1.19/code30；既有debug.keystore证书AD:73:95:39:E1:4F:C0:00:8E:E4:AB:60:75:36:5A:E3:60:80:FE:2D:9C:50:FF:35:59:5A:02:F9:75:2A:A3:86，不匹配停。
 
+## D→F 本轮执行状态（2026-12-05）
+- 唯一主交付：补齐D复审后依次E/F；本轮明确只本地JVM/Robolectric，不运行云CI/模拟器/手机，不改ios/，不套用patch；出APK或合main前另问Ken。
+- 开工核对：指定worktree、分支feat/android-align-ios-b30、HEAD f234d1c8c45d0a9563aa87a02053c5a2dbb529a3相符。C遗留的Worker测试、旧日志、fMP4夹具及patch均原样保留。
+- Step 1 已完成：理顺封面竞态草稿，沿现有boolean API运行真实SQLite删除/cleanup回调；编译成功、1项在业务assertNull处失败，确认最后一集消失后仍落盘。日志 evidence/D-r2-cover-race-red.log（exit 1，1 failed/0 skipped）。本提交仅新测试+计划/红测证据，不含实现。
+- Step 2 进行中：缓存提交阶段重新从SQLite确认引用，并将落盘/末集清理串行化，下载失去引用时清理临时文件；下一日志 evidence/D-r2-cover-race-green.log。
+- Step 3 待办：Service→广播→Activity删除成功/失败及封面时序集成测试，红/绿分提交。
+- Step 4 待办：分享Intent只读临时授权/ClipData/私有目录隔离；真接收方在android/REGRESSIONS.md列设备待验。
+- Step 5/6 待办：D当前工作树全量/0跳过、lint/TV/静音四门禁及固定审核，通过才E实现。
+- E/F 待办：按下方批次定义先测试→实现→门禁→固定审核；本轮F仅完成允许的源码/验证收尾，APK/main等待Ken。
+
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。
 - 开工实查分支 `feat/android-align-ios-b30` / HEAD `2e94f33`；保留既有未提交 `PhoneDownloadWorkerTest.java` fMP4夹具修改、`Tests/fixtures/offline-fmp4/`、旧final日志及未跟踪patch，不纳入D提交，不恢复/覆盖。

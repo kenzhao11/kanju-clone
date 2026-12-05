@@ -29,5 +29,21 @@ public class PhoneDownloadCoverCacheTest {
         PhoneDownloadCoverCache.cleanupIfUnused(context,"cleanup-show",remaining);assertNotNull(PhoneDownloadCoverCache.file(context,relative));
         PhoneDownloadCoverCache.cleanupIfUnused(context,"cleanup-show",new org.json.JSONArray());assertNull("last-episode deletion must remove the orphan poster",PhoneDownloadCoverCache.file(context,relative));
     }
+    @Test public void doesNotCommitCoverWhenLastEpisodeDisappearsDuringFetch() throws Exception {
+        Context context=org.robolectric.RuntimeEnvironment.getApplication();
+        PhoneDownloadQueue queue=new PhoneDownloadQueue(context,false);
+        org.json.JSONObject row=queue.enqueue(new org.json.JSONObject().put("showId","racing-show").put("epKey","1").put("url","https://media.example/1.mp4").put("kind","mp4").put("verified",true));
+        try {
+            PhoneDownloadCoverCache.setFetcherForTests(url->{
+                assertTrue(queue.delete(row.getString("id")));
+                PhoneDownloadCoverCache.cleanupIfUnused(context,"racing-show",queue.snapshot());
+                return new PhoneDownloadCoverCache.Response(200,"image/png",png());
+            });
+            String relative=PhoneDownloadCoverCache.cache(context,"racing-show","https://covers.example/poster.png",true);
+            assertNull("a cover whose last queue reference disappeared while fetching must not be committed",relative);
+            File root=new File(context.getFilesDir(),"DownloadCovers");
+            assertTrue("no committed cover or temporary file may survive",root.list()==null||root.list().length==0);
+        } finally { PhoneDownloadCoverCache.setFetcherForTests(null);queue.close(); }
+    }
     private static byte[] png()throws Exception{android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);bitmap.recycle();return out.toByteArray();}
 }

@@ -1,5 +1,13 @@
 # Android 回归记录
 
+## E 批 Media3 离线播放器（2026-12-05）
+- `PhoneOfflinePlayerTest.libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser`：片库完成集点击/长按播放启动内部原生播放器，仅传任务ID。旧实现无Intent业务红，`evidence/E-player-red.log`；本地播放单同轮缺类以明确断言红，不是编译失败。
+- 本地单仅SQLite done/同剧/存在/私有非链接文件；按数字集号排序，HLS经Media3解析并要求完整、所有segment/MAP/KEY均为包内有效文件。FileDataSource委托仅允许播放单列出的file URI；HTTP、其他私有文件、不完整/远程HLS均拒绝。单测不下载真实网络文件。
+- 真实控件与可注入引擎回归覆盖：九档速度且暂停改速不自动播放、PlayerView FIT/FILL/ZOOM三比例、逐集保存/恢复、结束续集/末集归零、后台暂停/销毁释放、返回先退全屏。另独立启动真实Media3适配器核local MediaItem、PlayerView连接和媒体音频属性，不代表硬解码成功。
+- `orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait`：强制竖屏Configuration回调不能解锁物理横持退出门；`E-rotation-config-red.log`业务断言红，修后全量通过。尾声续播仅saved>5s且距结束>10s恢复，其他从0；页面就绪通过可信主frame同步最新kj-speed，拒跨源/子frame/非九档。
+- 本轮最终：Phone **124/124、fail/error/skip0**（11 XML），lint **0 errors/15 warnings**、TV Java编译通过；`evidence/E-gates-final.log`与`E-results/summary.json`。同一联合门禁，含未改未提交C遗留，不冒称隔离HEAD。静音ffprobe/FFmpeg -an夹具解码exit0，`E-playback-silent-final.log`，非设备Media3播放验收。
+- **设备待验 NOT RUN**：真实MP4/HLS/MKV/TS解码、旋转/安全区/触摸、音频焦点/耳机与后台、系统进程回收及接收方分享。本轮未运行手机/模拟器/云CI/APK/main。
+
 ## D 批复审第二轮（2026-12-05）
 - 封面竞态：`PhoneDownloadCoverCacheTest.doesNotCommitCoverWhenLastEpisodeDisappearsDuringFetch` 在fetch期间真实SQLite删除末集并清图；旧实现编译成功但在assertNull失败（`evidence/D-r2-cover-race-red.log`）。落盘前重新读SQLite引用、commit/cleanup互斥、临时文件finally清理，封面4/4通过（`D-r2-cover-race-green.log`）。
 - 删除链路：`PhoneDownloadDeleteFlowTest` 运行真实Service→包限定广播→Activity接收刷新；验证删除成功移除记录和文件、剩余集保留封面、末集在结果广播前清图、删除失败保留记录/文件并提示。返回剧列表后广播错误重开分集页的新增行为红测，重置currentShowId后3/3绿；证据 `D-r2-delete-flow-red.log` / `D-r2-delete-flow-green.log`。

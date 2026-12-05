@@ -178,10 +178,7 @@ public final class PhoneActivity extends Activity {
                 if (bytes.size() + count > 16384) return null;
                 bytes.write(buffer, 0, count);
             }
-            String script=bytes.toString("UTF-8");
-            android.content.SharedPreferences offlinePrefs=getSharedPreferences("phone-offline-player",MODE_PRIVATE);
-            if(offlinePrefs.contains("kj-speed"))script=script.replace("var nativeSpeed = null;","var nativeSpeed = "+offlinePrefs.getFloat("kj-speed",1f)+";");
-            return script;
+            return bytes.toString("UTF-8");
         } catch (java.io.IOException error) { return null; }
     }
 
@@ -210,7 +207,12 @@ public final class PhoneActivity extends Activity {
         synchronized (downloadLifecycleLock) { if (destroyed || downloadQueue == null) return; }
         String action = payload.optString("action");
         if ("offlineSpeed".equals(action)) { if(bridgeRejectionReason(TRUSTED_ORIGIN,true,payload)==null)getSharedPreferences("phone-offline-player",MODE_PRIVATE).edit().putFloat("kj-speed",(float)payload.optDouble("speed",1)).apply();return; }
-        if ("downloadSync".equals(action)) { sendDownloadSnapshot(); return; }
+        if ("downloadSync".equals(action)) {
+            android.content.SharedPreferences prefs=getSharedPreferences("phone-offline-player",MODE_PRIVATE);
+            if(!prefs.contains("kj-speed")&&payload.opt("speed") instanceof Number){double rate=payload.optDouble("speed",1);for(float candidate:PhoneOfflinePlayerActivity.SPEEDS)if(candidate==rate)prefs.edit().putFloat("kj-speed",candidate).apply();}
+            if(prefs.contains("kj-speed"))sendToPage("window.__zhuijuOfflineSpeed && window.__zhuijuOfflineSpeed("+prefs.getFloat("kj-speed",1f)+");");
+            sendDownloadSnapshot(); return;
+        }
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
         if ("downloadBatch".equals(action)) {
             JSONArray items = payload.optJSONArray("items");

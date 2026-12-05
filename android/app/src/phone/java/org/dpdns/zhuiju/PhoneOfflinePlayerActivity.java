@@ -19,6 +19,7 @@ import java.util.*;
 import org.json.*;
 
 /** Native Phone-only playback, with no network-capable data source. */
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public final class PhoneOfflinePlayerActivity extends Activity {
     static final float[] SPEEDS = {0.5f,0.75f,1f,1.25f,1.5f,1.75f,2f,2.5f,3f};
     interface Engine {
@@ -50,6 +51,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         super.onCreate(state);
         buildLayout();
         orientationListener=new OrientationEventListener(this){@Override public void onOrientationChanged(int angle){onDeviceAngle(angle);}};
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         try (PhoneDownloadQueue queue = new PhoneDownloadQueue(this,false)) {
             String wanted = getIntent().getStringExtra("id");
             JSONArray rows = queue.snapshot(); String show = null;
@@ -127,7 +129,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
 
     private void setFullscreen(boolean on,boolean explicit){fullscreen=on;fullscreenButton.setText(on?"退出全屏":"全屏");list.setVisibility(on?View.GONE:View.VISIBLE);title.setVisibility(on?View.GONE:View.VISIBLE);if(on)getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(explicit){rotationBlocked=!on;setRequestedOrientation(on?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}applyStageSize();}
     private void applyStageSize(){if(stage==null)return;root.removeView(stage);root.addView(stage,1,new LinearLayout.LayoutParams(-1,fullscreen?0:Math.round(getResources().getDisplayMetrics().widthPixels*9f/16f),fullscreen?1:0));}
-    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(!rotationBlocked)setFullscreen(config.orientation==Configuration.ORIENTATION_LANDSCAPE,false);else if(config.orientation==Configuration.ORIENTATION_PORTRAIT){rotationBlocked=false;setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);}applyStageSize();}
+    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(!rotationBlocked)setFullscreen(config.orientation==Configuration.ORIENTATION_LANDSCAPE,false);applyStageSize();}
     @Override public void onBackPressed(){if(fullscreen){setFullscreen(false,true);return;}saveProgress();finish();}
     @Override protected void onStart(){super.onStart();released=false;if(orientationListener!=null&&orientationListener.canDetectOrientation())orientationListener.enable();if(engine!=null)handler.post(ticker);}
     @Override protected void onStop(){if(orientationListener!=null)orientationListener.disable();handler.removeCallbacks(ticker);saveProgress();if(engine!=null)engine.pause();super.onStop();}

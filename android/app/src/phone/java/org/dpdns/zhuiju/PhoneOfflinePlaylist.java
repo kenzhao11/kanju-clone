@@ -10,6 +10,7 @@ import java.util.*;
 import org.json.*;
 
 /** A playback list is derived from persisted completed records, never an Intent path or web URL. */
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 final class PhoneOfflinePlaylist {
     private PhoneOfflinePlaylist() {}
 

@@ -23,6 +23,9 @@
           || action === 'deleteDownload' && typeof payload.id === 'string';
         if (!payload || payload.action !== 'playerFullscreen' && !downloadAllowed) return;
         if (action === 'playerFullscreen' && typeof payload.on !== 'boolean') return;
+        if (action === 'downloadSync') {
+          payload = Object.assign({}, payload, {speed:Number(localStorage.getItem('kj-speed') || '1')});
+        }
         window.NativeBridge.postMessage(JSON.stringify(payload));
       } catch (error) { }
     }
@@ -50,9 +53,7 @@
     setItem.call(this, key, value);
     if (this === window.localStorage && key === 'kj-speed') remember(value);
   };
-  var nativeSpeed = null; // Replaced by the trusted Android host when a saved preference exists.
   document.addEventListener('DOMContentLoaded', function () {
-    if (nativeSpeed !== null) window.__zhuijuOfflineSpeed(nativeSpeed);
-    remember(localStorage.getItem('kj-speed') || '1');
+    window.webkit.messageHandlers.iosPlayer.postMessage({action:'downloadSync'});
   });
 }());

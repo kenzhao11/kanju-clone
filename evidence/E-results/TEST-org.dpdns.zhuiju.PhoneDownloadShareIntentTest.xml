@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadShareIntentTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-05T01:23:21" hostname="KEN的ROG幻14" time="0.339">
+  <properties/>
+  <testcase name="shareRejectsPrivateFilesOutsideDownloadsAndIncompleteOrHlsPaths" classname="org.dpdns.zhuiju.PhoneDownloadShareIntentTest" time="0.169"/>
+  <testcase name="shareUsesReadOnlyTemporaryContentGrantAndMatchingClipData" classname="org.dpdns.zhuiju.PhoneDownloadShareIntentTest" time="0.17"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

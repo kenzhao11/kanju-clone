@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneOfflinePlayerTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-05T01:23:01" hostname="KEN的ROG幻14" time="8.43">
+  <properties/>
+  <testcase name="localHlsPlaylistRejectsRemoteAndMissingResources" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="3.528"/>
+  <testcase name="offlineDataSourceRefusesHttpsUnlistedAndOutsidePrivateFiles" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.103"/>
+  <testcase name="orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="2.463"/>
+  <testcase name="changingEpisodesSavesTheirSeparatePositionsAndEndingMovesOnlyToLocalNext" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.45"/>
+  <testcase name="libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.249"/>
+  <testcase name="controlsUseNineSpeedsPreservePauseAndApplyThreeDistinctResizeModes" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.469"/>
+  <testcase name="defaultMedia3AdapterUsesLocalItemAndRestoresProgressOnlyAwayFromTail" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.497"/>
+  <testcase name="trustedOnlineSpeedMessageSharesNineStepPreferenceWithOffline" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.144"/>
+  <testcase name="backgroundStopsAndPersistsWhileBackExitsFullscreenBeforeClosing" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.415"/>
+  <testcase name="playlistExcludesMissingUnfinishedOutsideAndOtherShowsAndSortsNumerically" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.111"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

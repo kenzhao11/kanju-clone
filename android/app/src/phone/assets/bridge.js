@@ -16,6 +16,7 @@
         if (!payload || typeof payload !== 'object') return;
         var action = payload.action;
         var downloadAllowed = action === 'downloadBatch' && Array.isArray(payload.items) && payload.items.length > 0 && payload.items.length <= 100
+          || action === 'offlineSpeed' && [0.5,0.75,1,1.25,1.5,1.75,2,2.5,3].indexOf(payload.speed) >= 0
           || action === 'downloadSync'
           || action === 'myDownloads'
           || action === 'downloadControl' && typeof payload.id === 'string' && ['pause','resume','retry','cancel'].indexOf(payload.command) >= 0
@@ -26,4 +27,32 @@
       } catch (error) { }
     }
   };
+  var steps = [0.5,0.75,1,1.25,1.5,1.75,2,2.5,3];
+  var applying = false;
+  function remember(value) {
+    var speed = Number(value);
+    if (!applying && steps.indexOf(speed) >= 0) window.NativeBridge.postMessage(JSON.stringify({action:'offlineSpeed',speed:speed}));
+  }
+  window.__zhuijuOfflineSpeed = function (value) {
+    var speed = Number(value);
+    if (steps.indexOf(speed) < 0) return;
+    applying = true;
+    try {
+      localStorage.setItem('kj-speed', String(speed));
+      var media = document.getElementById('video');
+      if (media) media.playbackRate = speed;
+      var setting = document.getElementById('iosSettingSpeed');
+      if (setting) setting.value = String(speed);
+    } finally { applying = false; }
+  };
+  var setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    setItem.call(this, key, value);
+    if (this === window.localStorage && key === 'kj-speed') remember(value);
+  };
+  var nativeSpeed = null; // Replaced by the trusted Android host when a saved preference exists.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (nativeSpeed !== null) window.__zhuijuOfflineSpeed(nativeSpeed);
+    remember(localStorage.getItem('kj-speed') || '1');
+  });
 }());

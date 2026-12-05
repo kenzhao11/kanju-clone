@@ -78,7 +78,7 @@ public final class PhoneActivity extends Activity {
     private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
     private static boolean isSupportedDownloadAction(String action) {
         return "downloadBatch".equals(action) || "downloadSync".equals(action)
-                || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action);
+                || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action);
     }
 
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
@@ -100,6 +100,12 @@ public final class PhoneActivity extends Activity {
         String action=payload.optString("action", "");
         if (!isSupportedNativeAction(action) && !isSupportedDownloadAction(action)) return "unsupported-action";
         if ("playerFullscreen".equals(action) && (!payload.has("on") || !(payload.opt("on") instanceof Boolean))) return "invalid-fullscreen-payload";
+        if ("offlineSpeed".equals(action)) {
+            if (!(payload.opt("speed") instanceof Number)) return "invalid-speed";
+            double rate=payload.optDouble("speed",Double.NaN);boolean valid=false;
+            for(float candidate:PhoneOfflinePlayerActivity.SPEEDS)if(candidate==rate)valid=true;
+            if(!valid)return "invalid-speed";
+        }
         if ("downloadBatch".equals(action)) {
             JSONArray items=payload.optJSONArray("items");
             if (items==null || items.length()==0 || items.length()>100) return "invalid-download-batch";
@@ -172,7 +178,10 @@ public final class PhoneActivity extends Activity {
                 if (bytes.size() + count > 16384) return null;
                 bytes.write(buffer, 0, count);
             }
-            return bytes.toString("UTF-8");
+            String script=bytes.toString("UTF-8");
+            android.content.SharedPreferences offlinePrefs=getSharedPreferences("phone-offline-player",MODE_PRIVATE);
+            if(offlinePrefs.contains("kj-speed"))script=script.replace("var nativeSpeed = null;","var nativeSpeed = "+offlinePrefs.getFloat("kj-speed",1f)+";");
+            return script;
         } catch (java.io.IOException error) { return null; }
     }
 
@@ -200,6 +209,7 @@ public final class PhoneActivity extends Activity {
     private void handleDownloadMessage(JSONObject payload) {
         synchronized (downloadLifecycleLock) { if (destroyed || downloadQueue == null) return; }
         String action = payload.optString("action");
+        if ("offlineSpeed".equals(action)) { if(bridgeRejectionReason(TRUSTED_ORIGIN,true,payload)==null)getSharedPreferences("phone-offline-player",MODE_PRIVATE).edit().putFloat("kj-speed",(float)payload.optDouble("speed",1)).apply();return; }
         if ("downloadSync".equals(action)) { sendDownloadSnapshot(); return; }
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
         if ("downloadBatch".equals(action)) {
@@ -523,6 +533,8 @@ public final class PhoneActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         webView.onResume();
+        android.content.SharedPreferences offlinePrefs=getSharedPreferences("phone-offline-player",MODE_PRIVATE);
+        if(offlinePrefs.contains("kj-speed"))sendToPage("window.__zhuijuOfflineSpeed && window.__zhuijuOfflineSpeed("+offlinePrefs.getFloat("kj-speed",1f)+");");
         if (hasPendingDownloads()) startDownloadService();
     }
 

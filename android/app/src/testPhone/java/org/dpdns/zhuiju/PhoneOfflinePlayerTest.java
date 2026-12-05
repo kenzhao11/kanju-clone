@@ -83,6 +83,12 @@ public class PhoneOfflinePlayerTest {
             java.lang.reflect.Method resume=PhoneOfflinePlayerActivity.class.getDeclaredMethod("resumePosition",long.class,long.class);resume.setAccessible(true);assertEquals(0L,resume.invoke(null,4000L,120000L));assertEquals(31000L,resume.invoke(null,31000L,120000L));assertEquals(0L,resume.invoke(null,115000L,120000L));
         }finally{c.destroy();}
     }
+    @Test public void trustedOnlineSpeedMessageSharesNineStepPreferenceWithOffline()throws Exception{
+        var controller=Robolectric.buildActivity(PhoneActivity.class).setup();
+        try{java.lang.reflect.Method accept=PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage",String.class,boolean.class,JSONObject.class);accept.setAccessible(true);JSONObject message=new JSONObject().put("action","offlineSpeed").put("speed",0.75);assertEquals(true,accept.invoke(null,"https://zhuiju.dpdns.org",true,message));assertEquals(false,accept.invoke(null,"https://evil.example",true,message));assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",false,message));assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","offlineSpeed").put("speed",4)));
+            java.lang.reflect.Method handle=PhoneActivity.class.getDeclaredMethod("handleDownloadMessage",JSONObject.class);handle.setAccessible(true);handle.invoke(controller.get(),message);assertEquals(0.75f,context.getSharedPreferences("phone-offline-player",Context.MODE_PRIVATE).getFloat("kj-speed",1f),0f);
+        }finally{controller.pause().stop().destroy();}
+    }
     private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

@@ -25,6 +25,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 证据归属：按Ken要求在当前工作树运行，含原样C遗留，不是隔离HEAD测试；C源/夹具内容SHA已固定以供对照，未提交它们。ios/、TV与main共享源码相对f234d1c零差异；git diff --check唯一既有报错来自未改的C旧日志尾空格。
 - E测试先行已完成：PhoneOfflinePlayerTest两项编译成功，在片库点击无原生启动Intent、无本地播放单两处业务断言失败（2 tests/2 failed/0 skipped）；evidence/E-player-red.log。下一步只在Phone实现Media3离线单/Activity，并补控件/进度/生命周期回归后门禁审核。F尚未开始，APK/main等待Ken。
 - E扩展回归：首版实现工作树定向7/7绿，日志E-player-green.log；增补方向锁/真实Media3接线/尾声续播契约后9项中2项缺少待实现入口（NoSuchMethodException，非业务红），日志E-orientation-resume-red.log。测试先提交，接下来增加设备角度门/尾声归零单一计算入口，再做全量；不将此日志冒称旧行为复现。
+- E倍速同步先行：新增受信任主frame offlineSpeed消息/九档验证，当前1项在桥拒绝合法0.75倍消息的业务断言红；evidence/E-speed-sync-red.log。下一步仅扩展Phone桥适配器，不改复制的iOS bootstrap，在线localStorage与原生偏好双向同步。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

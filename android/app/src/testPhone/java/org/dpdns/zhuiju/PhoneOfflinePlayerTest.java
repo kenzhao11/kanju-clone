@@ -18,7 +18,7 @@ public class PhoneOfflinePlayerTest {
     private Context context;
     private PhoneDownloadQueue queue;
     @Before public void setup(){context=RuntimeEnvironment.getApplication();context.deleteDatabase("phone-downloads.db");queue=new PhoneDownloadQueue(context,false);}
-    @After public void close(){queue.close();}
+    @After public void close(){PhoneOfflinePlayerActivity.setEngineFactoryForTests(null);queue.close();}
     private JSONObject done(String show,String ep,String suffix)throws Exception{
         JSONObject item=queue.enqueue(new JSONObject().put("showId",show).put("epKey",ep).put("title","离线测试剧").put("epLabel","第"+ep+"集").put("url","https://media.example/a.mp4").put("kind","mp4").put("verified",true));
         JSONArray claimed=queue.claim();long gen=0;for(int i=0;i<claimed.length();i++)if(item.getString("id").equals(claimed.getJSONObject(i).getString("id")))gen=claimed.getJSONObject(i).getLong("generation");
@@ -37,5 +37,52 @@ public class PhoneOfflinePlayerTest {
         Class<?> type;try{type=Class.forName("org.dpdns.zhuiju.PhoneOfflinePlaylist");}catch(ClassNotFoundException e){fail("native offline playlist must exist before playback can be offered");return;}
         java.lang.reflect.Method method=type.getDeclaredMethod("load",Context.class,JSONArray.class,String.class);method.setAccessible(true);JSONArray list=(JSONArray)method.invoke(null,context,queue.snapshot(),"show");assertEquals(2,list.length());assertEquals(two.getString("id"),list.getJSONObject(0).getString("id"));assertEquals("10",list.getJSONObject(1).getString("epKey"));
     }
+    static class FakeEngine implements PhoneOfflinePlayerActivity.Engine {
+        String id;long position,duration=120000;float speed;boolean playing,released;long loadedPosition;
+        public void load(JSONObject item,long p){id=item.optString("id");loadedPosition=p;position=p;}
+        public void play(){playing=true;}public void pause(){playing=false;}public void seek(long p){position=p;}public void speed(float s){speed=s;}
+        public long position(){return position;}public long duration(){return duration;}public boolean playing(){return playing;}public void release(){released=true;}
+    }
+    private org.robolectric.android.controller.ActivityController<PhoneOfflinePlayerActivity> launch(JSONObject item,FakeEngine fake)throws Exception{PhoneOfflinePlayerActivity.setEngineFactoryForTests((owner,view)->fake);return Robolectric.buildActivity(PhoneOfflinePlayerActivity.class,new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.getString("id"))).setup();}
+    private View tagged(android.app.Activity a,String tag){return a.findViewById(android.R.id.content).findViewWithTag(tag);}
+    @Test public void controlsUseNineSpeedsPreservePauseAndApplyThreeDistinctResizeModes()throws Exception{
+        JSONObject item=done("controls","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{tagged(c.get(),"offline-play").performClick();assertFalse(fake.playing);tagged(c.get(),"offline-speed").performClick();android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertEquals(9,dialog.getListView().getAdapter().getCount());dialog.getListView().performItemClick(null,8,8);assertEquals(3f,fake.speed,0f);assertFalse("speed change must not resume paused playback",fake.playing);
+            androidx.media3.ui.PlayerView video=findVideo(c.get().findViewById(android.R.id.content));assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,video.getResizeMode());tagged(c.get(),"offline-mode").performClick();assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,video.getResizeMode());tagged(c.get(),"offline-mode").performClick();assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,video.getResizeMode());
+        }finally{c.pause().stop().destroy();}
+    }
+    @Test public void changingEpisodesSavesTheirSeparatePositionsAndEndingMovesOnlyToLocalNext()throws Exception{
+        JSONObject one=done("switch","1",".mp4"),two=done("switch","3",".mp4");FakeEngine fake=new FakeEngine();var c=launch(one,fake);
+        try{fake.position=42000;tagged(c.get(),"offline-next").performClick();assertEquals(two.getString("id"),fake.id);fake.position=17000;tagged(c.get(),"offline-previous").performClick();assertEquals(42000,fake.loadedPosition);c.get().playbackEnded();assertEquals(two.getString("id"),fake.id);assertEquals(17000,fake.loadedPosition);c.get().playbackEnded();assertFalse(fake.playing);assertEquals(0,fake.position);tagged(c.get(),"offline-previous").performClick();assertEquals(0,fake.loadedPosition);
+        }finally{c.pause().stop().destroy();assertTrue(fake.released);}
+    }
+    @Test public void backgroundStopsAndPersistsWhileBackExitsFullscreenBeforeClosing()throws Exception{
+        JSONObject item=done("lifecycle","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        fake.position=31000;tagged(c.get(),"offline-fullscreen").performClick();assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,c.get().getRequestedOrientation());c.get().onBackPressed();assertFalse(c.get().isFinishing());assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());c.pause().stop();assertFalse(fake.playing);c.destroy();assertTrue(fake.released);
+        FakeEngine reopened=new FakeEngine();var again=launch(item,reopened);try{assertEquals(31000,reopened.loadedPosition);again.get().onBackPressed();assertTrue(again.get().isFinishing());}finally{again.pause().stop().destroy();}
+    }
+    @Test public void offlineDataSourceRefusesHttpsUnlistedAndOutsidePrivateFiles()throws Exception{
+        JSONObject item=done("source","1",".mp4");java.util.Set<String> allowed=PhoneOfflinePlaylist.allowedFiles(context,item);androidx.media3.datasource.DataSource source=PhoneOfflinePlayerActivity.localSource(context,allowed).createDataSource();
+        for(android.net.Uri uri:new android.net.Uri[]{android.net.Uri.parse("https://media.example/a.mp4"),android.net.Uri.fromFile(new File(context.getFilesDir(),"private.mp4")),android.net.Uri.fromFile(new File(new File(context.getFilesDir(),"Downloads"),"unlisted.mp4"))}){try{source.open(new androidx.media3.datasource.DataSpec(uri));fail("must reject "+uri.getScheme());}catch(java.io.IOException expected){}finally{source.close();}}
+        assertEquals(3,source.open(new androidx.media3.datasource.DataSpec(android.net.Uri.fromFile(new File(item.getString("path"))))));source.close();
+    }
+    @Test public void localHlsPlaylistRejectsRemoteAndMissingResources()throws Exception{
+        JSONObject item=done("hls","1",".mp4");File folder=new File(new File(context.getFilesDir(),"Downloads"),"hls-"+item.getString("id"));assertTrue(folder.mkdirs()||folder.isDirectory());File manifest=new File(folder,"index.m3u8");JSONObject row=new JSONObject(item.toString()).put("kind","hls").put("path",manifest.getAbsolutePath());
+        for(String resource:new String[]{"https://media.example/segment.ts","missing.ts","../outside.ts"}){Files.write(manifest.toPath(),("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n"+resource+"\n#EXT-X-ENDLIST\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));try{PhoneOfflinePlaylist.allowedFiles(context,row);fail("must reject incomplete or remote HLS");}catch(java.io.IOException expected){}}
+        File segment=new File(folder,"segment.ts");Files.write(segment.toPath(),new byte[]{1,2,3});Files.write(manifest.toPath(),"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));assertEquals(2,PhoneOfflinePlaylist.allowedFiles(context,row).size());
+    }
+    @Test public void orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait()throws Exception{
+        JSONObject item=done("rotation","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{java.lang.reflect.Method angle=PhoneOfflinePlayerActivity.class.getDeclaredMethod("onDeviceAngle",int.class);angle.setAccessible(true);angle.invoke(c.get(),90);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());c.get().onBackPressed();angle.invoke(c.get(),90);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);angle.invoke(c.get(),270);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());angle.invoke(c.get(),0);assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());
+        }finally{c.pause().stop().destroy();}
+    }
+    @Test public void defaultMedia3AdapterUsesLocalItemAndRestoresProgressOnlyAwayFromTail()throws Exception{
+        JSONObject item=done("media3","1",".mp4");
+        var c=Robolectric.buildActivity(PhoneOfflinePlayerActivity.class,new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.getString("id"))).create();
+        try{androidx.media3.ui.PlayerView view=findVideo(c.get().findViewById(android.R.id.content));androidx.media3.common.Player player=view.getPlayer();assertNotNull("default production adapter must attach actual Media3 player",player);assertEquals("file",player.getCurrentMediaItem().localConfiguration.uri.getScheme());assertEquals(item.getString("id"),player.getCurrentMediaItem().mediaId);assertEquals(1f,player.getPlaybackParameters().speed,0f);assertEquals(androidx.media3.common.C.USAGE_MEDIA,player.getAudioAttributes().usage);
+            java.lang.reflect.Method resume=PhoneOfflinePlayerActivity.class.getDeclaredMethod("resumePosition",long.class,long.class);resume.setAccessible(true);assertEquals(0L,resume.invoke(null,4000L,120000L));assertEquals(31000L,resume.invoke(null,31000L,120000L));assertEquals(0L,resume.invoke(null,115000L,120000L));
+        }finally{c.destroy();}
+    }
+    private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

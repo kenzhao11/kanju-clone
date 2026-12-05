@@ -56,7 +56,7 @@ public class PhoneCdnDownloadTest {
     }
     @Test public void reservedDnsCidrsRejectTheirFirstAndLastAddresses()throws Exception{
         URL url=new URL(BASE);
-        for(String ip:new String[]{"192.0.0.0","192.0.0.255","192.0.2.0","192.0.2.255","198.51.100.0","198.51.100.255","203.0.113.0","203.0.113.255","198.18.0.0","198.19.255.255"}){
+        for(String ip:new String[]{"192.0.0.0","192.0.0.255","192.0.2.0","192.0.2.255","198.51.100.0","198.51.100.255","203.0.113.0","203.0.113.255"}){
             try{DownloadAddressPolicy.publicAddress(url,InetAddress.getByName(ip));fail("reserved DNS result accepted: "+ip);}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
         }
     }

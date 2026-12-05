@@ -893,8 +893,13 @@
     var id = '';
     try { id = new URLSearchParams(window.location.search).get('id') || ''; } catch (error) { id = ''; }
     var title = '';
-    var heading = document.querySelector ? document.querySelector('.pw-title, .detail-info h1, .ph-title') : null;
-    if (heading && heading.textContent) title = String(heading.textContent).replace(/\s*›\s*$/, '').trim();
+    var heading = document.querySelector ? (document.querySelector('.pw-title') || document.querySelector('.detail-info h1') || document.querySelector('.ph-title')) : null;
+    if (heading && heading.textContent) {
+      var titleOnly = heading.cloneNode(true);
+      var metadata = titleOnly.querySelectorAll('.ph-subtitle, .pw-caret');
+      for (var h = 0; h < metadata.length; h++) metadata[h].remove();
+      title = String(titleOnly.textContent || '').replace(/\s*›\s*$/, '').trim();
+    }
     if (!title) title = String(document.title || '').replace(/\s*[-–—|]\s*(看剧AI|阿噗影视)\s*$/, '').trim();
     var cover = '';
     var card = document.querySelector ? document.querySelector('.pw-card-bg') : null;
@@ -1618,6 +1623,20 @@
     var id = String(meta.id || meta.title || '');
     var line = currentLine();
     var total = epNodes().length || Number(meta.total) || 0;
+    if (androidHost) {
+      // Native resolver is the single authority. Web preflight failures must persist as failed tasks too.
+      var requests = [];
+      for (var a = 0; a < nodes.length; a++) {
+        var nativeKey = epKeyOf(nodes[a]);
+        if (!nativeKey) continue;
+        clearDeletedEpisode(id, nativeKey);
+        requests.push({epKey:nativeKey,epLabel:epLabelOf(nodes[a]) || ('第' + nativeKey + '集'),line:line});
+      }
+      if (!requests.length) return Promise.resolve(0);
+      postNative({action:'downloadBatch',show:{id:id,title:meta.title || '',cover:meta.cover || '',total:total},items:requests});
+      announce('正在向本站核验所选剧集…');
+      return Promise.resolve(requests.length);
+    }
     rememberBatchShow({ id: id, title: meta.title, cover: meta.cover, total: total });
     /* 乐观行：点完马上能在下载页/我的下载看到这一集，原生快照到达后会被同一 showId+epKey 覆盖。
        这里只写内存，不写 localStorage，避免旧缓存变成第二个事实源。 */
@@ -1944,6 +1963,10 @@
         return true;
       }
       if (existing && (existing.status === 'queued' || existing.status === 'running')) return true;
+      if (androidHost && existing && existing.status === 'failed') {
+        postNative({action:'downloadControl',id:String(existing.id),command:'retry'});
+        return true;
+      }
       startBatch([nodes[i]]);
       return true;
     }

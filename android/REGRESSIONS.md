@@ -1,5 +1,13 @@
 # Android 回归记录
 
+## build32 S20下载故障修复（2026-12-05，0.1.21/code32）
+- 真机反馈：Clash fake-ip下，合法HTTPS域名DNS解析到198.18.0.0/15被误判内网；`validateResolution`拒绝分支无原因码；Web预解析失败未进入SQLite，失败集仍显示未下载且无法点格重试；“我的下载”标题取入年份/地区的字幕。
+- 先行红测提交`785b3de`：fake-ip范围、拒绝边界、六种解析校验原因、0基idx、过大响应、502文案及真实bootstrap函数UI子测。审核开发二确认仅迁移`PhoneCdnDownloadTest.reservedDnsCidrsRejectTheirFirstAndLastAddresses`中的`198.18.0.0`与`198.19.255.255`两项旧拒绝断言与新需求冲突；其余8项保留，直接fake-ip URL及其他危险地址拒绝仍保留。审核认可记录：`evidence/build32-assertion-review.md`；红测日志`evidence/build31-G32-red-valid.log`及`evidence/G32-red-results/`。
+- 修复范围：仅对先通过HTTPS域名校验的DNS结果放行198.18/15；直接IP URL和其他保留/内网范围继续拒绝。解析拒绝用固定原因码写入ApuDownload，不记录URL签名/Cookie；响应上限按UTF-8字节并对流式超限记录。Android下载请求直接交Native解析以持久化失败，失败格重试原任务；片名标题克隆并移除`.ph-subtitle`/箭头，不删除真实标题年份。HTTP500仍显示“线路暂时不可用（HTTP 500）”。
+- 定向回归日志`evidence/build31-G32-targeted-green.log`：PhoneBuild32Test、PhoneCdnDownloadTest及PhoneDownloadIntegrationTest共40项，exit0。全量Phone、lint、TV编译、静音解码均已通过；固定代码复审待完成；未真机/模拟器/云CI验证。
+- Phone版本断言从0.1.20/code31更新为0.1.21/code32，仅版本数值迁移，原测试方法名和其余行为断言保留。最终干净release重跑全门禁并签同证书非debug包。
+
+
 ## build31 S20 谷雨 HLS 下载阻断（2026-12-05，0.1.20/code31 返修复审中）
 - 首审76853ecc不通过：CIDR误封公网相邻网段、HLS 502先检查Range导致错误分类。新增红测a434de2（4项中3项业务红；原拒绝仍绿），修复6c169fe按精确第三字节网络段检查并保留192.0.0.9/.10公网例外；HTTP错误先分类再检查成功Range。清单/分片502经过真实Worker写SQLite原因均须为「线路暂时不可用（HTTP 502）」。
 - Ken 12:52明确升级0.1.20/code31；版本测试仅迁移版本值和方法名，其余图标及业务断言全部保留；首审亦认可code30→31版本契约迁移。phoneRelease明确debuggable=false，Phone沿用既有debug签名身份以兼容code30覆盖安装，不在仓库写证书或密码。code30当时为调试沿用phoneDebug，code31交付改phoneRelease。

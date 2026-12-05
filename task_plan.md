@@ -9,10 +9,10 @@
 - 每项先业务红测再修；旧测试、旧断言不删不跳不弱化。版本契约更新至 0.1.21/code32 单列提交并登记 android/REGRESSIONS.md。
 
 ## 阶段
-1. 进行中：读取边界、定位根因、添加并运行复现测试（memcap2048），单独提交红测。
-2. 待办：最小实现并跑定向绿测，提交修复与版本记录。
-3. 待办：Phone 全量、lint、TV 编译、静音解码均 memcap2048，evidence/G32-*.log；固定审核开发二，503 备用审核开发。
-4. 待办：从审核通过 HEAD 新建干净 release worktree，重跑全门禁、签名打包、验签证书与 code31 一致、aapt2/zipalign/CRC/SHA256，最终验包复核并交付。
+1. 已完成：红测提交 `785b3de`；审核开发二只读认可仅迁移两条 fake-ip DNS拒绝旧断言，其余拒绝用例保留。
+2. 已完成修复提交 `2f55098`：HTTPS域名允许fake-ip DNS解析；解析拒绝写固定原因码；Android请求走原生队列以持久化失败/原ID重试；去除标题内副标题元数据。PhoneBuild32/Cdn/Integration定向24项exit0。
+3. 已完成版本与回归记录提交（待提交）：Phone 0.1.21/code32。全Phone 158项、失败/错误/跳过均0；lint 0 errors/32 warnings；TV Java编译通过；静音两套H264夹具ffprobe/ffmpeg -an均exit0，均memcap2048，evidence/G-*.log。待固定审核开发二完整代码复审（503备用审核开发）。
+4. 待办：审核通过HEAD新建干净release worktree，重跑全门禁、签同code31证书的非debug包，核验aapt2/zipalign/CRC/SHA256，再提交最终验包复审并交付。
 
 ## 边界
 不改 ios/、不套用 evidence/B-review-r1/implementation.patch、不动 C 批遗留、不合 main、不云CI、不手机/模拟器；HTTP500现有“线路暂时不可用”不改；S20真机由Hark复测。本地夹具不等于真实Clash网络或S20验收。

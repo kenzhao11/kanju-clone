@@ -34,15 +34,19 @@ public class PhoneDownloadDeleteFlowTest {
         queue.claim();File root=new File(context.getFilesDir(),"Downloads");assertTrue(root.mkdirs()||root.isDirectory());File file=new File(root,item.getString("id")+".mp4");Files.write(file.toPath(),new byte[]{1,2,3});
         assertTrue(queue.complete(item.getString("id"),1,file.getAbsolutePath(),3));return new JSONObject(item.toString()).put("path",file.getAbsolutePath());
     }
+    private String cacheCover(String show)throws Exception{
+        PhoneDownloadCoverCache.setFetcherForTests(url->{android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);image.recycle();return new PhoneDownloadCoverCache.Response(200,"image/png",out.toByteArray());});
+        String cached=PhoneDownloadCoverCache.cache(context,show,"https://covers.example/a.png",true);assertNotNull(cached);return cached;
+    }
     private void launch(){activity=Robolectric.buildActivity(PhoneDownloadLibraryActivity.class).setup();service=Robolectric.buildService(PhoneDownloadService.class).create();}
     private ViewGroup root(){return (ViewGroup)((ViewGroup)activity.get().findViewById(android.R.id.content)).getChildAt(0);}
     private ListView visibleList(){for(int i=0;i<root().getChildCount();i++)if(root().getChildAt(i) instanceof ListView)return (ListView)root().getChildAt(i);throw new AssertionError("visible list missing");}
     private void openShow(){ListView list=visibleList();list.performItemClick(list.getAdapter().getView(0,null,list),0,0);}
     private void delete(JSONObject item,int startId)throws Exception{service.get().onStartCommand(new Intent(context,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")).putExtra("showId",item.getString("showId")).putExtra("epKey",item.getString("epKey")),0,startId);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag") // This suite explicitly runs on API 28.
     @Test public void serviceBroadcastRefreshesEpisodesAndCleansCoverOnlyAfterLastDelete()throws Exception{
         JSONObject one=completed("flow-show","1"),two=completed("flow-show","2");
-        PhoneDownloadCoverCache.setFetcherForTests(url->{android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);image.recycle();return new PhoneDownloadCoverCache.Response(200,"image/png",out.toByteArray());});
-        String cover=PhoneDownloadCoverCache.cache(context,"flow-show","https://covers.example/a.png",true);assertNotNull(cover);
+        String cover=cacheCover("flow-show");
         List<Boolean> coverAtBroadcast=new ArrayList<>();android.content.BroadcastReceiver observer=new android.content.BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if("deleteResult".equals(i.getStringExtra("event")))coverAtBroadcast.add(PhoneDownloadCoverCache.file(context,cover)!=null);}};
         context.registerReceiver(observer,new android.content.IntentFilter("org.dpdns.zhuiju.DOWNLOAD_EVENT"));
         try{launch();openShow();assertEquals(2,visibleList().getAdapter().getCount());delete(one,1);
@@ -51,8 +55,8 @@ public class PhoneDownloadDeleteFlowTest {
         }finally{context.unregisterReceiver(observer);}
     }
     @Test public void failedServiceDeleteBroadcastKeepsRowFileCoverAndDisplaysRetryMessage()throws Exception{
-        JSONObject item=completed("failed-flow","1");File file=new File(item.getString("path"));PhoneDownloadWorker.setTestSymlinkChecker(f->f.equals(file));launch();openShow();delete(item,1);
-        assertEquals(1,queue.snapshot().length());assertTrue(file.isFile());assertEquals(1,visibleList().getAdapter().getCount());
+        JSONObject item=completed("failed-flow","1");String cover=cacheCover("failed-flow");File file=new File(item.getString("path"));PhoneDownloadWorker.setTestSymlinkChecker(f->f.equals(file));launch();openShow();delete(item,1);
+        assertEquals(1,queue.snapshot().length());assertTrue(file.isFile());assertNotNull("failed deletion must preserve its cover",PhoneDownloadCoverCache.file(context,cover));assertEquals(1,visibleList().getAdapter().getCount());
         android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(dialog);assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("任务记录已保留"));
         Intent result=null;for(Intent broadcast:Shadows.shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents())if("deleteResult".equals(broadcast.getStringExtra("event")))result=broadcast;assertNotNull(result);assertFalse(new JSONObject(result.getStringExtra("task")).getBoolean("ok"));
     }

@@ -17,7 +17,7 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 开工核对：指定worktree、分支feat/android-align-ios-b30、HEAD f234d1c8c45d0a9563aa87a02053c5a2dbb529a3相符。C遗留的Worker测试、旧日志、fMP4夹具及patch均原样保留。
 - Step 1 已完成：理顺封面竞态草稿，沿现有boolean API运行真实SQLite删除/cleanup回调；编译成功、1项在业务assertNull处失败，确认最后一集消失后仍落盘。日志 evidence/D-r2-cover-race-red.log（exit 1，1 failed/0 skipped）。本提交仅新测试+计划/红测证据，不含实现。
 - Step 2 已完成：cache提交前用独立只读恢复标志false的SQLite句柄重新确认showId仍被队列引用；落盘/末集清理使用同一短临界区，网络不持锁。唯一临时文件finally清理。旧测试断言保留，仅补真实队列引用fixture。封面4/4全过、0跳过，日志 evidence/D-r2-cover-race-green.log（exit 0）；红测提交56cd92a。
-- Step 3 进行中：Service→广播→Activity删除成功/失败及封面时序集成测试，红/绿分提交。下一日志 evidence/D-r2-delete-flow-red.log。
+- Step 3 红测已完成：新增PhoneDownloadDeleteFlowTest，真实SQLite+Service发广播+已启动Activity接收，成功单集/末集删除及封面在广播前清理、失败保留/提示已覆盖。3项中2项过、1项业务断言失败：返回剧列表后晚到删除广播错误重开分集页。日志 evidence/D-r2-delete-flow-red.log（exit 1，3 tests/1 failed/0 skipped）；先提交测试，下一步仅修renderShows重置导航状态并转绿。
 - Step 4 待办：分享Intent只读临时授权/ClipData/私有目录隔离；真接收方在android/REGRESSIONS.md列设备待验。
 - Step 5/6 待办：D当前工作树全量/0跳过、lint/TV/静音四门禁及固定审核，通过才E实现。
 - E/F 待办：按下方批次定义先测试→实现→门禁→固定审核；本轮F仅完成允许的源码/验证收尾，APK/main等待Ken。

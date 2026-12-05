@@ -35,12 +35,12 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 修复已完成：loadAt在文件验证/engine.load成功后提交index；部分加载异常直接释放该engine并禁用，验证失败则保留旧身份暂停。MediaEngine准备期间position返回pendingResume，READY先seek后清标志。rotationBlocked随Bundle恢复。播放器全类13/13、fail/error/skip0，日志evidence/E-r2-player-green.log；全量门禁完成：Phone127/127、fail/error/skip0（11XML+SHA summary），lint0 errors/15 warnings，TV编译及memcap静音H.264解码exit0；evidence/E-r2-gates-final.log、E-r2-results/、E-r2-playback-silent-final.log。实现1048beb、测试04e5279；当前工作树含原样C遗留，不是隔离HEAD。下一步固定审核开发二返修复审，通过后才F；APK/main未授权。
 
 ## F 批（2026-12-05，E-r2通过）
-- E固定审核开发二回执8492533c-4b05-4270-9f73-4850625b3ac6通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围未在该增量中复审。播放器类实数13/13（原10项+新增3），已统一更正。
+- E固定审核开发二回执e4c388f5-129c-4b53-9a0a-38ffa2fb94cf通过，仅审E-r2固定HEAD 335afdb62bd1e2d967e3c5390451cd434b449b0a；旧E实现完整范围未在该增量中复审。D-r2回执为8492533c-4b05-4270-9f73-4850625b3ac6，不能混用。播放器类实数13/13（原10项+新增3），已统一更正。
 - F红测提交 `eff744e`：`phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`在旧普通vector图标处业务断言失败，Phone版本0.1.19/code30断言通过；日志 `evidence/F-icon-red.log`、原始XML `evidence/F-icon-red-results/`。
 - F实现提交 `342a3a9`：素材为iOS `AppIcon-1024.png`，Phone flavor新增五档legacy launcher PNG与Android 26+ adaptive foreground/background，phone manifest仅覆盖Phone图标；TV/iOS/main共享文件未改。定向回归通过，`evidence/F-icon-green.log`。
 - F最终本地门禁：Phone **128/128**、fail/error/skip均0（11 XML，SHA摘要 `evidence/F-results/summary.json`）；lint无Errors（32 warnings）；TV Java编译BUILD SUCCESSFUL。联合原始日志 `evidence/F-gates-final.log`；XML及lint报告在`evidence/F-results/`。JDK17、指定SDK/Gradle、memcap2048。当前工作树含未动C遗留，非隔离HEAD；真实launcher显示仍待设备验收。
 - 变更范围差异已核：Phone图标、Phone manifest、Phone回归测试及文档；TV/iOS/Android shared相对F前HEAD无变化。APK/签名/assemble、设备、云CI、模拟器、合main均未运行。
-- 当前实现/验证锚点：`342a3a9`、`47e8206`、`0142e41`；F最终送审时由派单固定当时HEAD，审查入口 `evidence/F-review-request.md`。审核通过后方可收尾F；APK与合main仍需Ken另行批准。
+- 当前实现/验证锚点：`342a3a9`、`47e8206`、`0142e41`、`6de9ead`；F最终送审时由派单固定当时完整HEAD，审查入口 `evidence/F-review-request.md`。备用审核开发派单33f6aec5-a59d-4b28-89d6-894fba7b36df因HTTP503失败、零检查，无审核结论。Ken本轮明确改回固定审核开发二，本次仅向审核开发二送审，不再转备用。已核分支/现存C差异及128项保存XML摘要；纯文档更正不重跑门禁。下一步等待固定审核开发二结论，阻断则按清单返修，通过才收尾F；APK与合main仍需Ken另行批准。
 
 ## D 批续接与设计（2026-12-03）
 - 来源审核开发二本轮续单：C 整批 HEAD `2e94f33` 已通过，固定 HEAD 隔离98/98证据归属门关闭；真实NTFS symlink无权限与TOCTOU残余边界仍如实保留，不声称真机文件系统验证。

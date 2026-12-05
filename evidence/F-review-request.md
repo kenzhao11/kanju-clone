@@ -1,6 +1,6 @@
 # F 批固定复审请求
 
-只读审查 worktree `C:/Users/kenzh/Documents/worktrees/kanju-android-b30`，分支 `feat/android-align-ios-b30`，固定 HEAD `342a3a9c74c2b61a385010baee8a81afb68ac3fb`。范围只包含F增量：测试提交 `eff744e`、Phone启动器图标/Phone manifest提交 `342a3a9`、F验证记录提交 `47e8206`。请给出明确通过/不通过与逐条阻断。
+固定交审核开发二，只读审查 worktree `C:/Users/kenzh/Documents/worktrees/kanju-android-b30`，分支 `feat/android-align-ios-b30`，最终固定 HEAD 以本轮派单完整 SHA 为准。F代码与验证基线为 `6de9ead`：测试 `eff744e`、Phone图标/manifest实现 `342a3a9`、验证及材料 `47e8206` / `0142e41` / `6de9ead`；本轮追加仅修正文档锚点、审核回执与路由。审查 F 相对 `335afdb` 的完整增量，不把实现提交误当最终送审HEAD。请给出明确通过/不通过与逐条阻断。
 
 核查重点：
 1. `PhoneDownloadIntegrationTest.phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version` 对旧资源产生真实业务红；新资源下通过，确认版本0.1.19/code30及应用可解析到adaptive icon foreground/background。

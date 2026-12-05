@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.HlsManifestTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-05T04:54:52" hostname="KEN的ROG幻14" time="0.145">
+<testsuite name="org.dpdns.zhuiju.HlsManifestTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-05T06:44:14" hostname="KEN的ROG幻14" time="0.146">
   <properties/>
-  <testcase name="decryptsAes128CbcSegmentWithExplicitIv" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.026"/>
-  <testcase name="hlsRangeRequiresExact206ContentRangeAndBodyLength" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.001"/>
-  <testcase name="selectsHighestBandwidthThenAreaAndKeepsInheritedQuery" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.083"/>
-  <testcase name="rejectsCrossOriginHttpsSegmentsKeysAndMaps" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.01"/>
-  <testcase name="rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.003"/>
-  <testcase name="hlsRangeUsesProductionHttpValidationAndReadsOnlyValidatedBody" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.007"/>
-  <testcase name="rejectsUnsupportedEncryptionAndNonHttpsResources" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.001"/>
-  <testcase name="shortHexIvIsLeftPaddedToAes128Width" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.001"/>
-  <testcase name="transientHlsResourceFailureIsRetriedAtMostThreeTimes" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.006"/>
-  <testcase name="cancelledHlsFetchDoesNotRetryAfterGenerationBecomesInvalid" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.003"/>
-  <testcase name="parsesMapByteRangeAes128AndMediaSequence" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.002"/>
+  <testcase name="decryptsAes128CbcSegmentWithExplicitIv" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.029"/>
+  <testcase name="hlsRangeRequiresExact206ContentRangeAndBodyLength" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.0"/>
+  <testcase name="selectsHighestBandwidthThenAreaAndKeepsInheritedQuery" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.08"/>
+  <testcase name="rejectsCrossOriginHttpsSegmentsKeysAndMaps" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.008"/>
+  <testcase name="rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.002"/>
+  <testcase name="hlsRangeUsesProductionHttpValidationAndReadsOnlyValidatedBody" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.009"/>
+  <testcase name="rejectsUnsupportedEncryptionAndNonHttpsResources" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.002"/>
+  <testcase name="shortHexIvIsLeftPaddedToAes128Width" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.002"/>
+  <testcase name="transientHlsResourceFailureIsRetriedAtMostThreeTimes" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.004"/>
+  <testcase name="cancelledHlsFetchDoesNotRetryAfterGenerationBecomesInvalid" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.002"/>
+  <testcase name="parsesMapByteRangeAes128AndMediaSequence" classname="org.dpdns.zhuiju.HlsManifestTest" time="0.004"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

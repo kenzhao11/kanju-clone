@@ -1,61 +1,65 @@
 {
-  "tests": 145,
+  "tests": 158,
   "failures": 0,
   "errors": 0,
   "skipped": 0,
-  "xml_files": 13,
+  "xml_files": 14,
   "reports": [
     {
       "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
-      "sha256": "10f13e9cacef487892c1ad70a96764d884fef0c3302c7ead4c9971c43e0a2aa1"
+      "sha256": "d0626ef531486ced4e51641fd0adc517df7e367312b1f44113fa3a68326e66db"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
-      "sha256": "e6414e877e8407a9b26f74593ed73d51a586679026cfc524f37b5ba3b0ca7575"
+      "sha256": "6398dc1e5cbdfda2255386cc64f2989b18615dabffb3f2eee06dc74505c2b26f"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneBuild32Test.xml",
+      "sha256": "a8adf20f7e01ec46da3a4879026b0db75b31aed0008960f5aab47691a83ea963"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneCdnDownloadTest.xml",
-      "sha256": "6e98a7b9d06b3c70947e9b7f07c354690a5364de7af7fd8a60ac1eb836e47e0e"
+      "sha256": "a1dd1dcbcb6892387d325673ecc66c9b50d963c49f9979b994cdbbbf434eabb0"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
-      "sha256": "6a76d93569328f9cb218dbe5597e841d31062a518d29c3cf84a00297dfe304ae"
+      "sha256": "e5b0330d03383025e2c3e3bdfee871bcdadfe03fd5466795d2a3866684a34186"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
-      "sha256": "c24cb3bb6a957151b0ddcb558f64ac26167d7edd3b8c5103d069bc165a90bb43"
+      "sha256": "de5b4eabb46bcbf2fd539caa601bc6b091ff40110ed680b8efe39cd740e97054"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadFailureTest.xml",
-      "sha256": "5dadaf812b5f82b631cb64c3f551b38fe0547c35190b3a81a261ae0b511d44c1"
+      "sha256": "b0c41429a1c1d9cbdd56869f705b0ce537196caaa6babb209899f3a5b4c7684c"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
-      "sha256": "1a8fa89a9eac962a846b9c4330357c57da4b97fba5eac158d13c05490bba97fa"
+      "sha256": "5674c9288f7f77e064a4a1f86bb0f2486555320ddc1b01195610f7034defd806"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
-      "sha256": "aca459b063d9f4e2faccd1d1b51ddb02be9a202a6264dfe251a2c681fcd9e122"
+      "sha256": "06bc7b5419ac8c73c19a1abbdf1aa83008103f951740452cef4f203fd4b51a70"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
-      "sha256": "9cb2b15332d4a167d9ecca8d76cb6c89afb791259bcce55217c31eba6aa81f44"
+      "sha256": "fb46189f329d4b9a27bb1ab4b0e11d1045475f7562ca40bf9ee82640d045b81c"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
-      "sha256": "4830cab8d6ec9c4edc461bf3e3da6faef673cf414877080e1c3888ccf3b4646e"
+      "sha256": "0da274ae0aa55ad9635a600b257e9a417d21588edd3664b94ffeab6a59cbbcd3"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
-      "sha256": "e02e2339f6c70fa6ac5cffa97daa19e93a652d13d1def0c04f935d6c926c5074"
+      "sha256": "0009c30796ffcdd285cf73e55ec7f522be6230a54afea17d585dc260dbd157f1"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PhoneOfflinePlayerTest.xml",
-      "sha256": "731cce286d433d88296e17030fd29035672df79179000d482a6444937c01c7d1"
+      "sha256": "449979dd581b47208faab8ead3e07f7486f64b7096ddef476b198e6ccac78699"
     },
     {
       "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
-      "sha256": "3f16e3e1915b9e8d526bbcd024bf1ea7347fe4747d34a2386b03983b955c630d"
+      "sha256": "cb8c0b0fa927856a88dff479e22ffdc0341009b9a42054ba38d6d3ef4b37551c"
     }
   ],
   "lint_errors": 0,

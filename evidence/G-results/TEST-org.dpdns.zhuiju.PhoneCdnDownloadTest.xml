@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.PhoneCdnDownloadTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-05T04:55:06" hostname="KEN的ROG幻14" time="0.581">
+<testsuite name="org.dpdns.zhuiju.PhoneCdnDownloadTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-05T06:44:28" hostname="KEN的ROG幻14" time="0.564">
   <properties/>
-  <testcase name="rejectsPrivateLiteralSuffixTricksAndDifferentTenantDomains" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.08"/>
-  <testcase name="parses544PngRangesAcrossSiblingCdnHostsWithOwnVerify" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.083"/>
-  <testcase name="dnsRejectsPrivateAndMixedAddressesButAcceptsPublic" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.046"/>
-  <testcase name="permitsSameRegistrableDomainForSegmentsKeysMapsAndMasterWithoutLeakingQuery" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.052"/>
-  <testcase name="pngByteRangesUseProductionHttpAndResumeCompletedSegmentsWithoutPngHeaders" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.104"/>
-  <testcase name="publicDnsCidrBoundariesDoNotRejectAdjacentCdnAddresses" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.043"/>
-  <testcase name="reservedDnsCidrsRejectTheirFirstAndLastAddresses" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.037"/>
-  <testcase name="pngRangeRejectsIgnoredOffsetWrongRangeShortAndOversizedBodies" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.037"/>
-  <testcase name="rejectsImpossibleAndOverflowingContentRanges" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.037"/>
-  <testcase name="packagesPngByteRangeVideoForSilentDecodeThroughRealHttpPath" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.061"/>
+  <testcase name="rejectsPrivateLiteralSuffixTricksAndDifferentTenantDomains" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.065"/>
+  <testcase name="parses544PngRangesAcrossSiblingCdnHostsWithOwnVerify" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.082"/>
+  <testcase name="dnsRejectsPrivateAndMixedAddressesButAcceptsPublic" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.052"/>
+  <testcase name="permitsSameRegistrableDomainForSegmentsKeysMapsAndMasterWithoutLeakingQuery" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.047"/>
+  <testcase name="pngByteRangesUseProductionHttpAndResumeCompletedSegmentsWithoutPngHeaders" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.092"/>
+  <testcase name="publicDnsCidrBoundariesDoNotRejectAdjacentCdnAddresses" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.04"/>
+  <testcase name="reservedDnsCidrsRejectTheirFirstAndLastAddresses" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.039"/>
+  <testcase name="pngRangeRejectsIgnoredOffsetWrongRangeShortAndOversizedBodies" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.044"/>
+  <testcase name="rejectsImpossibleAndOverflowingContentRanges" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.041"/>
+  <testcase name="packagesPngByteRangeVideoForSilentDecodeThroughRealHttpPath" classname="org.dpdns.zhuiju.PhoneCdnDownloadTest" time="0.058"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

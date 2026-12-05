@@ -12,7 +12,7 @@
         errorLine1="            WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME,"
         errorLine2="            ^">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
             line="137"
             column="13"/>
     </issue>
@@ -28,7 +28,7 @@
         errorLine1="            bridgeScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, bridgeShim,"
         errorLine2="                                  ^">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
             line="163"
             column="35"/>
     </issue>
@@ -44,7 +44,7 @@
         errorLine1="        if (bridgeScriptHandler != null) bridgeScriptHandler.remove();"
         errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
             line="565"
             column="42"/>
     </issue>
@@ -60,7 +60,7 @@
         errorLine1="        try { WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME); } catch (RuntimeException ignored) { }"
         errorLine2="              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
             line="575"
             column="15"/>
     </issue>
@@ -76,7 +76,7 @@
         errorLine1="    implementation &apos;androidx.media3:media3-exoplayer:1.5.1&apos;"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\build.gradle"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\build.gradle"
             line="58"
             column="20"/>
     </issue>
@@ -92,7 +92,7 @@
         errorLine1="        &lt;activity android:name=&quot;.PhoneActivity&quot; android:screenOrientation=&quot;fullSensor&quot; android:configChanges=&quot;orientation|screenSize|keyboardHidden&quot; android:exported=&quot;true&quot;>"
         errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\AndroidManifest.xml"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\AndroidManifest.xml"
             line="6"
             column="49"/>
     </issue>
@@ -108,7 +108,7 @@
         errorLine1="        &lt;activity android:name=&quot;.PhoneOfflinePlayerActivity&quot; android:screenOrientation=&quot;fullSensor&quot; android:configChanges=&quot;orientation|screenSize|keyboardHidden&quot; android:exported=&quot;false&quot; />"
         errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\AndroidManifest.xml"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\AndroidManifest.xml"
             line="13"
             column="62"/>
     </issue>
@@ -126,7 +126,7 @@
         errorLine1="        settings.setJavaScriptEnabled(true);"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneActivity.java"
             line="407"
             column="9"/>
     </issue>
@@ -144,7 +144,7 @@
         errorLine1="        android:allowBackup=&quot;false&quot;"
         errorLine2="                             ~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\main\AndroidManifest.xml"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\main\AndroidManifest.xml"
             line="4"
             column="30"/>
     </issue>
@@ -160,7 +160,7 @@
         errorLine1="    private Notification buildNotification(){Intent open=new Intent(this,PhoneDownloadLibraryActivity.class);PendingIntent content=PendingIntent.getActivity(this,0,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT:PendingIntent.FLAG_UPDATE_CURRENT);return new NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(&quot;追剧 AI 下载&quot;).setContentText(&quot;下载任务正在后台运行&quot;).setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).build();}"
         errorLine2="                                                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadService.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadService.java"
             line="43"
             column="170"/>
     </issue>
@@ -174,7 +174,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-hdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-hdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -186,7 +186,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-mdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-mdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -198,7 +198,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -210,7 +210,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -222,7 +222,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -234,7 +234,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-hdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-hdpi\ic_launcher_round.png"/>
     </issue>
 
     <issue
@@ -246,7 +246,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-mdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-mdpi\ic_launcher_round.png"/>
     </issue>
 
     <issue
@@ -258,7 +258,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xhdpi\ic_launcher_round.png"/>
     </issue>
 
     <issue
@@ -270,7 +270,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher_round.png"/>
     </issue>
 
     <issue
@@ -282,7 +282,7 @@
         summary="The launcher icon shape should use a distinct silhouette"
         explanation="According to the Android Design Guide (https://d.android.com/r/studio-ui/designer/material/iconography) your launcher icons should &quot;use a distinct silhouette&quot;, a &quot;three-dimensional, front view, with a slight perspective as if viewed from above, so that users perceive some depth.&quot;&#xA;&#xA;The unique silhouette implies that your launcher icon should not be a filled square.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher_round.png"/>
     </issue>
 
     <issue
@@ -296,7 +296,7 @@
         errorLine1="&lt;adaptive-icon xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>&lt;background android:drawable=&quot;@color/ic_launcher_background&quot; />&lt;foreground android:drawable=&quot;@mipmap/ic_launcher_foreground&quot; />&lt;/adaptive-icon>"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-anydpi-v26\ic_launcher.xml"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-anydpi-v26\ic_launcher.xml"
             line="2"
             column="1"/>
     </issue>
@@ -312,7 +312,7 @@
         errorLine1="&lt;adaptive-icon xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>&lt;background android:drawable=&quot;@color/ic_launcher_background&quot; />&lt;foreground android:drawable=&quot;@mipmap/ic_launcher_foreground&quot; />&lt;/adaptive-icon>"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-anydpi-v26\ic_launcher_round.xml"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-anydpi-v26\ic_launcher_round.xml"
             line="2"
             column="1"/>
     </issue>
@@ -326,9 +326,9 @@
         summary="Duplicated icons under different names"
         explanation="If an icon is repeated under different names, you can consolidate and just use one of the icons and delete the others to make your application smaller. However, duplicated icons usually are not intentional and can sometimes point to icons that were accidentally overwritten or accidentally not updated.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-hdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-hdpi\ic_launcher_round.png"/>
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-hdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-hdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -340,9 +340,9 @@
         summary="Duplicated icons under different names"
         explanation="If an icon is repeated under different names, you can consolidate and just use one of the icons and delete the others to make your application smaller. However, duplicated icons usually are not intentional and can sometimes point to icons that were accidentally overwritten or accidentally not updated.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-mdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-mdpi\ic_launcher_round.png"/>
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-mdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-mdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -354,9 +354,9 @@
         summary="Duplicated icons under different names"
         explanation="If an icon is repeated under different names, you can consolidate and just use one of the icons and delete the others to make your application smaller. However, duplicated icons usually are not intentional and can sometimes point to icons that were accidentally overwritten or accidentally not updated.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xhdpi\ic_launcher_round.png"/>
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -368,9 +368,9 @@
         summary="Duplicated icons under different names"
         explanation="If an icon is repeated under different names, you can consolidate and just use one of the icons and delete the others to make your application smaller. However, duplicated icons usually are not intentional and can sometimes point to icons that were accidentally overwritten or accidentally not updated.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher_round.png"/>
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -382,9 +382,9 @@
         summary="Duplicated icons under different names"
         explanation="If an icon is repeated under different names, you can consolidate and just use one of the icons and delete the others to make your application smaller. However, duplicated icons usually are not intentional and can sometimes point to icons that were accidentally overwritten or accidentally not updated.">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher_round.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher_round.png"/>
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher.png"/>
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\res\mipmap-xxxhdpi\ic_launcher.png"/>
     </issue>
 
     <issue
@@ -398,7 +398,7 @@
         errorLine1="    private void renderEpisodes(JSONObject show){currentShowId=show.optString(&quot;showId&quot;);JSONArray episodes=show.optJSONArray(&quot;episodes&quot;);base(show.optString(&quot;title&quot;),false);String[] rows=new String[episodes==null?0:episodes.length()];for(int i=0;i&lt;rows.length;i++){JSONObject e=episodes.optJSONObject(i);String st=e.optString(&quot;status&quot;);rows[i]=e.optString(&quot;epLabel&quot;)+&quot;    &quot;+st+((&quot;running&quot;.equals(st)||&quot;queued&quot;.equals(st))?&quot;  &quot;+bytes(e.optLong(&quot;received&quot;))+&quot; / &quot;+bytes(e.optLong(&quot;total&quot;)):&quot;&quot;);}ListView list=new ListView(this);list.setAdapter(new android.widget.ArrayAdapter&lt;>(this,android.R.layout.simple_list_item_1,rows));list.setOnItemClickListener((p,v,pos,id)->{JSONObject item=episodes.optJSONObject(pos);if(item!=null&amp;&amp;&quot;done&quot;.equals(item.optString(&quot;status&quot;)))open(item);});list.setOnItemLongClickListener((p,v,pos,id)->{showActions(episodes.optJSONObject(pos));return true;});list.setOnTouchListener((v,event)->{if(event.getAction()==MotionEvent.ACTION_DOWN){downX=event.getX();downY=event.getY();}else if(event.getAction()==MotionEvent.ACTION_UP){float dx=event.getX()-downX,dy=event.getY()-downY;if(isDeleteSwipe(dx,dy)){ int pos=list.pointToPosition((int)downX,(int)downY);if(pos>=0)confirmDelete(episodes.optJSONObject(pos));return true;}}return false;});root.addView(list,new LinearLayout.LayoutParams(-1,0,1));TextView remove=label(&quot;删除整部剧&quot;,16);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(&quot;删除整部剧&quot;).setMessage(&quot;逐集删除本地文件，失败项目会保留。确定继续？&quot;).setNegativeButton(&quot;取消&quot;,null).setPositiveButton(&quot;删除&quot;,(d,w)->{for(int i=0;i&lt;episodes.length();i++)delete(episodes.optJSONObject(i));renderShows();}).show());root.addView(remove);}"
         errorLine2="                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadLibraryActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadLibraryActivity.java"
             line="30"
             column="884"/>
     </issue>
@@ -414,7 +414,7 @@
         errorLine1="    private void renderEpisodes(JSONObject show){currentShowId=show.optString(&quot;showId&quot;);JSONArray episodes=show.optJSONArray(&quot;episodes&quot;);base(show.optString(&quot;title&quot;),false);String[] rows=new String[episodes==null?0:episodes.length()];for(int i=0;i&lt;rows.length;i++){JSONObject e=episodes.optJSONObject(i);String st=e.optString(&quot;status&quot;);rows[i]=e.optString(&quot;epLabel&quot;)+&quot;    &quot;+st+((&quot;running&quot;.equals(st)||&quot;queued&quot;.equals(st))?&quot;  &quot;+bytes(e.optLong(&quot;received&quot;))+&quot; / &quot;+bytes(e.optLong(&quot;total&quot;)):&quot;&quot;);}ListView list=new ListView(this);list.setAdapter(new android.widget.ArrayAdapter&lt;>(this,android.R.layout.simple_list_item_1,rows));list.setOnItemClickListener((p,v,pos,id)->{JSONObject item=episodes.optJSONObject(pos);if(item!=null&amp;&amp;&quot;done&quot;.equals(item.optString(&quot;status&quot;)))open(item);});list.setOnItemLongClickListener((p,v,pos,id)->{showActions(episodes.optJSONObject(pos));return true;});list.setOnTouchListener((v,event)->{if(event.getAction()==MotionEvent.ACTION_DOWN){downX=event.getX();downY=event.getY();}else if(event.getAction()==MotionEvent.ACTION_UP){float dx=event.getX()-downX,dy=event.getY()-downY;if(isDeleteSwipe(dx,dy)){ int pos=list.pointToPosition((int)downX,(int)downY);if(pos>=0)confirmDelete(episodes.optJSONObject(pos));return true;}}return false;});root.addView(list,new LinearLayout.LayoutParams(-1,0,1));TextView remove=label(&quot;删除整部剧&quot;,16);remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(&quot;删除整部剧&quot;).setMessage(&quot;逐集删除本地文件，失败项目会保留。确定继续？&quot;).setNegativeButton(&quot;取消&quot;,null).setPositiveButton(&quot;删除&quot;,(d,w)->{for(int i=0;i&lt;episodes.length();i++)delete(episodes.optJSONObject(i));renderShows();}).show());root.addView(remove);}"
         errorLine2="                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadLibraryActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadLibraryActivity.java"
             line="30"
             column="908"/>
     </issue>
@@ -432,7 +432,7 @@
         errorLine1="        title.setText(item.optString(&quot;title&quot;)+&quot; · &quot;+item.optString(&quot;epLabel&quot;));speedButton.setText(speed+&quot;x&quot;);applyMode();"
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
             line="119"
             column="23"/>
     </issue>
@@ -450,7 +450,7 @@
         errorLine1="        title.setText(item.optString(&quot;title&quot;)+&quot; · &quot;+item.optString(&quot;epLabel&quot;));speedButton.setText(speed+&quot;x&quot;);applyMode();"
         errorLine2="                                                                                                   ~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
             line="119"
             column="100"/>
     </issue>
@@ -468,7 +468,7 @@
         errorLine1="    private void updateProgress(){if(engine==null)return;long duration=engine.duration(),position=engine.position();clock.setText(time(position)+&quot; / &quot;+time(duration));if(!scrubbing)progress.setProgress(duration>0?(int)Math.min(1000,position*1000/duration):0);}"
         errorLine2="                                                                                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b31\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
+            file="C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\phone\java\org\dpdns\zhuiju\PhoneOfflinePlayerActivity.java"
             line="128"
             column="131"/>
     </issue>

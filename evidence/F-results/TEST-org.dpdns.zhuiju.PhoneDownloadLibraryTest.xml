@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="org.dpdns.zhuiju.PhoneDownloadLibraryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-05T02:32:33" hostname="KEN的ROG幻14" time="0.234">
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadLibraryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-05T02:37:11" hostname="KEN的ROG幻14" time="0.134">
   <properties/>
-  <testcase name="groupsEpisodesAndPinsShowsWithActiveTasks" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.045"/>
-  <testcase name="failedDeleteKeepsAnExplicitRetryMessage" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.055"/>
-  <testcase name="diskUsageUsesFilesRatherThanTaskRecordedSize" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.044"/>
-  <testcase name="onlyLeftwardHorizontalSwipeTriggersDelete" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.035"/>
-  <testcase name="completedShareFileMustBelongToPrivateDownloadsAndSupportedType" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.053"/>
+  <testcase name="groupsEpisodesAndPinsShowsWithActiveTasks" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.025"/>
+  <testcase name="failedDeleteKeepsAnExplicitRetryMessage" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.03"/>
+  <testcase name="diskUsageUsesFilesRatherThanTaskRecordedSize" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.029"/>
+  <testcase name="onlyLeftwardHorizontalSwipeTriggersDelete" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.021"/>
+  <testcase name="completedShareFileMustBelongToPrivateDownloadsAndSupportedType" classname="org.dpdns.zhuiju.PhoneDownloadLibraryTest" time="0.028"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

@@ -36,12 +36,9 @@ Daemon will be stopped at the end of the build
 > Task :app:generatePhoneDebugAndroidTestLintModel UP-TO-DATE
 > Task :app:extractProguardFiles UP-TO-DATE
 > Task :app:generatePhoneDebugLintReportModel UP-TO-DATE
-> Task :app:generatePhoneDebugUnitTestLintModel UP-TO-DATE
+> Task :app:generatePhoneDebugUnitTestLintModel
 > Task :app:lintAnalyzePhoneDebug UP-TO-DATE
 > Task :app:lintAnalyzePhoneDebugAndroidTest UP-TO-DATE
-> Task :app:lintAnalyzePhoneDebugUnitTest UP-TO-DATE
-> Task :app:lintReportPhoneDebug UP-TO-DATE
-> Task :app:lintPhoneDebug
 > Task :app:preTvDebugBuild UP-TO-DATE
 > Task :app:javaPreCompileTvDebug UP-TO-DATE
 > Task :app:checkTvDebugAarMetadata UP-TO-DATE
@@ -58,8 +55,11 @@ Daemon will be stopped at the end of the build
 > Task :app:processTvDebugManifestForPackage UP-TO-DATE
 > Task :app:processTvDebugResources UP-TO-DATE
 > Task :app:compileTvDebugJavaWithJavac UP-TO-DATE
+> Task :app:lintAnalyzePhoneDebugUnitTest
+> Task :app:lintReportPhoneDebug UP-TO-DATE
+> Task :app:lintPhoneDebug
 
-BUILD SUCCESSFUL in 56s
-49 actionable tasks: 2 executed, 47 up-to-date
+BUILD SUCCESSFUL in 1m 5s
+49 actionable tasks: 4 executed, 45 up-to-date
 
 --- STDERR ---

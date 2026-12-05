@@ -32,6 +32,7 @@ public class PhoneDownloadIntegrationTest {
         assertEquals(30,info.versionCode);
         int iconId=app.getResources().getIdentifier("ic_launcher","mipmap",app.getPackageName());
         assertTrue("Phone launcher mipmap resource must exist",iconId!=0);
+        assertEquals("Phone application must reference the adaptive launcher resource",iconId,app.getApplicationInfo().icon);
         android.graphics.drawable.Drawable icon=app.getDrawable(iconId);
         assertTrue("Phone launcher icon must use Android adaptive foreground/background layers",icon instanceof android.graphics.drawable.AdaptiveIconDrawable);
         android.graphics.drawable.AdaptiveIconDrawable adaptive=(android.graphics.drawable.AdaptiveIconDrawable)icon;

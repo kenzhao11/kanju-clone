@@ -21,7 +21,9 @@ Daemon will be stopped at the end of the build
 > Task :app:bundlePhoneDebugClassesToCompileJar UP-TO-DATE
 > Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
-> Task :app:compilePhoneDebugUnitTestJavaWithJavac UP-TO-DATE
+
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+
 > Task :app:mergePhoneDebugShaders UP-TO-DATE
 > Task :app:compilePhoneDebugShaders NO-SOURCE
 > Task :app:generatePhoneDebugAssets UP-TO-DATE
@@ -31,8 +33,11 @@ Daemon will be stopped at the end of the build
 > Task :app:processPhoneDebugJavaRes NO-SOURCE
 > Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
 > Task :app:testPhoneDebugUnitTest
+[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
 
-BUILD SUCCESSFUL in 24s
-24 actionable tasks: 1 executed, 23 up-to-date
+BUILD SUCCESSFUL in 44s
+24 actionable tasks: 2 executed, 22 up-to-date
 
 --- STDERR ---
+注: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\testPhone\java\org\dpdns\zhuiju\PhoneDownloadIntegrationTest.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。

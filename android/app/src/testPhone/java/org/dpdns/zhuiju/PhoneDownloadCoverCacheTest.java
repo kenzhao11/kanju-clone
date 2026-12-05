@@ -9,6 +9,14 @@ import java.io.File;
 
 @RunWith(RobolectricTestRunner.class)
 public class PhoneDownloadCoverCacheTest {
+    @org.junit.Before public void seedExistingCoverReferences() throws Exception {
+        Context context=org.robolectric.RuntimeEnvironment.getApplication();
+        context.deleteDatabase("phone-downloads.db");
+        PhoneDownloadQueue queue=new PhoneDownloadQueue(context,false);
+        try { for(String show:new String[]{"show-42","cleanup-show"})queue.enqueue(new org.json.JSONObject().put("showId",show).put("epKey","1").put("url","https://media.example/1.mp4").put("kind","mp4").put("verified",true)); }
+        finally {queue.close();}
+    }
+    @org.junit.After public void resetFetcher(){PhoneDownloadCoverCache.setFetcherForTests(null);}
     @Test public void savesValidatedHttpsImageAsPrivateRelativeCover() throws Exception {
         Context context=org.robolectric.RuntimeEnvironment.getApplication();
         PhoneDownloadCoverCache.setFetcherForTests((url)->new PhoneDownloadCoverCache.Response(200,"image/png",png()));

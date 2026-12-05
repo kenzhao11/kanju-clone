@@ -16,8 +16,8 @@ Ken 2026-12-01 15:15 北京时间确认阶段0提交56a07c6，批准A→F分批�
 - 唯一主交付：补齐D复审后依次E/F；本轮明确只本地JVM/Robolectric，不运行云CI/模拟器/手机，不改ios/，不套用patch；出APK或合main前另问Ken。
 - 开工核对：指定worktree、分支feat/android-align-ios-b30、HEAD f234d1c8c45d0a9563aa87a02053c5a2dbb529a3相符。C遗留的Worker测试、旧日志、fMP4夹具及patch均原样保留。
 - Step 1 已完成：理顺封面竞态草稿，沿现有boolean API运行真实SQLite删除/cleanup回调；编译成功、1项在业务assertNull处失败，确认最后一集消失后仍落盘。日志 evidence/D-r2-cover-race-red.log（exit 1，1 failed/0 skipped）。本提交仅新测试+计划/红测证据，不含实现。
-- Step 2 进行中：缓存提交阶段重新从SQLite确认引用，并将落盘/末集清理串行化，下载失去引用时清理临时文件；下一日志 evidence/D-r2-cover-race-green.log。
-- Step 3 待办：Service→广播→Activity删除成功/失败及封面时序集成测试，红/绿分提交。
+- Step 2 已完成：cache提交前用独立只读恢复标志false的SQLite句柄重新确认showId仍被队列引用；落盘/末集清理使用同一短临界区，网络不持锁。唯一临时文件finally清理。旧测试断言保留，仅补真实队列引用fixture。封面4/4全过、0跳过，日志 evidence/D-r2-cover-race-green.log（exit 0）；红测提交56cd92a。
+- Step 3 进行中：Service→广播→Activity删除成功/失败及封面时序集成测试，红/绿分提交。下一日志 evidence/D-r2-delete-flow-red.log。
 - Step 4 待办：分享Intent只读临时授权/ClipData/私有目录隔离；真接收方在android/REGRESSIONS.md列设备待验。
 - Step 5/6 待办：D当前工作树全量/0跳过、lint/TV/静音四门禁及固定审核，通过才E实现。
 - E/F 待办：按下方批次定义先测试→实现→门禁→固定审核；本轮F仅完成允许的源码/验证收尾，APK/main等待Ken。

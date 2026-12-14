@@ -919,13 +919,27 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       }
     }
     const workers = Promise.all(Array.from({ length: Math.min(candidates.length, 4) }, () => workerLoop()))
-    const winner = await Promise.race([earlyPromise.then(() => earlyWinner), workers.then(() => null)])
+    // 总 deadline 5 秒：此前没有达标线就停启动新探测并收尾，不再落回全量重探
+    // （全量重探会把慢线超时再吃一遍，实测出现过 20 秒最慢；无可用线时回可重试错误，
+    // 前端自动重试一次、或下次请求吃已落盘的单线结果，远好于让用户等 20 秒）。
+    const deadline = new Promise((resolve) => setTimeout(() => resolve('deadline'), 5000))
+    const raceResult = await Promise.race([earlyPromise.then(() => earlyWinner), workers.then(() => null), deadline])
+    const winner = raceResult === 'deadline' ? null : raceResult
     if (prefixTimer) clearTimeout(prefixTimer)
+    stopping = true
     if (winner || fallbackOk || tentativeFallback) {
       // 在途探测后台收尾；未启动的线不再探，避免达标后继续烧子请求/CPU。
       if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
       else workers.catch(() => {})
       return returnSeq(winner || fallbackOk || tentativeFallback)
+    }
+    if (raceResult === 'deadline') {
+      if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
+      else workers.catch(() => {})
+      const err = new Error('线路探测超时，请稍后重试')
+      err.status = 502
+      err.retryable = true
+      throw err
     }
     // 并行提前返回全失败才落回全量并行（极少数需要原站默认软失败重试/并发挤压恢复的情况）。
   }
@@ -1893,7 +1907,7 @@ export default {
     } catch (e) {
       // 出错也回结构化 JSON：{error, retryable}，不再裸 500。前端据 retryable 自动重试一次。
       const msg = String(e.message || e)
-      const upstream = Number(/HTTP (\d{3})/.exec(msg)?.[1] || 0)
+      const upstream = Number(e.status >= 400 && e.status < 600 ? e.status : (/HTTP (\d{3})/.exec(msg)?.[1] || 0))
       const status = upstream >= 400 || /too many subrequests|probe_budget|1102|timeout|fetch failed/i.test(msg) ? 502 : 500
       return json({ error: msg, retryable: true }, status)
     }

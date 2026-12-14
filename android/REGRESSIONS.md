@@ -82,3 +82,16 @@
 - C复审第二增量（2026-12-03）：生成包含 `EXT-X-MAP` 的离线媒体清单时声明 `EXT-X-VERSION:5`，无 MAP 时仍声明版本3；扩展 `PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist` 让真实 H.264 TS 离线包带 MAP，并断言 Media3 解析后的协议版本至少为5、MAP 标签保留且媒体段可解析。旧实现测试红、修复绿见 `evidence/C-rework-map-version-red.log`、`evidence/C-rework-map-version-green.log`。
 - C复审第三增量（2026-12-03）：`HlsDownloadEngine.resource()`现对segment、AES-128 KEY、MAP统一限制为播放清单同源（scheme/host/effective port一致），仍允许同源相对资源继承playlist query。`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`覆盖三个跨源类型及同源query行为；旧实现红、修复绿见`evidence/C-rework-cross-origin-red.log`、`evidence/C-rework-cross-origin-green.log`。返修后Phone Robolectric共6份JUnit XML **96/96**，fail/error/skip均0；Phone lint 0 errors/9 warnings；TV Java编译通过；静音H.264解码/Media3 MAP解析证据见`evidence/C-rework-decode-final.log`，最终门禁日志为`C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`。所有Gradle/ffprobe/ffmpeg均使用memcap 2048MB、指定JDK17和Gradle8.11.1；尚未完成固定审核开发二复审。
 - C复审第四增量（2026-12-03）：`PhoneDownloadWorker.privateTarget()`先检查 Downloads 根自身不是符号链接，再基于canonical path做目标边界校验；递归删除每次进入/离开子目录及删除前重新验证根路径不变且根/祖先仍非符号链接，降低根目录替换竞态风险。新增 `PhoneDownloadIntegrationTest.deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents` 与 `deletionRechecksDownloadsRootDuringTraversal`。旧实现红（同一测试类16项中这两项失败），修复后该类16项全绿，日志`evidence/root-symlink-red.log`、`evidence/root-symlink-green.log`。Windows Robolectric 未创建真实符号链接；由注入判定器模拟根本身为symlink及遍历中途变为symlink，验证拒绝/不删目标文件。真实Android `Os.lstat` 行为和并发文件系统竞态仍未在设备实证；多次路径检查是best-effort，Java File API没有原子openat式防竞态保证。本轮未跑云CI、模拟器或手机。
+
+## 0.1.22 code33 对齐 iOS build31：下载全部失败（2026-12-14）
+
+- **现象**：后端改「先回答、后校验」后安卓下载全挂：bootstrap 拷贝要求 verified===true；原生解析器要求 kind 必须是 hls，官方 mp4 线（今天是太阳雨 1080P-官方V 等）全被 unsupported_kind 拒；HLS 跨域分片被同域策略拦；媒体请求无浏览器 UA/Referer 容易被 CDN 403；HLS 产物留 index.m3u8 包而非单文件。
+- **修复**：差异表见 `android/ALIGN_IOS_0122.md`。
+  - bootstrap：`scripts/sync-android-bootstrap.mjs` 以 iOS AppBootstrap.js 为正本生成安卓副本（21 处安卓补丁全在脚本里），`--check` 卡漂移；禁止手改安卓副本。
+  - 解析器：去 verified 硬门（记真实值）、kind 同时收 hls/mp4、.m3u8 链接归一为 hls、站点自身页面 URL 拒绝；未校验时探针（Range GET / 清单 #EXTM3U），402/403/404 或清单取不到才带 strict=1 重解析一次，探针不确定按原地址入队。队列 enqueue/retry 同步去掉 verified 门槛；isValidUrl 去扩展名要求、保留 .html 页面拒绝。
+  - HLS 跨域：`DownloadAddressPolicy.child()` 只再验子资源自身（https/公网域名/默认端口/无用户信息）；内网拦截与 Clash fake-IP 放行不变。
+  - 请求头：mp4 与 HLS 清单/分片/密钥统一浏览器 UA（WebView 默认 UA，取不到用兜底浏览器 UA）+ Referer 站点源 + Accept-Language，规则照 iOS mediaRequestHeaders。
+  - HLS 产物：init+分片按序合成单文件「剧名 第X集.mp4」并删临时目录（照 iOS finalize）；旧 hls-<id>/index.m3u8 记录在离线播放（按扩展名选 MIME）、删除整包、分享不可单文件上保持兼容。
+  - 版本 0.1.22 code33。
+- **测试**（先红后绿，红测提交在修复之前）：新增 `PhoneAlign0122Test`（未校验放行/探针 strict/跨域/请求头/单文件合成）与 `bootstrap-sync.test.mjs`；行为变更同步更新的旧断言：`PhoneBuild32Test` 两条日志用例改接受断言、`PhoneDownloadIntegrationTest` 拒绝清单去掉 verified/mp4 两项（其余串集断言保留）、`PhoneDownloadQueueTest` 非法入队清单去掉 verified 项、`PhoneDownloadFailureTest` 跨域用例改允许+http 拒绝、分片 502 原因改 iOS 句式（清单 502 仍原句）、`PhoneCdnDownloadTest` 跨域用例与单文件产物断言、`HlsManifestTest` 跨源用例改接受断言、`PhoneDownloadWorkerTest` 四处包结构断言改单文件。最终本地全量：Phone Robolectric **171/171**、lint 通过、TV Java 编译通过；Node bootstrap 同步测试 2/2。
+- **验证边界**：本地 JVM/Robolectric + Node 夹具 + 本地签名打包；真机自测（S20：太阳雨 mp4 批量 3 集、火旺 HLS 2 集、未校验剧 2 集、飞行模式离线全屏、热门在线 5 部）见交付记录，截图存 evidence。

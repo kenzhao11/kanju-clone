@@ -29,8 +29,9 @@ final class DownloadAddressPolicy {
         return domain.isUnderPublicSuffix()?domain.topPrivateDomain().toString():host;
     }
     static void child(URL base,URL child) {
-        String source=host(base),target=host(child);
-        if(!site(source).equals(site(target)))throw denied(child,"HLS 子资源不得跨源访问（不同可注册域名）");
+        // 对齐 iOS：分片/密钥允许跨域，只要求子资源自身是 https 公网域名默认端口、无用户信息；
+        // 内网/回环拦截与 Clash fake-IP 放行仍由 host()/publicAddress() 把关。
+        host(child);
     }
     static void publicAddress(URL url,InetAddress address) {
         // HTTPS domain validation precedes DNS: allow Clash fake-IP 198.18/15 only

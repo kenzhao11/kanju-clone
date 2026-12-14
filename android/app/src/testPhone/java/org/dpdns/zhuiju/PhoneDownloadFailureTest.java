@@ -44,7 +44,7 @@ public class PhoneDownloadFailureTest {
                 while(failed.getCount()>0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();failed.await(10,java.util.concurrent.TimeUnit.MILLISECONDS);}
                 assertEquals("worker must emit failure",0,failed.getCount());
                 org.json.JSONObject task=queue.snapshot().getJSONObject(0);assertEquals("failed",task.getString("status"));
-                assertEquals("线路暂时不可用（HTTP 502）",task.getString("reason"));
+                assertEquals(segmentFailure?"分片下载失败（线路暂时不可用（HTTP 502）），已重试 3 次":"线路暂时不可用（HTTP 502）",task.getString("reason"));
                 for(ShadowLog.LogItem item:ShadowLog.getLogsForTag("ApuDownload")){assertFalse(item.msg.contains("SECRET"));assertFalse(item.msg.contains("verify="));assertNull(item.throwable);}
             }finally{worker.close();worker.awaitTermination();}
         }

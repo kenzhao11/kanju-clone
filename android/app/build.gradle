@@ -18,8 +18,8 @@ android {
     productFlavors {
         phone {
             dimension 'device'
-            versionCode 32
-            versionName '0.1.21'
+            versionCode 33
+            versionName '0.1.22'
             // Preserve the distributed certificate while release remains non-debuggable.
             signingConfig signingConfigs.debug
         }

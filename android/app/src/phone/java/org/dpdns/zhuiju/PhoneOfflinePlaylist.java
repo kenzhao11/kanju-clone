@@ -36,7 +36,8 @@ final class PhoneOfflinePlaylist {
         requirePrivateFile(root, source);
         Set<String> files = new HashSet<>();
         files.add(source.getCanonicalPath());
-        if ("hls".equals(row.optString("kind"))) {
+        if ("hls".equals(row.optString("kind")) && "index.m3u8".equals(source.getName())) {
+            // 旧版 HLS 包（index.m3u8 + 分片）保持兼容；0.1.22 起新下载是合成单文件，走下面单文件校验。
             File folder = source.getParentFile();
             if (!"index.m3u8".equals(source.getName()) || folder == null || !("hls-" + row.getString("id")).equals(folder.getName())) throw new IOException("Invalid offline package");
             HlsPlaylist parsed;

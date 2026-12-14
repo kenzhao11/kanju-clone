@@ -101,21 +101,18 @@ public class HlsManifestTest {
         assertArrayEquals(clear,HlsDownloadEngine.decrypt(encrypted,key,iv));
     }
 
-    @Test public void rejectsCrossOriginHttpsSegmentsKeysAndMaps() throws Exception {
+    @Test public void acceptsCrossOriginHttpsSegmentsKeysAndMaps() throws Exception {
+        // 对齐 iOS：跨域 https 公网子资源（分片/密钥/初始化段）允许；非 https 仍由 rejectsUnsupportedEncryptionAndNonHttpsResources 覆盖。
         URL playlist = new URL("https://cdn.example/video/index.m3u8?token=abc");
-        String[] crossOrigin = {
-                "#EXTM3U\n#EXTINF:2,\nhttps://attacker.example/a.ts\n",
-                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://attacker.example/key.bin\"\n#EXTINF:2,\na.ts\n",
-                "#EXTM3U\n#EXT-X-MAP:URI=\"https://attacker.example/init.mp4\"\n#EXTINF:2,\na.m4s\n"
-        };
-        for (String manifest : crossOrigin) {
-            try {
-                HlsDownloadEngine.parseMediaPlaylist(playlist, manifest);
-                fail("cross-origin HTTPS resource must be rejected");
-            } catch (IllegalArgumentException expected) {
-                assertTrue(expected.getMessage().contains("跨源"));
-            }
-        }
+        List<HlsDownloadEngine.Segment> seg = HlsDownloadEngine.parseMediaPlaylist(playlist,
+                "#EXTM3U\n#EXTINF:2,\nhttps://attacker.example/a.ts\n");
+        assertEquals("attacker.example", seg.get(0).url.getHost());
+        List<HlsDownloadEngine.Segment> key = HlsDownloadEngine.parseMediaPlaylist(playlist,
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://attacker.example/key.bin\"\n#EXTINF:2,\na.ts\n");
+        assertEquals("attacker.example", key.get(0).keyUrl.getHost());
+        List<HlsDownloadEngine.Segment> map = HlsDownloadEngine.parseMediaPlaylist(playlist,
+                "#EXTM3U\n#EXT-X-MAP:URI=\"https://attacker.example/init.mp4\"\n#EXTINF:2,\na.m4s\n");
+        assertEquals("attacker.example", map.get(0).mapUrl.getHost());
         List<HlsDownloadEngine.Segment> sameOrigin = HlsDownloadEngine.parseMediaPlaylist(
                 playlist, "#EXTM3U\n#EXTINF:2,\nsegment.ts\n");
         assertEquals("https://cdn.example/video/segment.ts?token=abc", sameOrigin.get(0).url.toString());

@@ -48,8 +48,12 @@ public final class PhoneDownloadQueue implements Closeable {
         try {
             URI uri = new URI(raw);
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null) return false;
-            if ("hls".equals(kind)) return uri.getPath() != null && uri.getPath().toLowerCase(Locale.ROOT).matches(".*\\.(m3u8|m3u)$");
-            return "mp4".equals(kind) && uri.getPath() != null && uri.getPath().toLowerCase(Locale.ROOT).matches(".*\\.(mp4|m4v|mov|mkv|ts)$");
+            if (!"hls".equals(kind) && !"mp4".equals(kind)) return false;
+            // 对齐 iOS：签名 CDN 的真实媒体链接路径常无扩展名，不再靠扩展名判断；
+            // 只保留页面 URL 拒绝（.html/.htm 结尾路径绝不入队）。
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            if (path.endsWith(".html") || path.endsWith(".htm")) return false;
+            return true;
         } catch (URISyntaxException | RuntimeException e) { return false; }
     }
     private static String safeName(String title, String label, String kind) {
@@ -59,7 +63,8 @@ public final class PhoneDownloadQueue implements Closeable {
         return base + ("hls".equals(kind) ? ".mp4" : "." + kind.toLowerCase(Locale.ROOT));
     }
     public synchronized JSONObject enqueue(JSONObject request) {
-        ensureOpen(); if (request == null || !request.optBoolean("verified", false)) return null;
+        ensureOpen(); if (request == null) return null;
+        // verified 不再是入队门槛（对齐 iOS build31）；解析器已核 showId/idx/kind/https/无用户名密码。
         String show=string(request,"showId"), ep=string(request,"epKey"), title=string(request,"title"), label=string(request,"epLabel"), url=string(request,"url"), kind=string(request,"kind");
         if (show.isEmpty() || show.length()>256 || !EPISODE.matcher(ep).matches() || !isValidUrl(url,kind)) return null;
         db.beginTransaction();
@@ -121,7 +126,7 @@ public final class PhoneDownloadQueue implements Closeable {
     }
     /** Retries replace the source only after a fresh trusted-origin resolution passed this validator. */
     public synchronized JSONObject retry(String id,JSONObject freshSource) {
-        ensureOpen(); JSONObject old; try{old=findById(id);}catch(JSONException e){throw new IllegalStateException(e);} if(old==null||!"failed".equals(old.optString("status"))||freshSource==null||!freshSource.optBoolean("verified",false))return null;
+        ensureOpen(); JSONObject old; try{old=findById(id);}catch(JSONException e){throw new IllegalStateException(e);} if(old==null||!"failed".equals(old.optString("status"))||freshSource==null)return null;
         String show=string(freshSource,"showId"),ep=string(freshSource,"epKey"),url=string(freshSource,"url"),kind=string(freshSource,"kind"); if(!old.optString("showId").equals(show)||!old.optString("epKey").equals(ep)||!isValidUrl(url,kind))return null;
         ContentValues v=new ContentValues();v.put("status","queued");v.put("url",url);v.put("kind",kind);v.put("reason","");v.put("received",0);v.put("total",0);v.put("updated",System.currentTimeMillis());db.update(TABLE,v,"id=? AND status='failed'",new String[]{id});try{return findById(id);}catch(JSONException e){throw new IllegalStateException(e);}
     }

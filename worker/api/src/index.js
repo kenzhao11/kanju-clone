@@ -639,23 +639,25 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const wantNum = ep.number || Number(idx) + 1
   if (gotNum != null && Number(gotNum) !== Number(wantNum)) throw new Error(`集数不一致：请求第${wantNum}集，原站返回第${gotNum}集`)
 
-  const firstEp = await dbFirst(env, 'SELECT idx, number, token FROM episodes WHERE show_id=? ORDER BY idx LIMIT 1', showId).catch(() => null)
-  const health = await healthMap(env, showId)
+  // 探测前的四项读取互不依赖，并行取（串行各等一次 D1 往返，staging 实测占冷启动约 1s）。
+  const [firstEp, health, successfulProviders, originDefault] = await Promise.all([
+    dbFirst(env, 'SELECT idx, number, token FROM episodes WHERE show_id=? ORDER BY idx LIMIT 1', showId).catch(() => null),
+    healthMap(env, showId),
+    dbAll(env, `SELECT p.provider,p.successes,p.failures,p.successes+p.failures total,MAX(s.quality) quality
+       FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
+       WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => []).then((rows) => new Map(rows.map((row) => [row.provider, row]))),
+    loadOriginDefault(env, showId),
+  ])
   for (const [provider, row] of health) {
     if (row.verdict === 'dup' && !String(row.detail || '').startsWith('fingerprint-v2:') && /与第\d+集同内容|所有集指向第1集/.test(row.detail || '')) {
       await dbRun(env, 'UPDATE provider_health SET verdict=\'unknown\',detail=\'需要按 HLS 首片字节指纹复核\' WHERE show_id=? AND provider=?', showId, provider).catch(() => {})
       health.set(provider, { ...row, verdict: 'unknown', detail: '需要按 HLS 首片字节指纹复核' })
     }
   }
-  const successfulProviders = new Map((await dbAll(env, `SELECT p.provider,p.successes,p.failures,p.successes+p.failures total,MAX(s.quality) quality
-       FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
-       WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => [])).map((row) => [row.provider, row]))
 
   // 片头片尾设置不在探测前现拉 /v1/catalog（完整路径在选好线路后才加载，快速路径只读本地 D1）：
   // 这次多余的上游请求是完整路径的固定延迟与 CPU 浪费，且可能挡在快速返回之前。
   let skip = null
-
-  const originDefault = await loadOriginDefault(env, showId)
   const lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
     ...line,
     quality: 0,
@@ -807,8 +809,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
       if (defItem?.ok && defUrl) {
-        const { skip: localSkip } = await localSkipSettings(env, showId, idx)
-        if (!defItem.tentative) await saveSource(env, showId, Number(idx), { provider: defLine.provider, label: defLine.label, url: defUrl, kind: defItem.kind, fingerprint: defItem.fingerprint, segments: defItem.segments, duration: defItem.duration, quality: Number(defItem.height) || null, status: 'ok' }).catch(() => {})
+        // 片头片尾读取与落盘已验证直链互不依赖，并行做（各省一次 D1 往返的关键路径等待）。
+        const [{ skip: localSkip }] = await Promise.all([
+          localSkipSettings(env, showId, idx),
+          defItem.tentative ? Promise.resolve() : saveSource(env, showId, Number(idx), { provider: defLine.provider, label: defLine.label, url: defUrl, kind: defItem.kind, fingerprint: defItem.fingerprint, segments: defItem.segments, duration: defItem.duration, quality: Number(defItem.height) || null, status: 'ok' }).catch(() => {}),
+        ])
         const value = buildFastPlayValue(defLine, defUrl, defItem.kind, { verified: !defItem.tentative, fingerprint: defItem.fingerprint, segments: defItem.segments, duration: defItem.duration, width: defItem.width || 0, quality: Number(defItem.height || defItem.variantHeight) || 0, qualitySource: defItem.qualitySource || 'unknown', firstSegmentMs: defItem.firstSegmentMs ?? null, fromCache: defItem.fromCache, skip: localSkip })
         playCache.set(key, { at: Date.now(), value })
         return value

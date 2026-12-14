@@ -291,14 +291,16 @@ async function inspectMp4(url, signal, budget) {
     budget
   )
   try {
+    // 只读头部 1MB：staging 分段计时显示 resolve 约 0.4~1.4s、MP4 探测读满 8MB 要约 3s（跨网带宽）。
+    // 清晰度靠首样本 SPS / 首页 moov 的 tkhd 即可解析，读满 8MB 是纯等待。
     const r = await countedFetch(url, {
-      headers: { range: 'bytes=0-8388607' },
+      headers: { range: 'bytes=0-1048575' },
       signal: AbortSignal.any([AbortSignal.timeout(7000), ...(signal ? [signal] : [])]),
     })
     if (r.status >= 400) return { ok: false, kind: 'mp4', status: r.status, error: `http_${r.status}` }
     const ct = r.headers.get('content-type') || ''
     const len = r.headers.get('content-range') || r.headers.get('content-length') || ''
-    const buf = await readBounded(r, 8 * 1024 * 1024)
+    const buf = await readBounded(r, 1024 * 1024)
     const kind = sniff(buf, ct)
     if (kind === 'hls') return inspectHls(url, signal, budget)
     if (kind === 'image') return { ok: false, kind: 'image', error: 'placeholder_image' }
@@ -777,10 +779,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     tried: extra.tried || [],
   })
   let originTicketAttempted = false
-  // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s）：
+  // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
   // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
   // 已试过的线记入 attemptedFastLines，提前返回块直接跳过、由其他线接力，总耗时不叠加。
-  const FAST_PLAY_TOTAL_MS = 5200
+  const FAST_PLAY_TOTAL_MS = 4800
   const fastElapsed = () => Date.now() - playStartedAt
   const attemptedFastLines = new Set()
   const probeOneBounded = async (line, ms) => {

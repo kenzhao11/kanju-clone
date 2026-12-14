@@ -1553,3 +1553,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   30 部热门第1集拿到地址 30/30、Range 全 200/206、1102=0、裸500=0、token_insufficient=0、官方线 27/30、
   中位 1032ms（多轮 0.58~1.03s）、最慢一部冷探 8.4s 略超 6s 目标；喜人集数刷到 36 集含目标集、官方D 可播（GET Range 206）。
 - **验证边界**：Node 夹具全链路 + vite 构建 + staging 部署烟测；正式合 main 与生产部署待 Hark 验收、Ken 点头。
+
+## WEB-REG-007 审核返修：冷启动最慢 8.4s 超 6s 上限（慢默认线被下一阶段重探叠加）
+
+- **现象**：`fix/web-play-fast-20261214` 首轮送审被审核开发阻断——30 部热门中位 1032ms 达标，但最慢《挽救计划》8381ms 超「最慢 ≤6s」验收。
+- **根因**：原站默认 ticket 线有界探测 4 秒超时后，代码又在「并行提前返回」块里把同一条线重探一遍（4s 界+前缀等待+上游慢延迟叠加）；分段计时（wrangler tail）另证 MP4 探测读满 8MB 约 3s、探测前串行 D1 读取约 1s。
+- **修复**：快速路径共用 4.8s 总预算（从 playUrl 入口起算），已试过的线记入 attemptedFastLines 不再重探；默认线探测上限 3.4s；MP4 只读 1MB 头部（清晰度靠首样本 SPS/首页 moov）；探测前四项独立 D1 读取并行。超预算全失败回结构化 502 {retryable}，不再落全量重探。
+- **复现测试**（`Tests/web-play-fast.test.mjs`「慢默认线只探一次且总耗时不叠加」，446d083 先红）：官方 ticket 解析慢 4.5s 时，老代码本地实测 8622ms 且官方解析 2 次；修复后 3127ms、解析 1 次。
+- **结果**：全套 `node --test Tests/*.test.mjs` 145 通过 / 0 失败。staging（c19bdddd）多轮验收：拿到地址 29~30/30、Range 全 200/206（喜人官方D 的 HEAD 例外同 WEB-REG-006）、1102=0、裸500=0、token_insufficient=0、中位 0.94~1.93s、最慢 4.56~5.73s。
+- **验证边界**：staging 同 D1 多轮实测；《挽救计划》英语线在 Worker 出口间歇全慢探，单次请求偶回 retryable 502（前端自动重试一次第二次吃后台落盘直链）。正式合 main 与生产部署待 Hark 验收、Ken 点头。

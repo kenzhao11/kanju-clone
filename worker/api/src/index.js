@@ -776,11 +776,22 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     tried: extra.tried || [],
   })
   let originTicketAttempted = false
+  const probeOneBounded = async (line, ms) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), ms)
+    try {
+      return await Promise.race([
+        probeOne(line, controller.signal).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), ms)),
+      ])
+    } finally { clearTimeout(timer) }
+  }
   if (!requestedLine && !preferred && !strictLine) {
     const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
     if (defLine) {
       originTicketAttempted = true
-      const defItem = await probeOne(defLine, undefined).catch(() => null)
+      const fastStartedAt = Date.now()
+      const defItem = await probeOneBounded(defLine, 4000).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
       if (defItem?.ok && defUrl) {
@@ -798,10 +809,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         playCache.set(key, { at: Date.now(), value })
         return value
       }
-      // 默认线硬失败/会员/延迟：最多再完整探测下一条，全失败才走全量探测。
+      // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
+      // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       const second = candidates.find((l) => l !== defLine)
-      if (second) {
-        const item = await probeOne(second, undefined).catch(() => null)
+      if (second && Date.now() - fastStartedAt < 2000) {
+        const item = await probeOneBounded(second, 2500).catch(() => null)
         if (item?.ok) {
           const { skip: localSkip } = await localSkipSettings(env, showId, idx)
           const url2 = item.mediaUrl || item.url
@@ -819,8 +831,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 不再等全部线探完（顺序逐条探测会被慢失败线逐个累加超时）；达标后停止启动新探测，
   // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
   // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
-  // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线已在上面试过的不重复。
-  if (!requestedLine && !preferred && !strictLine && !originTicketAttempted) {
+  // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线在上面失败后也落到这里（限时重探另一批线）。
+  if (!requestedLine && !preferred && !strictLine) {
     const seqProbed = []
     let fallbackOk = null
     let tentativeFallback = null

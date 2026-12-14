@@ -70,7 +70,7 @@ test('episode-freshness: 集数同步超过 6 小时视为过期', () => {
 })
 
 // ---------- 集成夹具 ----------
-function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefault = false } = {}) {
+function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefault = false, slowOfficialMs = 0 } = {}) {
   const fetchLog = []
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
@@ -99,6 +99,7 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
   t.after(() => sqlite.close())
   let anonSeq = 0
   let resolveLineCalls = 0
+  let officialResolveCalls = 0
   const exhaustedCookies = new Set()
   t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
     const url = new URL(input)
@@ -115,6 +116,16 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
     }
     if (url.pathname === '/v1/playback/resolve-line') {
       resolveLineCalls++
+      let ticket = ''
+      try { ticket = JSON.parse(options.body || '{}').ticket || '' } catch {}
+      if (ticket === 'ticket-official') officialResolveCalls++
+      if (ticket === 'ticket-official' && slowOfficialMs) {
+        // 慢上游：睡满才返回，且响应 AbortSignal（模拟真实 fetch 超时被取消）。
+        await new Promise((resolveSleep, rejectSleep) => {
+          const timer = setTimeout(resolveSleep, slowOfficialMs)
+          options.signal?.addEventListener?.('abort', () => { clearTimeout(timer); rejectSleep(new Error('The operation was aborted')) })
+        }).catch(() => { throw new Error('The operation was aborted') })
+      }
       const cookie = String(options.headers?.cookie || '')
       if (exhaustedCookies.has(cookie.split(';')[0])) {
         return Response.json({ code: 'playback_token_insufficient' }, { status: 402 })
@@ -155,7 +166,7 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
     if (originDefault) sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(id, originDefault.provider, originDefault.label)
     if (dupDefault) sqlite.prepare("INSERT INTO provider_health(show_id,provider,verdict,detail) VALUES(?,?,'dup','fingerprint-v2:撞指纹')").run(id, 'official')
   }
-  return { seed, request, sqlite, fetchLog, env, ctx, waits, counts: () => ({ anonSeq, resolveLineCalls }) }
+  return { seed, request, sqlite, fetchLog, env, ctx, waits, counts: () => ({ anonSeq, resolveLineCalls, officialResolveCalls }) }
 }
 
 test('访客额度耗尽后用新 anonymous_id 重试一次并成功拿到官方线（喜人奇妙夜复现）', async (t) => {
@@ -194,6 +205,22 @@ test('没有原站默认记录时并行探测但按排序取首个达标线即�
   // 前面的官方 ticket 线即使比后面的直链慢一点完成，也按排序优先返回，不被竞速抢跑。
   assert.equal(play.provider, 'official', JSON.stringify(play))
   assert.equal(play.fastDefault, true)
+})
+
+test('慢默认线只探一次且总耗时不叠加（第二阶段不重探已超时的默认线）', async (t) => {
+  // 复现 staging《挽救计划》冷探 8381ms：默认线 4s 有界探测超时后又在提前返回块里重探同一条线，
+  // 4s + 前缀等待再叠一遍上游慢延迟 -> 8.4s 超 6s 验收上限。修复后默认线只探一次，
+  // 超时即由其他线接力，总耗时应 <5s 且官方 ticket 只解析 1 次。
+  const { seed, request, counts } = fixture(t, { originDefault: { provider: 'official', label: '1080P-官方D' }, slowOfficialMs: 4500 })
+  seed('slow-default')
+  const startedAt = Date.now()
+  const res = await request('/api/play?show=slow-default&ep=0')
+  const elapsed = Date.now() - startedAt
+  const play = await res.json()
+  assert.equal(res.status, 200, JSON.stringify(play))
+  assert.ok(play.url, JSON.stringify(play))
+  assert.ok(elapsed < 5000, `慢默认线总耗时必须 <5s（冷启动上限 6s 留余量）：实测 ${elapsed}ms`)
+  assert.equal(counts().officialResolveCalls, 1, `已超时的默认线不得在下一阶段重探：实测 ${counts().officialResolveCalls} 次`)
 })
 
 test('已验证直链已过签名过期时间时不复用，回到完整解析', async (t) => {

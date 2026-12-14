@@ -32,6 +32,7 @@ public class PhoneAlign0122Test {
         if (worker != null) { worker.close(); }
         worker = null;
         PhoneDownloadResolver.setTestConnectionFactory(null);
+        PhoneDownloadResolver.setTestProbeFallbackDns(null);
         PhoneDownloadWorker.setTestConnectionFactory(null);
         HlsDownloadEngine.setTestConnectionFactory(null);
         HlsDownloadEngine.setTestFetcher(null);
@@ -291,6 +292,65 @@ public class PhoneAlign0122Test {
         assertEquals("https://cdn.example/strict.mp4", resolved.getString("url"));
         assertTrue("redirect loop must be bounded, was " + probeCalls.size(), probeCalls.size() <= 6);
         assertEquals(1, apiCalls.stream().filter(c -> c.contains("strict=1")).count());
+    }
+
+    // ---- 审核二轮返修：DNS 校验与实际连接必须绑定（防 TOCTOU/rebinding）----
+    // 旧探针先用 InetAddress.getAllByName() 预查、再让 HttpURLConnection 独立二次解析域名连过去；
+    // 可控域名首次答公网、连接时改答 127.0.0.1 就能绕过预查连到内网。
+    // 期望：解析只做一次，校验过的同一批地址直接交给连接器，内网答案在发出任何连接前就拒绝。
+
+    @Test public void validatingDnsReturnsExactlyTheValidatedAddressesAndResolvesOnce() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        okhttp3.Dns fake = name -> {
+            calls.incrementAndGet();
+            return Collections.singletonList(InetAddress.getByName("8.8.8.8"));
+        };
+        List<InetAddress> result = PhoneDownloadResolver.validatingDns(fake).lookup("cdn.example");
+        assertEquals("the connector must receive the result of the single validated lookup", 1, calls.get());
+        assertEquals(1, result.size());
+        assertEquals("8.8.8.8", result.get(0).getHostAddress());
+    }
+
+    @Test public void validatingDnsRejectsPrivateAnswersBeforeAnyConnection() throws Exception {
+        for (String ip : new String[]{"127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.1.1"}) {
+            okhttp3.Dns fake = name -> Collections.singletonList(InetAddress.getByName(ip));
+            try {
+                PhoneDownloadResolver.validatingDns(fake).lookup("rebind.example");
+                fail("private DNS answer " + ip + " must be rejected");
+            } catch (UnknownHostException expected) { }
+        }
+        // 公网+内网混答也必须整批拒绝，不能只挑公网的连
+        okhttp3.Dns mixed = name -> Arrays.asList(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("127.0.0.1"));
+        try {
+            PhoneDownloadResolver.validatingDns(mixed).lookup("rebind.example");
+            fail("mixed public/private DNS answers must be rejected");
+        } catch (UnknownHostException expected) { }
+    }
+
+    @Test public void tentativeProbeReboundToLoopbackDnsNeverConnectsAndReResolvesStrict() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicInteger dnsCalls = new java.util.concurrent.atomic.AtomicInteger();
+        // api 走既有桩工厂；探针走生产 OkHttp 路径，但 DNS 回落到测试假解析：域名被 rebinding 成回环
+        PhoneDownloadResolver.setTestProbeFallbackDns(name -> {
+            dnsCalls.incrementAndGet();
+            return Collections.singletonList(InetAddress.getByName("127.0.0.1"));
+        });
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "mp4", "https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/rebound.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            throw new AssertionError("probe must not use the stub factory when the pinned-DNS path is active: " + u);
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("rebound-to-loopback probe is a definite denial: strict re-resolve once",
+                "https://cdn.example/strict.mp4", resolved.getString("url"));
+        assertEquals(1, apiCalls.stream().filter(c -> c.contains("strict=1")).count());
+        assertEquals("exactly one validated DNS lookup must feed the connection", 1, dnsCalls.get());
     }
 
     // ---- 必改3：HLS 子资源允许跨域(https 公网)，内网/回环仍拦 ----

@@ -43,6 +43,34 @@ final class RemuxAndRefreshTests: XCTestCase {
         XCTAssertEqual(video.start, 0.04, accuracy: 0.0001)
     }
 
+    // 审核复现（REG-040 返工）：音轨比视频晚 3 秒开始时，共用一个归一化器会把
+    // 音轨首样当成「接缝前跳」压到视频的 lastEnd 上，音画起始偏移就没了。
+    // 修法：每轨一个归一化器、共用全局原点；原点由各轨最小呈现时间统一算出。
+    func testALateAudioTrackKeepsItsStartOffsetFromVideo() {
+        XCTAssertEqual(RemuxTimestampNormalizer.unifiedOrigin([103.0, 100.0, 101.0]) ?? -1, 100.0, accuracy: 0.0001)
+        var video = RemuxTimestampNormalizer(globalOrigin: 100.0)
+        var audio = RemuxTimestampNormalizer(globalOrigin: 100.0)
+        XCTAssertEqual(video.adjust(pts: 100.0, duration: 0.04).start, 0, accuracy: 0.0001)
+        XCTAssertEqual(audio.adjust(pts: 103.0, duration: 0.02).start, 3.0, accuracy: 0.0001, "音轨晚开始 3 秒是真实偏移，不许被本轨之外的轨道压掉")
+        XCTAssertEqual(audio.adjust(pts: 103.02, duration: 0.02).start, 3.02, accuracy: 0.0001)
+        XCTAssertEqual(video.adjust(pts: 100.04, duration: 0.04).start, 0.04, accuracy: 0.0001)
+    }
+
+    // 接缝处两轨跳变幅度不同（视频回跳、音频前跳）：各自在本轨时间线上收敛，
+    // 不能拿另一轨的 lastEnd 来校正本轨，否则接缝后音画同步被改掉。
+    func testSeamJumpsAreCorrectedPerTrackNotAcrossTracks() {
+        var video = RemuxTimestampNormalizer(globalOrigin: 0.0)
+        var audio = RemuxTimestampNormalizer(globalOrigin: 0.0)
+        _ = video.adjust(pts: 0.0, duration: 1.0)
+        _ = video.adjust(pts: 1.0, duration: 1.0)          // 视频本轨时间线到 2.0
+        _ = audio.adjust(pts: 0.02, duration: 1.0)
+        _ = audio.adjust(pts: 1.02, duration: 1.0)         // 音频本轨时间线到 2.02（起始偏移 0.02 保留）
+        XCTAssertEqual(video.adjust(pts: 0.5, duration: 1.0).start, 2.0, accuracy: 0.0001, "视频接缝回跳只接到视频上一片结束处")
+        XCTAssertEqual(audio.adjust(pts: 50.0, duration: 1.0).start, 2.02, accuracy: 0.0001, "音频接缝前跳只接到音频上一片结束处，不许接到视频的 2.0")
+        XCTAssertEqual(audio.adjust(pts: 51.0, duration: 1.0).start, 3.02, accuracy: 0.0001)
+        XCTAssertEqual(video.adjust(pts: 1.5, duration: 1.0).start, 3.0, accuracy: 0.0001)
+    }
+
     // MARK: - 转封装准入
 
     func testContainerClassificationDistinguishesTsFragmentedAndStandardMp4() {

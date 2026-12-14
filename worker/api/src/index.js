@@ -9,6 +9,11 @@ import { orderLines, qualityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
 import { lineKey, matchesLineKey } from './line-key.js'
+import { createThrottle } from './throttle.js'
+import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGuest, markGuestExhausted, isGuestExhaustedText, effectiveHealthVerdict } from './guest-pool.js'
+import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
+import { isEpisodesStale } from './episode-freshness.js'
+import { syncEpisodes } from './episodes.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -52,14 +57,9 @@ function safeEqual(a, b) {
   return diff === 0
 }
 
-// ---------- 上游调用 ----------
-let gate = Promise.resolve()
-const MIN_GAP = 120
-function throttle() {
-  const p = gate.then(() => new Promise((r) => setTimeout(r, MIN_GAP)))
-  gate = p.catch(() => {})
-  return p
-}
+// 节流只保存槽位时间戳数值、不跨请求保存 Promise（旧 gate Promise 链会触发
+// Cloudflare 的 "This promise was created by a request that has since ended"）。
+const throttle = createThrottle(120)
 
 async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeout = 20000, signal, budget } = {}) {
   const u = new URL(path, SITE)
@@ -98,9 +98,6 @@ async function fetchJson(env, path) {
   return JSON.parse(r.text)
 }
 
-// 匿名访客会话（官方 1080P 必需）
-let guest = ''
-let guestForceAt = 0
 async function dbFirst(env, sql, ...args) {
   return env.DB.prepare(sql).bind(...args).first()
 }
@@ -112,41 +109,71 @@ async function dbRun(env, sql, ...args) {
   return env.DB.prepare(sql).bind(...args).run()
 }
 
-async function getGuest(env, force = false, immediate = false, budget) {
-  if (guest && !force) return guest
-  if (!immediate && guestForceAt && Date.now() - guestForceAt < 300_000) return guest
-  if (!force) {
-    const row = await dbFirst(env, "SELECT value FROM meta WHERE key='guest_cookie'").catch(() => null)
-    if (row?.value) {
-      guest = row.value
-      return guest
-    }
+// 匿名访客会话池（官方 1080P 必需）。旧实现全站共用 meta 里固定的 anon_id，
+// 该访客的播放词元额度耗光后所有官方线永远 402。现在：访客存在 meta guest_pool_v1，
+// 匿名用户共用池中可用条目，登录用户按 owner 各自绑一个上游访客；额度耗尽
+// （playback_token_insufficient/level_required）就标记耗尽并用新 anonymous_id 重建。
+// 模块级只按 env 缓存池子的「值」（WeakMap<env, entry[]>），不缓存任何 Promise。
+const guestPoolByEnv = new WeakMap()
+async function loadGuestPool(env) {
+  const cached = guestPoolByEnv.get(env)
+  if (cached) return cached
+  let pool = []
+  const pooled = await dbFirst(env, `SELECT value FROM meta WHERE key='${GUEST_POOL_META_KEY}'`).catch(() => null)
+  pool = parseGuestPool(pooled?.value)
+  if (!pool.length) {
+    const legacyCookie = (await dbFirst(env, "SELECT value FROM meta WHERE key='guest_cookie'").catch(() => null))?.value
+    const legacyAnon = (await dbFirst(env, "SELECT value FROM meta WHERE key='anon_id'").catch(() => null))?.value
+    if (legacyCookie) pool = [{ anon: legacyAnon || '', cookie: legacyCookie, owner: '', createdAt: 0 }]
   }
-  let anon = (await dbFirst(env, "SELECT value FROM meta WHERE key='anon_id'").catch(() => null))?.value
-  if (!anon) {
-    anon = 'web_' + crypto.randomUUID()
-    await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES('anon_id',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", anon).catch(() => {})
-  }
+  guestPoolByEnv.set(env, pool)
+  return pool
+}
+async function saveGuestPool(env, pool) {
+  guestPoolByEnv.set(env, pool)
+  await dbRun(env, `INSERT INTO meta(key,value,updated_at) VALUES('${GUEST_POOL_META_KEY}',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, serializeGuestPool(pool)).catch(() => {})
+}
+async function createGuest(env, owner, budget) {
+  // 每次新建都用全新 anonymous_id——旧代码复用 meta 里固定的 anon_id，force 刷新也是同一个额度。
+  const anon = 'web_' + crypto.randomUUID()
   const res = await signedFetch(env, '/v1/users/anonymous', { method: 'POST', body: { anonymous_id: anon }, budget })
   if (res.status < 200 || res.status >= 300) throw new Error(`访客会话失败 HTTP ${res.status}`)
   const pick = res.cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith('ai_movie_session=') && c.length > 18)
   if (!pick) throw new Error('访客会话失败：没有 cookie')
-  guest = pick
-  guestForceAt = force ? Date.now() : 0
-  await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES('guest_cookie',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", pick).catch(() => {})
-  return guest
+  const entry = { anon, cookie: pick, owner: String(owner || ''), createdAt: Date.now() }
+  const pool = [...(await loadGuestPool(env)), entry]
+  await saveGuestPool(env, pool)
+  return pick
+}
+async function markGuestExhaustedByCookie(env, cookie) {
+  if (!cookie) return
+  const pool = await loadGuestPool(env)
+  if (!pool.some((e) => e.cookie === cookie && !e.exhausted)) return
+  await saveGuestPool(env, markGuestExhausted(pool, cookie)).catch(() => {})
+}
+async function getGuest(env, force = false, _immediate = false, budget, owner = '') {
+  if (!force) {
+    const pool = await loadGuestPool(env)
+    const picked = pickUsableGuest(pool, owner)
+    if (picked) return picked.cookie
+  }
+  return createGuest(env, owner, budget)
 }
 
 const resolveCache = new Map()
-async function resolveEpisode(env, ep, budget) {
+async function resolveEpisode(env, ep, budget, owner = '') {
   const hit = resolveCache.get(ep.token)
   if (hit && Date.now() - hit.at < 60_000) return hit.value
   await throttle()
-  const cookie = await getGuest(env, false, false, budget).catch(() => '')
+  let cookie = await getGuest(env, false, false, budget, owner).catch(() => '')
   let r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
-  if (r.status === 401 && /playback_user_session_required/.test(r.text)) {
-    const fresh = await getGuest(env, true, true, budget).catch(() => '')
-    r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie: fresh, budget })
+  const exhausted = isGuestExhaustedText(r.text) || r.status === 402
+  const sessionRequired = r.status === 401 && /playback_user_session_required/.test(r.text)
+  if (exhausted || sessionRequired) {
+    if (exhausted) await markGuestExhaustedByCookie(env, cookie)
+    cookie = await getGuest(env, true, true, budget, owner).catch(() => '')
+    r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
+    if (isGuestExhaustedText(r.text) || r.status === 402) await markGuestExhaustedByCookie(env, cookie)
   }
   if (r.status < 200 || r.status >= 300) {
     const err = new Error(`HTTP ${r.status} ${r.text.slice(0, 140)}`)
@@ -161,10 +188,10 @@ async function resolveEpisode(env, ep, budget) {
 // 原站对 resolve-line 会按会话/IP 限流（实测 Worker 侧曾返回 429），
 // 本地客户端有重试，Worker 旧实现一次失败就丢掉整条官方线。这里补上有界重试。
 const RESOLVE_RETRY_STATUS = new Set([403, 429, 500, 502, 503, 504])
-async function resolveTicket(env, ticket, signal, retries = 1, budget) {
+async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '') {
   await throttle()
   if (signal?.aborted) throw new Error('probe_aborted')
-  let cookie = await getGuest(env, false, false, budget).catch(() => '')
+  let cookie = await getGuest(env, false, false, budget, owner).catch(() => '')
   let last
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw new Error('probe_aborted')
@@ -175,8 +202,16 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget) {
     // Cloudflare 免费版每次调用最多 50 个子请求；撞限后任何重试都只会继续失败。
     if (/too many subrequests/i.test(r.text)) break
     const sessionExpired = (r.status === 401 || r.status === 403) && /playback_user_session_required|login_required|session/i.test(r.text)
+    // 访客词元额度耗尽（402 playback_token_insufficient）/等级要求：当前访客作废，
+    // 用全新 anonymous_id 建新访客重试一次。旧代码 force 仍复用同一 anon_id，永远 402。
+    const guestExhausted = isGuestExhaustedText(r.text) || r.status === 402
+    if (attempt < retries && guestExhausted) {
+      await markGuestExhaustedByCookie(env, cookie)
+      cookie = await getGuest(env, true, true, budget, owner).catch(() => cookie)
+      continue
+    }
     if (attempt === 0 && sessionExpired) {
-      cookie = await getGuest(env, true, true, budget).catch(() => '')
+      cookie = await getGuest(env, true, true, budget, owner).catch(() => '')
       continue
     }
     if (attempt < retries && (RESOLVE_RETRY_STATUS.has(r.status) || sessionExpired)) {
@@ -297,7 +332,8 @@ const playCache = new Map()
 
 async function healthMap(env, showId) {
   const rows = await dbAll(env, 'SELECT provider, verdict, detail FROM provider_health WHERE show_id=?', showId).catch(() => [])
-  return new Map(rows.map((r) => [r.provider, r]))
+  // 访客额度耗尽误标的 member 记录视为无效（effectiveHealthVerdict），不删数据。
+  return new Map(rows.map((r) => [r.provider, { ...r, verdict: effectiveHealthVerdict(r) }]))
 }
 
 async function setHealth(env, showId, provider, verdict, detail = '') {
@@ -322,9 +358,8 @@ async function cachedSourceUrl(env, showId, epIdx, line) {
   // 普通话直链当成粤语默认线返回。
   const hit = rows.find((row) => String(row.label || '') === String(line.label || ''))
   if (!hit) return ''
-  const checkedAt = Date.parse(String(hit.checked_at).replace(' ', 'T') + 'Z')
-  const age = Date.now() - checkedAt
-  if (!Number.isFinite(age) || age < -3_600_000 || age > 7 * 86_400_000) return ''
+  // 按签名 URL 的真实过期时间判有效（提前 5 分钟作废）；读不到过期时间最多缓存 10 分钟。
+  if (!isUsableCachedUrl(hit.url, parseSqliteTimestamp(hit.checked_at))) return ''
   return hit.url
 }
 
@@ -393,14 +428,21 @@ async function loadSkipSettings(env, showId) {
 // 只用于「没有手选线路」的普通播放。前端换源或严格选线（请求带 line/strict）照旧走
 // 完整解析与探测；快取的直链一旦过期，播放器报错后会按线路重试，那时进入完整路径
 // 重新解析，结果与旧版一致。
-const VERIFIED_SOURCE_MAX_AGE_MS = 7 * 86_400_000
-
-// 一条 D1 记录能不能直接拿来起播：checked_at 必须可解析、不在未来一小时以外、不超过 7 天。
+// 一条 D1 记录能不能直接拿来起播：按签名 URL 真实过期时间判（signed-url.js），
+// 不再用 7 天上限——签名直链会过期，缓存再新、签名过期也不能返回。
 function freshVerifiedRow(row) {
-  const checkedAt = Date.parse(String(row.checked_at || '').replace(' ', 'T') + 'Z')
-  if (!Number.isFinite(checkedAt)) return false
-  const age = Date.now() - checkedAt
-  return age > -3_600_000 && age <= VERIFIED_SOURCE_MAX_AGE_MS
+  return isUsableCachedUrl(row.url, parseSqliteTimestamp(row.checked_at))
+}
+
+async function localSkipSettings(env, showId, idx) {
+  const local = await dbFirst(env, `SELECT e.number AS number, s.intro_end AS intro_end, s.outro_from AS outro_from
+    FROM episodes e LEFT JOIN shows s ON s.id=e.show_id
+    WHERE e.show_id=? AND e.idx=?`, showId, Number(idx)).catch(() => null)
+  if (!local || local.intro_end == null) return { skip: null, episodeNumber: Number(local?.number ?? Number(idx) + 1) }
+  return {
+    skip: { introEnd: Number(local.intro_end), outroFrom: local.outro_from == null ? null : Number(local.outro_from) },
+    episodeNumber: Number(local.number ?? Number(idx) + 1),
+  }
 }
 
 async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
@@ -448,18 +490,13 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   // 选中的线路排到换源列表最前，前端按顺序换源时先试它。
   const ordered = [chosen, ...candidates.filter((item) => item !== chosen)]
   // 片头片尾只用库里已有的设置；缺了就不显示跳过按钮，绝不在命中路径上等 /v1/catalog。
-  const local = await dbFirst(env, `SELECT e.number AS number, s.intro_end AS intro_end, s.outro_from AS outro_from
-    FROM episodes e LEFT JOIN shows s ON s.id=e.show_id
-    WHERE e.show_id=? AND e.idx=?`, showId, Number(idx)).catch(() => null)
-  const skip = local && local.intro_end != null
-    ? { introEnd: Number(local.intro_end), outroFrom: local.outro_from == null ? null : Number(local.outro_from) }
-    : null
+  const { skip, episodeNumber } = await localSkipSettings(env, showId, idx)
   return {
     showId,
     idx: Number(idx),
     url: chosen.url,
     kind: chosen.kind,
-    episodeNumber: Number(local?.number ?? Number(idx) + 1),
+    episodeNumber,
     line: chosen.label,
     provider: chosen.provider,
     segments: chosen.segments,
@@ -494,7 +531,45 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   }
 }
 
-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false) {
+// 集数同步：集数表超过 6 小时未更新时从原站拉最新集列表写回 D1。
+// 只存「正在刷新的 showId」字符串集合（值），不保存进行中的 Promise（跨请求安全）。
+const episodeRefreshInFlight = new Set()
+async function refreshShowEpisodes(env, showId) {
+  if (!showId || episodeRefreshInFlight.has(showId)) return false
+  episodeRefreshInFlight.add(showId)
+  try {
+    const existing = await dbFirst(env, 'SELECT COUNT(*) c FROM episodes WHERE show_id=?', showId).catch(() => null)
+    await syncEpisodes(env, (p) => fetchJson(env, p), { id: showId, episode_count: 0, available_episode_count: 0, remarks: '' }, { existing: Number(existing?.c || 0) })
+    await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", `episodes_synced_at:${showId}`, new Date().toISOString()).catch(() => {})
+    return true
+  } finally {
+    episodeRefreshInFlight.delete(showId)
+  }
+}
+function scheduleEpisodeRefreshIfStale(env, showId, ctx, showRow) {
+  if (!ctx?.waitUntil || !showId || episodeRefreshInFlight.has(showId)) return
+  const task = (async () => {
+    try {
+      const meta = await dbFirst(env, 'SELECT value FROM meta WHERE key=?', `episodes_synced_at:${showId}`).catch(() => null)
+      const showDb = showRow || await dbFirst(env, 'SELECT synced_at,fetched_at FROM shows WHERE id=?', showId).catch(() => null)
+      const syncedAt = meta?.value || showDb?.synced_at || showDb?.fetched_at || null
+      if (isEpisodesStale(syncedAt)) await refreshShowEpisodes(env, showId)
+    } catch { /* 后台刷新失败不影响本次响应 */ }
+  })()
+  ctx.waitUntil(task)
+}
+// strict=1 表示前端播放失败后要求回源：把已经按真实过期时间判失效的缓存行删掉，
+// 免得下次又被当成可用直链返回。
+async function invalidateExpiredSources(env, showId, idx) {
+  const rows = await dbAll(env, 'SELECT provider,url,checked_at FROM sources WHERE show_id=? AND ep_idx=?', showId, Number(idx)).catch(() => [])
+  for (const row of rows) {
+    if (!isUsableCachedUrl(row.url, parseSqliteTimestamp(row.checked_at))) {
+      await dbRun(env, 'DELETE FROM sources WHERE show_id=? AND ep_idx=? AND provider=?', showId, Number(idx), row.provider).catch(() => {})
+    }
+  }
+}
+
+async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null) {
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
   const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
@@ -507,6 +582,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     playCache.delete(key)
   }
 
+  // strict=1：前端播放失败回源时先把已按真实过期时间判失效的缓存行清掉。
+  if (strictLine) await invalidateExpiredSources(env, showId, idx).catch(() => {})
+
   // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
   if (!requestedLine && !strictLine) {
     const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
@@ -515,6 +593,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       return fast
     }
   }
+
+  // 集数表超过 6 小时未更新：后台刷新不挡本次起播（新集列表下次请求生效）。
+  scheduleEpisodeRefreshIfStale(env, showId, ctx, null)
 
   let ep = await dbFirst(env, 'SELECT * FROM episodes WHERE show_id=? AND idx=?', showId, Number(idx)).catch(() => null)
   if (!ep) {
@@ -527,11 +608,29 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
 
   let rv
   try {
-    rv = await resolveEpisode(env, ep, budget)
+    rv = await resolveEpisode(env, ep, budget, guestOwner)
   } catch (e) {
-    const msg = String(e.body || e.message || '')
-    if (/playback_line_level_required|level_required|等级不足/.test(msg)) throw new Error('该集需要更高等级或会员，匿名无法播放')
-    throw e
+    // 集数凭证失效（原站已换新集/token 轮换）：刷新集列表后用新 token 重试一次。
+    const msg0 = String(e.body || e.message || '')
+    if (/HTTP (401|403|404)|unauthorized|not[_ ]?found|invalid.*token|token.*invalid/i.test(msg0)) {
+      await refreshShowEpisodes(env, showId).catch(() => {})
+      const refreshed = await dbFirst(env, 'SELECT * FROM episodes WHERE show_id=? AND idx=?', showId, Number(idx)).catch(() => null)
+      if (refreshed?.token && refreshed.token !== ep.token) {
+        ep = refreshed
+        try {
+          rv = await resolveEpisode(env, ep, budget, guestOwner)
+        } catch (e2) {
+          const msg2 = String(e2.body || e2.message || '')
+          if (/playback_line_level_required|level_required|等级不足/.test(msg2)) throw new Error('该集需要更高等级或会员，匿名无法播放')
+          throw e2
+        }
+      } else {
+        throw e
+      }
+    } else {
+      if (/playback_line_level_required|level_required|等级不足/.test(msg0)) throw new Error('该集需要更高等级或会员，匿名无法播放')
+      throw e
+    }
   }
   const gotNum = rv?.current_episode?.episode_number
   const wantNum = ep.number || Number(idx) + 1
@@ -579,7 +678,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     let url = line.url
     let fromCache = false
     if (!url && line.ticket) {
-      try { url = await resolveTicket(env, line.ticket, signal, line.originDefault ? 2 : 1, budget) } catch (error) {
+      try { url = await resolveTicket(env, line.ticket, signal, line.originDefault ? 2 : 1, budget, guestOwner) } catch (error) {
         const body = String(error.body || error.message || '')
         const member = /playback_user_session_required|login_required/.test(body)
         if (member) {
@@ -631,6 +730,80 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
     return { line, url, ...info, ok: true, fromCache }
   }
+  // 先回答、后校验（无手选线路、无上次成功线路偏好时）：
+  // 原站默认线路是 ticket（官方线）时只解析这一条，拿到直链立即返回；
+  // 指纹/串集校验放 ctx.waitUntil 后台（probeOne 内部仍会拉黑撞指纹，下次请求生效）。
+  // 默认线在 provider_health 里是 dup 时 lines 里已经把它滤掉；解析失败最多再试下一条完整探测，
+  // 两条都不行才落回下面的全量并行探测（保住既有清晰度/慢首条回归语义）。
+  // 直链（非 ticket）默认线继续走全量探测：实测清晰度和并行换线依赖它，先不改语义。
+  const buildFastPlayValue = (line, url, kind, extra = {}) => ({
+    showId,
+    idx: Number(idx),
+    url,
+    kind: kind || (/\.m3u8(\?|$)/i.test(url) ? 'hls' : 'mp4'),
+    episodeNumber: Number(gotNum ?? wantNum),
+    line: line.label,
+    provider: line.provider,
+    segments: extra.segments ?? null,
+    duration: extra.duration ?? null,
+    width: extra.width || 0,
+    quality: extra.quality || qualityRank(line.label) || 0,
+    qualitySource: extra.qualitySource || 'unknown',
+    firstSegmentMs: extra.firstSegmentMs ?? null,
+    fingerprint: extra.fingerprint || null,
+    verified: !!extra.verified,
+    probeDegraded: false,
+    originDefaultStatus: line.originDefault ? 'ok' : 'unknown',
+    sourceFromCache: !!extra.fromCache,
+    fastDefault: true,
+    optionsPartial: true,
+    skip: extra.skip ?? skip,
+    options: lines.map((l) => ({
+      provider: l.provider,
+      label: l.label,
+      key: lineKey(l.provider, l.label),
+      group: l.group,
+      mode: l.ticket ? 'ticket' : 'direct',
+      status: l.provider === line.provider && String(l.label) === String(line.label) ? 'ok' : 'unknown',
+      quality: qualityRank(l.label) || Number(l.stats?.quality) || 0,
+      successRate: l.stats?.total >= 2 ? l.stats.successes / l.stats.total : null,
+      selected: l.provider === line.provider && String(l.label) === String(line.label),
+    })),
+    candidateProviders: [line.provider],
+    tried: extra.tried || [],
+  })
+  if (!requestedLine && !preferred && !strictLine) {
+    const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
+    if (defLine) {
+      let fastUrl = ''
+      try { fastUrl = await resolveTicket(env, defLine.ticket, undefined, 2, budget, guestOwner) } catch { fastUrl = '' }
+      if (fastUrl) {
+        const { skip: localSkip } = await localSkipSettings(env, showId, idx)
+        const value = buildFastPlayValue(defLine, fastUrl, '', { skip: localSkip })
+        playCache.set(key, { at: Date.now(), value })
+        // 后台串集指纹校验：撞指纹照旧经 probeOne 拉黑 provider_health，下次请求生效。
+        if (ctx?.waitUntil) {
+          const bgLine = { ...defLine, url: fastUrl, ticket: '' }
+          ctx.waitUntil(probeOne(bgLine, undefined).catch(() => null))
+        }
+        return value
+      }
+      // 默认 ticket 解析失败：最多再完整探测下一条，全失败才走全量探测。
+      const second = candidates.find((l) => l !== defLine)
+      if (second) {
+        const item = await probeOne(second, undefined).catch(() => null)
+        if (item?.ok) {
+          const { skip: localSkip } = await localSkipSettings(env, showId, idx)
+          const url2 = item.mediaUrl || item.url
+          await saveSource(env, showId, Number(idx), { provider: second.provider, label: second.label, url: url2, kind: item.kind, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height) || null, status: 'ok' }).catch(() => {})
+          const value = buildFastPlayValue(second, url2, item.kind, { verified: true, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height || item.variantHeight) || 0, skip: localSkip })
+          playCache.set(key, { at: Date.now(), value })
+          return value
+        }
+      }
+    }
+  }
+
   // 不再固定只探前 8 条：前 8 条全失败时第 9 条可能正好能播。
   // 真正的上限是子请求预算；预算用完的线路由 probeOne 标成「未探测」，绝不标 dead。
   const allCandidates = candidates.filter(Boolean)
@@ -960,7 +1133,7 @@ async function saveUserProgress(env, userId, item) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const u = new URL(request.url)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
     try {
@@ -1341,6 +1514,8 @@ export default {
             defaultEpisode,
           })
         }
+        // 集数表超过 6 小时未更新：本次先按库里返回，后台刷新最新集列表写回 D1。
+        scheduleEpisodeRefreshIfStale(env, id, ctx, s)
         const episodes = eps.map((e) => ({ idx: e.idx, label: e.title || `第${e.number || e.idx + 1}集`, playable: !!e.token, quality: e.quality, line: e.line_label }))
         const defaultEpisode = pickOriginDefaultEpisode(episodes, await loadOriginDefault(env, id))
         return json({
@@ -1380,7 +1555,8 @@ export default {
         if (!ep) return json({ error: '没有这一集' }, 404)
         let rv
         try {
-          rv = await resolveEpisode(env, ep)
+          const linesUser = await authenticate(request, env)
+          rv = await resolveEpisode(env, ep, undefined, linesUser ? `user:${linesUser.id}` : '')
         } catch (e) {
           const msg = String(e.body || e.message || '')
           if (/level_required|等级不足/.test(msg)) return json({ object: 'lines', episodeNumber: ep.number, options: [], note: '该集需要更高等级或会员' })
@@ -1433,8 +1609,9 @@ export default {
         const strictLine = u.searchParams.get('strict') === '1'
         const preferred = u.searchParams.get('preferred') || ''
         const quality = Number(u.searchParams.get('quality')) || 0
-        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine)
+        // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
         const user = await authenticate(request, env)
+        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
         return json({ object: 'play', ...out, attemptId })
       }
@@ -1587,7 +1764,11 @@ export default {
 
       return json({ error: 'not found', paths: ['/api/health', '/api/list', '/api/show', '/api/lines', '/api/play', '/api/audit', '/api/progress', '/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/user/progress', '/api/danmaku', '/api/comments', '/api/sync'] }, 404)
     } catch (e) {
-      return json({ error: String(e.message || e) }, 500)
+      // 出错也回结构化 JSON：{error, retryable}，不再裸 500。前端据 retryable 自动重试一次。
+      const msg = String(e.message || e)
+      const upstream = Number(/HTTP (\d{3})/.exec(msg)?.[1] || 0)
+      const status = upstream >= 400 || /too many subrequests|probe_budget|1102|timeout|fetch failed/i.test(msg) ? 502 : 500
+      return json({ error: msg, retryable: true }, status)
     }
   },
 
@@ -1607,7 +1788,12 @@ export default {
         // 先刷新首页栏目与四个分类热榜（内容与会原站保持一致），再补最近更新的新剧/新集
         const feed = await syncHomeFeed(env, fetch, { cards: 20, seedBudget: 8 }).catch((e) => ({ error: String(e.message || e) }))
         const hot = await syncHotRanks(env, fetch, { pages: 5, seedBudget: 4 }).catch((e) => ({ error: String(e.message || e) }))
-        const updated = await syncOnce(env, fetch, { maxShows: 10, maxPages: 3, sort: 'update_desc' })
+        // 分批补最近更新：每批处理 30 部变更剧、最多 3 批（覆盖各热榜前 30 的量级），
+        // 未变更的剧 syncOnce 会跳过不耗预算；分批避免单次 cron 把 CPU/子请求吃满。
+        const updated = []
+        for (let batch = 0; batch < 3; batch++) {
+          updated.push(await syncOnce(env, fetch, { maxShows: 30, maxPages: 3, sort: 'update_desc' }).catch((e) => ({ error: String(e.message || e) })))
+        }
         return { feed, hot, updated }
       })().catch(() => {})
     )

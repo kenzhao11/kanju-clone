@@ -80,13 +80,19 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
       prepare(sql) {
         return {
           bind(...args) {
-            return {
+            const stmt = {
+              _sql: sql, _args: args,
               first: async () => sqlite.prepare(sql).get(...args),
               all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
               run: async () => ({ meta: sqlite.prepare(sql).run(...args) }),
             }
+            return stmt
           },
         }
+      },
+      async batch(stmts) {
+        for (const s of stmts) sqlite.prepare(s._sql).run(...s._args)
+        return stmts.map(() => ({ results: [] }))
       },
     },
   }
@@ -127,16 +133,17 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
       })
     }
     if (url.pathname.endsWith('.m3u8')) {
-      return new Response('#EXTM3U\n#EXTINF:4,\n1.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
+      return new Response('#EXTM3U\n#EXTINF:4,\n1.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
     }
     if (url.pathname.endsWith('.ts')) {
-      const r = new Response(seg1, { headers: { 'content-type': 'video/mp2t' } })
+      const r = new Response(seg1, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
       Object.defineProperty(r, 'url', { value: url.href })
       return r
     }
-    if (url.pathname.includes('/episodes')) {
+    if (url.pathname.includes('/episodes') && url.pathname.includes('stale-eps')) {
       return Response.json({ episodes: [{ number: 1, title: '20261211 第1期 上', token: 'fresh-token-1' }], episode_pagination: { has_more: false, offset: 0, limit: 48 } })
     }
+    if (url.pathname.includes('/episodes')) return new Response('{}', { status: 404 })
     return new Response('{}', { status: 404 })
   })
   const waits = []
@@ -144,7 +151,7 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
   const request = (path, options) => worker.fetch(new Request(`https://worker.example${path}`, options), env, ctx)
   const seed = (id) => {
     sqlite.prepare('INSERT INTO shows(id,title,synced_at) VALUES(?,?,?)').run(id, id, new Date(Date.now() - 1000).toISOString().slice(0, 19).replace('T', ' '))
-    sqlite.prepare('INSERT INTO episodes(show_id,idx,number,title,token) VALUES(?,?,?,?,?)').run(id, 0, 1, '旧集', 'old-token')
+    sqlite.prepare('INSERT INTO episodes(show_id,idx,number,title,token) VALUES(?,?,?,?,?)').run(id, 0, 1, '旧集', `${id}-1`)
     if (originDefault) sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(id, originDefault.provider, originDefault.label)
     if (dupDefault) sqlite.prepare("INSERT INTO provider_health(show_id,provider,verdict,detail) VALUES(?,?,'dup','fingerprint-v2:撞指纹')").run(id, 'official')
   }

@@ -324,7 +324,9 @@ test('快取命中后线路被判为需要会员，90 秒内存快取也不能�
   const { seed, request, sqlite } = fixture(t, { lines: ['good', 'spare'], heights: { good: 1080, spare: 1080 } })
   seed('verified-member')
   insertSource(sqlite, 'verified-member', 0, 'good', { quality: 1080, checkedAt: sqlTimestamp(Date.now() - 60_000) })
-  insertSource(sqlite, 'verified-member', 0, 'spare', { quality: 1080, checkedAt: sqlTimestamp(Date.now() - 3_600_000) })
+  // spare 用 5 分钟前缓存：无签名过期时间的直链新规最多缓存 10 分钟（signed-url.js），
+  // 1 小时前会按新规过期；这里只改夹具时间让 spare 仍可用，断言不变。
+  insertSource(sqlite, 'verified-member', 0, 'spare', { quality: 1080, checkedAt: sqlTimestamp(Date.now() - 300_000) })
   const first = await (await request('/api/play?show=verified-member&ep=0&quality=1080')).json()
   assert.equal(first.provider, 'good', JSON.stringify(first.options))
   sqlite.prepare("INSERT INTO provider_health(show_id,provider,verdict,detail) VALUES('verified-member','good','member','需要登录/会员')").run()

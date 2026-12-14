@@ -11,7 +11,7 @@ import {
 } from '../shell.js'
 import { u } from '../base.js'
 import { readWatchHistory } from '../watch-history.js'
-import { CATS, ROWS, allByPool, shows } from '../data.js'
+import { CATS, ROWS, allByPool, shows, loadCatalogFallback } from '../data.js'
 import { proxyReady, proxyShow, proxyHomeFeed, proxyList } from '../runtime.js'
 import { fetchUserProgress, getCachedUser } from '../auth.js'
 
@@ -539,7 +539,17 @@ async function loadContinue() {
 async function loadHomeFeed() {
   await proxyReady
   const feed = await proxyHomeFeed()
-  if (!feed?.rows) return
+  if (!feed?.rows) {
+    // API 不可用才动态 import 本地 catalog 兜底（首屏不整包引入 9.5MB catalog.gen.js）
+    await loadCatalogFallback().catch(() => null)
+    if (ROWS.length) {
+      state.rows = [...ROWS]
+      state.order = ROWS.map((row) => row.id)
+      const box = document.getElementById('rows')
+      if (box) box.innerHTML = rowsHTML()
+    }
+    return
+  }
   const defs = new Map(ROWS.map((row) => [row.id, row]))
   const order =
     Array.isArray(feed.order) && feed.order.length

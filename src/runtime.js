@@ -46,7 +46,7 @@ export async function reportPlaybackResult(showId, provider, ok, attemptId) {
 
 export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal } = {}) {
   if (!PROXY) return null
-  try {
+  const attempt = async () => {
     const params = new URLSearchParams({ show: showId, ep: String(idx) })
     if (line) params.set('line', line)
     if (strict) params.set('strict', '1')
@@ -59,11 +59,20 @@ export async function resolvePlay(showId, idx, line = '', { quality = 0, preferr
     const r = await fetch(`${PROXY}/api/play?${params}`, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
     const j = await r.json().catch(() => null)
     if (!r.ok || !j || j.error) {
-      // 把原因带给播放页：会员片 / 线路异常要分开提示
+      // 把原因带给播放页：会员片 / 线路异常要分开提示；retryable 时上层自动重试一次（见下）
       const reason = String(j?.error || '')
-      return { error: /login_required|level_required|会员|登录|等级不足/.test(reason) ? 'login_required' : 'unavailable', detail: reason }
+      return { error: /login_required|level_required|会员|登录|等级不足/.test(reason) ? 'login_required' : 'unavailable', detail: reason, retryable: !!j?.retryable }
     }
     return j
+  }
+  try {
+    const first = await attempt()
+    // 后端错误统一回 {error, retryable}：可重试错误自动再试一次（strict 回源不重试，避免循环烧额度）。
+    if (first?.retryable && !strict && !signal?.aborted) {
+      const second = await attempt()
+      return second?.url || !second?.error ? second : first
+    }
+    return first
   } catch { return null }
 }
 

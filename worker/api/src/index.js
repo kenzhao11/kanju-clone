@@ -731,10 +731,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     return { line, url, ...info, ok: true, fromCache }
   }
   // 先回答、后校验（无手选线路、无上次成功线路偏好时）：
-  // 原站默认线路是 ticket（官方线）时只解析这一条，拿到直链立即返回；
-  // 指纹/串集校验放 ctx.waitUntil 后台（probeOne 内部仍会拉黑撞指纹，下次请求生效）。
-  // 默认线在 provider_health 里是 dup 时 lines 里已经把它滤掉；解析失败最多再试下一条完整探测，
-  // 两条都不行才落回下面的全量并行探测（保住既有清晰度/慢首条回归语义）。
+  // 原站默认线路是 ticket（官方线）时只走这一条的 probeOne（解析+单线探测，含指纹串集
+  // 与限流缓存复用语义），成功就立即返回，不等其余线路全量探测；其余线路的探测不在
+  // 本次请求里做，播放器按 optionsPartial 补拉完整列表、自动换线时再逐条 strict 解析。
+  // 默认线在 provider_health 里是 dup 时 lines 里已经把它滤掉；默认线探测硬失败最多再试
+  // 下一条，两条都不行才落回下面的全量并行探测（保住既有清晰度/慢首条/egress 回归语义）。
   // 直链（非 ticket）默认线继续走全量探测：实测清晰度和并行换线依赖它，先不改语义。
   const buildFastPlayValue = (line, url, kind, extra = {}) => ({
     showId,
@@ -752,8 +753,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     firstSegmentMs: extra.firstSegmentMs ?? null,
     fingerprint: extra.fingerprint || null,
     verified: !!extra.verified,
-    probeDegraded: false,
-    originDefaultStatus: line.originDefault ? 'ok' : 'unknown',
+    probeDegraded: !!extra.probeDegraded,
+    originDefaultStatus: extra.originDefaultStatus || (line.originDefault ? 'ok' : 'unknown'),
     sourceFromCache: !!extra.fromCache,
     fastDefault: true,
     optionsPartial: true,
@@ -764,7 +765,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       key: lineKey(l.provider, l.label),
       group: l.group,
       mode: l.ticket ? 'ticket' : 'direct',
-      status: l.provider === line.provider && String(l.label) === String(line.label) ? 'ok' : 'unknown',
+      status: l.provider === line.provider && String(l.label) === String(line.label) ? (extra.chosenStatus || 'ok') : (extra.optionStatuses?.[`${l.provider}|${l.label}`] || 'unknown'),
       quality: qualityRank(l.label) || Number(l.stats?.quality) || 0,
       successRate: l.stats?.total >= 2 ? l.stats.successes / l.stats.total : null,
       selected: l.provider === line.provider && String(l.label) === String(line.label),
@@ -775,20 +776,25 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   if (!requestedLine && !preferred && !strictLine) {
     const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
     if (defLine) {
-      let fastUrl = ''
-      try { fastUrl = await resolveTicket(env, defLine.ticket, undefined, 2, budget, guestOwner) } catch { fastUrl = '' }
-      if (fastUrl) {
+      const defItem = await probeOne(defLine, undefined).catch(() => null)
+      const defUrl = defItem?.mediaUrl || defItem?.url || ''
+      // 默认线探测成功：立即返回（只探了这一条）。
+      if (defItem?.ok && defUrl) {
         const { skip: localSkip } = await localSkipSettings(env, showId, idx)
-        const value = buildFastPlayValue(defLine, fastUrl, '', { skip: localSkip })
+        if (!defItem.tentative) await saveSource(env, showId, Number(idx), { provider: defLine.provider, label: defLine.label, url: defUrl, kind: defItem.kind, fingerprint: defItem.fingerprint, segments: defItem.segments, duration: defItem.duration, quality: Number(defItem.height) || null, status: 'ok' }).catch(() => {})
+        const value = buildFastPlayValue(defLine, defUrl, defItem.kind, { verified: !defItem.tentative, fingerprint: defItem.fingerprint, segments: defItem.segments, duration: defItem.duration, width: defItem.width || 0, quality: Number(defItem.height || defItem.variantHeight) || 0, qualitySource: defItem.qualitySource || 'unknown', firstSegmentMs: defItem.firstSegmentMs ?? null, fromCache: defItem.fromCache, skip: localSkip })
         playCache.set(key, { at: Date.now(), value })
-        // 后台串集指纹校验：撞指纹照旧经 probeOne 拉黑 provider_health，下次请求生效。
-        if (ctx?.waitUntil) {
-          const bgLine = { ...defLine, url: fastUrl, ticket: '' }
-          ctx.waitUntil(probeOne(bgLine, undefined).catch(() => null))
-        }
         return value
       }
-      // 默认 ticket 解析失败：最多再完整探测下一条，全失败才走全量探测。
+      // 默认线软失败（探测超时/出口不可达/限流）：地址已拿到，按既有语义当未验证默认线返回，
+      // 不因为 Worker 出口问题换别家（与 tentativeDefault 分支一致）。
+      if (defItem?.tentative && defUrl) {
+        const { skip: localSkip } = await localSkipSettings(env, showId, idx)
+        const value = buildFastPlayValue(defLine, defUrl, defItem.kind || (/\.m3u8(\?|$)/i.test(defUrl) ? 'hls' : 'mp4'), { verified: false, probeDegraded: true, chosenStatus: 'unknown', fingerprint: defItem.fingerprint, quality: Number(defItem.height || defItem.variantHeight) || 0, skip: localSkip, originDefaultStatus: defItem.error || 'unknown' })
+        playCache.set(key, { at: Date.now(), value })
+        return value
+      }
+      // 默认线硬失败/会员/延迟：最多再完整探测下一条，全失败才走全量探测。
       const second = candidates.find((l) => l !== defLine)
       if (second) {
         const item = await probeOne(second, undefined).catch(() => null)
@@ -796,7 +802,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
           const { skip: localSkip } = await localSkipSettings(env, showId, idx)
           const url2 = item.mediaUrl || item.url
           await saveSource(env, showId, Number(idx), { provider: second.provider, label: second.label, url: url2, kind: item.kind, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height) || null, status: 'ok' }).catch(() => {})
-          const value = buildFastPlayValue(second, url2, item.kind, { verified: true, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height || item.variantHeight) || 0, skip: localSkip })
+          const defaultSoft = !!defItem && (defItem.deferred || isSoftProbeFailure(defItem.error, defItem))
+          const value = buildFastPlayValue(second, url2, item.kind, { verified: true, probeDegraded: defaultSoft, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height || item.variantHeight) || 0, skip: localSkip, originDefaultStatus: defaultSoft ? (defItem.error || 'unknown') : 'unavailable', optionStatuses: defItem ? { [`${defLine.provider}|${defLine.label}`]: probeStatus(defItem) } : {} })
           playCache.set(key, { at: Date.now(), value })
           return value
         }

@@ -5,6 +5,11 @@ import android.content.Context;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -195,5 +200,73 @@ public class PhoneDownloadWorkerTest {
         java.io.File manifest=new java.io.File(eventPath.get());
         assertTrue(manifest.isFile());
         assertArrayEquals(new byte[]{1,2,3,4},java.nio.file.Files.readAllBytes(manifest.toPath()));
+    }
+
+    @Test public void directDownloadThrottlesProgressEventsButCompletesExactBytes() throws Exception {
+        final int total=2*1024*1024, chunk=8192;
+        JSONObject request=new JSONObject().put("showId","throttle-show").put("epKey","1").put("title","Throttle").put("epLabel","第1集").put("url","https://media.example/big.mp4").put("kind","mp4").put("verified",true);queue.enqueue(request);
+        PhoneDownloadWorker.setTestConnectionFactory(url->new HttpURLConnection(url){
+            @Override public void disconnect(){}
+            @Override public boolean usingProxy(){return false;}
+            @Override public void connect(){}
+            @Override public int getResponseCode(){return 200;}
+            @Override public int getContentLength(){return total;}
+            @Override public InputStream getInputStream(){
+                return new InputStream(){int remaining=total;final byte[] zeros=new byte[chunk];
+                    @Override public int read(byte[] b,int off,int len){if(remaining<=0)return -1;int n=Math.min(Math.min(len,chunk),remaining);System.arraycopy(zeros,0,b,off,n);remaining-=n;return n;}
+                    @Override public int read(){if(remaining<=0)return -1;remaining--;return 0;}};
+            }});
+        java.util.concurrent.atomic.AtomicInteger progressEvents=new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch done=new CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();
+        worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("progress".equals(event))progressEvents.incrementAndGet();if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
+        assertNotNull("direct download must complete",result.get());
+        assertEquals(total,result.get().getLong("size"));
+        assertTrue("progress emits must be throttled (2MB in 8KB reads = 256 chunks), got "+progressEvents.get(),progressEvents.get()<=12);
+        java.io.File completed=new java.io.File(result.get().getString("path"));assertEquals(total,completed.length());
+    }
+
+    @Test public void hlsDownloadThrottlesProgressEventsButCompletes() throws Exception {
+        final int segments=60;StringBuilder playlist=new StringBuilder("#EXTM3U\n");for(int i=0;i<segments;i++)playlist.append("#EXTINF:0.1,\nseg").append(i).append(".ts\n");playlist.append("#EXT-X-ENDLIST\n");final String listText=playlist.toString();
+        HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return listText.getBytes(java.nio.charset.StandardCharsets.UTF_8);return new byte[]{1,2,3,4};});
+        JSONObject request=new JSONObject().put("showId","hls-throttle").put("epKey","1").put("title","HLS Throttle").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);queue.enqueue(request);
+        java.util.concurrent.atomic.AtomicInteger progressEvents=new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch done=new CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();
+        worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("progress".equals(event))progressEvents.incrementAndGet();if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
+        assertNotNull("HLS download must complete",result.get());
+        assertEquals(segments*4L,result.get().getLong("size"));
+        assertTrue("HLS progress emits must be throttled across 60 segments, got "+progressEvents.get(),progressEvents.get()<=15);
+    }
+
+    private Map<String,ConcurrentHashMap<Long,Set<HttpURLConnection>>> activeHlsOf(PhoneDownloadWorker w) throws Exception {
+        java.lang.reflect.Field field=PhoneDownloadWorker.class.getDeclaredField("activeHls");field.setAccessible(true);
+        @SuppressWarnings("unchecked") Map<String,ConcurrentHashMap<Long,Set<HttpURLConnection>>> active=(Map<String,ConcurrentHashMap<Long,Set<HttpURLConnection>>>)field.get(w);return active;
+    }
+    private Set<HttpURLConnection> populateSelfRemovingHlsConnections(PhoneDownloadWorker w,String id,long generation,java.util.concurrent.atomic.AtomicInteger disconnected) throws Exception {
+        Set<HttpURLConnection> connections=Collections.synchronizedSet(new HashSet<HttpURLConnection>());
+        for(int i=0;i<32;i++){HttpURLConnection c=new HttpURLConnection(new URL("https://media.example/seg"+i+".ts")){@Override public void disconnect(){disconnected.incrementAndGet();connections.remove(this);}@Override public boolean usingProxy(){return false;}@Override public void connect(){}};connections.add(c);}
+        ConcurrentHashMap<Long,Set<HttpURLConnection>> byGeneration=new ConcurrentHashMap<>();byGeneration.put(generation,connections);activeHlsOf(w).put(id,byGeneration);return connections;
+    }
+
+    @Test public void pausingWhileHlsConnectionsRemoveThemselvesDoesNotThrowConcurrentModification() throws Exception {
+        JSONObject request=new JSONObject().put("showId","pause-cme").put("epKey","1").put("title","Pause CME").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);JSONObject item=queue.enqueue(request);
+        long generation=queue.claim().getJSONObject(0).getLong("generation");
+        worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{});
+        java.util.concurrent.atomic.AtomicInteger disconnected=new java.util.concurrent.atomic.AtomicInteger();
+        populateSelfRemovingHlsConnections(worker,item.getString("id"),generation,disconnected);
+        worker.control(item.getString("id"),"pause");
+        assertEquals("every active HLS connection must be disconnected exactly once",32,disconnected.get());
+        assertEquals("paused",queue.snapshot().getJSONObject(0).getString("status"));
+    }
+
+    @Test public void closingWhileHlsConnectionsRemoveThemselvesDoesNotThrowConcurrentModification() throws Exception {
+        JSONObject request=new JSONObject().put("showId","close-cme").put("epKey","1").put("title","Close CME").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);JSONObject item=queue.enqueue(request);
+        long generation=queue.claim().getJSONObject(0).getLong("generation");
+        worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{});
+        java.util.concurrent.atomic.AtomicInteger disconnected=new java.util.concurrent.atomic.AtomicInteger();
+        populateSelfRemovingHlsConnections(worker,item.getString("id"),generation,disconnected);
+        worker.close();
+        assertEquals("every active HLS connection must be disconnected exactly once",32,disconnected.get());
     }
 }

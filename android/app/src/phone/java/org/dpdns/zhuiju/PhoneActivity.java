@@ -55,6 +55,7 @@ public final class PhoneActivity extends Activity {
     private PhoneDownloadQueue downloadQueue;
     private final Object downloadLifecycleLock = new Object();
     private boolean destroyed;
+    private boolean pageCommitted;
     private boolean pendingDownloadServiceStart;
     private static final String DOWNLOAD_PREFS="phone-download-preferences";
     private static final String NOTIFICATION_PERMISSION_ASKED="notification-permission-asked";
@@ -429,10 +430,19 @@ public final class PhoneActivity extends Activity {
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {
+                pageCommitted = true;
                 navigationGeneration++;
                 nativeBridgeEnabled = isSite(Uri.parse(url)) && !originAwareBridgeUnsupported
                         && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
                         && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+            }
+
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view != webView) return true;
+                // 渲染进程没了就别停在黑屏：回首页重载（进程级崩溃后重启恢复也走下面的 restore 看护）。
+                pageCommitted = false;
+                view.loadUrl(HOME);
+                return true;
             }
 
             @Override public void onReceivedError(WebView view,WebResourceRequest request,android.webkit.WebResourceError error){if(request!=null&&request.isForMainFrame())showOfflineFallback();}
@@ -495,6 +505,18 @@ public final class PhoneActivity extends Activity {
         });
         setContentView(container);
         if (state == null || webView.restoreState(state) == null) webView.loadUrl(HOME);
+        else armRestoreWatchdog();
+    }
+
+    // 进程被杀（闪退后被收尸）再被系统用旧 Bundle 拉起时，restoreState 可能恢复到一个永远不会 commit-visible 的页面，只剩黑屏。
+    // 8 秒还没见到页面可见就回首页；正常页面 commit-visible 后看护自动失效。
+    private void armRestoreWatchdog() {
+        pageCommitted = false;
+        webView.postDelayed(() -> {
+            if (isFinishing() || destroyed || pageCommitted || webView == null) return;
+            webView.stopLoading();
+            webView.loadUrl(HOME);
+        }, 8000);
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {

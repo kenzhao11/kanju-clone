@@ -120,10 +120,11 @@ public final class HlsDownloadEngine {
             // 对齐 iOS finalize：init + 分片按序合成单个文件（分片已解密落盘），不再生成本地清单包。
             String targetName=safeTargetName(task);
             File target=new File(root,targetName),staging=new File(root,".final-"+task.getString("id")+".tmp");
-            try(FileOutputStream out=new FileOutputStream(staging)){
+            FileOutputStream rawOut=new FileOutputStream(staging);
+            try(java.io.BufferedOutputStream out=new java.io.BufferedOutputStream(rawOut,64*1024)){
                 if(segments.get(0).mapUrl!=null){File initFile=new File(tmp,"init.mp4");if(initFile.isFile())copyInto(initFile,out);}
                 for(int i=0;i<segments.size();i++){requireValid(valid);copyInto(new File(tmp,segmentFileName(i,segments.get(i).url)),out);}
-                out.getFD().sync();
+                out.flush();rawOut.getFD().sync();
             }
             requireValid(valid);
             if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换旧的下载文件");
@@ -144,7 +145,7 @@ public final class HlsDownloadEngine {
         }
         return error;
     }
-    private static void copyInto(File source,FileOutputStream out)throws Exception{try(InputStream in=new FileInputStream(source)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
+    private static void copyInto(File source,java.io.OutputStream out)throws Exception{try(InputStream in=new FileInputStream(source)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
     private static String safeTargetName(JSONObject task){
         String name="";
         try{name=task.optString("name","");}catch(Exception ignored){}
@@ -158,7 +159,8 @@ public final class HlsDownloadEngine {
     private static byte[] fetch(URL url,Long offset,Long length,ConnectionObserver observer,String userAgent)throws Exception{ResourceFetcher injected=testFetcher;if(injected!=null){ConnectionObserver monitor=observer!=null?observer:testConnectionObserver;if(monitor!=null){HttpURLConnection connection=monitorConnection(url);monitor.opened(connection);try{return injected.fetch(url,offset,length);}finally{connection.disconnect();monitor.closed(connection);}}return injected.fetch(url,offset,length);}DownloadAddressPolicy.host(url);ConnectionFactory factory=testConnectionFactory;HttpURLConnection c=factory==null?new HlsHttpConnection(url):factory.open(url);if(observer!=null)observer.opened(c);try{PhoneMediaHeaders.apply(c,userAgent==null?PhoneMediaHeaders.FALLBACK_USER_AGENT:userAgent);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setInstanceFollowRedirects(false);if(offset!=null)c.setRequestProperty("Range","bytes="+offset+"-"+(length==null?"":(offset+length-1)));int status=c.getResponseCode();if(status<200||status>=300){DownloadDiagnostics.event("hls-http",url,status,"http-error");if(status>=500)throw new IllegalStateException("线路暂时不可用（HTTP "+status+"）");throw new IllegalStateException("片源服务器返回 "+status);}if(offset!=null){if(length==null||length<=0)throw new IllegalArgumentException("Range 长度必须明确");try{validateRangeForTest(status,c.getHeaderField("Content-Range"),offset,length,parseRangeTotal(c.getHeaderField("Content-Range"),offset));}catch(IllegalArgumentException invalid){DownloadDiagnostics.event("hls-range",url,status,"invalid-content-range");throw invalid;}}int max=32*1024*1024;ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IllegalStateException("HLS 资源超过大小限制");out.write(b,0,n);}}if(length!=null&&out.size()!=length){DownloadDiagnostics.event("hls-range",url,status,"invalid-body-length");throw new IllegalStateException("Range 内容长度不匹配");}return out.toByteArray();}finally{c.disconnect();if(observer!=null)observer.closed(c);}}
     static byte[] decrypt(byte[] encrypted,byte[] key,byte[] iv)throws Exception{Cipher cipher=Cipher.getInstance("AES/CBC/PKCS5Padding");cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new IvParameterSpec(iv));return cipher.doFinal(encrypted);}
     private static byte[] sequenceIv(long n){byte[] iv=new byte[16];for(int i=15;i>=8;i--){iv[i]=(byte)n;n>>>=8;}return iv;}
-    private static void writeBytes(File f,byte[] b)throws Exception{try(FileOutputStream out=new FileOutputStream(f)){out.write(b);out.getFD().sync();}}
+    // 分片/元数据只是可丢弃的缓存：不逐片 fsync（真机上每片一次同步是下载卡死的另一半原因）；最终合成文件在 finalize 时统一 sync。
+    private static void writeBytes(File f,byte[] b)throws Exception{try(FileOutputStream out=new FileOutputStream(f)){out.write(b);}}
     private static void writeBytesAtomic(File target,byte[] bytes)throws Exception{File temp=new File(target.getParentFile(),target.getName()+".tmp");writeBytes(temp,bytes);if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换媒体缓存");if(!temp.renameTo(target))throw new IllegalStateException("无法提交媒体缓存");}
     private static String segmentFileName(int index,URL url){String path=url.getPath()==null?"":url.getPath().toLowerCase(java.util.Locale.ROOT);String extension=path.endsWith(".m4s")||path.endsWith(".mp4")?".m4s":path.endsWith(".aac")?".aac":".ts";return String.format(java.util.Locale.ROOT,"segment-%06d%s",index,extension);}
     private static String mapIdentity(Segment s){return String.valueOf(s.mapUrl)+"|"+s.mapOffset+"|"+s.mapLength+"|"+String.valueOf(s.keyUrl)+"|"+(s.explicitIv==null?"":java.util.Arrays.toString(s.explicitIv));}

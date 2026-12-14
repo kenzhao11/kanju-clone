@@ -340,13 +340,15 @@
       '.ios-page .ip-show .ips-title{font-size:14px;font-weight:700}',
       '.ios-page .ip-show .ips-meta{font-size:11px;color:rgba(232,241,245,.62);margin-top:3px}',
       '.ios-page .ip-eprow{position:relative;overflow:hidden;border-radius:9px;margin-top:8px;background:rgba(255,255,255,.05)}',
-      '.ios-page .ip-eprow .ip-epbody{display:flex;align-items:center;gap:10px;padding:11px 12px;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
+      /* ip-epbody 必须不透明：它透明时背后 82px 宽的红删除键会一直透出来（任务行早修过同款，ep 行漏了）。 */
+      '.ios-page .ip-eprow .ip-epbody{display:flex;align-items:center;gap:10px;padding:11px 12px;background:#131b21;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
       '.ios-page .ip-eprow .ip-epext{flex:none;padding:4px 9px;border-radius:11px;background:rgba(76,141,255,.16);color:#8fb6ff;font-size:11px;font-weight:600}',
       '.ios-page .ip-eprow .ip-eptitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}',
       '.ios-page .ip-eprow .ip-epsize{font-size:11px;color:rgba(232,241,245,.6)}',
       '.ios-page .ip-eprow .ip-epdel{position:absolute;right:0;top:0;bottom:0;width:82px;border:0;background:#e5484d;color:#fff;font-size:13px;font-weight:700}',
       /* 播放设置面板：从右侧滑出 */
       "html[data-theme='light'] .ios-page{background:#f6f7f9;color:#151b20}",
+      "html[data-theme='light'] .ios-page .ip-eprow .ip-epbody{background:#eff3f4}",
       "html[data-theme='light'] .ios-page .ip-head button,html[data-theme='light'] .ios-page .ip-cell{color:#151b20}",
       /* 首页没有站点面板（只有一句「设置面板即将上线」），注入层自带一个：
          下载进度和播放方式都在里面，任何页面都能打开。 */
@@ -1664,6 +1666,7 @@
         requests.push({epKey:nativeKey,epLabel:epLabelOf(nodes[a]) || ('第' + nativeKey + '集'),line:line});
       }
       if (!requests.length) return Promise.resolve(0);
+            for (var o = 0; o < requests.length; o++) { var pendingTask = null; for (var w = 0; w < queueTasks.length; w++) { if (String(queueTasks[w].showId || '') === String(id) && String(queueTasks[w].epKey) === String(requests[o].epKey)) { pendingTask = queueTasks[w]; break; } } if (!pendingTask) { pendingTask = {id: 'dl-' + (id || 'ep') + '-' + requests[o].epKey + '-pending-' + o, showId: id, epKey: requests[o].epKey}; queueTasks.push(pendingTask); } pendingTask.pending = true; pendingTask.pendingAt = Date.now(); pendingTask.status = 'queued'; pendingTask.epLabel = requests[o].epLabel; pendingTask.title = String(meta.title || ''); pendingTask.name = safeName(String(meta.title || '未命名') + ' ' + requests[o].epLabel) + '.mp4'; pendingTask.received = 0; pendingTask.total = 0; pendingTask.path = ''; pendingTask.size = 0; pendingTask.reason = ''; } saveQueue(); renderDownloadLibrary(); syncDownloadPage();
       postNative({action:'downloadBatch',show:{id:id,title:meta.title || '',cover:meta.cover || '',total:total},items:requests});
       announce('正在向本站核验所选剧集…');
       return Promise.resolve(requests.length);
@@ -1692,6 +1695,8 @@
       optimistic.title = String(meta.title || '');
       optimistic.name = safeName(String(meta.title || '未命名') + ' ' + (epLabelOf(nodes[p]) || ('第' + pendingKey + '集'))) + '.mp4';
       optimistic.status = 'queued';
+      optimistic.pending = true;
+      optimistic.pendingAt = Date.now();
       optimistic.received = 0;
       optimistic.total = 0;
       optimistic.path = '';
@@ -1732,6 +1737,13 @@
           line: line,
           name: safeName(String(meta.title || '未命名') + ' ' + label) + (results[r].kind === 'hls' ? '.mp4' : extensionOf(results[r].url))
         });
+      }
+      for (var s2 = 0; s2 < results.length; s2++) {
+        if (!results[s2].url) {
+          queueTasks = queueTasks.filter(function (task) {
+            return !(task && task.pending === true && String(task.epKey) === String(results[s2].key) && String(task.showId || '') === String(id));
+          });
+        }
       }
       if (!items.length) { announce(skipped[0] || '这些集都没有可下载的片源'); return 0; }
       /* 新站没有 App 登录态，队列请求不再带 signedIn；原生侧也不再拿它当门槛 */
@@ -1904,9 +1916,7 @@
       return;
     }
     if (kind !== 'snapshot' || !tasks || typeof tasks.length !== 'number') return;
-    queueTasks = tasks.filter(function (task) {
-      return task && !isDeletedEpisode(task.showId, task.epKey);
-    });
+    queueTasks = mergeSnapshotTasks(tasks);
     if (androidHost) {
       for (var i = 0; i < queueTasks.length; i++) {
         var task = queueTasks[i];
@@ -1925,6 +1935,28 @@
   };
 
   /// 这一集在共享队列里的状态（同一集可能有多条历史记录，取最「活跃」的一条）。
+  /* 原生快照到达时可能还没轮到刚点的那几集（原生串行解析）：pending 乐观行先留着，
+     等快照包含同一集、或超过 5 分钟没被认领时再替换/丢弃，避免连点的第三集「像没点中」。 */
+  function mergeSnapshotTasks(tasks) {
+    var incoming = tasks.filter(function (task) {
+      return task && !isDeletedEpisode(task.showId, task.epKey);
+    });
+    var seen = {};
+    for (var i = 0; i < incoming.length; i++) {
+      seen[String(incoming[i].showId || '') + '\n' + String(incoming[i].epKey)] = true;
+    }
+    var now = Date.now();
+    for (var q = 0; q < queueTasks.length; q++) {
+      var pending = queueTasks[q];
+      if (!pending || pending.pending !== true) continue;
+      if (pending.pendingAt && now - Number(pending.pendingAt) > 5 * 60 * 1000) continue;
+      if (isDeletedEpisode(pending.showId, pending.epKey)) continue;
+      if (seen[String(pending.showId || '') + '\n' + String(pending.epKey)]) continue;
+      incoming.push(pending);
+    }
+    return incoming;
+  }
+
   function dlTaskState(showId, key) {
     var rank = { running: 5, queued: 4, paused: 3, failed: 2, cancelled: 1, done: 0 };
     var best = null;
@@ -2024,11 +2056,13 @@
     var quota = navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null;
     if (!quota || typeof quota.then !== 'function') return { used: '', free: '剩余空间未知' };
     var box = { used: '', free: '剩余空间未知' };
+    var libraryBytes = 0;
+    try { var library = readLibrary(); for (var s = 0; s < library.shows.length; s++) { var eps = library.shows[s].eps || []; for (var e = 0; e < eps.length; e++) libraryBytes += Number(eps[e].size) || 0; } } catch (error) { libraryBytes = 0; }
     quota.then(function (info) {
       var usage = Number(info && info.usage) || 0;
       var total = Number(info && info.quota) || 0;
       if (total > 0) {
-        box.used = '已使用 ' + megabyte(usage);
+        box.used = '已使用 ' + megabyte(usage + libraryBytes);
         box.free = '剩余 ' + megabyte(Math.max(0, total - usage)) + ' 可用';
       }
       var footer = document.getElementById('iosDlFree');
@@ -2296,7 +2330,16 @@
     body.addEventListener('touchstart', function (event) {
       var touch = event.touches && event.touches[0];
       if (!touch) return;
-      mineSwipe = { x: touch.clientX, y: touch.clientY, row: rowOf(event.target) };
+      var startRow = rowOf(event.target);
+      /* 新触摸落下时先把别行已滑开的位置复位，只留当前行，别让红删除键在别行一直露着。 */
+      if (body.querySelectorAll) {
+        var inners = body.querySelectorAll('.ip-eprow .ip-epbody, .ios-dl-task-inner');
+        var startInner = startRow && startRow.children ? startRow.children[0] : null;
+        for (var i = 0; i < inners.length; i++) {
+          if (inners[i] !== startInner && inners[i].style) inners[i].style.transform = '';
+        }
+      }
+      mineSwipe = { x: touch.clientX, y: touch.clientY, row: startRow };
     }, { passive: true });
     body.addEventListener('touchmove', function (event) {
       if (!mineSwipe || !mineSwipe.row) return;
@@ -2304,7 +2347,7 @@
       if (!touch) return;
       var dx = touch.clientX - mineSwipe.x;
       var dy = touch.clientY - mineSwipe.y;
-      if (Math.abs(dy) > Math.abs(dx) + 6) { mineSwipe = null; return; }
+      if (Math.abs(dy) > Math.abs(dx) + 6) { shift(mineSwipe.row, 0); mineSwipe = null; return; }
       if (dx > 0) return;
       shift(mineSwipe.row, dx);
     }, { passive: true });

@@ -1584,3 +1584,5 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **线上注入自测**（临时夹具提取现有 `fixture()`，把线上接口真实返回喂给同一份 AppBootstrap.js，未入库）：《多喜一家人》与《光阴之外》第 1 集返回 `verified:false`，注入后 `window.fetch` 均 200 起播；伪造 showId 不符的返回仍被拦。《多喜一家人》第 1–3 集全为 `verified:false`，三集逐一点击均成功入队（`downloadBatch` 3 条消息）。三集真实链接 curl Range GET 为 206/206/302（跟随后 206），探针不会误杀。
 - **验证边界**：以上都是注入层/夹具层验证；WKWebView 模拟器与真机未跑（本任务不跑云端测试 CI），需 Ken 装 build31 包后在真机确认：冷启动未校验剧第 1 集能播、批量下载未播过的集能下完。原生全屏改道与离线播放器未动。
 - **修复版本**：0.1.20（build 31）
+
+- **下载页三项小修（随安卓 0.1.23/code34，2026-12-15）**：`AppBootstrap.js` 共用正本的三处改动（安卓经同步脚本生成副本，iOS 行为面只有这三项）：① 已下载行 `.ip-epbody` 补不透明背景，红色删除键不再没左滑就透出来；② 左滑行在触摸新行时复位其他行、竖滑中止时复位当前行；③「已使用」改为网页存储用量 + 片库已下载字节之和（此前只算 navigator.storage.estimate，安卓显示 0.0 MB）；④ 原生快照合并保留 5 分钟内的 pending 乐观行（`mergeSnapshotTasks`），防连点时刚点的集被提前到达的快照整表替换掉。iOS 侧验证：`node --test ios/Tests/bootstrap.test.mjs` 80/80 全过；WKWebView 模拟器/真机未跑，随 Ken 装包确认。

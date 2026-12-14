@@ -151,3 +151,15 @@ export function sampleStall(previous, { now, position, suspended }) {
   const since = !previous || Math.abs(position - previous.position) >= 0.05 ? now : previous.since
   return { since, position: since === now ? position : previous.position, expired: now - since >= 8000 }
 }
+
+// HLS 来源选择：Chromium（含安卓 WebView）的 canPlayType 对 HLS 只回 'maybe'，
+// 照它走原生会撞上跨域 Range 拒绝之类的硬错误，所以只要有 MSE 就让 hls.js 先试；
+// 加载后 Hls.isSupported() 为假时由播放器回落原生。Apple 平台（iOS/iPadOS/macOS Safari）
+// 一律保持原生 HLS 的老行为，不进这条路。
+export function shouldPreferHlsJs({ hasMediaSource = false, hasManagedMediaSource = false, userAgent = '' } = {}) {
+  const ua = String(userAgent || '')
+  const appleMobile = /iPhone|iPad|iPod/.test(ua)
+  const appleDesktopSafari = /Safari\//.test(ua) && !/Chrome|Chromium|Android|CriOS|FxiOS/.test(ua)
+  if (appleMobile || appleDesktopSafari) return false
+  return !!(hasMediaSource || hasManagedMediaSource)
+}

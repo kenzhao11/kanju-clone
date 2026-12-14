@@ -7,6 +7,7 @@ import android.system.Os;
 import android.system.OsConstants;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -58,10 +59,17 @@ public final class PhoneDownloadWorker {
         if("hls".equals(kind)){
             try {
                 java.util.concurrent.atomic.AtomicLong transferred=new java.util.concurrent.atomic.AtomicLong();
+                final Object hlsProgressLock=new Object();final long[] hlsProgressFlush={System.currentTimeMillis(),0};
                 File manifest=HlsDownloadEngine.download(context,queue,task,()->!stopped&&isRunning(id,generation),(received,total)->{
                     transferred.set(received);
-                    queue.progress(id,generation,received,0);
-                    try { JSONObject update=new JSONObject(task.toString());update.put("received",received);update.put("total",0);emit("progress",update); } catch(Exception ignored) { }
+                    synchronized(hlsProgressLock){
+                        long nowMs=System.currentTimeMillis();
+                        if(nowMs-hlsProgressFlush[0]>=500||received-hlsProgressFlush[1]>=1024*1024){
+                            hlsProgressFlush[0]=nowMs;hlsProgressFlush[1]=received;
+                            queue.progress(id,generation,received,0);
+                            try { JSONObject update=new JSONObject(task.toString());update.put("received",received);update.put("total",0);emit("progress",update); } catch(Exception ignored) { }
+                        }
+                    }
                 },new HlsDownloadEngine.ConnectionObserver(){
                     @Override public void opened(HttpURLConnection connection){synchronized(activeHls){ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> byGeneration=activeHls.get(id);if(byGeneration==null){byGeneration=new ConcurrentHashMap<>();activeHls.put(id,byGeneration);}java.util.Set<HttpURLConnection> connections=byGeneration.get(generation);if(connections==null){connections=java.util.Collections.synchronizedSet(new java.util.HashSet<>());byGeneration.put(generation,connections);}connections.add(connection);}}
                     @Override public void closed(HttpURLConnection connection){ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> byGeneration=activeHls.get(id);if(byGeneration!=null){java.util.Set<HttpURLConnection> connections=byGeneration.get(generation);if(connections!=null){connections.remove(connection);if(connections.isEmpty())byGeneration.remove(generation,connections);}if(byGeneration.isEmpty())activeHls.remove(id,byGeneration);}}
@@ -74,7 +82,7 @@ public final class PhoneDownloadWorker {
             finally { kick(); }
             return;
         }
-        HttpURLConnection connection=null;File part=null;boolean retryScheduled=false;
+        HttpURLConnection connection=null;File part=null;boolean retryScheduled=false;long receivedProgress=0,totalProgress=0;
         try{
             File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
             String name=task.optString("name","episode.mp4").replaceAll("[^\\p{L}\\p{N} ._()\\-]","_");part=new File(dir,id+".part");
@@ -95,11 +103,11 @@ public final class PhoneDownloadWorker {
             else if(status==206&&resumeAt==0)throw new IllegalStateException("服务器返回意外的部分内容");
             if(contentLength>=0&&status==206){String cr=connection.getHeaderField("Content-Range");java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)").matcher(cr==null?"":cr);if(m.matches())contentLength=Long.parseLong(m.group(2))-Long.parseLong(m.group(1))+1;}
             String responseEtag=connection.getHeaderField("ETag"),responseLastModified=connection.getHeaderField("Last-Modified");
-            writePartialMetadata(partMetadata,url,total,responseEtag,responseLastModified);
-            long received=resumeAt;try(InputStream input=connection.getInputStream();FileOutputStream output=new FileOutputStream(part,resumeAt>0&&status==206)){
-                byte[] buffer=new byte[64*1024];int count;
-                while((count=input.read(buffer))!=-1){if(stopped||active.get(id)!=connection||!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");output.write(buffer,0,count);received+=count;writePartialMetadata(partMetadata,url,total,responseEtag,responseLastModified);queue.progress(id,generation,received,total);JSONObject progress=new JSONObject(task.toString());progress.put("received",received);progress.put("total",total);emit("progress",progress);}
-                output.getFD().sync();
+            writePartialMetadata(partMetadata,url,total,responseEtag,responseLastModified);totalProgress=total;receivedProgress=resumeAt;
+            long received=resumeAt;FileOutputStream rawOutput=new FileOutputStream(part,resumeAt>0&&status==206);try(InputStream input=connection.getInputStream();BufferedOutputStream output=new BufferedOutputStream(rawOutput,64*1024)){
+                byte[] buffer=new byte[64*1024];int count;long lastProgressAt=System.currentTimeMillis(),lastProgressReceived=received;
+                while((count=input.read(buffer))!=-1){if(stopped||active.get(id)!=connection)throw new InterruptedException("下载已暂停或取消");output.write(buffer,0,count);received+=count;receivedProgress=received;long nowMs=System.currentTimeMillis();if(nowMs-lastProgressAt>=500||received-lastProgressReceived>=1024*1024){queue.progress(id,generation,received,total);try{JSONObject progress=new JSONObject(task.toString());progress.put("received",received);progress.put("total",total);emit("progress",progress);}catch(Exception ignored){}lastProgressAt=nowMs;lastProgressReceived=received;if(!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");}}
+                output.flush();rawOutput.getFD().sync();
             }
             if(stopped||!isRunning(id,generation))throw new InterruptedException("下载已暂停或取消");
             if(total>0&&received!=total)throw new IllegalStateException("下载不完整（"+received+"/"+total+"）");
@@ -107,14 +115,19 @@ public final class PhoneDownloadWorker {
             if(!part.renameTo(completed))throw new IllegalStateException("无法保存下载文件");
             if(!queue.complete(id,generation,completed.getAbsolutePath(),received)){completed.delete();return;}partMetadata.delete();
             JSONObject done=new JSONObject(task.toString());done.put("path",completed.getAbsolutePath());done.put("size",received);done.put("name",completed.getName());done.put("received",received);done.put("total",total);done.put("status","done");emit("done",done);
-        }catch(InterruptedException ignored){ /* Keep the private .part file for a future validated Range retry. */ }
+        }catch(InterruptedException ignored){ /* Keep the private .part file for a future validated Range retry. */ flushDirectProgress(id,generation,task,receivedProgress,totalProgress); }
         catch(Exception failure){
+            flushDirectProgress(id,generation,task,receivedProgress,totalProgress);
             DownloadDiagnostics.failure("direct-worker",connection==null?null:connection.getURL(),failure);
             Integer previousRetryCount=retryCount.get(id);int prior=previousRetryCount==null?0:previousRetryCount;
             if(isRunning(id,generation)&&prior<3){retryCount.put(id,prior+1);retryScheduled=true;emit("retry",task);}
             else {retryCount.remove(id);boolean markedFailed=queue.fail(id,generation,failure.getMessage());if(markedFailed){try{JSONObject failed=new JSONObject(task.toString());failed.put("reason",failure.getMessage()==null?"下载失败":failure.getMessage());failed.put("status","failed");emit("failed",failed);}catch(Exception ignored){emit("failed",task);}}else emit("snapshot",task);}
         }
         finally{if(connection!=null)active.remove(id,connection);if(connection!=null){ConcurrentHashMap<Long,HttpURLConnection> byGeneration=activeDirect.get(id);if(byGeneration!=null){byGeneration.remove(generation,connection);if(byGeneration.isEmpty())activeDirect.remove(id,byGeneration);}connection.disconnect();}if(retryScheduled){Integer retryAttempt=retryCount.get(id);final int attempt=retryAttempt==null?1:retryAttempt;try{executor.execute(()->{try{Thread.sleep(Math.min(4000L,250L<<Math.min(4,attempt)));}catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}if(isRunning(id,generation)&&!stopped)download(task);});}catch(java.util.concurrent.RejectedExecutionException ignored){}}else{if(!"running".equals(findStatus(id)))retryCount.remove(id);kick();}}
+    }
+    private void flushDirectProgress(String id,long generation,JSONObject task,long received,long total){
+        if(received<=0)return;
+        try{queue.progress(id,generation,received,total);JSONObject progress=new JSONObject(task.toString());progress.put("received",received);progress.put("total",total);emit("progress",progress);}catch(Exception ignored){}
     }
     private static void writePartialMetadata(File metadata,String url,long total,String etag,String lastModified)throws Exception{JSONObject value=new JSONObject().put("url",url).put("total",total).put("etag",etag==null?"":etag).put("lastModified",lastModified==null?"":lastModified);try(FileOutputStream out=new FileOutputStream(metadata)){out.write(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.getFD().sync();}}
     private static boolean matchesPartialMetadata(File metadata,String url,long currentLength){try{JSONObject value=readPartialMetadata(metadata);return value!=null&&url.equals(value.optString("url"))&&value.optLong("total")>=currentLength&&currentLength>0;}catch(Exception ignored){return false;}}
@@ -175,10 +188,11 @@ public final class PhoneDownloadWorker {
         synchronized(queue){long generation=activeGeneration(id);queue.control(id,"cancel");disconnectActive(id,generation);if(!deleteStoredTaskFiles(context,id,trustedPath))return false;return queue.delete(id);}
     }
     private ConcurrentHashMap<Long,HttpURLConnection> directConnections(String id){synchronized(activeDirect){ConcurrentHashMap<Long,HttpURLConnection> byGeneration=activeDirect.get(id);if(byGeneration==null){byGeneration=new ConcurrentHashMap<>();activeDirect.put(id,byGeneration);}return byGeneration;}}
-    private void disconnectActive(String id,long generation){ConcurrentHashMap<Long,HttpURLConnection> direct=activeDirect.get(id);if(direct!=null){HttpURLConnection connection=direct.get(generation);if(connection!=null)connection.disconnect();}ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> hls=activeHls.get(id);if(hls!=null){java.util.Set<HttpURLConnection> connections=hls.get(generation);if(connections!=null)for(HttpURLConnection connection:connections)connection.disconnect();}}
+    // disconnect() 会触发引擎的 closed() 并发修改同一 synchronizedSet，只能在锁内快照、锁外逐个断开，否则遍历时 ConcurrentModificationException 闪退。
+    private void disconnectActive(String id,long generation){ConcurrentHashMap<Long,HttpURLConnection> direct=activeDirect.get(id);HttpURLConnection directConnection=direct==null?null:direct.get(generation);ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> hls=activeHls.get(id);java.util.Set<HttpURLConnection> snapshot=null;if(hls!=null){java.util.Set<HttpURLConnection> connections=hls.get(generation);if(connections!=null)synchronized(connections){snapshot=new java.util.HashSet<>(connections);}}if(directConnection!=null)directConnection.disconnect();if(snapshot!=null)for(HttpURLConnection connection:snapshot)connection.disconnect();}
     private long activeGeneration(String id){JSONArray rows=queue.snapshot();for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&id.equals(row.optString("id")))return row.optLong("generation");}return -1;}
     public void control(String id,String command){synchronized(queue){long generation=activeGeneration(id);queue.control(id,command);if("pause".equals(command)||"cancel".equals(command)){retryCount.remove(id);disconnectActive(id,generation);}}emit("snapshot",new JSONObject());kick();}
 
-    public void close(){stopped=true;for(ConcurrentHashMap<Long,HttpURLConnection> byGeneration:activeDirect.values())for(HttpURLConnection connection:byGeneration.values())connection.disconnect();for(ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> byGeneration:activeHls.values())for(java.util.Set<HttpURLConnection> connections:byGeneration.values())for(HttpURLConnection connection:connections)connection.disconnect();executor.shutdownNow();}
+    public void close(){stopped=true;for(ConcurrentHashMap<Long,HttpURLConnection> byGeneration:activeDirect.values())for(HttpURLConnection connection:new java.util.ArrayList<>(byGeneration.values()))connection.disconnect();for(ConcurrentHashMap<Long,java.util.Set<HttpURLConnection>> byGeneration:activeHls.values())for(java.util.Set<HttpURLConnection> connections:byGeneration.values()){java.util.Set<HttpURLConnection> snapshot;synchronized(connections){snapshot=new java.util.HashSet<>(connections);}for(HttpURLConnection connection:snapshot)connection.disconnect();}executor.shutdownNow();}
     public void awaitTermination() throws InterruptedException { executor.awaitTermination(Long.MAX_VALUE, java.util.concurrent.TimeUnit.NANOSECONDS); }
 }

@@ -2,7 +2,7 @@ import '../styles.css'
 import '../styles-player.css'
 import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, pageHead, posterCard, showToast } from '../shell.js'
-import { findShow, shows } from '../data.js'
+import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku } from '../runtime.js'
@@ -67,8 +67,13 @@ async function loadRemoteShow(showId) {
   }
 }
 
-const staticShow = findShow(id)
+let staticShow = findShow(id)
 const remoteShow = id ? await loadRemoteShow(id) : null
+if (!staticShow && !remoteShow) {
+  // 接口也拿不到才动态 import 本地 catalog 兜底（首屏不再整包引入 catalog.gen.js）
+  await loadCatalogFallback().catch(() => null)
+  staticShow = findShow(id)
+}
 const show = remoteShow
   ? { ...(staticShow || {}), ...remoteShow, episodes: remoteShow.episodes }
   : staticShow
@@ -1184,12 +1189,10 @@ let hlsLoading = null
 function loadHls() {
   if (window.Hls) return Promise.resolve(window.Hls)
   if (!hlsLoading) {
-    hlsLoading = new Promise((resolve, reject) => {
-      const s = document.createElement('script')
-      s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'
-      s.onload = () => resolve(window.Hls)
-      s.onerror = reject
-      document.head.appendChild(s)
+    // hls.js 打包进本站（npm 依赖动态 import），不再从 jsdelivr 拉。
+    hlsLoading = import('hls.js').then((m) => {
+      window.Hls = m.default || m
+      return window.Hls
     })
   }
   return hlsLoading

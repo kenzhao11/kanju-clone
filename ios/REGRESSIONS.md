@@ -1520,3 +1520,45 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   - `mergeOriginRetry only replaces the first probe when the retry has an address or a definite failure`（扩充三种未识别 `resolve_*` 与两种明确失败断言）
 - **结果**：修复后全套 `node --test Tests/*.test.mjs` **99 通过 / 0 失败 / 0 跳过**；`node --check`、`npm run build` 全过。证据：`outputs/worker-egress-review-fix-round5-20261122.md`。
 - **验证边界**：Node 夹具 + 真实调用链，未做生产部署或浏览器实播；4 部综艺缺集（第 1 项）继续按用户要求不处理。
+
+## WEB-REG-006 热门默认放不了 + 起播慢（Web/Worker，非 iOS，fix/web-play-fast-20261214）
+
+- **现象**（Hark 2026-12-14 实测）：热榜前 30 部只有 9 部拿到播放地址，18 部 503「error code: 1102」
+  （Worker 超 CPU），3 部裸 500（《流浪地球》《沧元图》报跨请求 Promise 已结束）；
+  《喜人奇妙夜 第3季》官方 D 线报 playback_token_insufficient，集列表停在 20261106～20 的旧集；
+  《凡人修仙传》第1集缓存直链带签名已过期打开 402。前端每页打包 9.5MB 的 catalog.gen.js。
+- **根因**：
+  1. 访客共用一个固定 anon_id（meta），该上游访客词元额度耗光后所有官方线永远 402，force 刷新还是同一个 id；
+  2. 无缓存 /api/play 先全量并行探测所有候选线（解析+m3u8 拉取+首片读取+SHA256 指纹）再返回，子请求与 CPU 爆表；
+  3. 已验证直链快取按 checked_at 7 天一刀切，签名 URL 实际过期时间不看；
+  4. 节流模块级保存进行中的 Promise 链（gate），跨请求 await 触发 Cloudflare 已结束请求错误；
+  5. 集数表无新鲜度概念，同步停更就一直用旧集/token。
+- **修复**：
+  - 访客池（meta guest_pool_v1，不改表结构）：匿名共用、登录用户按 owner 各自绑一个上游访客；
+    token 不足/等级要求时标记耗尽并用全新 anonymous_id 重试一次；额度误标的 provider_health member 读取时视为无效。
+  - 先回答后校验：无手选线时只 probeOne 原站默认 ticket 线（保留限流缓存复用/指纹/未验证兜底语义），
+    硬失败才试下一条，其余线由播放器 optionsPartial 补拉后再逐条 strict 解析；直链默认线维持全量并行语义。
+  - 直链缓存按签名真实过期（x-expires/expires/verify/auth_key，提前 5 分钟作废），读不到最多 10 分钟；
+    strict=1 回源时删除已判失效的缓存行。
+  - 节流只保存槽位时间戳数值，不跨请求存 Promise；集数表超 6 小时在 waitUntil 后台刷新回写 D1，
+    播放凭证失效时刷新并用新 token 重试一次；定时同步分 3 批每批 30 部。
+  - 任何异常统一回 {error, retryable} JSON；前端 resolvePlay 对 retryable 自动重试一次（strict 除外）。
+  - 前端首屏走 /api/list|home-feed|show，catalog.gen.js 改动态 import 兜底；hls.js 改 npm 包打包，不再走 jsdelivr。
+- **复现测试**（`Tests/web-play-fast.test.mjs`，11 条，先于修复提交 7279c99 在 CI/本地确认红）：
+  签名过期解析与缓存判定、访客额度耗尽重建、默认线快速路径、dup 默认线换线、过期签名不复用、
+  集数过期后台刷新、错误 JSON、节流跨请求、集数新鲜度。
+- **结果**：全套 `node --test Tests/*.test.mjs` **144 通过 / 0 失败**（其中 1 条老夹具时间因新规由 1 小时改为 5 分钟，
+  断言未改）；`vite build` 全过，catalog 9,523,367B 改为懒加载独立 chunk，首页首屏 JS 约 77KB（未压缩构建口径），
+  hls.js 995KB 为播放时懒加载 chunk。测试 Worker kanju-api-staging 最终版 d8013b79 实测：
+  30 部热门第1集拿到地址 30/30、Range 全 200/206、1102=0、裸500=0、token_insufficient=0、官方线 27/30、
+  中位 1032ms（多轮 0.58~1.03s）、最慢一部冷探 8.4s 略超 6s 目标；喜人集数刷到 36 集含目标集、官方D 可播（GET Range 206）。
+- **验证边界**：Node 夹具全链路 + vite 构建 + staging 部署烟测；正式合 main 与生产部署待 Hark 验收、Ken 点头。
+
+## WEB-REG-007 审核返修：冷启动最慢 8.4s 超 6s 上限（慢默认线被下一阶段重探叠加）
+
+- **现象**：`fix/web-play-fast-20261214` 首轮送审被审核开发阻断——30 部热门中位 1032ms 达标，但最慢《挽救计划》8381ms 超「最慢 ≤6s」验收。
+- **根因**：原站默认 ticket 线有界探测 4 秒超时后，代码又在「并行提前返回」块里把同一条线重探一遍（4s 界+前缀等待+上游慢延迟叠加）；分段计时（wrangler tail）另证 MP4 探测读满 8MB 约 3s、探测前串行 D1 读取约 1s。
+- **修复**：快速路径共用 4.8s 总预算（从 playUrl 入口起算），已试过的线记入 attemptedFastLines 不再重探；默认线探测上限 3.4s；MP4 只读 1MB 头部（清晰度靠首样本 SPS/首页 moov）；探测前四项独立 D1 读取并行。超预算全失败回结构化 502 {retryable}，不再落全量重探。
+- **复现测试**（`Tests/web-play-fast.test.mjs`「慢默认线只探一次且总耗时不叠加」，446d083 先红）：官方 ticket 解析慢 4.5s 时，老代码本地实测 8622ms 且官方解析 2 次；修复后 3127ms、解析 1 次。
+- **结果**：全套 `node --test Tests/*.test.mjs` 145 通过 / 0 失败。staging（c19bdddd）多轮验收：拿到地址 29~30/30、Range 全 200/206（喜人官方D 的 HEAD 例外同 WEB-REG-006）、1102=0、裸500=0、token_insufficient=0、中位 0.94~1.93s、最慢 4.56~5.73s。
+- **验证边界**：staging 同 D1 多轮实测；《挽救计划》英语线在 Worker 出口间歇全慢探，单次请求偶回 retryable 502（前端自动重试一次第二次吃后台落盘直链）。正式合 main 与生产部署待 Hark 验收、Ken 点头。

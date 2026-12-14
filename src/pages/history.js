@@ -2,7 +2,7 @@ import '../styles.css'
 import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, posterArt, pageHead } from '../shell.js'
 import { u } from '../base.js'
-import { shows } from '../data.js'
+import { shows, loadCatalogFallback } from '../data.js'
 import { fetchUserProgress, getCachedUser } from '../auth.js'
 
 const HISTORY_KEY = 'kj-history'
@@ -138,7 +138,8 @@ function render(rows) {
 }
 
 filter?.addEventListener('input', applyFilter)
-render(localRows())
+// 本地历史条目来自 catalog 兜底数据：异步加载后再渲染（首屏不整包引入 catalog.gen.js）
+void loadCatalogFallback().then(() => render(localRows()))
 
 async function loadAccountHistory() {
   const user = getCachedUser()

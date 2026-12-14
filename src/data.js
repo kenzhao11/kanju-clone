@@ -1,7 +1,7 @@
-// 片库数据层：数据来自 server/kanju-crawl.mjs 抓取的原站公开片库，
-// 由 server/kanju-export.mjs 导出为 catalog.gen.js。
+// 片库数据层：首屏走后端 API（/api/list、/api/home-feed、/api/show，见 runtime.js），
+// 接口不可用时才动态 import 本地 catalog.gen.js 兜底（旧数据、每页整包 9.5MB）。
+// 数据来自 server/kanju-crawl.mjs 抓取的原站公开片库，由 server/kanju-export.mjs 导出。
 // 采集流程：node server/kanju-crawl.mjs  →  node server/kanju-export.mjs
-import catalog from './catalog.gen.js'
 
 export const CATS = {
   tv: '电视剧',
@@ -39,7 +39,35 @@ const usable = (s) => {
   return true
 }
 
-export const shows = catalog
+// shows/ROWS 是活数组：API 数据先行时为空，loadCatalogFallback() 兜底加载后原地填充，
+// 已 import 的模块读同一引用即可看到数据。
+export const shows = []
+
+export const ROWS = []
+
+let catalogLoaded = false
+let catalogLoading = null
+export function loadCatalogFallback() {
+  if (catalogLoaded) return Promise.resolve(shows)
+  if (!catalogLoading) {
+    catalogLoading = import('./catalog.gen.js')
+      .then((m) => {
+        const list = mapCatalog(m.default || [])
+        shows.length = 0
+        shows.push(...list)
+        const rows = buildRows()
+        ROWS.length = 0
+        ROWS.push(...rows)
+        catalogLoaded = true
+        return shows
+      })
+      .catch(() => shows)
+  }
+  return catalogLoading
+}
+
+function mapCatalog(catalog) {
+  return catalog
   .filter(usable)
   .map((s, i) => ({
     id: s.id,
@@ -75,6 +103,7 @@ export const shows = catalog
     day: (i % 7) + 1,
     seed: i,
   }))
+}
 
 const byCat = (c) => shows.filter((s) => s.cat === c)
 
@@ -133,7 +162,8 @@ const byAnimeSeries = () => shows.filter((s) =>
   s.episodeCount >= 12 &&
   !s.genres.some((genre) => /电影|有声动漫/.test(genre))
 )
-export const ROWS = [
+function buildRows() {
+  return [
   { id: 'hot', title: '大家都在看', sub: '站内热度持续攀升的热门影视', items: [...shows].sort(hottestFirst).slice(0, 10), pool: 'all' },
   { id: 'kr', title: '韩剧在追', sub: '韩国热播剧集', items: byArea('韩国').sort(hottestFirst).slice(0, 10), pool: 'kr' },
   { id: 'jp', title: '日剧上新', sub: '日本新剧与热门剧集', items: byArea('日本').sort(newestFirst).slice(0, 10), pool: 'jp' },
@@ -143,7 +173,8 @@ export const ROWS = [
   { id: 'movie-hot', title: '电影热播', sub: '正在热播的电影', items: byKinds('movie').sort(hottestFirst).slice(0, 10), pool: 'movie-hot' },
   { id: 'theater', title: '院线热映', sub: '院线与近期上映影片', items: byMovieGenre(/院线|上映/).sort(newestFirst).slice(0, 10), pool: 'theater' },
   { id: 'anime-series', title: '动画连载', sub: '持续更新的动画剧集', items: byAnimeSeries().sort(hottestFirst).slice(0, 10), pool: 'anime-series' },
-].filter((r) => r.items.length)
+  ].filter((r) => r.items.length)
+}
 
 export const allByPool = (pool) => {
   if (pool === 'all') return shows

@@ -525,6 +525,51 @@ test('tapping one cell in the episode grid queues exactly that episode', async (
   assert.match(state.toastText(), /已加入下载/, '点完要给一句轻提示');
 });
 
+test('an unverified tentative episode still queues for batch download when its link answers', async () => {
+  /* 后端冷启动先给 verified:false 的默认线：批量下载不许整批卡死。
+     链接能取到（探针 206）就按原地址入队，不再多打一次 strict。 */
+  const state = fixture({ signedIn: true, episodes: [0, 1, 2] });
+  state.ready();
+  state.click(state.siteDownload);
+  state.replies.push(json({ showId: 'fixture', idx: 1, episodeNumber: 2, verified: false, kind: 'mp4', url: 'https://media.example/tentative-2.mp4' }));
+  state.replies.push(new Response('', { status: 206 }));
+  state.click(state.document.getElementById('iosDlCell6-1'));
+  await settle();
+  const message = state.messages.at(-1);
+  assert.equal(message.action, 'downloadBatch');
+  assert.equal(message.items.length, 1);
+  assert.equal(message.items[0].url, 'https://media.example/tentative-2.mp4');
+  assert.equal(state.calls.filter((call) => String(call.input).includes('strict=1')).length, 0, '链接正常时不该多打 strict');
+});
+
+test('an unverified episode whose link answers 403 is re-resolved once with strict=1', async () => {
+  /* 未校验片源下载时被拒（403）：带 strict=1 重新请求该集一次，改用严格校验后的地址入队；只重试一次。 */
+  const state = fixture({ signedIn: true, episodes: [0, 1, 2] });
+  state.ready();
+  state.click(state.siteDownload);
+  state.replies.push(json({ showId: 'fixture', idx: 1, episodeNumber: 2, verified: false, kind: 'mp4', url: 'https://media.example/dead-2.mp4' }));
+  state.replies.push(new Response('forbidden', { status: 403 }));
+  state.replies.push(json({ showId: 'fixture', idx: 1, episodeNumber: 2, verified: true, kind: 'mp4', url: 'https://media.example/strict-2.mp4' }));
+  state.click(state.document.getElementById('iosDlCell6-1'));
+  await settle();
+  const message = state.messages.at(-1);
+  assert.equal(message.action, 'downloadBatch', 'strict 重解析成功后要入队');
+  assert.equal(message.items[0].url, 'https://media.example/strict-2.mp4', '要用 strict 那次的地址');
+  assert.equal(state.calls.filter((call) => String(call.input).includes('strict=1')).length, 1, 'strict 只许打一次');
+});
+
+test('an unverified episode with mismatched showId is still skipped in batch download', async () => {
+  /* 放行未校验不等于放弃防串集：showId 对不上照样跳过、不入队。 */
+  const state = fixture({ signedIn: true, episodes: [0, 1, 2] });
+  state.ready();
+  state.click(state.siteDownload);
+  state.replies.push(json({ showId: 'another-show', idx: 1, episodeNumber: 2, verified: false, kind: 'mp4', url: 'https://media.example/2.mp4' }));
+  state.click(state.document.getElementById('iosDlCell6-1'));
+  await settle();
+  assert.equal(state.messages.some((item) => item.action === 'downloadBatch'), false, '串集的片源不许入队');
+  assert.match(state.toastText(), /跳过|不匹配/);
+});
+
 test('the tapped episode appears immediately while its source is still being resolved', async () => {
   const state = fixture({ signedIn: true, episodes: [0, 1, 2] });
   state.ready();

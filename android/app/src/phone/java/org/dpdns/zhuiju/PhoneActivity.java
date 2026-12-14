@@ -80,7 +80,8 @@ public final class PhoneActivity extends Activity {
     private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
     private static boolean isSupportedDownloadAction(String action) {
         return "downloadBatch".equals(action) || "downloadSync".equals(action)
-                || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action);
+                || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action)
+                || "playLocal".equals(action) || "openInOtherPlayer".equals(action);
     }
 
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
@@ -115,6 +116,7 @@ public final class PhoneActivity extends Activity {
         if ("downloadControl".equals(action) && (payload.optString("id", "").isEmpty()
                 || !java.util.Arrays.asList("pause","resume","retry","cancel").contains(payload.optString("command", "")))) return "invalid-download-control";
         if ("deleteDownload".equals(action) && payload.optString("id", "").isEmpty()) return "invalid-download-delete";
+        if (("playLocal".equals(action) || "openInOtherPlayer".equals(action)) && payload.optString("path", "").isEmpty()) return "invalid-local-playback";
         return null;
     }
 
@@ -216,6 +218,8 @@ public final class PhoneActivity extends Activity {
             sendDownloadSnapshot(); return;
         }
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
+        if ("playLocal".equals(action)) { openLocalPlayback(payload.optString("path", "")); return; }
+        if ("openInOtherPlayer".equals(action)) { openInOtherPlayer(payload.optString("path", "")); return; }
         if ("downloadBatch".equals(action)) {
             JSONArray items = payload.optJSONArray("items");
             if (items == null || items.length() == 0 || items.length() > 100) { sendDownloadEvent("failed", "", "", "", "下载请求无效"); return; }
@@ -297,6 +301,56 @@ public final class PhoneActivity extends Activity {
         return null;
     }
 
+    /* 网页「我的下载」行里存的是相对路径（Downloads/文件名），原生任务里是绝对路径：
+       只按已完成任务的真实路径/文件名对上号才认，不拿着文件名去拼一个没登记过的文件。 */
+    private JSONObject findDoneDownloadByPath(String path) {
+        if (path == null || path.isEmpty()) return null;
+        String normalized = path.replace('\\', '/');
+        String name = normalized;
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        if (name.isEmpty()) return null;
+        synchronized (downloadLifecycleLock) {
+            if (destroyed || downloadQueue == null) return null;
+            JSONArray rows = downloadQueue.snapshot();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject task = rows.optJSONObject(i);
+                if (task == null || !"done".equals(task.optString("status"))) continue;
+                String stored = task.optString("path", "").replace('\\', '/');
+                if (stored.equals(normalized) || stored.endsWith("/" + name) || name.equals(task.optString("name", ""))) return task;
+            }
+        }
+        return null;
+    }
+
+    private void openLocalPlayback(String path) {
+        JSONObject task = findDoneDownloadByPath(path);
+        if (task == null || task.optString("id", "").isEmpty()) {
+            android.widget.Toast.makeText(this, "这一集的文件已经不在了，请重新下载", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startActivity(new Intent(this, PhoneOfflinePlayerActivity.class).putExtra("id", task.optString("id")));
+    }
+
+    private void openInOtherPlayer(String path) {
+        JSONObject task = findDoneDownloadByPath(path);
+        java.io.File downloads = new java.io.File(getFilesDir(), "Downloads");
+        java.io.File file = task == null ? null : new java.io.File(task.optString("path", ""));
+        if (file == null || !PhoneDownloadLibrary.isShareableCompletedFile(downloads, "done", file.getAbsolutePath())) {
+            android.widget.Toast.makeText(this, "这个文件无法用其他播放器打开", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".downloads", file);
+            String mime = getContentResolver().getType(uri);
+            if (mime == null) mime = "video/*";
+            Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(view);
+        } catch (RuntimeException failure) {
+            android.widget.Toast.makeText(this, "没有可用的外部播放器", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void sendDeleteResult(boolean ok,String showId,String epKey,String path,String reason) {
         JSONObject event=new JSONObject();try{event.put("event","deleteResult");event.put("ok",ok);event.put("showId",showId);event.put("epKey",epKey);event.put("path",path);event.put("reason",reason);}catch(Exception ignored){return;}sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('deleteResult',JSON.parse("+JSONObject.quote(event.toString())+"))");
     }
@@ -346,7 +400,7 @@ public final class PhoneActivity extends Activity {
 
     private String bootstrapInjection() {
         String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
-                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true}" : "{}";
+                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true}" : "{}";
         return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
                 + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
     }

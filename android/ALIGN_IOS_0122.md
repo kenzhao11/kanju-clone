@@ -29,7 +29,7 @@
 ## 必改项落地映射
 
 1. 网页脚本同步 → `scripts/sync-android-bootstrap.mjs`（21 处安卓补丁：桥接门控、原生解析器批量路径、暂停/重试按钮、HandleBack、标题清理、相对路径后缀、全屏 shim 跳过等，全部穷举在脚本 PATCHES 里）；一致性由 `--check` + Node 测试卡关。
-2. 原生解析 → `PhoneDownloadResolver.validateResolution`（去 verified 硬门、kind 同时收 hls/mp4、mp4 的.m3u8 链接按 iOS 规则归一为 hls、`item.verified` 记真实值）；`resolve()` 未校验时探针 + strict=1 只重试一次（照 iOS `probeTentativeUrl` 语义：明确 402/403/404 或清单取不到才重试，探针不确定按原地址入队）。`PhoneDownloadQueue.enqueue/retry` 去 verified 门槛；`isValidUrl` 去扩展名要求、保留 .html 页面拒绝。
+2. 原生解析 → `PhoneDownloadResolver.validateResolution`（去 verified 硬门、kind 同时收 hls/mp4、mp4 的.m3u8 链接按 iOS 规则归一为 hls、`item.verified` 记真实值）；`resolve()` 未校验时探针 + strict=1 只重试一次（照 iOS `probeTentativeUrl` 语义：明确 402/403/404 或清单取不到才重试，探针不确定按原地址入队）；探针关闭自动重定向、手动逐跳校验（最多5跳：HTTPS/公网域名/默认端口/无用户信息 + DNS 公网地址校验），非法跳转不请求并走 strict 一次。`PhoneDownloadQueue.enqueue/retry` 去 verified 门槛；`isValidUrl` 去扩展名要求、保留 .html 页面拒绝。
 3. HLS 跨域 → `DownloadAddressPolicy.child()` 只再验子资源自身（https/公网域名/默认端口/无用户信息）；`publicAddress` 内网拦截与 Clash fake-IP 放行不动。
 4. 请求头 → mp4 整文件与 HLS 清单/分片/密钥统一加浏览器 UA（WebView 默认 UA，取不到用兜底浏览器 UA）、Referer（站点源）、Accept-Language。
 5. HLS 产物 → `HlsDownloadEngine` 全部下完后 init+分片按序合成单文件（文件名用队列 `safeName` 的「剧名 第X集.mp4」），删除临时分片目录；`bundleSize` 对单文件返回文件大小。旧 `hls-<id>/index.m3u8` 记录：离线播放清单校验、MIME 选择（按扩展名）、删除整包、分享不可单文件，均保持兼容。

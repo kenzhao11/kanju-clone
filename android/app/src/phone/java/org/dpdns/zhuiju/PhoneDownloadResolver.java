@@ -57,24 +57,47 @@ public final class PhoneDownloadResolver {
         } finally {connection.disconnect();}
     }
     /** 探针语义照 iOS probeTentativeUrl：明确被拒（402/403/404，或 HLS 清单取不到/#EXTM3U 缺失）返回 FALSE；
-     *  能取到返回 TRUE；其余（302 等状态、网络抛错）返回 null，按原地址入队交给原生下载判定。 */
+     *  能取到返回 TRUE；其余（302 无 Location、网络抛错）返回 null，按原地址入队交给原生下载判定。
+     *  重定向手动逐跳跟随（最多 5 跳）：每跳先过 DownloadAddressPolicy.host（HTTPS/公网域名/默认端口/
+     *  无用户信息），真实连接再逐个校验 DNS 地址的公网性（内网/回环拦截、Clash fake-IP 放行照旧）；
+     *  目标不合法直接判 FALSE 且不发出该跳请求，绝不开启 HttpURLConnection 的自动重定向。 */
     private static Boolean probeTentativeUrl(String urlStr,String kind) {
-        HttpURLConnection connection=null;
-        try {
-            ConnectionFactory factory=testConnectionFactory;
-            connection=factory==null?(HttpURLConnection)new URL(urlStr).openConnection():factory.open(new URL(urlStr));
-            connection.setConnectTimeout(10000);connection.setReadTimeout(15000);connection.setInstanceFollowRedirects(true);
-            boolean hls="hls".equals(kind);
-            if(!hls)connection.setRequestProperty("Range","bytes=0-0");
-            int status=connection.getResponseCode();
-            if(status==402||status==403||status==404)return Boolean.FALSE;
-            if(hls){
-                if(status<200||status>=300)return Boolean.FALSE;
-                ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=connection.getInputStream()){byte[] b=new byte[2048];int n;while(out.size()<8192&&(n=in.read(b))!=-1){out.write(b,0,Math.min(n,8192-out.size()));}}
-                return out.toString(StandardCharsets.UTF_8.name()).contains("#EXTM3U")?Boolean.TRUE:Boolean.FALSE;
-            }
-            return (status==200||status==206)?Boolean.TRUE:null;
-        } catch(Exception probeFailure) {return null;} finally {if(connection!=null)connection.disconnect();}
+        boolean hls="hls".equals(kind);
+        URL current;
+        try{current=new URL(urlStr);}catch(Exception invalid){return null;}
+        for(int hop=0;hop<=5;hop++){
+            try{
+                DownloadAddressPolicy.host(current);
+                if(testConnectionFactory==null){
+                    for(java.net.InetAddress address:java.net.InetAddress.getAllByName(current.getHost()))
+                        DownloadAddressPolicy.publicAddress(current,address);
+                }
+            }catch(IllegalArgumentException denied){return Boolean.FALSE;}
+            catch(Exception dnsFailure){return null;}
+            HttpURLConnection connection=null;
+            try{
+                ConnectionFactory factory=testConnectionFactory;
+                connection=factory==null?(HttpURLConnection)current.openConnection():factory.open(current);
+                connection.setConnectTimeout(10000);connection.setReadTimeout(15000);connection.setInstanceFollowRedirects(false);
+                if(!hls)connection.setRequestProperty("Range","bytes=0-0");
+                int status=connection.getResponseCode();
+                if(status==301||status==303||status==307||status==308||status==302){
+                    String location=connection.getHeaderField("Location");
+                    if(location==null||location.trim().isEmpty())return hls?Boolean.FALSE:null;
+                    if(hop>=5)return Boolean.FALSE;
+                    try{current=new URL(current,location.trim());}catch(Exception invalid){return null;}
+                    continue;
+                }
+                if(status==402||status==403||status==404)return Boolean.FALSE;
+                if(hls){
+                    if(status<200||status>=300)return Boolean.FALSE;
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=connection.getInputStream()){byte[] b=new byte[2048];int n;while(out.size()<8192&&(n=in.read(b))!=-1){out.write(b,0,Math.min(n,8192-out.size()));}}
+                    return out.toString(StandardCharsets.UTF_8.name()).contains("#EXTM3U")?Boolean.TRUE:Boolean.FALSE;
+                }
+                return (status==200||status==206)?Boolean.TRUE:null;
+            }catch(Exception probeFailure){return null;}finally{if(connection!=null)connection.disconnect();}
+        }
+        return Boolean.FALSE;
     }
     public static JSONObject resolve(Context context,String showId,String epKey,String line,String title,String label,String referer) throws Exception {
         try {

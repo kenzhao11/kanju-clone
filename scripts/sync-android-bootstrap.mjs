@@ -33,6 +33,12 @@ const PATCHES = [
     "replace": "    var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;\n    var androidSuffix = '/files/' + DOWNLOADS_FOLDER + '/' + name;\n    if (text.length >= legacySuffix.length && text.slice(-legacySuffix.length) === legacySuffix) return relative;\n    if (text.length >= androidSuffix.length && text.slice(-androidSuffix.length) === androidSuffix) return relative;"
   },
   {
+    // 旧安卓 HLS 包的绝对路径以 files/Downloads 收尾（正本只认相对写法与旧 iOS 容器写法）：整段包路径认，在 return '' 之前拦下。
+    "name": "relative-hls-package-android",
+    "find": "      var legacyHlsSuffix = '/Documents/' + hlsRelative;\n      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;",
+    "replace": "      var legacyHlsSuffix = '/Documents/' + hlsRelative;\n      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;\n      var androidHlsSuffix = '/files/' + hlsRelative;\n      if (text.length >= androidHlsSuffix.length && text.slice(-androidHlsSuffix.length) === androidHlsSuffix) return hlsRelative;"
+  },
+  {
     "name": "heading-clone",
     "find": "    var heading = document.querySelector ? document.querySelector('.pw-title, .detail-info h1, .ph-title') : null;\n    if (heading && heading.textContent) title = String(heading.textContent).replace(/\\s*›\\s*$/, '').trim();",
     "replace": "    var heading = document.querySelector ? (document.querySelector('.pw-title') || document.querySelector('.detail-info h1') || document.querySelector('.ph-title')) : null;\n    if (heading && heading.textContent) {\n      var titleOnly = heading.cloneNode(true);\n      var metadata = titleOnly.querySelectorAll('.ph-subtitle, .pw-caret');\n      for (var h = 0; h < metadata.length; h++) metadata[h].remove();\n      title = String(titleOnly.textContent || '').replace(/\\s*›\\s*$/, '').trim();\n    }"

@@ -301,8 +301,10 @@ public final class PhoneActivity extends Activity {
         return null;
     }
 
-    /* 网页「我的下载」行里存的是相对路径（Downloads/文件名），原生任务里是绝对路径：
-       只按已完成任务的真实路径/文件名对上号才认，不拿着文件名去拼一个没登记过的文件。 */
+    /* 网页「我的下载」行里存的是相对路径（Downloads/文件名，或旧 HLS 包 Downloads/hls-<id>/index.m3u8），
+       原生任务里是绝对路径：必须整段相对路径（任务路径截到 /Downloads/ 的尾巴）或包文件夹里的任务 id
+       对上号才认。只按最后文件名认会把每集同名的 index.m3u8 串到第一集——清单名绝不兜底；
+       裸文件名只在唯一匹配时才认。 */
     private JSONObject findDoneDownloadByPath(String path) {
         if (path == null || path.isEmpty()) return null;
         String normalized = path.replace('\\', '/');
@@ -310,17 +312,33 @@ public final class PhoneActivity extends Activity {
         int slash = name.lastIndexOf('/');
         if (slash >= 0) name = name.substring(slash + 1);
         if (name.isEmpty()) return null;
+        String hlsTaskId = null;
+        if ("index.m3u8".equals(name)) {
+            int hlsSlash = normalized.lastIndexOf("/hls-");
+            if (hlsSlash > 0) {
+                String folder = normalized.substring(hlsSlash + 5, normalized.length() - "/index.m3u8".length());
+                if (!folder.isEmpty() && folder.indexOf('/') < 0) hlsTaskId = folder;
+            }
+        }
         synchronized (downloadLifecycleLock) {
             if (destroyed || downloadQueue == null) return null;
             JSONArray rows = downloadQueue.snapshot();
+            JSONObject byName = null;
+            boolean ambiguousName = false;
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject task = rows.optJSONObject(i);
                 if (task == null || !"done".equals(task.optString("status"))) continue;
                 String stored = task.optString("path", "").replace('\\', '/');
-                if (stored.equals(normalized) || stored.endsWith("/" + name) || name.equals(task.optString("name", ""))) return task;
+                int downloadsAt = stored.indexOf("/Downloads/");
+                String tail = downloadsAt >= 0 ? stored.substring(downloadsAt + 1) : stored;
+                if (stored.equals(normalized) || tail.equals(normalized)) return task;
+                if (hlsTaskId != null && hlsTaskId.equals(task.optString("id", "")) && "index.m3u8".equals(stored.substring(stored.lastIndexOf('/') + 1))) return task;
+                if (!"index.m3u8".equals(name) && (stored.endsWith("/" + name) || name.equals(task.optString("name", "")))) {
+                    if (byName != null) ambiguousName = true; else byName = task;
+                }
             }
+            return ambiguousName ? null : byName;
         }
-        return null;
     }
 
     private void openLocalPlayback(String path) {

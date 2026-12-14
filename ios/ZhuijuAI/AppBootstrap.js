@@ -768,13 +768,24 @@
      只有确认来路真的指向下载目录的路径才归一：① 裸文件名；② `Downloads/文件名`；
      ③ 旧容器的 `…/Documents/Downloads/文件名`。其它路径（`/tmp/x.mp4`、`../../outside.mp4`、
      `Downloads/子目录/x.mp4`）一律返回空串：不能只凭文件名把它们映射成下载目录里的同名文件，
-     那样删除时会误删别人的文件。 */
+     那样删除时会误删别人的文件。
+     例外：旧版 HLS 离线包 `Downloads/hls-<任务id>/index.m3u8`（含 …/Documents/Downloads/ 同形）
+     整段认作相对包路径——清单名 index.m3u8 每集同名，只取文件名会互相覆盖。 */
   function relativeDownloadPath(raw) {
     var text = String(raw === undefined || raw === null ? '' : raw).trim();
     if (!text) return '';
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
+    var parts = text.split('/');
+    if (parts.length >= 3 && parts[parts.length - 1] === 'index.m3u8'
+        && /^hls-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(parts[parts.length - 2])) {
+      var hlsRelative = DOWNLOADS_FOLDER + '/' + parts[parts.length - 2] + '/index.m3u8';
+      if (text === hlsRelative) return hlsRelative;
+      var legacyHlsSuffix = '/Documents/' + hlsRelative;
+      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;
+      return '';
+    }
     if (text.indexOf('/') < 0) return relative;
     if (text === relative) return relative;
     var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;

@@ -346,6 +346,28 @@ public class PhoneActivityTest {
         }
     }
 
+    @Test public void renderProcessGoneReplacesWebViewInsteadOfReusingDeadInstance() throws Exception {
+        android.webkit.RenderProcessGoneDetail detail = new android.webkit.RenderProcessGoneDetail() {
+            @Override public boolean didCrash() { return true; }
+            @Override public int rendererPriorityAtExit() { return 0; }
+        };
+        WebView dead = webView;
+        assertTrue(client.onRenderProcessGone(dead, detail));
+        WebView replacement = (WebView) field("webView");
+        assertNotSame("render-process-gone must not reuse the dead WebView instance", dead, replacement);
+        assertNull("dead WebView must be removed from the hierarchy", dead.getParent());
+        assertSame("replacement must be installed in the container", ((android.widget.FrameLayout) field("container")), replacement.getParent());
+        assertEquals("replacement must load the home page", "https://zhuiju.dpdns.org/", Shadows.shadowOf(replacement).getLastLoadedUrl());
+        assertTrue(replacement.getSettings().getJavaScriptEnabled());
+        assertFalse(replacement.getSettings().getAllowFileAccess());
+        assertFalse(replacement.getSettings().getAllowContentAccess());
+        assertFalse(replacement.getSettings().getMediaPlaybackRequiresUserGesture());
+        assertNotNull("replacement must have a WebViewClient", Shadows.shadowOf(replacement).getWebViewClient());
+        assertNotNull("replacement must have a WebChromeClient", Shadows.shadowOf(replacement).getWebChromeClient());
+        assertTrue(client.onRenderProcessGone(dead, detail));
+        assertSame(replacement, field("webView"));
+    }
+
     @Test @Config(sdk = 23) public void privateFileDeletionWorksOnMinimumSupportedAndroid() throws Exception {
         java.io.File root = new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(), "Downloads");
         assertTrue(root.mkdirs() || root.isDirectory());

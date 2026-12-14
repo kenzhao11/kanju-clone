@@ -23,6 +23,7 @@ public class PhoneAlign0122Test {
     private PhoneDownloadWorker worker;
 
     @Before public void open() {
+        probeFollowRedirects.clear();
         context = RuntimeEnvironment.getApplication();
         context.deleteDatabase("phone-downloads.db");
         queue = new PhoneDownloadQueue(context);
@@ -43,6 +44,10 @@ public class PhoneAlign0122Test {
     }
 
     private static HttpURLConnection stubConn(URL url, int status, byte[] body) {
+        return stubConn(url, status, body, null);
+    }
+
+    private static HttpURLConnection stubConn(URL url, int status, byte[] body, String location) {
         return new HttpURLConnection(url) {
             @Override public void disconnect() { }
             @Override public boolean usingProxy() { return false; }
@@ -50,8 +55,14 @@ public class PhoneAlign0122Test {
             @Override public int getResponseCode() { return status; }
             @Override public int getContentLength() { return body == null ? -1 : body.length; }
             @Override public InputStream getInputStream() { return new ByteArrayInputStream(body == null ? new byte[0] : body); }
+            @Override public String getHeaderField(String name) { return "Location".equalsIgnoreCase(name) ? location : null; }
+            @Override public void setInstanceFollowRedirects(boolean follow) {
+                probeFollowRedirects.add(follow);
+                super.setInstanceFollowRedirects(follow);
+            }
         };
     }
+    private static final List<Boolean> probeFollowRedirects = Collections.synchronizedList(new ArrayList<>());
 
     // ---- 必改2：解析层放行未校验、收 mp4、防串集保留 ----
 
@@ -166,6 +177,120 @@ public class PhoneAlign0122Test {
         });
         JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
         assertEquals("https://cdn.example/strict.m3u8", resolved.getString("url"));
+    }
+
+    // ---- 审核返修：探针不得自动跟随重定向，逐跳校验后才可请求 ----
+
+    @Test public void tentativeProbeDoesNotFollowRedirectToLoopbackAndReResolvesStrict() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        List<String> probeCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "mp4", "https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/dead.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            probeCalls.add(u);
+            return stubConn(url, 302, new byte[0], "http://127.0.0.1/secret");
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("invalid redirect target is a definite dead probe: strict re-resolve once",
+                "https://cdn.example/strict.mp4", resolved.getString("url"));
+        assertEquals(1, apiCalls.stream().filter(c -> c.contains("strict=1")).count());
+        assertEquals("loopback redirect target must never be requested", 1, probeCalls.size());
+        assertFalse("probe must not enable automatic redirects: " + probeFollowRedirects,
+                probeFollowRedirects.contains(Boolean.TRUE));
+    }
+
+    @Test public void tentativeProbeRejectsPrivateNonDefaultPortAndUserinfoRedirects() throws Exception {
+        String[] badLocations = {
+                "https://10.0.0.5/secret.mp4",
+                "https://cdn.example:8443/secret.mp4",
+                "https://user:pw@cdn.example/secret.mp4",
+                "http://cdn.example/secret.mp4",
+                "https://localhost/secret.mp4"};
+        for (String bad : badLocations) {
+            List<String> probeCalls = Collections.synchronizedList(new ArrayList<>());
+            PhoneDownloadResolver.setTestConnectionFactory(url -> {
+                String u = url.toString();
+                if (u.contains("/api/play")) {
+                    if (u.contains("strict=1")) return stubConn(url, 200,
+                            playJson("show", 0, true, "mp4", "https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));
+                    return stubConn(url, 200,
+                            playJson("show", 0, false, "mp4", "https://cdn.example/dead.mp4").getBytes(StandardCharsets.UTF_8));
+                }
+                probeCalls.add(u);
+                return stubConn(url, 302, new byte[0], bad);
+            });
+            JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+            assertEquals("bad redirect " + bad + " must fall back to strict", "https://cdn.example/strict.mp4", resolved.getString("url"));
+            assertEquals("bad redirect target must never be requested: " + bad, 1, probeCalls.size());
+        }
+        assertFalse("probe must not enable automatic redirects", probeFollowRedirects.contains(Boolean.TRUE));
+    }
+
+    @Test public void tentativeProbeFollowsValidatedHttpsRedirect() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        List<String> probeCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/alias.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            probeCalls.add(u);
+            if (u.equals("https://cdn.example/alias.mp4")) return stubConn(url, 302, new byte[0], "https://cdn2.example/alive.mp4");
+            return stubConn(url, 206, new byte[]{1});
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/alias.mp4", resolved.getString("url"));
+        assertEquals("validated redirect must be probed instead of strict", 1, apiCalls.size());
+        assertEquals(Arrays.asList("https://cdn.example/alias.mp4", "https://cdn2.example/alive.mp4"), new ArrayList<>(probeCalls));
+        assertFalse(probeFollowRedirects.contains(Boolean.TRUE));
+    }
+
+    @Test public void tentativeHlsProbeFollowsValidatedRedirectToPlaylist() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "hls", "https://cdn.example/strict.m3u8").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "hls", "https://cdn.example/alias.m3u8").getBytes(StandardCharsets.UTF_8));
+            }
+            if (u.equals("https://cdn.example/alias.m3u8")) return stubConn(url, 302, new byte[0], "/real/list.m3u8");
+            return stubConn(url, 200, "#EXTM3U\n#EXT-X-ENDLIST\n".getBytes(StandardCharsets.UTF_8));
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/alias.m3u8", resolved.getString("url"));
+        assertEquals(1, apiCalls.size());
+    }
+
+    @Test public void tentativeProbeStopsRedirectLoopAndReResolvesStrict() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        List<String> probeCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "mp4", "https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/loop.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            probeCalls.add(u);
+            return stubConn(url, 302, new byte[0], "https://cdn.example/loop.mp4");
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/strict.mp4", resolved.getString("url"));
+        assertTrue("redirect loop must be bounded, was " + probeCalls.size(), probeCalls.size() <= 6);
+        assertEquals(1, apiCalls.stream().filter(c -> c.contains("strict=1")).count());
     }
 
     // ---- 必改3：HLS 子资源允许跨域(https 公网)，内网/回环仍拦 ----

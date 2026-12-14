@@ -1,0 +1,45 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:prePhoneDebugBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebug
+> Task :app:generatePhoneDebugResValues
+> Task :app:mapPhoneDebugSourceSetPaths
+> Task :app:generatePhoneDebugResources
+> Task :app:checkPhoneDebugAarMetadata
+> Task :app:packagePhoneDebugResources
+> Task :app:createPhoneDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksPhoneDebug
+> Task :app:parsePhoneDebugLocalResources
+> Task :app:processPhoneDebugMainManifest
+> Task :app:mergePhoneDebugResources
+> Task :app:processPhoneDebugManifest
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebugUnitTest
+> Task :app:mergePhoneDebugShaders
+> Task :app:compilePhoneDebugShaders NO-SOURCE
+> Task :app:generatePhoneDebugAssets UP-TO-DATE
+> Task :app:mergePhoneDebugAssets
+> Task :app:processPhoneDebugJavaRes NO-SOURCE
+> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
+> Task :app:processPhoneDebugManifestForPackage
+> Task :app:processPhoneDebugResources
+
+> Task :app:compilePhoneDebugJavaWithJavac
+注: 某些输入文件使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:bundlePhoneDebugClassesToRuntimeJar
+> Task :app:bundlePhoneDebugClassesToCompileJar
+> Task :app:packagePhoneDebugUnitTestForUnitTest
+
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+注: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\testPhone\java\org\dpdns\zhuiju\PhoneActivityTest.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:generatePhoneDebugUnitTestConfig
+> Task :app:testPhoneDebugUnitTest
+[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 33s
+24 actionable tasks: 24 executed

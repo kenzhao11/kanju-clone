@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:38:29.396Z" hostname="KEN的ROG幻14" time="0.264">
+  <properties/>
+  <testcase name="bridgeHasOnlyNeededDownloadActionsAndKeepsOriginAwareMessaging" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="deleteRemovesOnlyFilesInsidePrivateDownloadsAndQueueRecord" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.061"/>
+  <testcase name="rejectsUnverifiedMismatchedWebAndExpiredSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="acceptsOnlyMatchingVerifiedHttpsHlsSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.045"/>
+  <testcase name="downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.04"/>
+  <testcase name="queueSupportsRetryAndPermanentDeletionWithoutResurrection" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.044"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

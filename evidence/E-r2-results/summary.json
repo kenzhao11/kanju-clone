@@ -1,0 +1,58 @@
+{
+  "tests": 127,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "scope": "current worktree including unchanged C leftovers; not isolated HEAD",
+  "implementation": "1048beb",
+  "lint": {
+    "Error": 0,
+    "Warning": 15
+  },
+  "reports": [
+    {
+      "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
+      "sha256": "fe7870cabf386ecc20253a658a3a987e90ed8031e2d94163972577d9e210164d"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
+      "sha256": "4cbe2dca2f4a7a7f18ed188f463ea75a21e33332111b11f82dfa2f4ef67765e7"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
+      "sha256": "04d896fb8733225f64076d64efa05f2c2218b72612f1fd5f9162a8b926aa8976"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
+      "sha256": "1069694f0303d8a8745ad55f7f18163c868c2234087f613441e81d4f43c7bb23"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
+      "sha256": "9380716cbe0c2ffc200a941fea6d38e4b6fba8364add77d2e107b2348eda366c"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
+      "sha256": "3284e905434399370aa4cca98240ad5205c6cef6e194bcc0baf4a43a68d7c71e"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
+      "sha256": "a75b8fcd961a7b50ca0608c51650ebb5747cfd30b75c5b4a959d268d5c5ca9dd"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
+      "sha256": "b27367b0d24dbdff0d5ada039f094f3e4440bf87b8beae1244696a4b961e5d98"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
+      "sha256": "601546a39d6c5568974e1cfb3f9bb607717def033c3a718c2ebdf58afc2d1a7b"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneOfflinePlayerTest.xml",
+      "sha256": "33c7f2e8e915e0a0a6b8d7e3bb46a5dcb1511c0154ae1c0a3067286809e4b038"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "sha256": "0029ea25b308b9882d072fb67385e41dae3c5a3669d07d7afedcb56fe1051744"
+    }
+  ]
+}

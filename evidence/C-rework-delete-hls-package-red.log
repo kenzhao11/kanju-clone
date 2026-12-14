@@ -1,0 +1,5 @@
+C批 HLS 包目录删除回归红测（修复前）
+Command: :app:testPhoneDebugUnitTest --tests org.dpdns.zhuiju.PhoneDownloadIntegrationTest.deletingCompletedHlsTaskRemovesWholePackageDirectory (memcap 2048 MB, JDK 17, Gradle 8.11.1)
+Observed: BUILD FAILED; 1 test completed, 1 failed.
+Failure: PhoneDownloadIntegrationTest.java:140; assertion that deleting task removes complete HLS package directory failed.
+Exit code: 1. Full command output was observed in the tool result; this file records its concise evidence summary.

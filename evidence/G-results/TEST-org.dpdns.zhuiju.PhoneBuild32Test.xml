@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneBuild32Test" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-05T06:44:28" hostname="KEN的ROG幻14" time="0.381">
+  <properties/>
+  <testcase name="validationLogsInvalidInputAndMalformedResponse" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.029"/>
+  <testcase name="httpsDomainDnsPermitsClashFakeIpRangeBoundaries" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.02"/>
+  <testcase name="streamingOversizeResponseLogsReasonWithoutBody" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.028"/>
+  <testcase name="validationLogsInvalidUrl" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.022"/>
+  <testcase name="validationLogsShowMismatch" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.017"/>
+  <testcase name="fakeIpExceptionNeverAllowsLiteralUrlsOrOtherPrivateDns" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.021"/>
+  <testcase name="validationLogsUnverified" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.02"/>
+  <testcase name="validationLogsUnsupportedKind" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.022"/>
+  <testcase name="validationLogsOversizedResponse" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.019"/>
+  <testcase name="http500KeepsUnavailableMessageAndStatus" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.018"/>
+  <testcase name="shippedBootstrapDownloadUiRegressions" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.127"/>
+  <testcase name="validationLogsIdxMismatch" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.02"/>
+  <testcase name="zeroBasedIdxRemainsExactAndDoesNotGuessFromEpisodeLabel" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.017"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

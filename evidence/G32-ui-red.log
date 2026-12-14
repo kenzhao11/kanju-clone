@@ -1,0 +1,74 @@
+✖ title excludes nested year and area but preserves title years (4.2756ms)
+✔ android failed snapshot maps zero based key to retry text (0.9996ms)
+✖ android request reaches native resolver even when web resolution fails (2.6042ms)
+✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16.693
+
+✖ failing tests:
+
+test at src\testPhone\js\build32-download-ui.cjs:13:1
+✖ title excludes nested year and area but preserves title years (4.2756ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '谷雨2026 · 中国大陆'
+  - '谷雨'
+       ^
+  
+      at TestContext.<anonymous> (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:17:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '谷雨2026 · 中国大陆',
+    expected: '谷雨',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src\testPhone\js\build32-download-ui.cjs:26:1
+✖ android request reaches native resolver even when web resolution fails (2.6042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:31:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src\testPhone\js\build32-download-ui.cjs:35:1
+✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:39:59)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

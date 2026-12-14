@@ -1,0 +1,84 @@
+# Android 回归记录
+
+## build32 S20下载故障修复（2026-12-05，0.1.21/code32）
+- 真机反馈：Clash fake-ip下，合法HTTPS域名DNS解析到198.18.0.0/15被误判内网；`validateResolution`拒绝分支无原因码；Web预解析失败未进入SQLite，失败集仍显示未下载且无法点格重试；“我的下载”标题取入年份/地区的字幕。
+- 先行红测提交`785b3de`：fake-ip范围、拒绝边界、六种解析校验原因、0基idx、过大响应、502文案及真实bootstrap函数UI子测。审核开发二确认仅迁移`PhoneCdnDownloadTest.reservedDnsCidrsRejectTheirFirstAndLastAddresses`中的`198.18.0.0`与`198.19.255.255`两项旧拒绝断言与新需求冲突；其余8项保留，直接fake-ip URL及其他危险地址拒绝仍保留。审核认可记录：`evidence/build32-assertion-review.md`；红测日志`evidence/build31-G32-red-valid.log`及`evidence/G32-red-results/`。
+- 修复范围：仅对先通过HTTPS域名校验的DNS结果放行198.18/15；直接IP URL和其他保留/内网范围继续拒绝。解析拒绝用固定原因码写入ApuDownload，不记录URL签名/Cookie；响应上限按UTF-8字节并对流式超限记录。Android下载请求直接交Native解析以持久化失败，失败格重试原任务；片名标题克隆并移除`.ph-subtitle`/箭头，不删除真实标题年份。HTTP500仍显示“线路暂时不可用（HTTP 500）”。
+- 定向回归日志`evidence/build31-G32-targeted-green.log`：PhoneBuild32Test、PhoneCdnDownloadTest及PhoneDownloadIntegrationTest共40项，exit0。全量Phone、lint、TV编译、静音解码均已通过；固定代码复审待完成；未真机/模拟器/云CI验证。
+- Phone版本断言从0.1.20/code31更新为0.1.21/code32，仅版本数值迁移，原测试方法名和其余行为断言保留。最终干净release重跑全门禁并签同证书非debug包。
+
+
+## build31 S20 谷雨 HLS 下载阻断（2026-12-05，0.1.20/code31 返修复审中）
+- 首审76853ecc不通过：CIDR误封公网相邻网段、HLS 502先检查Range导致错误分类。新增红测a434de2（4项中3项业务红；原拒绝仍绿），修复6c169fe按精确第三字节网络段检查并保留192.0.0.9/.10公网例外；HTTP错误先分类再检查成功Range。清单/分片502经过真实Worker写SQLite原因均须为「线路暂时不可用（HTTP 502）」。
+- Ken 12:52明确升级0.1.20/code31；版本测试仅迁移版本值和方法名，其余图标及业务断言全部保留；首审亦认可code30→31版本契约迁移。phoneRelease明确debuggable=false，Phone沿用既有debug签名身份以兼容code30覆盖安装，不在仓库写证书或密码。code30当时为调试沿用phoneDebug，code31交付改phoneRelease。
+- 新增真实形状夹具：lf1.wikjdd.cn清单到p3.wikjdd.cn，544个.png分片、每段独立verify及BYTERANGE @68。旧严格同源规则在3项业务断言红，测试提交b76cb85；不同域名、HTTP、KEY/MAP等所有旧拒绝断言保持不变。
+- PhoneDownloadFailureTest：502线路不可用、拒绝host及HLS HTTP日志3项旧实现红，测试/连接注入提交97575d7；新增Activity重试保持502文案的用例在隔离97575d7基线上业务红（build31-retry-red.log/XML）。生产修复区与原b30 C遗留隔离。
+- 使用Guava Android PSL比较可注册域（含私有后缀）；同域子域可用，不同域不白名单。只HTTPS/默认443/无userinfo或fragment；域名预检拒IP/localhost/内网后缀，实际OkHttp DNS核用于建连的所有地址拒私网，禁重定向与代理绕过。跨子域不继承playlist query，子资源自带签名保留；同host旧query规则不变。
+- BYTERANGE生产HTTP夹具验证Range=bytes=68-71、206/精确Content-Range/正文长度，拒200/错偏移/短体/全PNG/溢出/总量越界；失败后恢复复用完整已校验分片，未完成分片重新取准确range（不是段内字节级续传）。本地包写.ts，无远端地址、verify或BYTERANGE；真实H264 TS范围包经Media3解析并FFmpeg -an静音解码通过。
+- logcat ApuDownload只输出phase/host/status/异常类，不输出完整URL/query/响应体/Cookie/Throwable。HTTP502显示线路暂时不可用，重试不丢原安全文案。日志失败不可影响下载，原纯JVM测试不改断言。
+- 当前版本仍0.1.19/code30：Phone全量141/141，fail/error/skip0，13XML/SHA见evidence/build31-results；lint0 errors/32 warnings、TV编译exit0，静音新CDN范围包与原H264 TS exit0。旧test-hls-playback带合成8字节MAP仅为解析fixture，不能解码：保留失败日志build31-legacy-synthetic-map-not-decodable.log，未改旧断言、不冒称其通过解码。
+- 下一门：本轮G门禁（Phone全量/lint/TV/静音解码，经memcap2048）与固定复审通过后，固定HEAD新干净release worktree重新门禁、不可调试同证书APK。无main/云CI/手机/模拟器，真机Hark待验。
+
+## F Phone 图标与 build30 身份（2026-12-05）
+- `PhoneDownloadIntegrationTest.phoneLauncherIdentityUsesAdaptiveIconAndBuild30Version`：Phone package版本须为0.1.19/code30，且launcher mipmap解析成Android AdaptiveIconDrawable并具foreground/background层。旧普通vector图标使adaptive断言失败、版本断言通过，红证据 `evidence/F-icon-red.log` 与 `F-icon-red-results/`；Phone flavor图标资源/manifest覆盖后定向绿，`evidence/F-icon-green.log`。素材来自iOS `AppIcon-1024.png`（SHA256 `e84ddeaaefdcfc5d4d9746dd3a77e227981ad3856ac38b578d462b3afc9584fa`），生成五档legacy PNG及Android 26+ adaptive layers；本次不改TV/iOS。未生成APK、未签名、未合main；实机桌面图标/各launcher mask需设备验收。
+
+## E 固定复审返修（2026-12-05）
+- `failedEpisodeSwitchKeepsEngineIdentityAndDoesNotWriteTargetProgress`：第一集42秒，第二集文件在切集前删除，失败后engine/Bundle身份仍为第一集；后台保存不得覆盖第二集既有19秒。目标验证/加载成功才提交index；若引擎部分load抛异常，释放并禁用该引擎以免恢复旧媒体。
+- `stoppingDuringRealMedia3PreparationPreservesSavedResumePosition`：生产ExoPlayer尚未READY且position=0时立即stop/destroy，仍保留42秒续播。准备期间position接口返回待恢复值；READY时先应用seek再清待恢复值，避免定时保存/生命周期覆盖。
+- `physicalRotationExitLockSurvivesActivityRecreation`：横持退出全屏后recreate，90度回调仍保留页内，物理回竖后才允许再横屏；rotationBlocked随Bundle保存恢复。
+- 三项旧实现业务断言红：`evidence/E-r2-player-red.log`、`E-r2-red-results/`；修后播放器13/13通过（原10项+新增3），`E-r2-player-green.log`。最终全量127/127、fail/error/skip0（11 XML），lint0 errors/15 warnings、TV Java编译成功，evidence/E-r2-gates-final.log和E-r2-results/summary.json；memcap2048静音ffprobe/FFmpeg -an成功，E-r2-playback-silent-final.log。当前工作树含原样C遗留，不是隔离HEAD。真实解码/旋转手感/系统焦点仍NOT RUN。
+
+## E 批 Media3 离线播放器（2026-12-05）
+- `PhoneOfflinePlayerTest.libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser`：片库完成集点击/长按播放启动内部原生播放器，仅传任务ID。旧实现无Intent业务红，`evidence/E-player-red.log`；本地播放单同轮缺类以明确断言红，不是编译失败。
+- 本地单仅SQLite done/同剧/存在/私有非链接文件；按数字集号排序，HLS经Media3解析并要求完整、所有segment/MAP/KEY均为包内有效文件。FileDataSource委托仅允许播放单列出的file URI；HTTP、其他私有文件、不完整/远程HLS均拒绝。单测不下载真实网络文件。
+- 真实控件与可注入引擎回归覆盖：九档速度且暂停改速不自动播放、PlayerView FIT/FILL/ZOOM三比例、逐集保存/恢复、结束续集/末集归零、后台暂停/销毁释放、返回先退全屏。另独立启动真实Media3适配器核local MediaItem、PlayerView连接和媒体音频属性，不代表硬解码成功。
+- `orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait`：强制竖屏Configuration回调不能解锁物理横持退出门；`E-rotation-config-red.log`业务断言红，修后全量通过。尾声续播仅saved>5s且距结束>10s恢复，其他从0；页面就绪通过可信主frame同步最新kj-speed，拒跨源/子frame/非九档。
+- 本轮最终：Phone **124/124、fail/error/skip0**（11 XML），lint **0 errors/15 warnings**、TV Java编译通过；`evidence/E-gates-final.log`与`E-results/summary.json`。同一联合门禁，含未改未提交C遗留，不冒称隔离HEAD。静音ffprobe/FFmpeg -an夹具解码exit0，`E-playback-silent-final.log`，非设备Media3播放验收。
+- **设备待验 NOT RUN**：真实MP4/HLS/MKV/TS解码、旋转/安全区/触摸、音频焦点/耳机与后台、系统进程回收及接收方分享。本轮未运行手机/模拟器/云CI/APK/main。
+
+## D 批复审第二轮（2026-12-05）
+- 封面竞态：`PhoneDownloadCoverCacheTest.doesNotCommitCoverWhenLastEpisodeDisappearsDuringFetch` 在fetch期间真实SQLite删除末集并清图；旧实现编译成功但在assertNull失败（`evidence/D-r2-cover-race-red.log`）。落盘前重新读SQLite引用、commit/cleanup互斥、临时文件finally清理，封面4/4通过（`D-r2-cover-race-green.log`）。
+- 删除链路：`PhoneDownloadDeleteFlowTest` 运行真实Service→包限定广播→Activity接收刷新；验证删除成功移除记录和文件、剩余集保留封面、末集在结果广播前清图、删除失败保留记录/文件并提示。返回剧列表后广播错误重开分集页的新增行为红测，重置currentShowId后3/3绿；证据 `D-r2-delete-flow-red.log` / `D-r2-delete-flow-green.log`。
+- 分享临时只读权限：`PhoneDownloadShareIntentTest` 捕获真实share/chooser Intent，验证仅FLAG_GRANT_READ_URI_PERMISSION、单项匹配ClipData、content URI不含私有绝对路径；拒绝非Downloads、未完成/HLS；Provider拒写、记录删除后拒读。旧chooser缺ClipData行为红，显式传递后2/2绿；`D-r2-share-intent-red.log` / `D-r2-share-intent-green.log`。
+- **真机待验（NOT RUN）**：真实系统应用作为接收方跨进程读取/生命周期后撤销授权、第三方播放器兼容/音频焦点及手势触感。Robolectric只证明本地Intent/Provider契约，不证明系统接收方验收；本轮未操作手机或模拟器。
+
+## D 批片库与封面缓存（2026-12-03）
+- `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：分组/排序业务契约。
+- `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享范围/状态/类型门禁。
+- `PhoneDownloadLibraryTest.diskUsageUsesFilesRatherThanTaskRecordedSize`：以文件系统占用为准。
+- `PhoneDownloadCoverCacheTest.savesValidatedHttpsImageAsPrivateRelativeCover`：有效图片应进入私有缓存、调用方只拿相对文件名；`removesPosterOnlyAfterLastEpisodeForShowIsDeleted`：末集删除后清缓存，仍有剧记录时保留缓存；`coverCacheRejectsNonHttpsAndUnreferencedRowsBeforeNetwork`：拒绝HTTP/未引用记录且不发请求。先红后绿的主缓存行为见 `evidence/D-cover-cache-red.log` / `D-cover-cache-green.log`，最终封面套件见 `evidence/D-cover-cache-final.log`。
+- `PhoneActivityTest.mainFrameLoadFailureShowsOfflineLibraryEntry`：主文档错误显示离线片库入口。旧实现业务断言红 `evidence/D-offline-entry-red.log`，修复绿 `evidence/D-offline-entry-green.log`。
+- `PhoneDownloadLibraryTest.onlyLeftwardHorizontalSwipeTriggersDelete`：左向水平手势判定，右向与纵向不能触发。旧实现红 `evidence/D-swipe-red.log`，包含新类缺失造成编译失败，并非纯业务断言证据。
+- `PhoneDownloadLibraryTest.failedDeleteKeepsAnExplicitRetryMessage`：删除失败提示记录仍保留。业务断言红 `evidence/D-delete-feedback-red.log`，修复绿 `evidence/D-delete-feedback-green.log`。
+
+## D 批先行测试（2026-12-03）
+
+- `PhoneDownloadLibraryTest.groupsEpisodesAndPinsShowsWithActiveTasks`：片库按剧归并，含活动任务的剧置顶，集内按状态/集号排序。
+- `PhoneDownloadLibraryTest.completedShareFileMustBelongToPrivateDownloadsAndSupportedType`：分享仅允许下载目录内已完成的支持格式，拒绝运行态、外部路径及HLS manifest。
+- `PhoneDownloadLibraryTest.diskUsageUsesFilesRatherThanTaskRecordedSize`：占用统计读磁盘文件长度而非任务字段。
+- 新测试先在旧实现上因逻辑类不存在编译失败（另首次运行曾因测试未启用Robolectric导致Android JSON方法不可用；加入Robolectric runner后重跑）。提交 `3cc48d0`。
+
+## B 批复审返修（2026-12-02）
+
+- `PhoneActivityTest.retryResolutionRunsOffMainThread`：重试解析必须在后台执行器中进行。
+- `PhoneActivityTest.destroyWhileBatchResolutionIsInFlightSkipsClosedQueueCallback`：用 latch 控制 downloadBatch 解析期间销毁 Activity，确认无未处理队列访问，队列仅在后台结束后关闭。
+- `PhoneActivityTest.privateFileDeletionWorksOnMinimumSupportedAndroid`：minSdk 23 删除私有文件，并确认实际加载的 worker 字节码没有 API 26 的 NIO 文件链接；Robolectric 的宿主 JVM本身具备 NIO，单靠运行删除不能证明 Android 23 兼容。
+- 红绿日志与临时基线适配说明保存在 `evidence/B-review-r2/`。
+
+## C 批 HLS/直链引擎（进行中，2026-12-03 返修验证）
+
+- 新增 `HlsManifestTest` 覆盖 master 最高带宽/同带宽分辨率、同源 query 继承、MEDIA-SEQUENCE、AES-128 key/IV、MAP、连续 BYTERANGE、时长保真及 SAMPLE-AES/非 HTTPS 拒绝。
+- `PhoneDownloadWorkerTest.hlsQueueItemMustBeProcessedInsteadOfRejectedAsNotImplemented` 在旧实现上编译成功、因 Worker 发出失败态而非完成态产生行为红；实现后用注入资源夹具写入私有 HLS 离线包并验证本地 manifest 与 segment。
+- 回归：`PhoneDownloadWorkerTest.hlsQueueItemMustBeProcessedInsteadOfRejectedAsNotImplemented`（旧实现 HLS 行为红，修复后离线目录+Media3 HLS parser接受）；`hlsWorkerDecryptsAes128SegmentsIntoLocallyPlayablePlaylist`（AES-128解密与时长保持）；`hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist`（真实 H.264 TS fixture打包并用同一 Media3 HLS parser解析；fixture来源`Tests/fixtures/avc-720.ts`，无音频轨）；`hlsWorkerStopsAfterThreeTransientRetriesAndRecordsFailure`（四次总尝试即失败）；`workerSendsRangeAndCommitsOnlyValidatedPartialResponse`、`directTransferResumesFromExistingPartialOnlyAfterValid206Range`（Range）；`pausingDirectTransferDisconnectsActiveNetworkAndKeepsQueuePaused`、`cancellingDirectTransferDisconnectsActiveNetworkAndMarksCancelled`（门闩控制暂停/取消断网）；Queue `activityHandleDoesNotResetServiceOwnedRunningTaskButServiceStartupRecoversIt`（进程恢复责任隔离）；Integration `phoneManifestDeclaresForegroundDownloadService`、`foregroundDownloadServiceBuildsOngoingDownloadNotification`、`startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker`（Service独立执行已落盘队列）。
+- HLS 解析回归：master最高带宽/同带宽最大面积、query继承、MediaSequence、AES-128 IV、MAP、BYTERANGE、拒绝SAMPLE-AES、非identity KEYFORMAT、LL-HLS PART和明文子资源；新增`cancelledHlsFetchDoesNotRetryAfterGenerationBecomesInvalid`、`transientHlsResourceFailureIsRetriedAtMostThreeTimes`、`hlsRangeRequiresExact206ContentRangeAndBodyLength`。
+- 最终本地验证（2026-12-02 16:07）：Phone JUnit/Robolectric **86/86**，fail/error/skip 0；Phone lint 0 errors；TV Java compile通过。所有Gradle与FFmpeg/ffprobe命令均通过`C:\Users\kenzh\hark_tasks\memcap.py 2048`限制内存。播放夹具为真实 H.264 1280×720 TS，单视频样本无音频轨；输出按`.ts`保存、本地清单由Media3 HlsPlaylistParser解析，静音FFmpeg `-an` 对本地manifest完整解码退出0。日志`evidence/C-phone-full-review-candidate.log`、`C-phone-lint-review-candidate.log`、`C-tv-compile-review-candidate.log`、`C-playback-package-final.log`、`C-playback-decode-final-2.log`。
+- C 首审返修新增回归：`PhoneDownloadIntegrationTest.deleteServiceRejectsTraversalAndMissingTaskWithoutTouchingVictim`、`serviceDeleteUsesStoredTaskPathAndPreservesAnotherTasksFile`、`deletionRefusesSymlinkWithoutFollowingIt`、`deletingCompletedHlsTaskRemovesWholePackageDirectory`（删除只按已存任务路径、越界/缺任务/符号链接拒绝、已完成HLS包目录完整清理）；`PhoneDownloadWorkerTest.pauseResumeWaitsForOldHlsResponseAndRejectsItsLateBytes`（暂停/恢复generation串行与迟到响应隔离）；`cachedHlsSegmentsAreCountedWhenRecoveringMissingManifest`（缓存段恢复计数与最终包大小）；`HlsManifestTest.shortHexIvIsLeftPaddedToAes128Width`、`rejectsUnsupportedMapChangesAndDiscontinuitiesInsteadOfCorruptingOfflinePackage`、`hlsRangeUsesProductionHttpValidationAndReadsOnlyValidatedBody`。修复前新增IV与MAP/discontinuity用例在89项基线中失败，返修后上述用例通过。Windows Robolectric 不允许创建真实symlink，本条通过注入symlink判定器覆盖拒绝路径；Android生产仍用`Os.lstat`。
+- C 首审返修本地最终门禁（2026-12-03，MAP版本返修前）：Phone Robolectric **95/95**，fail/error/skip 0，`evidence/C-rework-phone-full-final-r2.log`；Phone lint **0 errors**（9 warnings），`evidence/C-rework-lint-final-r2.log`；TV Java 编译通过，`evidence/C-rework-tv-compile-final-r2.log`。此前使用 `Tests/fixtures/avc-720.ts` 的H.264 1280×720样本做FFmpeg `-an`静音完整视频解码，`evidence/C-rework-decode-final-r2.log`。这些是MAP协议版本返修前证据。
+- C MAP版本返修后重新门禁（2026-12-03）：Phone Robolectric **95/95**、fail/error/skip 0；Phone lint通过（0 errors）；TV Java编译通过。重新输出`evidence/C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`。Media3 HLS parser 回归现在使用含 `EXT-X-MAP` 的离线包，断言protocol version≥5与MAP保留；另对同一H.264 1280×720 TS输入执行ffprobe及FFmpeg `-an`静音完整解码退出0。测试/解码经`C:\Users\kenzh\hark_tasks\memcap.py 2048`执行。此为本地JVM/Robolectric与媒体解码验证，不是Android真机播放或前后台实证。
+- 仍需设备/系统层验收：真机通知授权弹窗与 Android FGS 实际后台持续、操作系统杀进程后的服务重启和真实片源Range兼容；本地测试覆盖数据库恢复/本地HTTP模拟，不是远端服务器/真实Android前后台实证。本轮未操作手机/云测/模拟器。
+
+
+- C复审增量（2026-12-03）：完成态 HLS 下载的存储路径为包内 `index.m3u8`。删除任务现按可信任务记录识别其 `hls-<id>` 包目录并递归删除，拒绝不安全路径；新增 `PhoneDownloadIntegrationTest.deletingCompletedHlsTaskRemovesWholePackageDirectory`。旧实现红、修复后绿分别见 `evidence/C-rework-delete-hls-package-red.log`、`evidence/C-rework-delete-hls-package-green.log`。
+- C复审第二增量（2026-12-03）：生成包含 `EXT-X-MAP` 的离线媒体清单时声明 `EXT-X-VERSION:5`，无 MAP 时仍声明版本3；扩展 `PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist` 让真实 H.264 TS 离线包带 MAP，并断言 Media3 解析后的协议版本至少为5、MAP 标签保留且媒体段可解析。旧实现测试红、修复绿见 `evidence/C-rework-map-version-red.log`、`evidence/C-rework-map-version-green.log`。
+- C复审第三增量（2026-12-03）：`HlsDownloadEngine.resource()`现对segment、AES-128 KEY、MAP统一限制为播放清单同源（scheme/host/effective port一致），仍允许同源相对资源继承playlist query。`HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps`覆盖三个跨源类型及同源query行为；旧实现红、修复绿见`evidence/C-rework-cross-origin-red.log`、`evidence/C-rework-cross-origin-green.log`。返修后Phone Robolectric共6份JUnit XML **96/96**，fail/error/skip均0；Phone lint 0 errors/9 warnings；TV Java编译通过；静音H.264解码/Media3 MAP解析证据见`evidence/C-rework-decode-final.log`，最终门禁日志为`C-rework-phone-full-final.log`、`C-rework-lint-final.log`、`C-rework-tv-compile-final.log`、`C-rework-decode-final.log`。所有Gradle/ffprobe/ffmpeg均使用memcap 2048MB、指定JDK17和Gradle8.11.1；尚未完成固定审核开发二复审。
+- C复审第四增量（2026-12-03）：`PhoneDownloadWorker.privateTarget()`先检查 Downloads 根自身不是符号链接，再基于canonical path做目标边界校验；递归删除每次进入/离开子目录及删除前重新验证根路径不变且根/祖先仍非符号链接，降低根目录替换竞态风险。新增 `PhoneDownloadIntegrationTest.deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents` 与 `deletionRechecksDownloadsRootDuringTraversal`。旧实现红（同一测试类16项中这两项失败），修复后该类16项全绿，日志`evidence/root-symlink-red.log`、`evidence/root-symlink-green.log`。Windows Robolectric 未创建真实符号链接；由注入判定器模拟根本身为symlink及遍历中途变为symlink，验证拒绝/不删目标文件。真实Android `Os.lstat` 行为和并发文件系统竞态仍未在设备实证；多次路径检查是best-effort，Java File API没有原子openat式防竞态保证。本轮未跑云CI、模拟器或手机。

@@ -1,0 +1,57 @@
+{
+  "tests": 124,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "scope": "current worktree including unchanged C leftovers; not isolated HEAD",
+  "lint": {
+    "Error": 0,
+    "Warning": 15
+  },
+  "reports": [
+    {
+      "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
+      "sha256": "67fcc50f500692023c9cc06e625e6ac93569e9f9b1845bbc09666cce4ec25f94"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
+      "sha256": "007dd96addcd8f3cc5bf8c12783ac6e32bda7a875b21c9578cd5a15fcf10b367"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
+      "sha256": "64f0e84a0fe0277773aff4c504856f45795cdb469ecd6c9338e9a9b7f44686fd"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
+      "sha256": "3544a932fff2e7da10e0c3a6c32d81edb4cb3e40c8800f3569602b94b7411f50"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
+      "sha256": "85dfe39077d5e7027d9c809f9ad993cbd88570995031d70116c1c9e6fc475031"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
+      "sha256": "e548f39de70cd6aa62cd55eeb5bbff235e7795662830a24307136ccb5c9dd38a"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
+      "sha256": "1529b287a3ea26b27fdf3d447b3052cd5a21aef235e41d768a90ed325b22f4d1"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
+      "sha256": "3bb438bfc889302aafa1ee4237d3e3835483c75017af11cd77e5a21d63b6a91d"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
+      "sha256": "6e0c9e5ed199d93d12ee0fa72f3b648e27ed946046433320db4e7c35ef8f775c"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneOfflinePlayerTest.xml",
+      "sha256": "e8811f019629861260c0a665b0b6a6e46058993dc023bdba343ae9387560aee6"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "sha256": "7524d169be4307166ead193ece1186af79506027f5c7b5e0892f7b8c74454a78"
+    }
+  ]
+}

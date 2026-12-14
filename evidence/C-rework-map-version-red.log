@@ -1,0 +1,6 @@
+C 批 MAP 协议版本回归红测（修复前）
+Command: :app:testPhoneDebugUnitTest --tests org.dpdns.zhuiju.PhoneDownloadWorkerTest.hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist
+Memory cap: memcap.py 2048 MB; requested JDK 17 and Gradle 8.11.1.
+Fixture: H.264 TS offline bundle with EXT-X-MAP init.mp4; Media3 parser.
+Observed: test compiled and failed at the new assertion requiring Media3 parsed HLS playlist version >= 5. The old output declared version 3 while containing EXT-X-MAP.
+Exit code: 1 (expected red).

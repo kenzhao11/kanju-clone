@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneOfflinePlayerTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-05T02:37:17" hostname="KEN的ROG幻14" time="3.686">
+  <properties/>
+  <testcase name="localHlsPlaylistRejectsRemoteAndMissingResources" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.111"/>
+  <testcase name="offlineDataSourceRefusesHttpsUnlistedAndOutsidePrivateFiles" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.057"/>
+  <testcase name="failedEpisodeSwitchKeepsEngineIdentityAndDoesNotWriteTargetProgress" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.703"/>
+  <testcase name="orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.324"/>
+  <testcase name="changingEpisodesSavesTheirSeparatePositionsAndEndingMovesOnlyToLocalNext" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.317"/>
+  <testcase name="libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.093"/>
+  <testcase name="physicalRotationExitLockSurvivesActivityRecreation" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.477"/>
+  <testcase name="controlsUseNineSpeedsPreservePauseAndApplyThreeDistinctResizeModes" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.28"/>
+  <testcase name="stoppingDuringRealMedia3PreparationPreservesSavedResumePosition" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.533"/>
+  <testcase name="defaultMedia3AdapterUsesLocalItemAndRestoresProgressOnlyAwayFromTail" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.209"/>
+  <testcase name="trustedOnlineSpeedMessageSharesNineStepPreferenceWithOffline" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.075"/>
+  <testcase name="backgroundStopsAndPersistsWhileBackExitsFullscreenBeforeClosing" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.408"/>
+  <testcase name="playlistExcludesMissingUnfinishedOutsideAndOtherShowsAndSortsNumerically" classname="org.dpdns.zhuiju.PhoneOfflinePlayerTest" time="0.096"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

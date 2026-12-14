@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadCoverCacheTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-05T02:37:08" hostname="KEN的ROG幻14" time="0.413">
+  <properties/>
+  <testcase name="removesPosterOnlyAfterLastEpisodeForShowIsDeleted" classname="org.dpdns.zhuiju.PhoneDownloadCoverCacheTest" time="0.214"/>
+  <testcase name="doesNotCommitCoverWhenLastEpisodeDisappearsDuringFetch" classname="org.dpdns.zhuiju.PhoneDownloadCoverCacheTest" time="0.083"/>
+  <testcase name="savesValidatedHttpsImageAsPrivateRelativeCover" classname="org.dpdns.zhuiju.PhoneDownloadCoverCacheTest" time="0.072"/>
+  <testcase name="coverCacheRejectsNonHttpsAndUnreferencedRowsBeforeNetwork" classname="org.dpdns.zhuiju.PhoneDownloadCoverCacheTest" time="0.044"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -134,6 +134,6 @@ test('失败的那一格写清「点一下重试」，点格子会重新解析�
   assert.match(bootstrap, /if \(status === 'failed'\) return '失败 · 点一下重试';/);
   const start = section(bootstrap, 'function startEpisodeDownload(key)', 'function dlRowKeyOf(');
   /* 失败/取消的任务不拦，点一下就重新 startBatch（重新解析 /api/play，拿新地址） */
-  assert.match(start, /existing\.status === 'queued' \|\| existing\.status === 'running'\)\) return true/);
+  assert.match(start, /existing\.status === 'queued' \|\| existing\.status === 'running'( \|\| existing\.status === 'resolving')?\)\) return true/);
   assert.match(start, /startBatch\(\[nodes\[i\]\]\)/);
 });

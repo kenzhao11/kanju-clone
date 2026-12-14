@@ -1584,3 +1584,59 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **线上注入自测**（临时夹具提取现有 `fixture()`，把线上接口真实返回喂给同一份 AppBootstrap.js，未入库）：《多喜一家人》与《光阴之外》第 1 集返回 `verified:false`，注入后 `window.fetch` 均 200 起播；伪造 showId 不符的返回仍被拦。《多喜一家人》第 1–3 集全为 `verified:false`，三集逐一点击均成功入队（`downloadBatch` 3 条消息）。三集真实链接 curl Range GET 为 206/206/302（跟随后 206），探针不会误杀。
 - **验证边界**：以上都是注入层/夹具层验证；WKWebView 模拟器与真机未跑（本任务不跑云端测试 CI），需 Ken 装 build31 包后在真机确认：冷启动未校验剧第 1 集能播、批量下载未播过的集能下完。原生全屏改道与离线播放器未动。
 - **修复版本**：0.1.20（build 31）
+
+## REG-039 热门剧批量下载：解析无并发上限 + 直链过期不换链（build32）
+
+- **现象**：热门剧点下多集后长时间「排队中」，部分集最终失败；冷启动时大批 /api/play
+  触发后端 CPU 超限（1102）与上游额度（402）。排队靠后的集拿到的是点下那刻的直链，
+  轮到开下时已过期（403/410），直接失败；在线播放因每次拿新链不受影响。
+- **根因**（`ios/ZhuijuAI/AppBootstrap.js` + `MediaDownloader.swift`）：
+  1. `startBatch` 对所有选中集同时发 `/api/play` 且 `Promise.all` 等整批解析完才入队；
+  2. 原生 `launch` 用入队时的 URL 开下，排队期间不判过期、失败后不重新解析；
+     界面在入队前只显示乐观行「排队中」，解析阶段与排队阶段无法区分。
+- **修复**：
+  - 解析并发上限 3（`runResolvesLimited`），每集解析成功立刻单独入原生队列；
+    乐观行状态改 `resolving`，界面词「解析中」与「排队中」分开。
+  - `/api/play` 返回 402/429/500/502/503 或网络错误：退避重试最多 2 次（5s、15s），耗尽才标失败。
+  - 开下前判过期：入队记 `resolvedAt`，launch 时距解析 >10 分钟或下载拿到 401/403/404/410
+    （含 HLS 清单/分片透传的 HTTP 码），原生标失败并发出 `needsRefresh`；网页同线路
+    （`line` 保留）走现有 `resolveEpisodeUrl` 严格校验重新解析一次，新 item 带
+    `refreshAttempted=1` 防循环；后台收到的事件攒到回前台再做，丢失的由回前台补发兜底。
+  - 同时下载 2 集不变；HLS 分片后台调度不变（REG-032）。
+- **测试名**（Node 夹具，先于修复提交 e702f09 确认红）：
+  `batch resolving is capped at three concurrent /api/play calls and each episode shows resolving`、
+  `a 503 from /api/play is retried with backoff and then queues`、
+  `retryable resolve failures stop after two retries instead of looping`、
+  `a needsRefresh event re-resolves the episode once on the same line and marks the new item`、
+  `a needsRefresh arriving while hidden waits for the foreground`（`ios/Tests/downloadQueue.test.mjs`）；
+  XCTest 纯判定 `RemuxAndRefreshTests.testStaleLinksNeedAResolveButFreshOnesDoNot`、
+  `testOnlyDefiniteExpiryStatusesTriggerARefresh`、`testHlsFailureReasonsKeepTheirHttpStatus`。
+  既有断言仅两处适配：点格后立即状态允许「解析中」（行为变更）、两处源码字符串断言跟随
+  `resolving` 守卫与 `result.kind` 重构同步，语义不变。
+- **修复版本**：0.1.21（build32）
+- **验证边界**：Node 夹具覆盖状态码/时序/去重/后台延迟；真实站点批量（前10部×10集）与
+  前台/后台对照需登录态+真机，本机未做，清单见 `ios/DOWNLOAD_QUEUE_0121.md`。若限流后
+  后端仍大面积 1102/402，主因在后端，只报告不越界改后端。
+
+## REG-040 已下载影片 2.5/3 倍速偶尔卡顿：拼接文件未转封装（build32）
+
+- **现象**：已下载影片 2.5/3 倍速播放偶尔卡顿（4K 更明显），1 倍速正常；MP4 直链下载的不卡。
+- **根因**（`ios/ZhuijuAI/HLSDownloader.swift finalize`）：HLS 分片解密后只做字节拼接，
+  TS 源落盘为裸 MPEG-TS（无索引、接缝 PTS 跳变，DISCONTINUITY 处更甚），
+  fMP4 源落盘为 init+分片拼接，均非标准 MP4；高速播放需反复跨接缝对时。
+- **修复**：
+  - 新增 `HLSRemuxer.swift`：AVAssetReader→AVAssetWriter 直通拷贝转标准 MP4（不重新编码），
+    `RemuxTimelineNormalizer` 把接缝时间戳接成连续（回跳/前跳都收敛到上一片结束处，
+    音视频小间隔与 DTS-PTS 差保留）。不引第三方库（ffmpeg-kit 已停更），包体积不增。
+  - finalize 先拼临时文件再转封装；失败/空间不足（剩余 < 文件+64MB）保留拼接文件当备用，
+    记录 meta 标 `remux=fallback`，照常发完成；成功标 `remux=done`。进程被杀重启从分片重拼再转，幂等。
+  - 旧下载迁移：回前台时逐个处理（正在播的跳过），标准 MP4 直接标 done，TS/fMP4 转成同名 .mp4
+    并更新记录 path（进度按剧+集号存，不受影响）。
+  - `OfflinePlayerViewController`：`audioTimePitchAlgorithm = .timeDomain`；
+    Debug 下统计 droppedVideoFrames / stalls / waiting 次数与时长并以 `[OfflinePlayerStats]` 输出。
+- **测试名**：XCTest `RemuxAndRefreshTests`（时间戳连续化 4 条、容器分类、空间门槛、
+  迁移候选筛选、构建号）；Node 侧无真原生播放，本机未跑 XCTest（需 CI/真机）。
+- **修复版本**：0.1.21（build32）
+- **验证边界**：本机无法真机实测 5 分钟样本对比，见 `ios/HLS_REMUX_0121.md` 的取数方法与
+  验收清单；若 MP4 直链样本在 3x 同样大量掉帧，按任务书停下报 Ken（根因另有）。转封装对
+  无 AVAssetReader 可读轨道的畸形拼接文件会回退备用文件，不丢数据。

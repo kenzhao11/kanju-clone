@@ -124,6 +124,9 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     deinit {
+        if timeControlKVOAdded {
+            player.removeObserver(self, forKeyPath: "timeControlStatus")
+        }
         if let observer = timeObserver {
             player.removeTimeObserver(observer)
         }
@@ -165,6 +168,7 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     override func viewDidDisappear(_ animated: Bool) {
+        debugLogPlaybackStats(context: "disappear")
         super.viewDidDisappear(animated)
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         stopTimers()
@@ -461,11 +465,60 @@ final class OfflinePlayerViewController: UIViewController {
         return playlist.episodes[index]
     }
 
+    /// 当前在播文件路径（给旧下载迁移用：正在播的跳过）。
+    var currentFilePath: String? { current?.fileURL.path }
+
+    private var timeControlKVOAdded = false
+    #if DEBUG
+    private var debugWaitStartedAt: Date?
+    private var debugWaitCount = 0
+    private var debugWaitSeconds: TimeInterval = 0
+    private var debugSaveTick = 0
+    #endif
+
+    override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        guard keyPath == "timeControlStatus" else {
+            super.observeValue(forKeyPath: keyPath, of: object, change: change, context: context)
+            return
+        }
+        #if DEBUG
+        if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            if debugWaitStartedAt == nil {
+                debugWaitStartedAt = Date()
+                debugWaitCount += 1
+            }
+        } else if let started = debugWaitStartedAt {
+            debugWaitSeconds += Date().timeIntervalSince(started)
+            debugWaitStartedAt = nil
+        }
+        #endif
+    }
+
+    /// Debug 播放统计（0.1.21 测量用）：Release 不输出、不计数。
+    private func debugLogPlaybackStats(context: String) {
+        #if DEBUG
+        guard let item = player.currentItem else { return }
+        let events = item.accessLog()?.events ?? []
+        let dropped = events.reduce(0) { $0 + $1.numberOfDroppedVideoFrames }
+        let stalls = events.reduce(0) { $0 + $1.numberOfStalls }
+        NSLog("[OfflinePlayerStats] ctx=%@ ep=%@ rate=%.2f status=%ld droppedVideoFrames=%ld stalls=%ld waitingCount=%ld waitingSeconds=%.1f",
+              context, current?.epLabel ?? "?", speed, player.timeControlStatus.rawValue,
+              dropped, stalls, debugWaitCount, debugWaitSeconds)
+        #endif
+    }
+
     private func loadCurrentEpisode(autoplay: Bool) {
         guard let episode = current else { return }
         didSeekForResume = false
         let item = AVPlayerItem(url: episode.fileURL)
+        /* 倍速时保持音高：显式用 timeDomain，避免高倍速下变调/算法回退默认档。
+           切倍速只改 player.rate，不重建 item（见 speedTapped）。 */
+        item.audioTimePitchAlgorithm = .timeDomain
         player.replaceCurrentItem(with: item)
+        if !timeControlKVOAdded {
+            timeControlKVOAdded = true
+            player.addObserver(self, forKeyPath: "timeControlStatus", options: [.new], context: nil)
+        }
         speed = Self.savedSpeed()
         speedButton.setTitle(Self.speedText(speed), for: .normal)
         observePlayback()
@@ -577,7 +630,14 @@ final class OfflinePlayerViewController: UIViewController {
 
         saveTimer?.invalidate()
         let saver = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            self?.saveProgress()
+            guard let self = self else { return }
+            self.saveProgress()
+            #if DEBUG
+            self.debugSaveTick += 1
+            if self.debugSaveTick % 6 == 0 {
+                self.debugLogPlaybackStats(context: "periodic30s")
+            }
+            #endif
         }
         RunLoop.main.add(saver, forMode: .common)
         saveTimer = saver

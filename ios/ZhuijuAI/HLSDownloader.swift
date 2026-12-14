@@ -786,12 +786,20 @@ final class HLSDownloader: NSObject {
             fail(id: id, reason: "下载目录建不出来：" + error.localizedDescription)
             return
         }
-        let target = directory.appendingPathComponent(job.name)
+        /* 先拼成临时拼接文件，再转封装为标准 MP4（0.1.21，REG-040）：
+           裸 TS/ fMP4 拼接文件没有完整索引、接缝时间戳会跳，2.5/3 倍速下会顿。
+           转封装失败不丢数据：拼接文件直接当备用（记录标未优化），照常能播。 */
+        let targetName = renamed(job.name, container: Container.mp4.rawValue)
+        let target = directory.appendingPathComponent(targetName)
+        let concatURL = directory.appendingPathComponent(targetName + ".concat-part")
+        if FileManager.default.fileExists(atPath: concatURL.path) {
+            try? FileManager.default.removeItem(at: concatURL)
+        }
         if FileManager.default.fileExists(atPath: target.path) {
             try? FileManager.default.removeItem(at: target)
         }
-        guard FileManager.default.createFile(atPath: target.path, contents: nil),
-              let handle = FileHandle(forWritingAtPath: target.path) else {
+        guard FileManager.default.createFile(atPath: concatURL.path, contents: nil),
+              let handle = FileHandle(forWritingAtPath: concatURL.path) else {
             finalizing.remove(id)
             fail(id: id, reason: "这个文件写不进去")
             return
@@ -807,7 +815,7 @@ final class HLSDownloader: NSObject {
                           let iv = Data(base64Encoded: segment.keyIV),
                           let plain = decrypt(data: data, key: key, iv: iv) else {
                         try? handle.close()
-                        try? FileManager.default.removeItem(at: target)
+                        try? FileManager.default.removeItem(at: concatURL)
                         finalizing.remove(id)
                         fail(id: id, reason: "分片解密失败（密钥或 IV 不对）")
                         return
@@ -817,7 +825,7 @@ final class HLSDownloader: NSObject {
                 try handle.write(contentsOf: data)
             } catch {
                 try? handle.close()
-                try? FileManager.default.removeItem(at: target)
+                try? FileManager.default.removeItem(at: concatURL)
                 finalizing.remove(id)
                 fail(id: id, reason: "合成这一集失败：" + error.localizedDescription)
                 return
@@ -830,23 +838,65 @@ final class HLSDownloader: NSObject {
             fail(id: id, reason: "文件收尾失败：" + error.localizedDescription)
             return
         }
-        var size: Int64 = 0
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
-           let number = attributes[.size] as? NSNumber {
-            size = number.int64Value
-        }
         /* 合成期间用户删了这一集：文件已经写出来了也不能通完成事件把记录复活。 */
         guard isCurrent(id: id, gen: gen) else {
-            try? FileManager.default.removeItem(at: target)
+            try? FileManager.default.removeItem(at: concatURL)
             finalizing.remove(id)
             return
         }
-        try? FileManager.default.removeItem(at: directoryOfSegments)
-        jobs.removeValue(forKey: id)
-        bumpGeneration(id: id)
-        persist()
-        finalizing.remove(id)
-        MediaDownloader.hlsComplete(id: id, path: target.path, size: size, name: job.name)
+        func finish(optimized: Bool) {
+            var size: Int64 = 0
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
+               let number = attributes[.size] as? NSNumber {
+                size = number.int64Value
+            }
+            try? FileManager.default.removeItem(at: directoryOfSegments)
+            jobs.removeValue(forKey: id)
+            bumpGeneration(id: id)
+            persist()
+            finalizing.remove(id)
+            MediaDownloader.hlsComplete(id: id, path: target.path, size: size, name: targetName, optimized: optimized)
+        }
+        func keepConcatAsFallback() -> Bool {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try? FileManager.default.removeItem(at: target)
+            }
+            do {
+                try FileManager.default.moveItem(at: concatURL, to: target)
+                return true
+            } catch {
+                return false
+            }
+        }
+        let concatSize = ((try? FileManager.default.attributesOfItem(atPath: concatURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        let freeBytes: Int64 = ((try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? nil)?.int64Value ?? 0
+        guard RemuxPolicy.shouldRemux(fileSize: concatSize, freeBytes: freeBytes) else {
+            /* 空间不够就保留拼接文件当备用，不硬转。 */
+            if keepConcatAsFallback() {
+                finish(optimized: false)
+            } else {
+                finalizing.remove(id)
+                fail(id: id, reason: "转封装跳过且备用文件保存失败")
+            }
+            return
+        }
+        HLSRemuxer.remux(input: concatURL, output: target) { success in
+            guard Self.isCurrent(id: id, gen: gen) else {
+                try? FileManager.default.removeItem(at: concatURL)
+                try? FileManager.default.removeItem(at: target)
+                Self.finalizing.remove(id)
+                return
+            }
+            if success {
+                try? FileManager.default.removeItem(at: concatURL)
+                finish(optimized: true)
+            } else if keepConcatAsFallback() {
+                finish(optimized: false)
+            } else {
+                Self.finalizing.remove(id)
+                Self.fail(id: id, reason: "转封装失败且备用文件保存失败")
+            }
+        }
     }
 
     private static func decrypt(data: Data, key: Data, iv: Data) -> Data? {

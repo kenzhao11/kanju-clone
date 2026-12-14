@@ -106,9 +106,9 @@ test('网页侧把 HLS 线路交给原生，并带上 Referer', () => {
   assert.ok(!resolve.includes('HLS 分片线路，不能整集下载'));
   assert.ok(resolve.includes("data.kind !== 'mp4' && data.kind !== 'hls'"));
   assert.ok(resolve.includes("kind: isHls ? 'hls' : 'mp4'"));
-  assert.ok(bootstrap.includes('kind: results[r].kind'));
+  assert.ok(bootstrap.includes('kind: result.kind'));
   assert.ok(bootstrap.includes('referer: window.location.origin'));
-  assert.ok(bootstrap.includes("results[r].kind === 'hls' ? '.mp4'"));
+  assert.ok(bootstrap.includes("result.kind === 'hls' ? '.mp4'"));
 });
 
 test('AppDelegate 接住 HLS 那条后台会话', () => {

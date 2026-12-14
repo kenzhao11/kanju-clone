@@ -576,7 +576,7 @@ test('the tapped episode appears immediately while its source is still being res
   state.click(state.siteDownload);
   const cell = state.document.getElementById('iosDlCell6-1');
   state.click(cell);
-  assert.match(textOf(cell), /排队|下载中/, '点下后不等原生快照也要先显示排队');
+  assert.match(textOf(cell), /解析中|排队|下载中/, '点下后不等原生快照也要先显示状态（0.1.21 起解析阶段显示「解析中」）');
   assert.equal(state.storage['kj-ios-queue'], undefined, '乐观行只放内存，旧队列缓存不能再落盘');
   await settle();
 });
@@ -832,7 +832,7 @@ test('a 503 from /api/play is retried with backoff and then queues', async () =>
   state.replies.push(new Response('busy', { status: 503 }));
   state.replies.push(batchReply('fixture', 0));
   state.click(state.document.getElementById('iosDlCell6-0'));
-  await settle(); await settle(); await settle();
+  await settle(); await settle(); await settle(); await settle(); await settle(); await settle();
   const message = state.messages.at(-1);
   assert.equal(message.action, 'downloadBatch', '退避重试成功后要入队');
   assert.equal(message.items[0].url, 'https://media.example/1.mp4');

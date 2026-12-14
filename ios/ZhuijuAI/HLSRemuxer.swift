@@ -1,0 +1,272 @@
+import AVFoundation
+import Foundation
+
+/// HLS 整集离线文件的转封装（0.1.21 build32，REG-040）。
+///
+/// 选型结论（Hark 审核要点）：
+/// - 不引入第三方库：ffmpeg-kit 官方已停更，且其二进制体积会涨数十 MB；本文件只用系统
+///   AVFoundation（AVAssetReader / AVAssetWriter），包体积不增加（代码数百行量级）。
+/// - 不重新编码：音视频轨道用 passthrough 直通拷贝（`outputSettings: nil` + 源格式提示），
+///   画质和体积与源一致，只是换容器并把时间戳接成连续。
+/// - TS 解复用不自己手写：AVAssetReader 能直接读 MPEG-TS 与 fMP4 拼接文件，
+///   把样本喂给 AVAssetWriter（普通 MP4、moov 在文件头）。手写 TS 解复用还要处理
+///   Annex B → AVCC 转换、SPS/PPS/HVCC 组装，风险远高于此且无法在本机构建上验证。
+/// - 时间戳连续化：分片接缝（尤其 EXT-X-DISCONTINUITY）处 PTS 可能回跳或前跳，
+///   `RemuxTimestampNormalizer` 把每条样本按全局时间线 rebase：回跳就接在上一片结束处，
+///   大幅前跳就塌回上一片结束处，音视频之间的小间隔原样保留。解码时间与呈现时间的
+///   差（B 帧重排）保持不变，会话起点取全部样本里最小的解码时间。
+/// - 失败不丢数据：转封装任何一步失败都由调用方保留拼接文件（见 HLSDownloader.finalize）。
+/// 时间线连续化状态机：一条样本进、一个连续的呈现时刻出。
+struct RemuxTimestampNormalizer {
+    /// 跳变判定阈值：音视频交错的正常间隔远小于此。
+    static let backwardTolerance = 0.25
+    static let forwardTolerance = 2.0
+
+    private var origin: Double?
+    private var shift = 0.0
+    private var lastEnd = 0.0
+
+    mutating func adjust(pts: Double, duration: Double) -> (start: Double, duration: Double) {
+        let safeDuration = duration.isFinite && duration > 0 ? duration : 0.04
+        guard let originValue = origin else {
+            origin = pts
+            shift = 0
+            lastEnd = safeDuration
+            return (0, safeDuration)
+        }
+        var candidate = pts - originValue + shift
+        if candidate < lastEnd - Self.backwardTolerance {
+            shift += lastEnd - candidate
+            candidate = lastEnd
+        } else if candidate > lastEnd + Self.forwardTolerance {
+            shift -= candidate - lastEnd
+            candidate = lastEnd
+        }
+        if candidate < 0 { candidate = 0 }
+        lastEnd = max(lastEnd, candidate + safeDuration)
+        return (candidate, safeDuration)
+    }
+}
+
+/// 文件头分类与转封装准入（纯逻辑，可单元测试）。
+enum RemuxPolicy {
+    enum Classification: Equatable {
+        case standardMP4
+        case fragmentedMP4
+        case mpegTS
+        case unknown
+    }
+
+    /// 按文件头前若干字节分类：TS 看 0x47 同步字节（0/188/376 三处都对上才认），
+    /// MP4 看 4..<8 的 "ftyp"；带 ftyp 但含 fMP4 的 mvex 盒的归为 fragmented。
+    static func classify(prefix: [UInt8], hasFragmentedBox: Bool) -> Classification {
+        if prefix.count >= 8, prefix[4] == 0x66, prefix[5] == 0x74, prefix[6] == 0x79, prefix[7] == 0x70 {
+            return hasFragmentedBox ? .fragmentedMP4 : .standardMP4
+        }
+        func isSync(_ offset: Int) -> Bool {
+            offset < prefix.count && prefix[offset] == 0x47
+        }
+        if isSync(0), isSync(188), isSync(376) {
+            return .mpegTS
+        }
+        if isSync(0), prefix.count < 189 {
+            return .mpegTS
+        }
+        return .unknown
+    }
+
+    /// 转封装需要再放一份与其等大的输出文件：空间不足就跳过，保留拼接文件。
+    /// 额外留 64MB 余量给容器结构与临时文件。
+    static func shouldRemux(fileSize: Int64, freeBytes: Int64) -> Bool {
+        guard fileSize > 0 else { return false }
+        let margin: Int64 = 64_000_000
+        let (needed, overflow) = fileSize.addingReportingOverflow(margin)
+        guard !overflow else { return false }
+        return freeBytes >= needed
+    }
+
+    /// 读文件头并判断是否 fMP4：mvex 出现在 ftyp 后不久的 moov 里，前 256KB 足够。
+    static func classify(fileAt url: URL) -> Classification {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return .unknown }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 262_144)) ?? Data()
+        let hasMvex = head.range(of: Data("mvex".utf8)) != nil
+        return classify(prefix: [UInt8](head.prefix(1024)), hasFragmentedBox: hasMvex)
+    }
+}
+
+enum HLSRemuxer {
+    /// 转封装入口：后台线程干活，完成回调回主线程。失败（success=false）时输出文件会被删掉。
+    static func remux(input: URL, output: URL, completion: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let ok = performRemux(input: input, output: output)
+            DispatchQueue.main.async { completion(ok) }
+        }
+    }
+
+    private static func performRemux(input: URL, output: URL) -> Bool {
+        try? FileManager.default.removeItem(at: output)
+        let asset = AVURLAsset(url: input)
+        let tracks = asset.tracks(withMediaType: .video) + asset.tracks(withMediaType: .audio)
+        guard !tracks.isEmpty else { return false }
+
+        // 第一遍：只扫时间戳，模拟连续化，算出会话起点（最小解码时间）。
+        guard let sessionStart = scanTimeline(asset: asset, tracks: tracks) else { return false }
+
+        guard let reader = try? AVAssetReader(asset: asset),
+              let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else { return false }
+        writer.movieTimeScale = 600
+
+        struct Lane {
+            var track: AVAssetTrack
+            var output: AVAssetReaderTrackOutput
+            var input: AVAssetWriterInput
+            var finished = false
+        }
+        var lanes: [Lane] = []
+        for track in tracks {
+            let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            guard reader.canAdd(readerOutput) else { return false }
+            reader.add(readerOutput)
+            let hint: CFTypeRef? = track.formatDescriptions.first
+            let writerInput = AVAssetWriterInput(
+                mediaType: track.mediaType,
+                outputSettings: nil,
+                sourceFormatHint: hint
+            )
+            guard writer.canAdd(writerInput) else { return false }
+            writer.add(writerInput)
+            lanes.append(Lane(track: track, output: readerOutput, input: writerInput))
+        }
+
+        guard reader.startReading(), writer.startWriting() else {
+            try? FileManager.default.removeItem(at: output)
+            return false
+        }
+        writer.startSession(atSourceTime: sessionStart)
+
+        var normalizer = RemuxTimestampNormalizer()
+        var failed = false
+        while reader.status == .reading, !failed {
+            var madeProgress = false
+            for index in lanes.indices where !lanes[index].finished {
+                let lane = lanes[index]
+                guard lane.input.isReadyForMoreMediaData else { continue }
+                guard let sample = lane.output.copyNextSampleBuffer() else {
+                    lanes[index].finished = true
+                    lane.input.markAsFinished()
+                    continue
+                }
+                madeProgress = true
+                guard let adjusted = adjustedSample(
+                    sample,
+                    normalizer: &normalizer
+                ) else {
+                    failed = true
+                    break
+                }
+                if !lane.input.append(adjusted) {
+                    failed = true
+                    break
+                }
+            }
+            if lanes.allSatisfy({ $0.finished }) { break }
+            if !madeProgress {
+                // 输入暂时都忙不过来：等一拍再看，不能死转。
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+        }
+        let readerOK = reader.status == .completed || lanes.allSatisfy({ $0.finished })
+        if failed || !readerOK {
+            reader.cancelReading()
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: output)
+            return false
+        }
+        for lane in lanes where !lane.finished {
+            lane.input.markAsFinished()
+        }
+        writer.finishWriting()
+        guard writer.status == .completed else {
+            try? FileManager.default.removeItem(at: output)
+            return false
+        }
+        // 成功也要有真数据：空文件不算完成。
+        let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.int64Value ?? 0
+        if size <= 0 {
+            try? FileManager.default.removeItem(at: output)
+            return false
+        }
+        return true
+    }
+
+    /// 把一条样本的呈现/解码时间换到连续化时间线上，DTS 与 PTS 的差原样保留。
+    private static func adjustedSample(
+        _ sample: CMSampleBuffer,
+        normalizer: inout RemuxTimestampNormalizer
+    ) -> CMSampleBuffer? {
+        let timing = CMSampleBufferGetSampleTimingInfo(sample)
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        guard pts.isFinite else { return nil }
+        let rawDuration = timing.duration.seconds
+        let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
+        let adjusted = normalizer.adjust(pts: pts, duration: duration)
+        let presentation = CMTime(seconds: adjusted.start + sessionShift,
+                                  preferredTimescale: 600)
+        let decodeDelta = (timing.decodeTimeStamp != kCMTimeInvalid)
+            ? pts - timing.decodeTimeStamp.seconds : 0
+        let decodeSeconds = max(0, adjusted.start + sessionShift - decodeDelta)
+        var newTiming = timing
+        newTiming.duration = CMTime(seconds: adjusted.duration, preferredTimescale: 600)
+        newTiming.presentationTimeStamp = presentation
+        newTiming.decodeTimeStamp = CMTime(seconds: decodeSeconds, preferredTimescale: 600)
+        var copy: CMSampleBuffer?
+        let status = CMSampleBufferCreateCopyWithNewTiming(
+            kCFAllocatorDefault, sample, [newTiming], &copy)
+        guard status == noErr, let copy = copy else { return nil }
+        return copy
+    }
+
+    /// 扫描时间线要用的全局位移（由 scanTimeline 在第一遍算出，第二遍沿用）。
+    /// 单次转封装是串行调用的（调用方一次只跑一个），类级状态不串扰。
+    private static var sessionShift: Double = 0
+
+    /// 第一遍扫描：模拟连续化，算出第二遍的位移量与会话起点。
+    private static func scanTimeline(asset: AVAsset, tracks: [AVAssetTrack]) -> CMTime? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        var outputs: [AVAssetReaderTrackOutput] = []
+        for track in tracks {
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            guard reader.canAdd(output) else { return nil }
+            reader.add(output)
+            outputs.append(output)
+        }
+        guard reader.startReading() else { return nil }
+        var normalizer = RemuxTimestampNormalizer()
+        var minDelta = 0.0   // 最负的 (DTS-PTS)：B 帧重排量
+        var sawAny = false
+        while reader.status == .reading {
+            var progressed = false
+            for output in outputs {
+                guard let sample = output.copyNextSampleBuffer() else { continue }
+                progressed = true
+                sawAny = true
+                let timing = CMSampleBufferGetSampleTimingInfo(sample)
+                let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                let rawDuration = timing.duration.seconds
+                let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
+                _ = normalizer.adjust(pts: pts, duration: duration)
+                if timing.decodeTimeStamp != kCMTimeInvalid, pts.isFinite {
+                    let delta = timing.decodeTimeStamp.seconds - pts
+                    minDelta = min(minDelta, delta)
+                }
+            }
+            if !progressed { break }
+        }
+        guard sawAny else { return nil }
+        sessionShift = max(0, -minDelta)
+        // 会话起点：连续化后时间线从 0 起，解码时间被位移后最小不小于 0，
+        // 直接从 0 开始即可（decodeSeconds 已保证 >= 0）。
+        return kCMTimeZero
+    }
+}

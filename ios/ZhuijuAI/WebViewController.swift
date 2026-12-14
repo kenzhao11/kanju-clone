@@ -244,10 +244,12 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             object: nil
         )
         loadHome()
+        downloader.migrateOldDownloads(playingPath: offlinePlayerController?.currentFilePath ?? localPlayerFileURL?.path)
     }
 
     @objc private func appDidBecomeActive() {
         flushDownloadEvents()
+        downloader.migrateOldDownloads(playingPath: offlinePlayerController?.currentFilePath ?? localPlayerFileURL?.path)
     }
 
     deinit {
@@ -436,6 +438,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         /* HLS 线路要把「这是清单」和页面来源一起带下去：原生据此走分片下载、并带上正确的 Referer。 */
         if let kind = body["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
         if let referer = body["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }
+        if let line = body["line"] as? String { meta["line"] = line }
+        if let resolvedAt = body["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
+        if let refreshAttempted = body["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
         downloader.start(
             id: id,
             url: link,
@@ -495,6 +500,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             meta["epLabel"] = (item["epLabel"] as? String) ?? ""
             meta["title"] = (item["title"] as? String) ?? meta["title"] ?? ""
             if let kind = item["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
+            if let line = item["line"] as? String { meta["line"] = line }
+            if let resolvedAt = item["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
+            if let refreshAttempted = item["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
             if let referer = item["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }
             /* UA / Referer 必须和网页播放时一致：片源 CDN 按 UA 拦的线路，下载才能和播放一样过。 */
             if meta["referer"] == nil || (meta["referer"] ?? "").isEmpty {

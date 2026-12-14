@@ -1570,3 +1570,17 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**（`Tests/player-ctrl-icons.test.mjs`，03fedd3 先红）：图标形状互异、徽标与状态标签同步、窄屏不藏徽标、title 全覆盖共 6 条；修复后全套 `node --test Tests/*.test.mjs` 151 通过 / 0 失败。
 - **验证**：本地 vite + 无头 Chrome（--mute-audio）实拍 1440/390 两态控制栏裁剪图，点弹幕开关徽标/提示同步、点弹幕设置仅开 #plDm 面板、网页全屏进出图标与提示互换均实测通过（`outputs/player-ctrl-icons/*-crop.png`）。原生全屏在无头 Chrome 被权限拒绝（Permissions check failed），走既有网页全屏回退，退出图标互换由测试断言覆盖、待真实浏览器手势验收。
 - **状态**：未部署正式；审核通过后待 Hark 验收、Ken 点头再合 main 上生产。
+
+## REG-038 未校验片源被 App 拦下：后端「先回答、后校验」后 iOS 播不了、批量下载整批失败（build 31）
+
+- **现象**：后端改为冷启动先返回 `verified:false` 的默认线（正式 kanju-api 热门里约四成），App 却在两处只认 `verified === true`：在线播放校验不过直接提示「片源身份或集数校验失败，已停止播放」，批量下载逐集解析同样校验，没播过的集整批失败。
+- **根因**（`ios/ZhuijuAI/AppBootstrap.js`）：`validResult()`（约 67 行）与 `resolveEpisodeUrl()`（约 1567 行）都把 `verified !== true` 当成硬失败。未校验只是后端还没验完指纹，不代表串集；串集风险由 showId/idx/episodeNumber/kind/https/无用户名密码这些身份字段把关。
+- **修复**：
+  - 两处去掉 `verified === true` 要求，其余防串集检查全部保留（批量解析另补上 URL 用户名/密码拒绝，与在线播放一致）。
+  - 批量下载遇到 `verified:false` 的片源时先探针：MP4 用 Range GET `bytes=0-0`，HLS 取清单看 `#EXTM3U`；明确 402/403/404（或清单取不到）才带 `strict=1` 重新请求该集一次并改用严格校验地址入队，只重试一次、不循环；探针不确定（网络/CORS 抛错、302 等其他状态）时按原地址入队交给原生下载判定，不替它判死。已校验片源不探针、不多打接口。
+  - 在线播放的 502 retryable 自动重试与换线 strict 请求经复核无误判：站点两次请求 generation/集号不变、串行发出，App 的 `playbackController` 只中止被新请求取代的旧请求；新增用例钉住。
+- **测试名**（Node 夹具，先于修复提交 308cb92 确认红）：`unverified tentative result with matching identity still plays`、`site 502 retryable auto-retry and strict line switch are not aborted as stale`（`ios/Tests/bootstrap.test.mjs`）；`an unverified tentative episode still queues for batch download when its link answers`、`an unverified episode whose link answers 403 is re-resolved once with strict=1`、`an unverified episode with mismatched showId is still skipped in batch download`（`ios/Tests/downloadQueue.test.mjs`）。老用例 `reject mismatched title, index, episode, credentials and HTTP` 保留其余五类拦截断言不变（本条行为变更只摘掉 verified 一类）。
+- **结果**：`node --test ios/Tests/*.test.mjs` 共 156 条，151 过、5 条失败——失败全部是 `coverPathGuard.test.mjs` 的符号链接用例在 Windows 无权限（EPERM），在未修复的 main（9b0281c）上同样 5 条失败，与本次改动无关。
+- **线上注入自测**（临时夹具提取现有 `fixture()`，把线上接口真实返回喂给同一份 AppBootstrap.js，未入库）：《多喜一家人》与《光阴之外》第 1 集返回 `verified:false`，注入后 `window.fetch` 均 200 起播；伪造 showId 不符的返回仍被拦。《多喜一家人》第 1–3 集全为 `verified:false`，三集逐一点击均成功入队（`downloadBatch` 3 条消息）。三集真实链接 curl Range GET 为 206/206/302（跟随后 206），探针不会误杀。
+- **验证边界**：以上都是注入层/夹具层验证；WKWebView 模拟器与真机未跑（本任务不跑云端测试 CI），需 Ken 装 build31 包后在真机确认：冷启动未校验剧第 1 集能播、批量下载未播过的集能下完。原生全屏改道与离线播放器未动。
+- **修复版本**：0.1.20（build 31）

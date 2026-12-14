@@ -548,12 +548,40 @@ test('account expiration remains an account 401', async () => {
   assert.equal((await state.window.fetch('https://zhuiju.dpdns.org/api/auth/me')).status, 401);
   assert.equal(state.redirects.length, 0);
 });
-test('reject mismatched title, index, episode, unverified result, credentials and HTTP', async () => {
-  for (const patch of [{ showId: 'other' }, { idx: 1 }, { episodeNumber: 2 }, { verified: false }, { kind: 'html' },
+test('reject mismatched title, index, episode, credentials and HTTP', async () => {
+  for (const patch of [{ showId: 'other' }, { idx: 1 }, { episodeNumber: 2 }, { kind: 'html' },
     { url: 'http://media.example/19.mp4' }, { url: 'https://user:password@media.example/19.mp4' }]) {
     const state = fixture(); state.replies.push(json({ ...valid, ...patch }));
     await assert.rejects(state.window.fetch(play));
   }
+});
+test('unverified tentative result with matching identity still plays', async () => {
+  /* 后端现在冷启动常先给 verified:false 的默认线（先回答、后校验）：
+     showId/idx/集号/kind/https 都对得上时不许因为没校验过就拦下播放。 */
+  for (const verified of [false, undefined]) {
+    const state = fixture();
+    const data = { ...valid }; delete data.verified;
+    if (verified !== undefined) data.verified = verified;
+    state.replies.push(json(data));
+    const response = await state.window.fetch(play);
+    assert.equal(response.status, 200);
+    assert.equal(state.document.getElementById('playHint').textContent, '');
+  }
+});
+test('site 502 retryable auto-retry and strict line switch are not aborted as stale', async () => {
+  /* 站点 runtime 对 retryable 错误会自动再请求一次、换线时带 strict=1 再请求：
+     App 的 fetch 包装不能把这第二次当成「过期请求」中止掉。 */
+  const state = fixture();
+  state.replies.push(json({ error: 'upstream_502', retryable: true }, 502));
+  const first = await state.window.fetch(play);
+  assert.equal(first.status, 502, '502 原样交给站点，由站点自己重试');
+  state.replies.push(json({ ...valid, verified: false }));
+  const second = await state.window.fetch(play);
+  assert.equal(second.status, 200, '重试那次要放行（哪怕还是未校验片源）');
+  const strictUrl = play + '&strict=1';
+  state.replies.push(json(valid));
+  const switched = await state.window.fetch(strictUrl);
+  assert.equal(switched.status, 200, '换线 strict 请求也要放行');
 });
 test('late first response cannot replace a newer request', async () => {
   const state = fixture(); let release;

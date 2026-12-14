@@ -112,7 +112,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
       <div class="pl" id="player" data-controls="on">
         <div class="pl-top">
           <span class="pl-rate" id="rateNum" aria-label="播放速度">1.00</span>
-          <button class="pl-quality pl-quality-pill" id="qualityPill" type="button" aria-label="线路与清晰度">
+          <button class="pl-quality pl-quality-pill" id="qualityPill" type="button" aria-label="线路与清晰度" title="线路与清晰度">
             <span class="pl-quality-dot" aria-hidden="true"></span><span data-quality-text>1080P-官方R</span><span class="pl-quality-auto">自动</span>
           </button>
         </div>
@@ -138,28 +138,28 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
           </div>
           <div class="pl-btns">
             <div class="pl-btns-l">
-              <button class="plb" id="btnPlay" type="button" aria-label="播放 / 暂停">${icon('play', 20)}</button>
-              <button class="plb" id="btnNext" type="button" aria-label="下一集">${icon('next', 20)}</button>
+              <button class="plb" id="btnPlay" type="button" aria-label="播放 / 暂停" title="播放 / 暂停">${icon('play', 20)}</button>
+              <button class="plb" id="btnNext" type="button" aria-label="下一集" title="下一集">${icon('next', 20)}</button>
               <div class="pl-vol">
-                <button class="plb" id="btnVol" type="button" aria-label="静音">${icon('volume', 20)}</button>
+                <button class="plb" id="btnVol" type="button" aria-label="静音" title="静音">${icon('volume', 20)}</button>
                 <input class="pl-vol-range" id="volRange" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量" />
               </div>
               <span class="pl-time" id="plTime">03:06 / 45:45</span>
             </div>
             <div class="pl-btns-m">
-              <button class="dm-icon" id="btnDm" type="button" aria-label="弹幕开关" aria-pressed="true">弹</button>
-              <button class="dm-icon" id="btnDmSet" type="button" aria-label="弹幕设置">弹<i>⚙</i></button>
+              <button class="dm-icon" id="btnDm" type="button" aria-label="关闭弹幕" title="关闭弹幕" aria-pressed="true">弹<i class="dm-badge">✓</i></button>
+              <button class="dm-icon" id="btnDmSet" type="button" aria-label="弹幕设置" title="弹幕设置">弹<i class="dm-badge">⚙</i></button>
               <div class="dm-input">
                 <input id="dmText" type="text" maxlength="60" placeholder="发个友善的弹幕见证当下" autocomplete="off" aria-label="弹幕内容" />
                 <button id="dmSend" type="button">发送</button>
               </div>
             </div>
             <div class="pl-btns-r">
-              <button class="pl-quality pl-quality-inline" id="qualityInline" type="button" aria-label="线路与清晰度"><span data-quality-text>1080P-官方R</span></button>
-              <button class="plb" id="btnGear" type="button" aria-label="播放设置">${icon('settings', 20)}</button>
-              <button class="plb" id="btnPip" type="button" aria-label="画中画">${icon('pip', 20)}</button>
-              <button class="plb" id="btnWebFull" type="button" aria-label="网页全屏">${icon('webfull', 20)}</button>
-              <button class="plb" id="btnFull" type="button" aria-label="全屏">${icon('fullscreen', 20)}</button>
+              <button class="pl-quality pl-quality-inline" id="qualityInline" type="button" aria-label="线路与清晰度" title="线路与清晰度"><span data-quality-text>1080P-官方R</span></button>
+              <button class="plb" id="btnGear" type="button" aria-label="播放设置" title="播放设置">${icon('settings', 20)}</button>
+              <button class="plb" id="btnPip" type="button" aria-label="画中画" title="画中画">${icon('pip', 20)}</button>
+              <button class="plb" id="btnWebFull" type="button" aria-label="网页全屏" title="网页全屏">${icon('webfull', 20)}</button>
+              <button class="plb" id="btnFull" type="button" aria-label="全屏" title="全屏">${icon('fullscreen', 20)}</button>
             </div>
           </div>
         </div>
@@ -500,8 +500,10 @@ function syncPlayButton() {
   const on = playing()
   btnPlay.innerHTML = on ? icon('pause', 20) : icon('play', 20)
   btnPlay.setAttribute('aria-label', on ? '暂停' : '播放')
+  btnPlay.title = on ? '暂停' : '播放'
   bigPlay.classList.toggle('on', !on)
   bigPlay.setAttribute('aria-label', on ? '暂停' : '播放')
+  bigPlay.title = on ? '暂停' : '播放'
   player.classList.toggle('is-playing', on)
 }
 
@@ -635,6 +637,7 @@ function syncVolumeIcon() {
   const muted = video.muted || video.volume === 0
   btnVol.innerHTML = icon(muted ? 'volumeMute' : 'volume', 20)
   btnVol.setAttribute('aria-label', muted ? '取消静音' : '静音')
+  btnVol.title = muted ? '取消静音' : '静音'
 }
 
 video.addEventListener('volumechange', () => {
@@ -715,9 +718,13 @@ let dmLane = 0
 
 function applyDm() {
   dmOn = getSetting('danmaku')
-  btnDm.textContent = '弹'
+  const badge = btnDm.querySelector('.dm-badge')
+  if (badge) badge.textContent = dmOn ? '✓' : '⊘'
   btnDm.classList.toggle('off', !dmOn)
   btnDm.setAttribute('aria-pressed', String(dmOn))
+  const dmLabel = dmOn ? '关闭弹幕' : '打开弹幕'
+  btnDm.setAttribute('aria-label', dmLabel)
+  btnDm.title = dmLabel
   if (!dmOn) dmLayer.innerHTML = ''
 }
 
@@ -1124,6 +1131,8 @@ function setWebFull(on) {
   document.documentElement.classList.toggle('pl-webfull', on)
   player.classList.toggle('is-webfull', on)
   btnWebFull.setAttribute('aria-label', on ? '退出网页全屏' : '网页全屏')
+  btnWebFull.title = on ? '退出网页全屏' : '网页全屏'
+  btnWebFull.innerHTML = icon(on ? 'webfullExit' : 'webfull', 20)
   showControls()
 }
 btnWebFull?.addEventListener('click', () => setWebFull(!webFull))
@@ -1152,6 +1161,12 @@ btnFull?.addEventListener('click', () => {
 function syncFullscreen() {
   const isFullscreen = (document.fullscreenElement || document.webkitFullscreenElement) === player
   player.classList.toggle('is-fullscreen', isFullscreen)
+  if (btnFull) {
+    const fullLabel = isFullscreen ? '退出全屏' : '全屏'
+    btnFull.setAttribute('aria-label', fullLabel)
+    btnFull.title = fullLabel
+    btnFull.innerHTML = icon(isFullscreen ? 'exitfull' : 'fullscreen', 20)
+  }
   showControls()
 }
 document.addEventListener('fullscreenchange', syncFullscreen)

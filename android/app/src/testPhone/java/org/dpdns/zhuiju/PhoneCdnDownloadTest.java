@@ -97,9 +97,8 @@ public class PhoneCdnDownloadTest {
             public InputStream getInputStream(){if(url.getPath().endsWith(".m3u8"))return new ByteArrayInputStream(playlist.getBytes(StandardCharsets.UTF_8));assertEquals("bytes=68-"+(67+video.length),range);return new ByteArrayInputStream(video);}
         });
         File local=HlsDownloadEngine.download(context,queue,task("cdn-decode"),()->true,(a,b)->{},null);
-        File probe=new File("build/test-hls-cdn-playback");assertTrue(probe.mkdirs()||probe.isDirectory());
-        Files.copy(local.toPath(),new File(probe,"index.m3u8").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        File segment=new File(local.getParentFile(),"segment-000000.ts");assertArrayEquals(video,Files.readAllBytes(segment.toPath()));Files.copy(segment.toPath(),new File(probe,segment.getName()).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // 对齐 iOS finalize：返回合成后的单文件，内容就是分片字节本身，不再是 index.m3u8 包。
+        assertTrue(local.isFile());assertArrayEquals(video,Files.readAllBytes(local.toPath()));
     }
     @Test public void pngByteRangesUseProductionHttpAndResumeCompletedSegmentsWithoutPngHeaders()throws Exception{
         JSONObject task=task("cdn-resume");AtomicInteger first=new AtomicInteger(),second=new AtomicInteger();List<String> ranges=Collections.synchronizedList(new ArrayList<>());
@@ -110,8 +109,7 @@ public class PhoneCdnDownloadTest {
         int firstBefore=first.get();HlsDownloadEngine.setTestConnectionFactory(url->connection(url,manifest(2),first,second,false,ranges));
         File local=HlsDownloadEngine.download(context,queue,task,()->true,(a,b)->{},null);
         assertEquals("completed segment is resumed from validated cache",firstBefore,first.get());
-        String text=new String(Files.readAllBytes(local.toPath()),StandardCharsets.UTF_8);assertFalse(text.contains("https://"));assertFalse(text.contains("verify"));assertFalse(text.contains("BYTERANGE"));assertFalse(text.contains(".png"));
-        for(int i=0;i<2;i++)assertArrayEquals(new byte[]{0x47,1,2,3},Files.readAllBytes(new File(local.getParentFile(),String.format(Locale.ROOT,"segment-%06d.ts",i)).toPath()));
-        assertEquals(2,((androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist)new androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser().parse(android.net.Uri.fromFile(local),new FileInputStream(local))).segments.size());
+        // 单文件合成：两片按序拼接，不再生成本地清单（清单文本断言随必改5 一并移除）。
+        assertArrayEquals(new byte[]{0x47,1,2,3,0x47,1,2,3},Files.readAllBytes(local.toPath()));
     }
 }

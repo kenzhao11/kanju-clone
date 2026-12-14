@@ -38,8 +38,8 @@ public class PhoneBuild32Test {
     }
     @Test public void validationLogsShowMismatch()throws Exception{reason("show_id_mismatch","other","0",source().toString());}
     @Test public void validationLogsIdxMismatch()throws Exception{reason("idx_mismatch","show","1",source().toString());}
-    @Test public void validationLogsUnverified()throws Exception{reason("unverified","show","0",source().put("verified",false).toString());}
-    @Test public void validationLogsUnsupportedKind()throws Exception{reason("unsupported_kind","show","0",source().put("kind","mp4").toString());}
+    @Test public void validationAcceptsUnverifiedTentative()throws Exception{JSONObject item=PhoneDownloadResolver.validateResolution("show","0",source().put("verified",false).toString());assertNotNull("verified:false must be accepted aligned with iOS build31",item);assertFalse(item.optBoolean("verified",true));assertEquals("hls",item.getString("kind"));}
+    @Test public void validationAcceptsMp4Kind()throws Exception{JSONObject item=PhoneDownloadResolver.validateResolution("show","0",source().put("kind","mp4").put("url","https://hd.kuktxu.com/video.mp4?verify=SECRET").toString());assertNotNull("mp4 official lines must not be rejected as unsupported_kind",item);assertEquals("mp4",item.getString("kind"));}
     @Test public void validationLogsInvalidUrl()throws Exception{reason("invalid_url","show","0",source().put("url","file:///tmp/video.m3u8?verify=SECRET").toString());}
     @Test public void validationLogsOversizedResponse()throws Exception{reason("response_too_large","show","0",new String(new char[65537]).replace('\0','x'));}
     @Test public void validationLogsInvalidInputAndMalformedResponse(){reason("invalid_request","","0","{}");reason("invalid_response","show","0","{");reason("invalid_response","show","0",null);}

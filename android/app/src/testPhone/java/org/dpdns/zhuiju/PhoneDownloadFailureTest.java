@@ -49,8 +49,11 @@ public class PhoneDownloadFailureTest {
             }finally{worker.close();worker.awaitTermination();}
         }
     }
-    @Test public void rejectedHostIsLoggedWithoutVerifyCookieOrUrl()throws Exception{
-        try{HlsDownloadEngine.resource(new URL("https://lf1.wikjdd.cn/index.m3u8?verify=PLAYLIST_SECRET"),"https://attacker.com/a.png?verify=SEGMENT_SECRET");fail("unrelated domain accepted");}catch(IllegalArgumentException expected){}
+    @Test public void crossDomainHttpsChildAllowedHttpRejectedAndLogged()throws Exception{
+        // 对齐 iOS：分片/密钥允许跨域 https 公网域名；http 仍拒绝，拒绝日志只带主机不带签名。
+        URL resolved=HlsDownloadEngine.resource(new URL("https://lf1.wikjdd.cn/index.m3u8?verify=PLAYLIST_SECRET"),"https://attacker.com/a.png?verify=SEGMENT_SECRET");
+        assertEquals("https",resolved.getProtocol());assertEquals("attacker.com",resolved.getHost());
+        try{HlsDownloadEngine.resource(new URL("https://lf1.wikjdd.cn/index.m3u8?verify=PLAYLIST_SECRET"),"http://attacker.com/a.png?verify=SEGMENT_SECRET");fail("http child accepted");}catch(IllegalArgumentException expected){}
         List<ShadowLog.LogItem> logs=ShadowLog.getLogsForTag("ApuDownload");assertFalse(logs.isEmpty());assertTrue(logs.stream().anyMatch(item->item.msg.contains("attacker.com")));
         for(ShadowLog.LogItem item:logs){assertFalse(item.msg.contains("SECRET"));assertFalse(item.msg.contains("verify="));assertFalse(item.msg.contains("Cookie"));assertNull("never log throwable with signed URLs",item.throwable);}
     }

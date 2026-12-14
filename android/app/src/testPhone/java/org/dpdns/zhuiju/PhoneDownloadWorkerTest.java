@@ -89,18 +89,15 @@ public class PhoneDownloadWorkerTest {
         worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{});worker.kick();assertTrue(reading.await(5,TimeUnit.SECONDS));worker.control(item.getString("id"),"cancel");assertTrue(disconnected.await(5,TimeUnit.SECONDS));assertEquals("cancelled",queue.snapshot().getJSONObject(0).getString("status"));
     }
 
-    @Test public void hlsPackageCanBeOpenedAsAnOfflineMediaPlaylist() throws Exception {
+    @Test public void hlsDownloadSynthesizesSingleMp4File() throws Exception {
         java.io.File fixture=new java.io.File("../../Tests/fixtures/avc-720.ts");assertTrue("repository H.264 transport-stream fixture missing",fixture.isFile());byte[] media=java.nio.file.Files.readAllBytes(fixture.toPath());
         HlsDownloadEngine.setTestFetcher((url,offset,length)->{String path=url.getPath();if(path.endsWith("master.m3u8"))return "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:0.060,\nvideo.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(path.endsWith("video.ts"))return media;if(path.endsWith("init.mp4"))return new byte[]{0,0,0,8,'f','t','y','p'};throw new IllegalArgumentException("unexpected fixture URI "+url);});
         JSONObject req=new JSONObject().put("showId","offline-probe").put("epKey","1").put("title","Offline probe").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);queue.enqueue(req);
         java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
-        assertNotNull(result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertTrue(manifest.isFile());assertArrayEquals(media,java.nio.file.Files.readAllBytes(new java.io.File(manifest.getParentFile(),"segment-000000.ts").toPath()));
-        java.io.File probe=new java.io.File("build/test-hls-playback");if(probe.exists())deleteFixtureTree(probe);assertTrue(probe.mkdirs()||probe.isDirectory());for(java.io.File source:manifest.getParentFile().listFiles()){if(source.isFile())java.nio.file.Files.copy(source.toPath(),new java.io.File(probe,source.getName()).toPath());}
-        androidx.media3.exoplayer.hls.playlist.HlsPlaylist parsed=new androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser().parse(android.net.Uri.fromFile(new java.io.File(probe,"index.m3u8")),new java.io.FileInputStream(new java.io.File(probe,"index.m3u8")));
-        assertTrue("packaged manifest must be accepted by the same Media3 HLS playlist parser used by playback",parsed instanceof androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist);
-        androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist mediaPlaylist=(androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist)parsed;assertTrue("EXT-X-MAP requires an HLS protocol version of at least 5",mediaPlaylist.version>=5);assertEquals(1,mediaPlaylist.segments.size());assertTrue("MAP tag must survive in the Media3 parsed playlist",new String(java.nio.file.Files.readAllBytes(new java.io.File(probe,"index.m3u8").toPath()),java.nio.charset.StandardCharsets.UTF_8).contains("#EXT-X-MAP:URI=\"init.mp4\""));assertTrue(mediaPlaylist.hasEndTag);
-        String uri=mediaPlaylist.segments.get(0).url.toString();assertTrue("relative media segment URI should resolve from the local playlist",uri.endsWith("segment-000000.ts"));
+        assertNotNull(result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertTrue(manifest.isFile());
+        // 对齐 iOS finalize：init + 分片按序合成单文件，不再留 index.m3u8 包。
+        byte[] expected=new byte[8+media.length];System.arraycopy(new byte[]{0,0,0,8,'f','t','y','p'},0,expected,0,8);System.arraycopy(media,0,expected,8,media.length);assertArrayEquals(expected,java.nio.file.Files.readAllBytes(manifest.toPath()));assertEquals("Offline probe 第1集.mp4",manifest.getName());assertFalse(new java.io.File(manifest.getParentFile(),"hls-"+result.get().getString("id")).exists());assertFalse(new java.io.File(manifest.getParentFile(),".hls-"+result.get().getString("id")+".partial").exists());assertTrue(PhoneDownloadLibrary.isShareableCompletedFile(new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(),"Downloads"),"done",manifest.getAbsolutePath()));
     }
     private static void deleteFixtureTree(java.io.File file){java.io.File[] children=file.listFiles();if(children!=null)for(java.io.File child:children)deleteFixtureTree(child);file.delete();}
 
@@ -126,7 +123,7 @@ public class PhoneDownloadWorkerTest {
         HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return "#EXTM3U\n#EXTINF:1.0,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(segmentFetches.incrementAndGet()==1){oldFetchStarted.countDown();releaseOldFetch.await(5,TimeUnit.SECONDS);return stale;}return fresh;});
         worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();assertTrue(oldFetchStarted.await(5,TimeUnit.SECONDS));worker.control(item.getString("id"),"pause");assertTrue("pause disconnect belongs to old generation",oldConnectionDisconnected.await(3,TimeUnit.SECONDS));worker.control(item.getString("id"),"resume");releaseOldFetch.countDown();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
-        assertNotNull("new generation should complete after old response is released",result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertArrayEquals("stale generation bytes must never replace new generation cache",fresh,java.nio.file.Files.readAllBytes(new java.io.File(manifest.getParentFile(),"segment-000000.ts").toPath()));assertEquals("one old response and one serialized fresh fetch",2,segmentFetches.get());
+        assertNotNull("new generation should complete after old response is released",result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertArrayEquals("stale generation bytes must never replace new generation cache",fresh,java.nio.file.Files.readAllBytes(manifest.toPath()));assertEquals("one old response and one serialized fresh fetch",2,segmentFetches.get());
     }
 
     @Test public void cachedHlsSegmentsAreCountedWhenRecoveringMissingManifest() throws Exception {
@@ -135,7 +132,7 @@ public class PhoneDownloadWorkerTest {
         java.util.concurrent.atomic.AtomicBoolean valid=new java.util.concurrent.atomic.AtomicBoolean(true);try{HlsDownloadEngine.download(RuntimeEnvironment.getApplication(),queue,item,()->valid.get(),(received,total)->valid.set(false),null);fail("cancellation after cached media must leave the manifest uncommitted");}catch(InterruptedException expected){}
         java.io.File cached=new java.io.File(tmp,"segment-000000.ts");assertTrue(cached.isFile());assertFalse(new java.io.File(tmp,"index.m3u8").exists());valid.set(true);
         CountDownLatch done=new CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(6);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
-        assertNotNull(result.get());assertTrue("database total must include already-cached segment and manifest",queue.snapshot().getJSONObject(0).getLong("total")>cached.length());assertEquals(queue.snapshot().getJSONObject(0).getLong("total"),result.get().getLong("size"));
+        assertNotNull(result.get());assertEquals("completed size is the synthesized single file",4,queue.snapshot().getJSONObject(0).getLong("total"));assertEquals(queue.snapshot().getJSONObject(0).getLong("total"),result.get().getLong("size"));assertArrayEquals(new byte[]{4,5,6,7},java.nio.file.Files.readAllBytes(new java.io.File(result.get().getString("path")).toPath()));
     }
 
     @Test public void hlsWorkerDecryptsAes128SegmentsIntoLocallyPlayablePlaylist() throws Exception {
@@ -145,8 +142,7 @@ public class PhoneDownloadWorkerTest {
         JSONObject req=new JSONObject().put("showId","aes-show").put("epKey","1").put("title","AES").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);queue.enqueue(req);
         java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();worker=new PhoneDownloadWorker(RuntimeEnvironment.getApplication(),queue,(event,task)->{if("done".equals(event)){result.set(task);done.countDown();}});worker.kick();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(done.getCount()!=0&&System.nanoTime()<deadline){org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();done.await(10,TimeUnit.MILLISECONDS);}
-        assertNotNull(result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertTrue(manifest.isFile());assertArrayEquals(clear,java.nio.file.Files.readAllBytes(new java.io.File(manifest.getParentFile(),"segment-000000.ts").toPath()));assertTrue("task completion size includes the packaged files",queue.snapshot().getJSONObject(0).getLong("total")>clear.length);
-        String local=new String(java.nio.file.Files.readAllBytes(manifest.toPath()),java.nio.charset.StandardCharsets.UTF_8);assertTrue(local.contains("#EXTINF:4.000"));assertTrue(local.contains("segment-000000.ts"));
+        assertNotNull(result.get());java.io.File manifest=new java.io.File(result.get().getString("path"));assertTrue(manifest.isFile());assertArrayEquals(clear,java.nio.file.Files.readAllBytes(manifest.toPath()));assertEquals("task completion size is the synthesized single file",clear.length,queue.snapshot().getJSONObject(0).getLong("total"));
     }
 
     @Test public void hlsWorkerStopsAfterThreeTransientRetriesAndRecordsFailure() throws Exception {
@@ -198,8 +194,6 @@ public class PhoneDownloadWorkerTest {
         assertFalse(reason.get().contains("将在阶段 C 接入"));
         java.io.File manifest=new java.io.File(eventPath.get());
         assertTrue(manifest.isFile());
-        String localized=new String(java.nio.file.Files.readAllBytes(manifest.toPath()),java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(localized.contains("segment-000000.ts"));
-        assertArrayEquals(new byte[]{1,2,3,4},java.nio.file.Files.readAllBytes(new java.io.File(manifest.getParentFile(),"segment-000000.ts").toPath()));
+        assertArrayEquals(new byte[]{1,2,3,4},java.nio.file.Files.readAllBytes(manifest.toPath()));
     }
 }

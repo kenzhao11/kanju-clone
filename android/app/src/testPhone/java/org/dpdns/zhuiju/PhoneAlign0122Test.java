@@ -1,0 +1,296 @@
+package org.dpdns.zhuiju;
+
+import static org.junit.Assert.*;
+import android.content.Context;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+/** iOS 0.1.20 build31 对齐（0.1.22 code33）红测：未校验片源放行、mp4 下载、探针+strict、跨域、请求头、单文件合成。 */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28)
+public class PhoneAlign0122Test {
+    private Context context;
+    private PhoneDownloadQueue queue;
+    private PhoneDownloadWorker worker;
+
+    @Before public void open() {
+        context = RuntimeEnvironment.getApplication();
+        context.deleteDatabase("phone-downloads.db");
+        queue = new PhoneDownloadQueue(context);
+    }
+    @After public void close() {
+        if (worker != null) { worker.close(); }
+        worker = null;
+        PhoneDownloadResolver.setTestConnectionFactory(null);
+        PhoneDownloadWorker.setTestConnectionFactory(null);
+        HlsDownloadEngine.setTestConnectionFactory(null);
+        HlsDownloadEngine.setTestFetcher(null);
+        if (queue != null) queue.close();
+    }
+
+    private static String playJson(String showId, int idx, boolean verified, String kind, String url) throws Exception {
+        return new JSONObject().put("showId", showId).put("idx", idx).put("verified", verified)
+                .put("kind", kind).put("url", url).put("episodeNumber", idx + 1).toString();
+    }
+
+    private static HttpURLConnection stubConn(URL url, int status, byte[] body) {
+        return new HttpURLConnection(url) {
+            @Override public void disconnect() { }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void connect() { }
+            @Override public int getResponseCode() { return status; }
+            @Override public int getContentLength() { return body == null ? -1 : body.length; }
+            @Override public InputStream getInputStream() { return new ByteArrayInputStream(body == null ? new byte[0] : body); }
+        };
+    }
+
+    // ---- 必改2：解析层放行未校验、收 mp4、防串集保留 ----
+
+    @Test public void resolverAcceptsUnverifiedMp4SignedUrlWithoutExtension() throws Exception {
+        // 多喜一家人式签名链接：路径无 .mp4 后缀，kind=mp4，verified=false。
+        String json = playJson("show", 0, false, "mp4", "https://v26.example/d8315eb/video/tos/token123/?a=1");
+        JSONObject item = PhoneDownloadResolver.validateResolution("show", "0", json);
+        assertNotNull("unverified mp4 must be accepted like iOS", item);
+        assertEquals("mp4", item.getString("kind"));
+        assertFalse("validated item must carry the real verified flag", item.optBoolean("verified", true));
+    }
+
+    @Test public void resolverNormalizesMp4KindWithM3u8UrlToHls() throws Exception {
+        String json = playJson("show", 1, false, "mp4", "https://cdn.example/v/2.m3u8?token=x");
+        JSONObject item = PhoneDownloadResolver.validateResolution("show", "1", json);
+        assertNotNull(item);
+        assertEquals("hls", item.getString("kind"));
+    }
+
+    @Test public void resolverStillRejectsMismatchHttpCredentialsAndPageUrls() throws Exception {
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("other", 0, false, "mp4", "https://cdn.example/v.mp4")));
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("show", 1, false, "mp4", "https://cdn.example/v.mp4")));
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("show", 0, false, "mp4", "http://cdn.example/v.mp4")));
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("show", 0, false, "mp4", "https://user:pw@cdn.example/v.mp4")));
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("show", 0, false, "mp4", "https://zhuiju.dpdns.org/player/?id=show")));
+        assertNull(PhoneDownloadResolver.validateResolution("show", "0",
+                playJson("show", 0, false, "page", "https://cdn.example/v.mp4")));
+    }
+
+    @Test public void queueEnqueuesTentativeAndRetryAcceptsTentativeFreshSource() throws Exception {
+        JSONObject item = queue.enqueue(new JSONObject().put("showId", "tent").put("epKey", "0")
+                .put("title", "T").put("epLabel", "第1集").put("url", "https://cdn.example/v.mp4")
+                .put("kind", "mp4").put("verified", false));
+        assertNotNull("tentative episode must persist in queue", item);
+        long generation = queue.claim().getJSONObject(0).getLong("generation");
+        assertTrue(queue.fail(item.getString("id"), generation, "片源服务器返回 403"));
+        JSONObject retried = queue.retry(item.getString("id"), new JSONObject().put("showId", "tent")
+                .put("epKey", "0").put("url", "https://cdn.example/fresh.mp4").put("kind", "mp4").put("verified", false));
+        assertNotNull("retry with tentative fresh source must be accepted", retried);
+        assertEquals("queued", retried.getString("status"));
+    }
+
+    // ---- 必改2：探针 + strict 只重试一次（照 iOS probeTentativeUrl 语义） ----
+
+    @Test public void tentativeProbe403ReResolvesOnceWithStrict() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "mp4", "https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/dead.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            return stubConn(url, 403, new byte[0]); // probe of dead link
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/strict.mp4", resolved.getString("url"));
+        assertEquals("strict must be requested exactly once", 1,
+                apiCalls.stream().filter(c -> c.contains("strict=1")).count());
+        assertEquals("one plain + one strict api call", 2, apiCalls.size());
+    }
+
+    @Test public void tentativeProbe206KeepsOriginalWithoutStrictCall() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/alive.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            return stubConn(url, 206, new byte[]{1});
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/alive.mp4", resolved.getString("url"));
+        assertEquals(1, apiCalls.size());
+    }
+
+    @Test public void tentativeProbeUnknownStatusKeepsOriginal() throws Exception {
+        List<String> apiCalls = Collections.synchronizedList(new ArrayList<>());
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                apiCalls.add(u);
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "mp4", "https://cdn.example/alive.mp4").getBytes(StandardCharsets.UTF_8));
+            }
+            return stubConn(url, 302, new byte[0]); // redirect to real file: iOS probe treats as unknown -> keep original
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/alive.mp4", resolved.getString("url"));
+        assertEquals(1, apiCalls.size());
+    }
+
+    @Test public void tentativeHlsBadManifestReResolvesWithStrict() throws Exception {
+        PhoneDownloadResolver.setTestConnectionFactory(url -> {
+            String u = url.toString();
+            if (u.contains("/api/play")) {
+                if (u.contains("strict=1")) return stubConn(url, 200,
+                        playJson("show", 0, true, "hls", "https://cdn.example/strict.m3u8").getBytes(StandardCharsets.UTF_8));
+                return stubConn(url, 200,
+                        playJson("show", 0, false, "hls", "https://cdn.example/dead.m3u8").getBytes(StandardCharsets.UTF_8));
+            }
+            return stubConn(url, 200, "<html>not a playlist</html>".getBytes(StandardCharsets.UTF_8));
+        });
+        JSONObject resolved = PhoneDownloadResolver.resolve(context, "show", "0", "", "T", "第1集", null);
+        assertEquals("https://cdn.example/strict.m3u8", resolved.getString("url"));
+    }
+
+    // ---- 必改3：HLS 子资源允许跨域(https 公网)，内网/回环仍拦 ----
+
+    @Test public void hlsChildAllowsCrossDomainHttpsButRejectsHttpAndPrivate() throws Exception {
+        URL base = new URL("https://lf1.wikjdd.cn/index.m3u8?verify=x");
+        DownloadAddressPolicy.child(base, new URL("https://p3.other-cdn.example/seg.ts?verify=y")); // must not throw
+        try { DownloadAddressPolicy.child(base, new URL("http://p3.other-cdn.example/seg.ts")); fail("http child accepted"); }
+        catch (IllegalArgumentException expected) { }
+        try { DownloadAddressPolicy.child(base, new URL("https://127.0.0.1/seg.ts")); fail("loopback child accepted"); }
+        catch (IllegalArgumentException expected) { }
+        try { DownloadAddressPolicy.child(base, new URL("https://user:pw@p3.other-cdn.example/seg.ts")); fail("userinfo child accepted"); }
+        catch (IllegalArgumentException expected) { }
+    }
+
+    // ---- 必改4：媒体请求头 UA + Referer ----
+
+    @Test public void hlsSegmentFetchCarriesBrowserUaAndReferer() throws Exception {
+        Map<String, String> seen = new ConcurrentHashMap<>();
+        HlsDownloadEngine.setTestConnectionFactory(url -> new HttpURLConnection(url) {
+            @Override public void disconnect() { }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void connect() { }
+            @Override public void setRequestProperty(String key, String value) { seen.put(key, value); }
+            @Override public int getResponseCode() { return 200; }
+            @Override public int getContentLength() { return 3; }
+            @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[]{1, 2, 3}); }
+        });
+        HlsDownloadEngine.fetchForTest(new URL("https://cdn.example/seg.ts"), () -> true);
+        assertTrue("UA must look like a browser: " + seen.get("User-Agent"),
+                seen.getOrDefault("User-Agent", "").contains("Mozilla/"));
+        assertEquals("https://zhuiju.dpdns.org/", seen.get("Referer"));
+    }
+
+    @Test public void directMp4FetchCarriesBrowserUaAndReferer() throws Exception {
+        Map<String, String> seen = new ConcurrentHashMap<>();
+        JSONObject request = new JSONObject().put("showId", "hdr").put("epKey", "0").put("title", "H")
+                .put("epLabel", "第1集").put("url", "https://cdn.example/ep.mp4").put("kind", "mp4").put("verified", false);
+        assertNotNull(queue.enqueue(request));
+        PhoneDownloadWorker.setTestConnectionFactory(url -> new HttpURLConnection(url) {
+            @Override public void disconnect() { }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void connect() { }
+            @Override public void setRequestProperty(String key, String value) { seen.put(key, value); }
+            @Override public int getResponseCode() { return 200; }
+            @Override public int getContentLength() { return 3; }
+            @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[]{1, 2, 3}); }
+        });
+        CountDownLatch done = new CountDownLatch(1);
+        worker = new PhoneDownloadWorker(context, queue, (event, task) -> { if ("done".equals(event)) done.countDown(); });
+        worker.kick();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (done.getCount() != 0 && System.nanoTime() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            done.await(10, TimeUnit.MILLISECONDS);
+        }
+        assertEquals("mp4 download must complete", 0, done.getCount());
+        assertTrue("UA must look like a browser: " + seen.get("User-Agent"),
+                seen.getOrDefault("User-Agent", "").contains("Mozilla/"));
+        assertEquals("https://zhuiju.dpdns.org/", seen.get("Referer"));
+    }
+
+    // ---- 必改5：HLS 合成单文件 ----
+    // (single-file synthesis itself is covered by updated PhoneDownloadWorkerTest/PhoneCdnDownloadTest;
+    //  here we pin the completed artifact contract through the worker)
+
+    @Test public void hlsWorkerSynthesizesSingleMp4File() throws Exception {
+        byte[] init = {0, 0, 0, 8, 'f', 't', 'y', 'p'};
+        byte[] seg1 = {1, 2, 3}, seg2 = {4, 5};
+        HlsDownloadEngine.setTestFetcher((url, offset, length) -> {
+            String path = url.getPath();
+            if (path.endsWith("master.m3u8")) return "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1.0,\na.ts\n#EXTINF:1.0,\nb.ts\n#EXT-X-ENDLIST\n".getBytes(StandardCharsets.UTF_8);
+            if (path.endsWith("init.mp4")) return init;
+            if (path.endsWith("a.ts")) return seg1;
+            if (path.endsWith("b.ts")) return seg2;
+            throw new IllegalArgumentException("unexpected " + url);
+        });
+        JSONObject item = queue.enqueue(new JSONObject().put("showId", "synth").put("epKey", "0")
+                .put("title", "合成剧").put("epLabel", "第1集").put("url", "https://media.example/master.m3u8")
+                .put("kind", "hls").put("verified", false));
+        assertNotNull(item);
+        CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<JSONObject> result = new java.util.concurrent.atomic.AtomicReference<>();
+        worker = new PhoneDownloadWorker(context, queue, (event, task) -> { if ("done".equals(event)) { result.set(task); done.countDown(); } });
+        worker.kick();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (done.getCount() != 0 && System.nanoTime() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            done.await(10, TimeUnit.MILLISECONDS);
+        }
+        assertNotNull(result.get());
+        File completed = new File(result.get().getString("path"));
+        assertTrue("completed artifact must be a single file", completed.isFile());
+        assertTrue("completed artifact must be named like iOS: " + completed.getName(),
+                completed.getName().equals("合成剧 第1集.mp4"));
+        byte[] expected = new byte[init.length + seg1.length + seg2.length];
+        System.arraycopy(init, 0, expected, 0, init.length);
+        System.arraycopy(seg1, 0, expected, init.length, seg1.length);
+        System.arraycopy(seg2, 0, expected, init.length + seg1.length, seg2.length);
+        assertArrayEquals("init + segments must be concatenated in order",
+                expected, java.nio.file.Files.readAllBytes(completed.toPath()));
+        assertFalse("no leftover bundle dir", new File(completed.getParentFile(), "hls-" + item.getString("id")).exists());
+        assertFalse("no leftover partial dir", new File(completed.getParentFile(), ".hls-" + item.getString("id") + ".partial").exists());
+        assertEquals(expected.length, queue.snapshot().getJSONObject(0).getLong("total"));
+        // 分享：单文件可分享；离线播放允许清单必须包含它
+        assertTrue(PhoneDownloadLibrary.isShareableCompletedFile(
+                new File(context.getFilesDir(), "Downloads"), "done", completed.getAbsolutePath()));
+        assertTrue(PhoneOfflinePlaylist.allowedFiles(context,
+                new JSONObject(result.get().toString()).put("status", "done")).contains(completed.getCanonicalPath()));
+    }
+
+    // ---- 必改1：bootstrap 同步（安卓副本不得再带 verified 硬门） ----
+
+    @Test public void shippedAndroidBootstrapHasNoVerifiedGate() throws Exception {
+        byte[] bytes;
+        try (InputStream in = context.getAssets().open("app-bootstrap.js")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            bytes = out.toByteArray();
+        }
+        String source = new String(bytes, StandardCharsets.UTF_8);
+        assertFalse("android bootstrap must not gate on verified !== true",
+                source.contains("data.verified !== true"));
+        assertTrue("android bootstrap must carry the iOS tentative probe",
+                source.contains("probeTentativeUrl"));
+    }
+}

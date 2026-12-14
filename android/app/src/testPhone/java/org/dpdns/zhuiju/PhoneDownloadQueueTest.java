@@ -93,8 +93,9 @@ public class PhoneDownloadQueueTest {
         assertEquals("queued",retried.getString("status"));
         assertEquals("https://cdn.example/new.mp4",retried.getString("url"));
     }
-    @Test public void invalidOrUnverifiedRequestsNeverPersist() throws Exception {
-        for (JSONObject bad:new JSONObject[]{request("s","0").put("verified",false),request("","0"),
+    @Test public void invalidRequestsNeverPersist() throws Exception {
+        // verified:false 自 0.1.22 起按 iOS build31 放行入队（见 PhoneAlign0122Test），不再算非法请求。
+        for (JSONObject bad:new JSONObject[]{request("","0"),
                 request("s","-1"), request("s","0").put("url","file:///data/local/test.mp4"),
                 request("s","0").put("url","https://user:pw@cdn.example/x.mp4"),
                 request("s","0").put("url","https://cdn.example/player.html"),

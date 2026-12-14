@@ -47,11 +47,13 @@ public class PhoneDownloadIntegrationTest {
         assertEquals("站内verified响应可指向HTTPS片源域名", "https://evil.example/v/2.m3u8?token=x",
                 ((JSONObject)resolve("s","2",valid.replace("media.example","evil.example"))).getString("url"));
     }
-    @Test public void rejectsUnverifiedMismatchedWebAndExpiredSources() throws Exception {
+    @Test public void rejectsMismatchedWebAndPageSources() throws Exception {
+        // 对齐 iOS build31 后 verified:false 与 kind=mp4 不再是拒绝理由（见 PhoneAlign0122Test）；
+        // 串集/页面源仍必须拒绝。
         String base="{\"showId\":\"s\",\"idx\":2,\"verified\":true,\"kind\":\"hls\",\"url\":\"https://media.example/v/2.m3u8\"}";
-        for(String bad:new String[]{base.replace("true","false"),base.replace("\"idx\":2","\"idx\":3"),
+        for(String bad:new String[]{base.replace("\"idx\":2","\"idx\":3"),
                 base.replace("\"showId\":\"s\"","\"showId\":\"other\""),base.replace("https://","http://"),
-                base.replace("/2.m3u8","/player.html"),base.replace("\"kind\":\"hls\"","\"kind\":\"mp4\"")}) assertNull(resolve("s","2",bad));
+                base.replace("/2.m3u8","/player.html")}) assertNull(resolve("s","2",bad));
     }
     @Test public void queueSupportsRetryAndPermanentDeletionWithoutResurrection() throws Exception {
         JSONObject req=new JSONObject().put("showId","s").put("epKey","1").put("title","剧").put("epLabel","第1集").put("url","https://x.example/a.m3u8").put("kind","hls").put("verified",true);

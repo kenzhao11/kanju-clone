@@ -833,6 +833,17 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
   // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线在上面失败后也落到这里（限时重探另一批线）。
   if (!requestedLine && !preferred && !strictLine) {
+    // 提前返回块内的探测顺序：原站默认 > 官方线（标签含「官方」或 official 组）> 高清标签 > 其余，
+    // 同档保持既有排序。有些官方线 provider_id 不是 official/bytevod（如 dong=1080P-官方D），
+    // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
+    const earlyCandidates = [...candidates].sort((a, b) => {
+      const tier = (l) => l.originDefault ? 0 : (/官方|official/i.test(String(l.label || '')) || l.group === 'official' ? 1 : 2)
+      if (tier(a) !== tier(b)) return tier(a) - tier(b)
+      const qa = qualityRank(a.label) || 0
+      const qb = qualityRank(b.label) || 0
+      if (qa !== qb) return qb - qa
+      return candidates.indexOf(a) - candidates.indexOf(b)
+    })
     const seqProbed = []
     let fallbackOk = null
     let tentativeFallback = null
@@ -872,8 +883,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const earlyPromise = new Promise((resolve) => { resolveEarly = resolve })
     // 按排序下标记录完成结果：靠前的线先探完才算数，避免后面的直链抢在官方 ticket 前竞速胜出；
     // 靠前线迟迟不完成超过 1.5 秒时放行后面的达标线（慢首条不绑架整单）。
-    const seqResults = new Array(candidates.length)
-    const seqStartedAt = new Array(candidates.length).fill(0)
+    const seqResults = new Array(earlyCandidates.length)
+    const seqStartedAt = new Array(earlyCandidates.length).fill(0)
     let prefixTimer = null
     const acceptable = (item) => {
       if (!item?.ok) return false
@@ -882,7 +893,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
     const checkEarly = (force = false) => {
       if (earlyWinner) return
-      for (let i = 0; i < candidates.length; i++) {
+      for (let i = 0; i < earlyCandidates.length; i++) {
         const item = seqResults[i]
         if (!item) {
           if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
@@ -912,10 +923,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       } finally { clearTimeout(timer) }
     }
     const workerLoop = async () => {
-      while (cursor < candidates.length && !stopping) {
+      while (cursor < earlyCandidates.length && !stopping) {
         if (!budget.canSpend(1)) break
         const myIndex = cursor++
-        const line = candidates[myIndex]
+        const line = earlyCandidates[myIndex]
         seqStartedAt[myIndex] = Date.now()
         const item = await probeWithTimeout(line)
         if (!item) continue
@@ -930,7 +941,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         checkEarly()
       }
     }
-    const workers = Promise.all(Array.from({ length: Math.min(candidates.length, 4) }, () => workerLoop()))
+    const workers = Promise.all(Array.from({ length: Math.min(earlyCandidates.length, 4) }, () => workerLoop()))
     // 总 deadline 5 秒：此前没有达标线就停启动新探测并收尾，不再落回全量重探
     // （全量重探会把慢线超时再吃一遍，实测出现过 20 秒最慢；无可用线时回可重试错误，
     // 前端自动重试一次、或下次请求吃已落盘的单线结果，远好于让用户等 20 秒）。

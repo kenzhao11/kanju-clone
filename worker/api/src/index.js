@@ -803,8 +803,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       originTicketAttempted = true
       const fastStartedAt = Date.now()
       attemptedFastLines.add(defLine)
-      // 默认线探测上限 3s，并给后续接力线预留至少 1.2s：整体快取路径此前已耗时时按剩余预算收缩。
-      const defBoundMs = Math.max(800, Math.min(3000, FAST_PLAY_TOTAL_MS - fastElapsed() - 1200))
+      // 默认线探测上限 3.4s，并给后续接力线预留至少 0.9s：整体快取路径此前已耗时时按剩余预算收缩。
+      const defBoundMs = Math.max(800, Math.min(3400, FAST_PLAY_TOTAL_MS - fastElapsed() - 900))
       const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。

@@ -1920,7 +1920,7 @@ export default {
       // 出错也回结构化 JSON：{error, retryable}，不再裸 500。前端据 retryable 自动重试一次。
       const msg = String(e.message || e)
       const upstream = Number(e.status >= 400 && e.status < 600 ? e.status : (/HTTP (\d{3})/.exec(msg)?.[1] || 0))
-      const status = upstream >= 400 || /too many subrequests|probe_budget|1102|timeout|fetch failed/i.test(msg) ? 502 : 500
+      const status = 502 // 无结构化上游状态码的服务端失败也回 502+retryable，不回裸 500
       return json({ error: msg, retryable: true }, status)
     }
   },

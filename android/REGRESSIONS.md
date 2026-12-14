@@ -28,6 +28,8 @@
 - `physicalRotationExitLockSurvivesActivityRecreation`：横持退出全屏后recreate，90度回调仍保留页内，物理回竖后才允许再横屏；rotationBlocked随Bundle保存恢复。
 - 三项旧实现业务断言红：`evidence/E-r2-player-red.log`、`E-r2-red-results/`；修后播放器13/13通过（原10项+新增3），`E-r2-player-green.log`。最终全量127/127、fail/error/skip0（11 XML），lint0 errors/15 warnings、TV Java编译成功，evidence/E-r2-gates-final.log和E-r2-results/summary.json；memcap2048静音ffprobe/FFmpeg -an成功，E-r2-playback-silent-final.log。当前工作树含原样C遗留，不是隔离HEAD。真实解码/旋转手感/系统焦点仍NOT RUN。
 
+- **审核返修（渲染进程退出后重建 WebView，0.1.24/code35，2026-12-15）**：审核开发指出 `onRenderProcessGone` 里对已退出渲染进程的原 WebView 直接 `loadUrl(HOME)`——实例已作废，恢复不了黑屏。修复：`replaceWebViewAfterRenderProcessGone` 先关桥接/摘旧消息监听、从容器移除旧实例并 `destroy()`，再用抽出的 `createConfiguredWebView()`（同一套设置与 WebView/Chrome 客户端）新建实例装回原位、退出残留全屏、重装 origin-aware 桥接后加载首页；对已替换旧实例的迟到回调直接忽略。先红测 `ba6065b`：`PhoneActivityTest.renderProcessGoneReplacesWebViewInsteadOfReusingDeadInstance` 在旧码上断言红（仍是同一实例），修复后绿并断言新实例已装回容器、加载首页、设置与双客户端齐备。版本断言仅数值迁移 0.1.23/code34 → 0.1.24/code35。全量 Phone **185/185**、lintPhoneDebug、TV 编译通过；桌面包 `zhuiju-phone-0.1.24-code35.apk` 与 code34 同签名可覆盖安装。真机渲染进程退出场景仍待 S20 触发复验（Robolectric 只能钉住实例替换契约）。
+
 ## E 批 Media3 离线播放器（2026-12-05）
 - `PhoneOfflinePlayerTest.libraryCompletedEpisodeTapOpensNativePlayerWithoutExternalChooser`：片库完成集点击/长按播放启动内部原生播放器，仅传任务ID。旧实现无Intent业务红，`evidence/E-player-red.log`；本地播放单同轮缺类以明确断言红，不是编译失败。
 - 本地单仅SQLite done/同剧/存在/私有非链接文件；按数字集号排序，HLS经Media3解析并要求完整、所有segment/MAP/KEY均为包内有效文件。FileDataSource委托仅允许播放单列出的file URI；HTTP、其他私有文件、不完整/远程HLS均拒绝。单测不下载真实网络文件。

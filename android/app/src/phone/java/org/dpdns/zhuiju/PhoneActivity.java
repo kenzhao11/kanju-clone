@@ -42,6 +42,7 @@ public final class PhoneActivity extends Activity {
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private WebChromeClient chromeClient;
+    private WebViewClient webViewClient;
     private int previousOrientation;
     private int previousSystemUi;
     private static final String TRUSTED_ORIGIN = "https://zhuiju.dpdns.org";
@@ -399,12 +400,9 @@ public final class PhoneActivity extends Activity {
         finally { if (connection != null) connection.disconnect(); }
     }
 
-    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        container = new FrameLayout(this);
-        webView = new WebView(this);
-        WebSettings settings = webView.getSettings();
+    private WebView createConfiguredWebView() {
+        WebView view = new WebView(this);
+        WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -412,7 +410,14 @@ public final class PhoneActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptCookie(true);
-        webView.setWebViewClient(new WebViewClient() {
+        view.setWebViewClient(webViewClient());
+        view.setWebChromeClient(chromeClient());
+        return view;
+    }
+
+    private WebViewClient webViewClient() {
+        if (webViewClient != null) return webViewClient;
+        webViewClient = new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (!"https".equalsIgnoreCase(uri.getScheme())) return null;
@@ -438,10 +443,9 @@ public final class PhoneActivity extends Activity {
             }
 
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                if (view != webView) return true;
-                // 渲染进程没了就别停在黑屏：回首页重载（进程级崩溃后重启恢复也走下面的 restore 看护）。
-                pageCommitted = false;
-                view.loadUrl(HOME);
+                // 渲染进程已退出：这个 WebView 实例已经作废，不能再对它 loadUrl。
+                // 移除并销毁旧实例，新建一个重新配置、重装桥接，再加载首页。
+                replaceWebViewAfterRenderProcessGone(view);
                 return true;
             }
 
@@ -454,7 +458,12 @@ public final class PhoneActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleNavigation(Uri.parse(url), true, false);
             }
-        });
+        };
+        return webViewClient;
+    }
+
+    private WebChromeClient chromeClient() {
+        if (chromeClient != null) return chromeClient;
         chromeClient = new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (fullscreenView != null) { callback.onCustomViewHidden(); return; }
@@ -477,7 +486,37 @@ public final class PhoneActivity extends Activity {
                 hideFullscreen();
             }
         };
-        webView.setWebChromeClient(chromeClient);
+        return chromeClient;
+    }
+
+    // 渲染进程退出后旧 WebView 作废：先从容器摘掉并销毁，再建新实例、重装桥接、加载首页。
+    private void replaceWebViewAfterRenderProcessGone(WebView dead) {
+        if (dead == null || dead != webView || destroyed || isFinishing() || container == null) return;
+        pageCommitted = false;
+        closeBridgeForNavigation();
+        if (bridgeScriptHandler != null) { try { bridgeScriptHandler.remove(); } catch (RuntimeException ignored) { } bridgeScriptHandler = null; }
+        try { WebViewCompat.removeWebMessageListener(dead, BRIDGE_NAME); } catch (RuntimeException ignored) { }
+        nativeBridgeEnabled = false;
+        originAwareBridgeUnsupported = false;
+        backDispatchPending = false;
+        playerFullscreenReported = false;
+        int childIndex = container.indexOfChild(dead);
+        if (dead.getParent() != null) ((ViewGroup) dead.getParent()).removeView(dead);
+        try { dead.destroy(); } catch (RuntimeException ignored) { }
+        WebView replacement = createConfiguredWebView();
+        webView = replacement;
+        int at = childIndex < 0 ? container.getChildCount() : Math.min(childIndex, container.getChildCount());
+        container.addView(replacement, at, new FrameLayout.LayoutParams(-1, -1));
+        if (fullscreenView != null) hideFullscreen();
+        installOriginAwareBridge();
+        replacement.loadUrl(HOME);
+    }
+
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        container = new FrameLayout(this);
+        webView = createConfiguredWebView();
         downloadQueue = new PhoneDownloadQueue(this,false);
         downloadEventsReceiver = new android.content.BroadcastReceiver() {
             @Override public void onReceive(android.content.Context context, Intent intent) {
@@ -581,8 +620,10 @@ public final class PhoneActivity extends Activity {
         if (downloadEventsReceiver != null) { try { unregisterReceiver(downloadEventsReceiver); } catch (IllegalArgumentException ignored) { } downloadEventsReceiver=null; }
         downloadExecutor.shutdownNow();
         if (fullscreenView != null) chromeClient.onHideCustomView();
-        ((ViewGroup) webView.getParent()).removeView(webView);
-        webView.destroy();
+        if (webView != null) {
+            if (webView.getParent() != null) ((ViewGroup) webView.getParent()).removeView(webView);
+            webView.destroy();
+        }
         closeBridgeForNavigation();
         if (bridgeScriptHandler != null) bridgeScriptHandler.remove();
         PhoneDownloadQueue queue = downloadQueue;

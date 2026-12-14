@@ -110,6 +110,31 @@ public class PhoneOfflinePlayerTest {
         try{c.get().onDeviceAngle(90);c.get().onBackPressed();assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());c.recreate();c.get().onDeviceAngle(90);assertEquals("recreation while still landscape must retain the physical portrait unlock requirement",View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());c.get().onDeviceAngle(0);c.get().onDeviceAngle(90);assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());}
         finally{c.pause().stop().destroy();}
     }
+    @Test public void webViewPlayLocalMessageOpensNativeOfflinePlayerForRelativePath()throws Exception{
+        JSONObject item=done("webview-play","2",".mp4");
+        var controller=Robolectric.buildActivity(PhoneActivity.class).setup();
+        try{java.lang.reflect.Method handle=PhoneActivity.class.getDeclaredMethod("handleDownloadMessage",JSONObject.class);handle.setAccessible(true);
+            handle.invoke(controller.get(),new JSONObject().put("action","playLocal").put("path","Downloads/"+new File(item.getString("path")).getName()));
+            Intent launch=Shadows.shadowOf(controller.get()).getNextStartedActivity();assertNotNull("playLocal from the downloaded row must open the native offline player",launch);assertNotNull(launch.getComponent());assertEquals("org.dpdns.zhuiju.PhoneOfflinePlayerActivity",launch.getComponent().getClassName());assertEquals(item.getString("id"),launch.getStringExtra("id"));assertNull(launch.getData());
+        }finally{controller.pause().stop().destroy();}
+    }
+    @Test public void webViewExternalPlayMessageOpensSystemPlayerForDoneFile()throws Exception{
+        JSONObject item=done("webview-external","1",".mp4");
+        var controller=Robolectric.buildActivity(PhoneActivity.class).setup();
+        try{java.lang.reflect.Method handle=PhoneActivity.class.getDeclaredMethod("handleDownloadMessage",JSONObject.class);handle.setAccessible(true);
+            handle.invoke(controller.get(),new JSONObject().put("action","openInOtherPlayer").put("path","Downloads/"+new File(item.getString("path")).getName()));
+            Intent launch=Shadows.shadowOf(controller.get()).getNextStartedActivity();assertNotNull("openInOtherPlayer must hand the done file to a system player",launch);assertEquals(Intent.ACTION_VIEW,launch.getAction());assertNotNull(launch.getData());assertEquals(context.getPackageName()+".downloads",launch.getData().getAuthority());assertTrue((launch.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
+        }finally{controller.pause().stop().destroy();}
+    }
+    @Test public void bridgeAcceptsLocalPlaybackActionsOnlyWithPathFromTrustedOrigin()throws Exception{
+        java.lang.reflect.Method accept=PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage",String.class,boolean.class,JSONObject.class);accept.setAccessible(true);
+        assertEquals(true,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","playLocal").put("path","Downloads/a.mp4")));
+        assertEquals(true,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","openInOtherPlayer").put("path","Downloads/a.mp4")));
+        assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","playLocal")));
+        assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","openInOtherPlayer").put("path","")));
+        assertEquals(false,accept.invoke(null,"https://evil.example",true,new JSONObject().put("action","playLocal").put("path","Downloads/a.mp4")));
+        assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",false,new JSONObject().put("action","playLocal").put("path","Downloads/a.mp4")));
+    }
     private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

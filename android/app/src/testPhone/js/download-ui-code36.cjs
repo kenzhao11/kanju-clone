@@ -67,3 +67,23 @@ test('rendering the mine page recomputes the used-capacity footer', () => {
   ctx.renderMinePageIfOpen();
   assert.ok(storageCalls >= 1, 'every mine-page render (open / download done / delete) must recompute 已使用');
 });
+
+test('legacy HLS package paths are kept as Downloads/hls-<task>/index.m3u8, outside paths stay unmapped', () => {
+  const ctx = context({DOWNLOADS_FOLDER: 'Downloads'});
+  vm.runInContext(fn('relativeDownloadPath'), ctx);
+  const id = '11111111-2222-3333-4444-555555555555';
+  assert.equal(
+    ctx.relativeDownloadPath('/data/user/0/org.dpdns.zhuiju/files/Downloads/hls-' + id + '/index.m3u8'),
+    'Downloads/hls-' + id + '/index.m3u8',
+    'old Android HLS package absolute path must survive as the relative package path');
+  assert.equal(
+    ctx.relativeDownloadPath('Downloads/hls-' + id + '/index.m3u8'),
+    'Downloads/hls-' + id + '/index.m3u8',
+    'already-relative HLS package path must stay intact');
+  assert.equal(ctx.relativeDownloadPath('/tmp/Downloads/hls-' + id + '/index.m3u8'), '',
+    'a package-looking path outside the downloads root must not be mapped onto a download');
+  assert.equal(ctx.relativeDownloadPath('Downloads/子目录/测试剧 第1集.mp4'), '',
+    'ordinary subdirectory files stay unmapped (existing guard)');
+  assert.equal(ctx.relativeDownloadPath('Downloads/hls-' + id + '/segment.ts'), '',
+    'only the package manifest itself is a playable stored path');
+});

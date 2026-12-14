@@ -118,6 +118,21 @@ public class PhoneOfflinePlayerTest {
             Intent launch=Shadows.shadowOf(controller.get()).getNextStartedActivity();assertNotNull("playLocal from the downloaded row must open the native offline player",launch);assertNotNull(launch.getComponent());assertEquals("org.dpdns.zhuiju.PhoneOfflinePlayerActivity",launch.getComponent().getClassName());assertEquals(item.getString("id"),launch.getStringExtra("id"));assertNull(launch.getData());
         }finally{controller.pause().stop().destroy();}
     }
+    @Test public void webViewPlayLocalMessageOpensExactHlsPackageEpisodeNotFirstManifestName()throws Exception{
+        JSONObject one=doneHlsPackage("hls-row","1"),two=doneHlsPackage("hls-row","2");
+        var controller=Robolectric.buildActivity(PhoneActivity.class).setup();
+        try{java.lang.reflect.Method handle=PhoneActivity.class.getDeclaredMethod("handleDownloadMessage",JSONObject.class);handle.setAccessible(true);
+            handle.invoke(controller.get(),new JSONObject().put("action","playLocal").put("path","Downloads/hls-"+two.getString("id")+"/index.m3u8"));
+            Intent launch=Shadows.shadowOf(controller.get()).getNextStartedActivity();assertNotNull("playLocal for a legacy HLS package row must open the native offline player",launch);assertEquals("org.dpdns.zhuiju.PhoneOfflinePlayerActivity",launch.getComponent().getClassName());assertEquals("the tapped second-episode package must win over the first index.m3u8",two.getString("id"),launch.getStringExtra("id"));
+            handle.invoke(controller.get(),new JSONObject().put("action","playLocal").put("path","Downloads/"+new File(one.getString("path")).getName()));
+            assertNull("a bare shared manifest name with no package folder must not guess an episode",Shadows.shadowOf(controller.get()).getNextStartedActivity());
+        }finally{controller.pause().stop().destroy();}
+    }
+    private JSONObject doneHlsPackage(String show,String ep)throws Exception{
+        JSONObject item=queue.enqueue(new JSONObject().put("showId",show).put("epKey",ep).put("title","离线测试剧").put("epLabel","第"+ep+"集").put("url","https://media.example/a.m3u8").put("kind","hls").put("verified",true));
+        JSONArray claimed=queue.claim();long gen=0;for(int i=0;i<claimed.length();i++)if(item.getString("id").equals(claimed.getJSONObject(i).getString("id")))gen=claimed.getJSONObject(i).getLong("generation");
+        File folder=new File(new File(context.getFilesDir(),"Downloads"),"hls-"+item.getString("id"));assertTrue(folder.mkdirs()||folder.isDirectory());File manifest=new File(folder,"index.m3u8");Files.write(manifest.toPath(),"#EXTM3U\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));assertTrue(queue.complete(item.getString("id"),gen,manifest.getAbsolutePath(),7));return new JSONObject(item.toString()).put("path",manifest.getAbsolutePath()).put("status","done");
+    }
     @Test public void webViewExternalPlayMessageOpensSystemPlayerForDoneFile()throws Exception{
         JSONObject item=done("webview-external","1",".mp4");
         var controller=Robolectric.buildActivity(PhoneActivity.class).setup();

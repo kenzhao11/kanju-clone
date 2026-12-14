@@ -1547,8 +1547,9 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**（`Tests/web-play-fast.test.mjs`，11 条，先于修复提交 7279c99 在 CI/本地确认红）：
   签名过期解析与缓存判定、访客额度耗尽重建、默认线快速路径、dup 默认线换线、过期签名不复用、
   集数过期后台刷新、错误 JSON、节流跨请求、集数新鲜度。
-- **结果**：全套 `node --test Tests/*.test.mjs` **143 通过 / 0 失败**（其中 1 条老夹具时间因新规由 1 小时改为 5 分钟，
+- **结果**：全套 `node --test Tests/*.test.mjs` **144 通过 / 0 失败**（其中 1 条老夹具时间因新规由 1 小时改为 5 分钟，
   断言未改）；`vite build` 全过，catalog 9,523,367B 改为懒加载独立 chunk，首页首屏 JS 约 77KB（未压缩构建口径），
-  hls.js 995KB 为播放时懒加载 chunk。测试 Worker kanju-api-staging 已部署（e2982052），
-  真实验收待 KJ_SECRET 配到 staging 后跑 30 部热门脚本（见报告）。
+  hls.js 995KB 为播放时懒加载 chunk。测试 Worker kanju-api-staging 最终版 d8013b79 实测：
+  30 部热门第1集拿到地址 30/30、Range 全 200/206、1102=0、裸500=0、token_insufficient=0、官方线 27/30、
+  中位 1032ms（多轮 0.58~1.03s）、最慢一部冷探 8.4s 略超 6s 目标；喜人集数刷到 36 集含目标集、官方D 可播（GET Range 206）。
 - **验证边界**：Node 夹具全链路 + vite 构建 + staging 部署烟测；正式合 main 与生产部署待 Hark 验收、Ken 点头。

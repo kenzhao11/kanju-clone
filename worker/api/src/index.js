@@ -859,7 +859,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     let resolveEarly
     const earlyPromise = new Promise((resolve) => { resolveEarly = resolve })
     // 按排序下标记录完成结果：靠前的线先探完才算数，避免后面的直链抢在官方 ticket 前竞速胜出；
-    // 靠前线迟迟不完成超过 2.5 秒时放行后面的达标线（慢首条不绑架整单）。
+    // 靠前线迟迟不完成超过 1.5 秒时放行后面的达标线（慢首条不绑架整单）。
     const seqResults = new Array(candidates.length)
     const seqStartedAt = new Array(candidates.length).fill(0)
     let prefixTimer = null
@@ -873,9 +873,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       for (let i = 0; i < candidates.length; i++) {
         const item = seqResults[i]
         if (!item) {
-          if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 2500) return checkEarly(true)
+          if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
           if (!force && seqStartedAt[i] && !prefixTimer) {
-            prefixTimer = setTimeout(() => checkEarly(true), 2600)
+            prefixTimer = setTimeout(() => checkEarly(true), 1600)
           }
           return
         }

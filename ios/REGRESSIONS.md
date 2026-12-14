@@ -1640,3 +1640,15 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证边界**：本机无法真机实测 5 分钟样本对比，见 `ios/HLS_REMUX_0121.md` 的取数方法与
   验收清单；若 MP4 直链样本在 3x 同样大量掉帧，按任务书停下报 Ken（根因另有）。转封装对
   无 AVAssetReader 可读轨道的畸形拼接文件会回退备用文件，不丢数据。
+- **返工（审核开发不通过后，build32 同包号修订）**：初版音视频共用一个
+  `RemuxTimestampNormalizer` 且按轨逐条读样本——某轨样本迟到/接缝跳变时会被另一轨的
+  `lastEnd` 校正，压掉真实音画起始偏移（音轨晚开始 >2 秒会被当前跳阈值吞掉）。
+  改为每轨独立归一化器、共用同一全局原点（`unifiedOrigin` 取各轨最小呈现时间的最小值，
+  `scanTimeline` 按轨收集）：本轨首样相对原点的偏移原样保留，接缝回跳/前跳只在本轨
+  `lastEnd` 内收敛；无种子旧行为不变，旧单轨断言不改。
+  新增 XCTest `testALateAudioTrackKeepsItsStartOffsetFromVideo` /
+  `testSeamJumpsAreCorrectedPerTrackNotAcrossTracks`。
+  红测先行提交 `e17e439` 的 push run 49347368746 在 Node 基线一步失败
+  （`coverPathGuard` 悬空链接 1 条，311 过 1 红，与本次无关、基线既有），未进 Swift 编译，
+  故 XCTest 红绿以审核静态复核 + 出包编译为准，模拟器全量待该基线 Node 问题修复后补跑，
+  不在此冒充已跑。

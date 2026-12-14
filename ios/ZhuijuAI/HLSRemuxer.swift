@@ -12,28 +12,55 @@ import Foundation
 ///   把样本喂给 AVAssetWriter（普通 MP4、moov 在文件头）。手写 TS 解复用还要处理
 ///   Annex B → AVCC 转换、SPS/PPS/HVCC 组装，风险远高于此且无法在本机构建上验证。
 /// - 时间戳连续化：分片接缝（尤其 EXT-X-DISCONTINUITY）处 PTS 可能回跳或前跳，
-///   `RemuxTimestampNormalizer` 把每条样本按全局时间线 rebase：回跳就接在上一片结束处，
-///   大幅前跳就塌回上一片结束处，音视频之间的小间隔原样保留。解码时间与呈现时间的
-///   差（B 帧重排）保持不变，会话起点取全部样本里最小的解码时间。
+///   每条轨道用自己的 `RemuxTimestampNormalizer` 把接缝收敛到本轨上一片结束处，
+///   再统一映射到全局原点（各轨最小呈现时间的最小值）。不能共用一个归一化器：
+///   音轨晚开始超过前跳阈值、或接缝处两轨跳变幅度不同时，共用状态机会拿另一轨的
+///   `lastEnd` 校正本轨，把真实音画起始偏移压掉（REG-040 返工）。
+///   解码时间与呈现时间的差（B 帧重排）保持不变，会话起点取全部样本里最小的解码时间。
 /// - 失败不丢数据：转封装任何一步失败都由调用方保留拼接文件（见 HLSDownloader.finalize）。
 /// 时间线连续化状态机：一条样本进、一个连续的呈现时刻出。
+/// 每条轨道一个实例，只看本轨的上一片结束处（`lastEnd`）；实例间只共享构造时的
+/// 全局原点（统一时间线起点），这样本轨首样相对原点的偏移（如音轨晚开始）原样保留，
+/// 接缝跳变也只在本轨内收敛。无种子（globalOrigin 为 nil）时保持旧行为：首样即原点。
 struct RemuxTimestampNormalizer {
     /// 跳变判定阈值：音视频交错的正常间隔远小于此。
     static let backwardTolerance = 0.25
     static let forwardTolerance = 2.0
 
     private var origin: Double?
+    private let seeded: Bool
+    private var hasFirstSample = false
     private var shift = 0.0
     private var lastEnd = 0.0
+
+    init(globalOrigin: Double? = nil) {
+        origin = globalOrigin
+        seeded = globalOrigin != nil
+    }
+
+    /// 全局原点：各轨最小呈现时间里的最小值（有限值才算，全非有限/空返回 nil）。
+    static func unifiedOrigin(_ times: [Double]) -> Double? {
+        times.filter { $0.isFinite }.min()
+    }
 
     mutating func adjust(pts: Double, duration: Double) -> (start: Double, duration: Double) {
         let safeDuration = duration.isFinite && duration > 0 ? duration : 0.04
         guard let originValue = origin else {
-            origin = pts
+            origin = pts.isFinite ? pts : 0
+            hasFirstSample = true
             shift = 0
             lastEnd = safeDuration
             return (0, safeDuration)
         }
+        if seeded && !hasFirstSample {
+            // 本轨第一条样本：相对全局原点的偏移是真实的音画起始差，原样保留，
+            // 不拿（尚不存在的）本轨 lastEnd 去判定接缝跳变。
+            hasFirstSample = true
+            let start = max(0, (pts.isFinite ? pts : originValue) - originValue)
+            lastEnd = start + safeDuration
+            return (start, safeDuration)
+        }
+        hasFirstSample = true
         var candidate = pts - originValue + shift
         if candidate < lastEnd - Self.backwardTolerance {
             shift += lastEnd - candidate
@@ -110,8 +137,10 @@ enum HLSRemuxer {
         let tracks = asset.tracks(withMediaType: .video) + asset.tracks(withMediaType: .audio)
         guard !tracks.isEmpty else { return false }
 
-        // 第一遍：只扫时间戳，模拟连续化，算出会话起点（最小解码时间）。
-        guard let sessionStart = scanTimeline(asset: asset, tracks: tracks) else { return false }
+        // 第一遍：按轨扫最小呈现时间，算全局原点与会话起点（最小解码时间）。
+        guard let scan = scanTimeline(asset: asset, tracks: tracks) else { return false }
+        let sessionStart = scan.sessionStart
+        let globalOrigin = scan.origin
 
         guard let reader = try? AVAssetReader(asset: asset),
               let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else { return false }
@@ -121,6 +150,7 @@ enum HLSRemuxer {
             var track: AVAssetTrack
             var output: AVAssetReaderTrackOutput
             var input: AVAssetWriterInput
+            var normalizer: RemuxTimestampNormalizer
             var finished = false
         }
         var lanes: [Lane] = []
@@ -140,7 +170,8 @@ enum HLSRemuxer {
             )
             guard writer.canAdd(writerInput) else { return false }
             writer.add(writerInput)
-            lanes.append(Lane(track: track, output: readerOutput, input: writerInput))
+            lanes.append(Lane(track: track, output: readerOutput, input: writerInput,
+                              normalizer: RemuxTimestampNormalizer(globalOrigin: globalOrigin)))
         }
 
         guard reader.startReading(), writer.startWriting() else {
@@ -149,7 +180,6 @@ enum HLSRemuxer {
         }
         writer.startSession(atSourceTime: sessionStart)
 
-        var normalizer = RemuxTimestampNormalizer()
         var failed = false
         while reader.status == .reading, !failed {
             var madeProgress = false
@@ -162,13 +192,16 @@ enum HLSRemuxer {
                     continue
                 }
                 madeProgress = true
+                // 每轨自己的归一化器：接缝只在本轨内收敛，跨轨不串扰（REG-040 返工）。
+                var laneNormalizer = lanes[index].normalizer
                 guard let adjusted = adjustedSample(
                     sample,
-                    normalizer: &normalizer
+                    normalizer: &laneNormalizer
                 ) else {
                     failed = true
                     break
                 }
+                lanes[index].normalizer = laneNormalizer
                 if !lane.input.append(adjusted) {
                     failed = true
                     break
@@ -253,8 +286,10 @@ enum HLSRemuxer {
     /// 单次转封装是串行调用的（调用方一次只跑一个），类级状态不串扰。
     private static var sessionShift: Double = 0
 
-    /// 第一遍扫描：模拟连续化，算出第二遍的位移量与会话起点。
-    private static func scanTimeline(asset: AVAsset, tracks: [AVAssetTrack]) -> CMTime? {
+    /// 第一遍扫描：按轨收集最小呈现时间（统一原点）与 B 帧重排量（会话位移）。
+    /// 连续化本身不在扫描里做：第二遍每轨独立归一化、共用这里算出的全局原点，
+    /// 才能保住音轨晚开始这类真实跨轨偏移。
+    private static func scanTimeline(asset: AVAsset, tracks: [AVAssetTrack]) -> (origin: Double, sessionStart: CMTime)? {
         guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         var outputs: [AVAssetReaderTrackOutput] = []
         for track in tracks {
@@ -264,20 +299,20 @@ enum HLSRemuxer {
             outputs.append(output)
         }
         guard reader.startReading() else { return nil }
-        var normalizer = RemuxTimestampNormalizer()
+        var perTrackMinPTS: [Double] = Array(repeating: .infinity, count: outputs.count)
         var minDelta = 0.0   // 最负的 (DTS-PTS)：B 帧重排量
         var sawAny = false
         while reader.status == .reading {
             var progressed = false
-            for output in outputs {
+            for (index, output) in outputs.enumerated() {
                 guard let sample = output.copyNextSampleBuffer() else { continue }
                 progressed = true
                 sawAny = true
                 let timing = timing(of: sample)
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-                let rawDuration = timing.duration.seconds
-                let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
-                _ = normalizer.adjust(pts: pts, duration: duration)
+                if pts.isFinite {
+                    perTrackMinPTS[index] = min(perTrackMinPTS[index], pts)
+                }
                 if timing.decodeTimeStamp != CMTime.invalid, pts.isFinite {
                     let delta = timing.decodeTimeStamp.seconds - pts
                     minDelta = min(minDelta, delta)
@@ -285,10 +320,11 @@ enum HLSRemuxer {
             }
             if !progressed { break }
         }
-        guard sawAny else { return nil }
+        guard sawAny,
+              let origin = RemuxTimestampNormalizer.unifiedOrigin(perTrackMinPTS) else { return nil }
         sessionShift = max(0, -minDelta)
-        // 会话起点：连续化后时间线从 0 起，解码时间被位移后最小不小于 0，
-        // 直接从 0 开始即可（decodeSeconds 已保证 >= 0）。
-        return CMTime.zero
+        // 会话起点：连续化后时间线从全局原点起（各轨偏移已含在时间戳里），
+        // 解码时间被位移后最小不小于 0，直接从 0 开始即可（decodeSeconds 已保证 >= 0）。
+        return (origin: origin, sessionStart: CMTime.zero)
     }
 }

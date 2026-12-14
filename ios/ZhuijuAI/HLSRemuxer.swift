@@ -128,7 +128,7 @@ enum HLSRemuxer {
             let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
             guard reader.canAdd(readerOutput) else { return false }
             reader.add(readerOutput)
-            let hint = track.formatDescriptions.first as? CMFormatDescription
+            let hint: CMFormatDescription? = track.formatDescriptions.first
             let writerInput = AVAssetWriterInput(
                 mediaType: track.mediaType,
                 outputSettings: nil,
@@ -186,7 +186,11 @@ enum HLSRemuxer {
         for lane in lanes where !lane.finished {
             lane.input.markAsFinished()
         }
-        writer.finishWriting()
+        let writeDone = DispatchSemaphore(value: 0)
+        writer.finishWriting {
+            writeDone.signal()
+        }
+        writeDone.wait()
         guard writer.status == .completed else {
             try? FileManager.default.removeItem(at: output)
             return false
@@ -202,7 +206,7 @@ enum HLSRemuxer {
 
     /// 取一条样本的时间信息（新 SDK 的 CMSampleBufferGetSampleTimingInfo 需要样本序号与出参）。
     private static func timing(of sample: CMSampleBuffer) -> CMSampleTimingInfo {
-        var timing = CMSampleTimingInfo(duration: kCMTimeInvalid, presentationTimeStamp: kCMTimeInvalid, decodeTimeStamp: kCMTimeInvalid)
+        var timing = CMSampleTimingInfo(duration: CMTime.invalid, presentationTimeStamp: CMTime.invalid, decodeTimeStamp: CMTime.invalid)
         _ = CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing)
         return timing
     }
@@ -220,7 +224,7 @@ enum HLSRemuxer {
         let adjusted = normalizer.adjust(pts: pts, duration: duration)
         let presentation = CMTime(seconds: adjusted.start + sessionShift,
                                   preferredTimescale: 600)
-        let decodeDelta = (timing.decodeTimeStamp != kCMTimeInvalid)
+        let decodeDelta = (timing.decodeTimeStamp != CMTime.invalid)
             ? pts - timing.decodeTimeStamp.seconds : 0
         let decodeSeconds = max(0, adjusted.start + sessionShift - decodeDelta)
         var newTiming = timing
@@ -270,7 +274,7 @@ enum HLSRemuxer {
                 let rawDuration = timing.duration.seconds
                 let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
                 _ = normalizer.adjust(pts: pts, duration: duration)
-                if timing.decodeTimeStamp != kCMTimeInvalid, pts.isFinite {
+                if timing.decodeTimeStamp != CMTime.invalid, pts.isFinite {
                     let delta = timing.decodeTimeStamp.seconds - pts
                     minDelta = min(minDelta, delta)
                 }

@@ -813,8 +813,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
   }
 
-  // 没有原站默认记录时（对照表只有 87 部，热门大半不在内）：按既有排序顺序逐条探测，
-  // 首个可用且达到请求清晰度（或未指定清晰度时第一个可用）即返回，不再全量并行探全部线。
+  // 没有原站默认记录时（对照表只有 87 部，热门大半不在内）：并行探测但首个达标线即返回，
+  // 不再等全部线探完（顺序逐条探测会被慢失败线逐个累加超时）；达标后停止启动新探测，
+  // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
   // 有原站默认记录的直链慢线保留下面的全量并行路径（慢首条并行回归）与原站默认重试语义。
   if (!requestedLine && !preferred && !strictLine && !originDefault.provider) {
     const seqProbed = []
@@ -849,24 +850,81 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       playCache.set(key, { at: Date.now(), value })
       return value
     }
-    for (const line of candidates) {
-      if (!budget.canSpend(1)) break
-      const item = await probeOne(line, undefined).catch(() => null)
-      if (!item) continue
-      seqProbed.push(item)
-      if (!item.ok) {
-        await saveSeqFailure(item)
-        if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
-        continue
-      }
-      if (!fallbackOk) fallbackOk = item
+    let cursor = 0
+    let stopping = false
+    let earlyWinner = null
+    let resolveEarly
+    const earlyPromise = new Promise((resolve) => { resolveEarly = resolve })
+    // 按排序下标记录完成结果：靠前的线先探完才算数，避免后面的直链抢在官方 ticket 前竞速胜出；
+    // 靠前线迟迟不完成超过 2.5 秒时放行后面的达标线（慢首条不绑架整单）。
+    const seqResults = new Array(candidates.length)
+    const seqStartedAt = new Array(candidates.length).fill(0)
+    let prefixTimer = null
+    const acceptable = (item) => {
+      if (!item?.ok) return false
       const q = Number(item.height || item.variantHeight) || 0
-      if (requestedQuality <= 0 || q >= requestedQuality) return returnSeq(item)
-      // 已探到可用线但清晰度不够：继续找更高的，找到再返回更好的；全程没有更高就用 fallbackOk。
+      return requestedQuality <= 0 || q >= requestedQuality
     }
-    if (fallbackOk) return returnSeq(fallbackOk)
-    if (tentativeFallback) return returnSeq(tentativeFallback)
-    // 顺序探测全失败才落回全量并行（极少数需要原站默认软失败重试/并发挤压恢复的情况）。
+    const checkEarly = (force = false) => {
+      if (earlyWinner) return
+      for (let i = 0; i < candidates.length; i++) {
+        const item = seqResults[i]
+        if (!item) {
+          if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 2500) return checkEarly(true)
+          if (!force && seqStartedAt[i] && !prefixTimer) {
+            prefixTimer = setTimeout(() => checkEarly(true), 2600)
+          }
+          return
+        }
+        if (item.ok && !fallbackOk) fallbackOk = item
+        if (acceptable(item)) {
+          earlyWinner = item
+          stopping = true
+          if (prefixTimer) clearTimeout(prefixTimer)
+          resolveEarly(item)
+          return
+        }
+      }
+    }
+    const probeWithTimeout = async (line) => {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 7000)
+      try {
+        return await Promise.race([
+          probeOne(line, controller.signal).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), 7000)),
+        ])
+      } finally { clearTimeout(timer) }
+    }
+    const workerLoop = async () => {
+      while (cursor < candidates.length && !stopping) {
+        if (!budget.canSpend(1)) break
+        const myIndex = cursor++
+        const line = candidates[myIndex]
+        seqStartedAt[myIndex] = Date.now()
+        const item = await probeWithTimeout(line)
+        if (!item) continue
+        seqResults[myIndex] = item
+        seqProbed.push(item)
+        if (!item.ok) {
+          await saveSeqFailure(item)
+          if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
+        } else if (item.ok && !fallbackOk) {
+          fallbackOk = item
+        }
+        checkEarly()
+      }
+    }
+    const workers = Promise.all(Array.from({ length: Math.min(candidates.length, 4) }, () => workerLoop()))
+    const winner = await Promise.race([earlyPromise.then(() => earlyWinner), workers.then(() => null)])
+    if (prefixTimer) clearTimeout(prefixTimer)
+    if (winner || fallbackOk || tentativeFallback) {
+      // 在途探测后台收尾；未启动的线不再探，避免达标后继续烧子请求/CPU。
+      if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
+      else workers.catch(() => {})
+      return returnSeq(winner || fallbackOk || tentativeFallback)
+    }
+    // 并行提前返回全失败才落回全量并行（极少数需要原站默认软失败重试/并发挤压恢复的情况）。
   }
 
   // 不再固定只探前 8 条：前 8 条全失败时第 9 条可能正好能播。

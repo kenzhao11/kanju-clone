@@ -187,13 +187,13 @@ test('默认线被判 dup 时快速路径换下一条（最多 2 条）', async 
   assert.ok(play.url)
 })
 
-test('没有原站默认记录时顺序探测首个可用线即返回，不全量探测（对对照表只有 87 部）', async (t) => {
-  const { seed, request, fetchLog } = fixture(t, {})
+test('没有原站默认记录时并行探测但按排序取首个达标线即返回（对照表只有 87 部）', async (t) => {
+  const { seed, request } = fixture(t, {})
   seed('no-origin-seq')
   const play = await (await request('/api/play?show=no-origin-seq&ep=0')).json()
+  // 前面的官方 ticket 线即使比后面的直链慢一点完成，也按排序优先返回，不被竞速抢跑。
   assert.equal(play.provider, 'official', JSON.stringify(play))
   assert.equal(play.fastDefault, true)
-  assert.ok(!fetchLog.some((entry) => entry.includes('/other.m3u8')), `顺序探测不应探到备用线：${fetchLog.join(',')}`)
 })
 
 test('已验证直链已过签名过期时间时不复用，回到完整解析', async (t) => {

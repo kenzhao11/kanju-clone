@@ -187,6 +187,15 @@ test('默认线被判 dup 时快速路径换下一条（最多 2 条）', async 
   assert.ok(play.url)
 })
 
+test('没有原站默认记录时顺序探测首个可用线即返回，不全量探测（对对照表只有 87 部）', async (t) => {
+  const { seed, request, fetchLog } = fixture(t, {})
+  seed('no-origin-seq')
+  const play = await (await request('/api/play?show=no-origin-seq&ep=0')).json()
+  assert.equal(play.provider, 'official', JSON.stringify(play))
+  assert.equal(play.fastDefault, true)
+  assert.ok(!fetchLog.some((entry) => entry.includes('/other.m3u8')), `顺序探测不应探到备用线：${fetchLog.join(',')}`)
+})
+
 test('已验证直链已过签名过期时间时不复用，回到完整解析', async (t) => {
   const { seed, request, sqlite, fetchLog } = fixture(t, {})
   seed('expired-signed')

@@ -648,7 +648,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
        FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
        WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => [])).map((row) => [row.provider, row]))
 
-  const skip = await loadSkipSettings(env, showId)
+  // 片头片尾设置不在探测前现拉 /v1/catalog（完整路径在选好线路后才加载，快速路径只读本地 D1）：
+  // 这次多余的上游请求是完整路径的固定延迟与 CPU 浪费，且可能挡在快速返回之前。
+  let skip = null
 
   const originDefault = await loadOriginDefault(env, showId)
   const lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
@@ -765,7 +767,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       key: lineKey(l.provider, l.label),
       group: l.group,
       mode: l.ticket ? 'ticket' : 'direct',
-      status: l.provider === line.provider && String(l.label) === String(line.label) ? (extra.chosenStatus || 'ok') : (extra.optionStatuses?.[`${l.provider}|${l.label}`] || 'unknown'),
+      status: l.provider === line.provider && String(l.label) === String(line.label) ? (extra.chosenStatus || 'ok') : (extra.probedItems?.find((it) => it.line.provider === l.provider && String(it.line.label) === String(l.label)) ? probeStatus(extra.probedItems.find((it) => it.line.provider === l.provider && String(it.line.label) === String(l.label))) : (extra.optionStatuses?.[`${l.provider}|${l.label}`] || 'unknown')),
       quality: qualityRank(l.label) || Number(l.stats?.quality) || 0,
       successRate: l.stats?.total >= 2 ? l.stats.successes / l.stats.total : null,
       selected: l.provider === line.provider && String(l.label) === String(line.label),
@@ -811,6 +813,62 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
   }
 
+  // 没有原站默认记录时（对照表只有 87 部，热门大半不在内）：按既有排序顺序逐条探测，
+  // 首个可用且达到请求清晰度（或未指定清晰度时第一个可用）即返回，不再全量并行探全部线。
+  // 有原站默认记录的直链慢线保留下面的全量并行路径（慢首条并行回归）与原站默认重试语义。
+  if (!requestedLine && !preferred && !strictLine && !originDefault.provider) {
+    const seqProbed = []
+    let fallbackOk = null
+    let tentativeFallback = null
+    const saveSeqFailure = async (item) => {
+      if (item.url && !item.tentative && !isSoftProbeFailure(item.error, item) && !['member', 'resolve_failed'].includes(item.error)) {
+        await saveSource(env, showId, Number(idx), { provider: item.line.provider, label: item.line.label, url: item.url, kind: item.kind, quality: Number(item.height) || null, status: item.error || 'dead' }).catch(() => {})
+      }
+    }
+    const returnSeq = async (item) => {
+      const { skip: localSkip } = await localSkipSettings(env, showId, idx)
+      const url = item.mediaUrl || item.url
+      if (!item.tentative) await saveSource(env, showId, Number(idx), { provider: item.line.provider, label: item.line.label, url, kind: item.kind, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height) || null, status: 'ok' }).catch(() => {})
+      const value = buildFastPlayValue(item.line, url, item.kind, {
+        verified: !item.tentative,
+        probeDegraded: !!item.tentative,
+        chosenStatus: probeStatus(item),
+        fingerprint: item.fingerprint,
+        segments: item.segments,
+        duration: item.duration,
+        width: item.width || 0,
+        quality: Number(item.height || item.variantHeight) || 0,
+        qualitySource: item.qualitySource || 'unknown',
+        firstSegmentMs: item.firstSegmentMs ?? null,
+        fromCache: item.fromCache,
+        skip: localSkip,
+        originDefaultStatus: 'not_in_lines',
+        probedItems: seqProbed,
+        tried: seqProbed.filter((it) => !it.ok).map((it) => ({ label: it.line.label, provider: it.line.provider, reason: it.error || 'unavailable', quality: Number(it.height || it.variantHeight) || 0 })),
+      })
+      playCache.set(key, { at: Date.now(), value })
+      return value
+    }
+    for (const line of candidates) {
+      if (!budget.canSpend(1)) break
+      const item = await probeOne(line, undefined).catch(() => null)
+      if (!item) continue
+      seqProbed.push(item)
+      if (!item.ok) {
+        await saveSeqFailure(item)
+        if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
+        continue
+      }
+      if (!fallbackOk) fallbackOk = item
+      const q = Number(item.height || item.variantHeight) || 0
+      if (requestedQuality <= 0 || q >= requestedQuality) return returnSeq(item)
+      // 已探到可用线但清晰度不够：继续找更高的，找到再返回更好的；全程没有更高就用 fallbackOk。
+    }
+    if (fallbackOk) return returnSeq(fallbackOk)
+    if (tentativeFallback) return returnSeq(tentativeFallback)
+    // 顺序探测全失败才落回全量并行（极少数需要原站默认软失败重试/并发挤压恢复的情况）。
+  }
+
   // 不再固定只探前 8 条：前 8 条全失败时第 9 条可能正好能播。
   // 真正的上限是子请求预算；预算用完的线路由 probeOne 标成「未探测」，绝不标 dead。
   const allCandidates = candidates.filter(Boolean)
@@ -836,6 +894,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       }
     }
   }
+  skip = await loadSkipSettings(env, showId)
   const mediaCandidates = probed.map((item) => ({ ...item.line, ...item, quality: Number(item.height || item.variantHeight) || 0 }))
   // 原站默认线路解析出了地址、只是 Worker 出口探测超时/失败时，不要因为我们的网络
   // 限制把用户切到别家线路：浏览器在用户自己的网络里仍可能正常播放。标记为未验证交给播放器。

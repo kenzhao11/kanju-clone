@@ -1562,3 +1562,11 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**（`Tests/web-play-fast.test.mjs`「慢默认线只探一次且总耗时不叠加」，446d083 先红）：官方 ticket 解析慢 4.5s 时，老代码本地实测 8622ms 且官方解析 2 次；修复后 3127ms、解析 1 次。
 - **结果**：全套 `node --test Tests/*.test.mjs` 145 通过 / 0 失败。staging（c19bdddd）多轮验收：拿到地址 29~30/30、Range 全 200/206（喜人官方D 的 HEAD 例外同 WEB-REG-006）、1102=0、裸500=0、token_insufficient=0、中位 0.94~1.93s、最慢 4.56~5.73s。
 - **验证边界**：staging 同 D1 多轮实测；《挽救计划》英语线在 Worker 出口间歇全慢探，单次请求偶回 retryable 502（前端自动重试一次第二次吃后台落盘直链）。正式合 main 与生产部署待 Hark 验收、Ken 点头。
+
+## WEB-REG-008 播放器控制栏图标难区分（网页全屏/全屏同形、弹幕徽标被窄屏藏掉、无状态标记）
+
+- **现象**：Hark 对比原站 kanju17 完整播放页——`webfull` 与 `fullscreen` 两个图标都是「往外的四角」几乎一样；窄屏断点把 `.dm-icon i`（弹幕设置齿轮徽标）藏掉，两个弹幕按钮变成一模一样的「弹」；弹幕开关开启状态无任何标记；全部控制按钮无 title 悬停提示。
+- **修复**：`webfull` 改为矩形框+角上箭头朝里，新增 `webfullExit`（框+箭头朝外）与 `exitfull`（向内收拢角）供进出切换；弹幕开关加右下角徽标（开=绿色✓、关=绿色⊘且整个图标变绿 #16e09d），aria-label/title 随状态切「关闭弹幕/打开弹幕」；弹幕设置保留齿轮徽标（窄屏缩小到 7px 不隐藏，容器 ≤280px 才藏整个设置按钮）；网页全屏/全屏进出后换退出图标与「退出网页全屏/退出全屏」提示；控制栏全部按钮 title 与 aria-label 一致并动态同步。按钮数量、位置、功能、快捷键与 App 端 player-ctrl.js 均未动。
+- **复现测试**（`Tests/player-ctrl-icons.test.mjs`，03fedd3 先红）：图标形状互异、徽标与状态标签同步、窄屏不藏徽标、title 全覆盖共 6 条；修复后全套 `node --test Tests/*.test.mjs` 151 通过 / 0 失败。
+- **验证**：本地 vite + 无头 Chrome（--mute-audio）实拍 1440/390 两态控制栏裁剪图，点弹幕开关徽标/提示同步、点弹幕设置仅开 #plDm 面板、网页全屏进出图标与提示互换均实测通过（`outputs/player-ctrl-icons/*-crop.png`）。原生全屏在无头 Chrome 被权限拒绝（Permissions check failed），走既有网页全屏回退，退出图标互换由测试断言覆盖、待真实浏览器手势验收。
+- **状态**：未部署正式；审核通过后待 Hark 验收、Ken 点头再合 main 上生产。

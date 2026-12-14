@@ -76,8 +76,8 @@
 /* 底栏中间：弹幕开关 / 设置 / 输入框 / 发送 */
 .dm-icon { position: relative; flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 1.5px solid rgba(255,255,255,.86); border-radius: 7px; background: transparent; color: #fff; font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; }
 .dm-icon:hover { border-color: #16e09d; color: #16e09d; }
-.dm-icon.off::after { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 1.5px; background: #fff; transform: rotate(-45deg); }
-.dm-icon i { position: absolute; right: -5px; bottom: -5px; padding: 0 2px; border-radius: 5px; background: rgba(10,14,18,.9); font-size: 9px; font-style: normal; }
+.dm-icon.off { color: #16e09d; border-color: #16e09d; }
+.dm-badge { position: absolute; right: -5px; bottom: -5px; padding: 0 2px; border-radius: 5px; background: rgba(10,14,18,.9); color: #16e09d; font-size: 9px; font-style: normal; line-height: 1.35; }
 .dm-input { display: none; align-items: center; flex: 0 1 auto; min-width: 0; }
 .dm-input input { flex: 0 1 auto; width: clamp(150px, 19vw, 280px); min-width: 0; height: 34px; padding: 0 12px; border: 1px solid rgba(255,255,255,.16); border-radius: 5px 0 0 5px; background: rgba(255,255,255,.24); color: #fff; font-size: 13px; outline: none; }
 .dm-input input::placeholder { color: rgba(255,255,255,.72); }
@@ -274,6 +274,7 @@ html.pl-webfull .pl { position: fixed; inset: 0; z-index: 9000; border-radius: 0
   .pl-time { display: none; }
   .pl-btns-m { gap: 1px; }
   .dm-icon { width: 24px; }
+  #btnDmSet { display: none; }
   .pl-quality-inline { max-width: 36px; }
 }
 
@@ -295,7 +296,7 @@ html.pl-webfull .pl { position: fixed; inset: 0; z-index: 9000; border-radius: 0
   .plb svg { width: 16px; height: 16px; }
   .pl-time { font-size: 10px; padding: 0; }
   .dm-icon { width: 20px; height: 20px; font-size: 10px; }
-  .dm-icon i { display: none; }
+  .dm-badge { right: -3px; bottom: -3px; padding: 0 1px; border-radius: 3px; font-size: 7px; }
   .dm-input { min-width: 0; flex: 1 1 auto; }
   .dm-input input { flex: 1 1 auto; width: auto; min-width: 0; height: 26px; padding: 0 5px; font-size: 10px; }
   .dm-input button { height: 26px; padding: 0 5px; font-size: 10px; }

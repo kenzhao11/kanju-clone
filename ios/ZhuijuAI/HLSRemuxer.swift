@@ -128,7 +128,7 @@ enum HLSRemuxer {
             let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
             guard reader.canAdd(readerOutput) else { return false }
             reader.add(readerOutput)
-            let hint: CMFormatDescription? = track.formatDescriptions.first
+            let hint: CMFormatDescription? = track.formatDescriptions.first.flatMap { $0 as? CMFormatDescription }
             let writerInput = AVAssetWriterInput(
                 mediaType: track.mediaType,
                 outputSettings: nil,

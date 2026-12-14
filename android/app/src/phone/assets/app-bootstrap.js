@@ -72,7 +72,9 @@
   }
   function validResult(data, url) {
     var index = Number(url.searchParams.get('ep'));
-    if (data.showId !== url.searchParams.get('show') || data.idx !== index || data.verified !== true) return false;
+    /* 后端现在「先回答、后校验」：冷启动常先给 verified:false 的默认线。不再把没校验过当成拦下的理由——
+       防串集只认 showId/idx/集号/kind/https/无用户名密码这些身份字段（verified 为真为假都放行）。 */
+    if (data.showId !== url.searchParams.get('show') || data.idx !== index) return false;
     if (data.kind !== 'hls' && data.kind !== 'mp4') return false;
     var media;
     try { media = new URL(data.url); } catch (error) { return false; }
@@ -1585,27 +1587,56 @@
     return match ? '.' + match[1].toLowerCase() : '.mp4';
   }
 
-  /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号/verified；
-     播放页 URL、HLS 清单、不匹配的集一律不下载，只给出原因。 */
-  function resolveEpisodeUrl(showIdValue, key, line) {
-    var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
-      + (line ? '&line=' + encodeURIComponent(line) : '');
-    batchResolving += 1;
-    return window.fetch(query).then(function (response) {
-      if (!response || !response.ok) return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
-      return response.json();
-    }).then(function (data) {
-      if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
-      if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key) || data.verified !== true) {
-        return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
+  /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号；
+     播放页 URL、HLS 清单、不匹配的集一律不下载，只给出原因。
+     verified:false 的片源（后端冷启动先给的默认线）不再整批拦下：先探针确认链接能取到，
+     明确被拒（402/403/404，或 HLS 清单取不到）才带 strict=1 重新请求该集一次；
+     探针本身不确定（网络/CORS 抛错、其他状态码）时按原地址入队，交给原生下载判定，不替它判死。 */
+  function probeTentativeUrl(result) {
+    var headers = result.kind === 'hls' ? {} : { Range: 'bytes=0-0' };
+    return originalFetch.call(window, result.url, { headers: headers, credentials: 'omit' }).then(function (response) {
+      if (!response) return null;
+      if (response.status === 402 || response.status === 403 || response.status === 404) return false;
+      if (result.kind === 'hls') {
+        if (!response.ok) return false;
+        return response.text().then(function (text) {
+          return String(text || '').indexOf('#EXTM3U') >= 0;
+        }).catch(function () { return null; });
       }
-      if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
-      var media;
-      try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
-      if (!allowedMediaOrigin(media) || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
-      /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
-      var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
-      return { url: media.href, kind: isHls ? 'hls' : 'mp4', reason: '' };
+      return (response.status === 200 || response.status === 206) ? true : null;
+    }).catch(function () { return null; });
+  }
+  function resolveEpisodeUrl(showIdValue, key, line) {
+    function attempt(strict) {
+      var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
+        + (line ? '&line=' + encodeURIComponent(line) : '') + (strict ? '&strict=1' : '');
+      return window.fetch(query).then(function (response) {
+        if (!response || !response.ok) return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
+        return response.json();
+      }).then(function (data) {
+        if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
+        if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key)) {
+          return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
+        }
+        if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
+        var media;
+        try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
+        if (!allowedMediaOrigin(media) || media.username || media.password || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
+        /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
+        var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
+        return { url: media.href, kind: isHls ? 'hls' : 'mp4', verified: data.verified === true, reason: '' };
+      });
+    }
+    batchResolving += 1;
+    return attempt(false).then(function (result) {
+      if (!result.url || result.verified) return result;
+      return probeTentativeUrl(result).then(function (alive) {
+        if (alive !== false) return result;
+        return attempt(true).then(function (strictResult) {
+          /* strict 只重试一次：它若也拿不到可用片源，就按失败原因跳过这一集，不循环。 */
+          return strictResult.url ? strictResult : { reason: strictResult.reason || result.reason || ('第' + key + '集解析失败') };
+        });
+      });
     }).catch(function () { return { reason: '第' + key + '集解析失败' }; }).then(function (result) {
       batchResolving = Math.max(0, batchResolving - 1);
       return result;

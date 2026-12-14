@@ -775,9 +775,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     candidateProviders: [line.provider],
     tried: extra.tried || [],
   })
+  let originTicketAttempted = false
   if (!requestedLine && !preferred && !strictLine) {
     const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
     if (defLine) {
+      originTicketAttempted = true
       const defItem = await probeOne(defLine, undefined).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
@@ -816,8 +818,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 没有原站默认记录时（对照表只有 87 部，热门大半不在内）：并行探测但首个达标线即返回，
   // 不再等全部线探完（顺序逐条探测会被慢失败线逐个累加超时）；达标后停止启动新探测，
   // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
-  // 有原站默认记录的直链慢线保留下面的全量并行路径（慢首条并行回归）与原站默认重试语义。
-  if (!requestedLine && !preferred && !strictLine && !originDefault.provider) {
+  // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
+  // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线已在上面试过的不重复。
+  if (!requestedLine && !preferred && !strictLine && !originTicketAttempted) {
     const seqProbed = []
     let fallbackOk = null
     let tentativeFallback = null
@@ -843,7 +846,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         firstSegmentMs: item.firstSegmentMs ?? null,
         fromCache: item.fromCache,
         skip: localSkip,
-        originDefaultStatus: 'not_in_lines',
+        originDefaultStatus: item.line.originDefault ? 'ok' : (() => { const od = seqResults.find((it) => it?.line?.originDefault); if (!od) return 'not_in_lines'; const st = probeStatus(od); return st === 'unknown' ? (od.error || 'unknown') : 'unavailable' })(),
         probedItems: seqProbed,
         tried: seqProbed.filter((it) => !it.ok).map((it) => ({ label: it.line.label, provider: it.line.provider, reason: it.error || 'unavailable', quality: Number(it.height || it.variantHeight) || 0 })),
       })

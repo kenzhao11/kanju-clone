@@ -804,3 +804,82 @@ test('a show already in the library by title keeps its queue progress when the r
     '已有的第19集不能被队列合并弄丢');
   assert.deepEqual(show.parentNode.querySelectorAll('.ip-eptitle').map((episode) => episode.textContent), ['第19集']);
 });
+
+/* ===== 0.1.21 build32：批量解析限流 / 退避重试 / 过期换链（REG-039） ===== */
+
+test('batch resolving is capped at three concurrent /api/play calls and each episode shows resolving', async () => {
+  const episodes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const state = fixture({ signedIn: true, episodes });
+  state.ready();
+  state.click(state.siteDownload);
+  for (const idx of episodes) state.replies.push(batchReply('fixture', idx));
+  for (const idx of episodes) state.click(state.document.getElementById('iosDlCell6-' + idx));
+  const started = state.calls.filter((call) => String(call.input).includes('/api/play')).length;
+  assert.ok(started <= 3, `同时发出的 /api/play 解析不能超过 3 个，实际 ${started}`);
+  assert.match(textOf(state.document.getElementById('iosDlCell6-9')), /解析中/, '还没轮到解析的集要显示「解析中」，不能冒充「排队中」');
+  await settle();
+  await settle();
+  const batches = state.messages.filter((item) => item.action === 'downloadBatch');
+  assert.equal(batches.length, 10, '10 集全部解析完都要各自马上入原生队列');
+});
+
+test('a 503 from /api/play is retried with backoff and then queues', async () => {
+  const state = fixture({ signedIn: true, episodes: [0] });
+  state.ready();
+  state.window.__zhuijuResolveRetryDelaysMs = [1, 1];
+  state.click(state.siteDownload);
+  state.replies.push(new Response('busy', { status: 503 }));
+  state.replies.push(new Response('busy', { status: 503 }));
+  state.replies.push(batchReply('fixture', 0));
+  state.click(state.document.getElementById('iosDlCell6-0'));
+  await settle(); await settle(); await settle();
+  const message = state.messages.at(-1);
+  assert.equal(message.action, 'downloadBatch', '退避重试成功后要入队');
+  assert.equal(message.items[0].url, 'https://media.example/1.mp4');
+  assert.equal(state.calls.filter((call) => String(call.input).includes('/api/play')).length, 3, '首次 + 2 次重试');
+});
+
+test('retryable resolve failures stop after two retries instead of looping', async () => {
+  const state = fixture({ signedIn: true, episodes: [0] });
+  state.ready();
+  state.window.__zhuijuResolveRetryDelaysMs = [1, 1];
+  state.click(state.siteDownload);
+  state.replies.push(new Response('x', { status: 429 }));
+  state.replies.push(new Response('x', { status: 500 }));
+  state.replies.push(new Response('x', { status: 502 }));
+  state.replies.push(batchReply('fixture', 0));
+  state.click(state.document.getElementById('iosDlCell6-0'));
+  await settle(); await settle(); await settle(); await settle();
+  assert.equal(state.messages.some((item) => item.action === 'downloadBatch'), false, '重试耗尽就标失败，不许无限循环');
+  assert.equal(state.calls.filter((call) => String(call.input).includes('/api/play')).length, 3, '最多首次 + 2 次重试');
+});
+
+test('a needsRefresh event re-resolves the episode once on the same line and marks the new item', async () => {
+  const state = fixture({ signedIn: true, episodes: [0, 1] });
+  state.ready();
+  state.replies.push(batchReply('fixture', 1));
+  state.window.__zhuijuDownload({ event: 'needsRefresh', id: 'dl-old', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', kind: 'mp4', line: 'L1', reason: '片源服务器返回 403' });
+  state.window.__zhuijuDownload({ event: 'needsRefresh', id: 'dl-old', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', kind: 'mp4', line: 'L1', reason: '片源服务器返回 403' });
+  await settle();
+  const batches = state.messages.filter((item) => item.action === 'downloadBatch');
+  assert.equal(batches.length, 1, '同一集的换链只许做一次（重复事件要去重）');
+  assert.equal(batches[0].items[0].url, 'https://media.example/2.mp4', '要用重新解析到的新直链');
+  assert.equal(batches[0].items[0].line, 'L1', '换链必须走原线路');
+  assert.equal(String(batches[0].items[0].refreshAttempted), '1', '新记录要带「已换链」标记，防止死循环');
+  const playCall = state.calls.find((call) => String(call.input).includes('/api/play'));
+  assert.match(String(playCall.input), /line=L1/, '重新解析要带原 line 参数');
+});
+
+test('a needsRefresh arriving while hidden waits for the foreground', async () => {
+  const state = fixture({ signedIn: true, episodes: [0, 1] });
+  state.ready();
+  state.document.visibilityState = 'hidden';
+  state.replies.push(batchReply('fixture', 1));
+  state.window.__zhuijuDownload({ event: 'needsRefresh', id: 'dl-old', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', kind: 'mp4', line: '' });
+  await settle();
+  assert.equal(state.calls.filter((call) => String(call.input).includes('/api/play')).length, 0, '后台不许发解析请求');
+  state.document.visibilityState = 'visible';
+  state.emit('visibilitychange', {});
+  await settle();
+  assert.equal(state.messages.filter((item) => item.action === 'downloadBatch').length, 1, '回前台后要补做换链');
+});

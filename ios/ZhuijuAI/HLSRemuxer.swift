@@ -128,7 +128,7 @@ enum HLSRemuxer {
             let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
             guard reader.canAdd(readerOutput) else { return false }
             reader.add(readerOutput)
-            let hint: CFTypeRef? = track.formatDescriptions.first
+            let hint = track.formatDescriptions.first as? CMFormatDescription
             let writerInput = AVAssetWriterInput(
                 mediaType: track.mediaType,
                 outputSettings: nil,
@@ -200,12 +200,19 @@ enum HLSRemuxer {
         return true
     }
 
+    /// 取一条样本的时间信息（新 SDK 的 CMSampleBufferGetSampleTimingInfo 需要样本序号与出参）。
+    private static func timing(of sample: CMSampleBuffer) -> CMSampleTimingInfo {
+        var timing = CMSampleTimingInfo(duration: kCMTimeInvalid, presentationTimeStamp: kCMTimeInvalid, decodeTimeStamp: kCMTimeInvalid)
+        _ = CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing)
+        return timing
+    }
+
     /// 把一条样本的呈现/解码时间换到连续化时间线上，DTS 与 PTS 的差原样保留。
     private static func adjustedSample(
         _ sample: CMSampleBuffer,
         normalizer: inout RemuxTimestampNormalizer
     ) -> CMSampleBuffer? {
-        let timing = CMSampleBufferGetSampleTimingInfo(sample)
+        let timing = timing(of: sample)
         let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
         guard pts.isFinite else { return nil }
         let rawDuration = timing.duration.seconds
@@ -221,8 +228,15 @@ enum HLSRemuxer {
         newTiming.presentationTimeStamp = presentation
         newTiming.decodeTimeStamp = CMTime(seconds: decodeSeconds, preferredTimescale: 600)
         var copy: CMSampleBuffer?
-        let status = CMSampleBufferCreateCopyWithNewTiming(
-            kCFAllocatorDefault, sample, [newTiming], &copy)
+        let status: OSStatus = withUnsafePointer(to: newTiming) { pointer in
+            CMSampleBufferCreateCopyWithNewTiming(
+                allocator: kCFAllocatorDefault,
+                sampleBuffer: sample,
+                sampleTimingEntryCount: 1,
+                sampleTimingArray: pointer,
+                sampleBufferOut: &copy
+            )
+        }
         guard status == noErr, let copy = copy else { return nil }
         return copy
     }
@@ -251,7 +265,7 @@ enum HLSRemuxer {
                 guard let sample = output.copyNextSampleBuffer() else { continue }
                 progressed = true
                 sawAny = true
-                let timing = CMSampleBufferGetSampleTimingInfo(sample)
+                let timing = timing(of: sample)
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 let rawDuration = timing.duration.seconds
                 let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
@@ -267,6 +281,6 @@ enum HLSRemuxer {
         sessionShift = max(0, -minDelta)
         // 会话起点：连续化后时间线从 0 起，解码时间被位移后最小不小于 0，
         // 直接从 0 开始即可（decodeSeconds 已保证 >= 0）。
-        return kCMTimeZero
+        return CMTime.zero
     }
 }

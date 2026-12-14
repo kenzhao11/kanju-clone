@@ -869,7 +869,7 @@ final class HLSDownloader: NSObject {
             }
         }
         let concatSize = ((try? FileManager.default.attributesOfItem(atPath: concatURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
-        let freeBytes: Int64 = ((try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? nil)?.int64Value ?? 0
+        let freeBytes: Int64 = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
         guard RemuxPolicy.shouldRemux(fileSize: concatSize, freeBytes: freeBytes) else {
             /* 空间不够就保留拼接文件当备用，不硬转。 */
             if keepConcatAsFallback() {

@@ -1683,7 +1683,7 @@ final class MediaDownloader: NSObject {
         }
         guard let directory = directory() else { return }
         let size = ((try? FileManager.default.attributesOfItem(atPath: source.path)[.size] as? NSNumber)?.int64Value) ?? 0
-        let freeBytes: Int64 = ((try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? nil)?.int64Value ?? 0
+        let freeBytes: Int64 = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
         guard RemuxPolicy.shouldRemux(fileSize: size, freeBytes: freeBytes) else {
             // 空间不够：跳过不删原文件，下次前台再试。
             update(candidate.id) { $0.meta["remux"] = "fallback" }

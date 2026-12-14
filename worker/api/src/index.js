@@ -570,6 +570,7 @@ async function invalidateExpiredSources(env, showId, idx) {
 }
 
 async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null) {
+  const playStartedAt = Date.now()
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
   const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
@@ -776,6 +777,12 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     tried: extra.tried || [],
   })
   let originTicketAttempted = false
+  // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s）：
+  // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
+  // 已试过的线记入 attemptedFastLines，提前返回块直接跳过、由其他线接力，总耗时不叠加。
+  const FAST_PLAY_TOTAL_MS = 5200
+  const fastElapsed = () => Date.now() - playStartedAt
+  const attemptedFastLines = new Set()
   const probeOneBounded = async (line, ms) => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), ms)
@@ -791,7 +798,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     if (defLine) {
       originTicketAttempted = true
       const fastStartedAt = Date.now()
-      const defItem = await probeOneBounded(defLine, 4000).catch(() => null)
+      attemptedFastLines.add(defLine)
+      // 默认线探测上限 3s，并给后续接力线预留至少 1.2s：整体快取路径此前已耗时时按剩余预算收缩。
+      const defBoundMs = Math.max(800, Math.min(3000, FAST_PLAY_TOTAL_MS - fastElapsed() - 1200))
+      const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
       if (defItem?.ok && defUrl) {
@@ -812,8 +822,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       const second = candidates.find((l) => l !== defLine)
-      if (second && Date.now() - fastStartedAt < 2000) {
-        const item = await probeOneBounded(second, 2500).catch(() => null)
+      if (second && fastElapsed() < 3400) {
+        attemptedFastLines.add(second)
+        const item = await probeOneBounded(second, Math.max(600, Math.min(1800, FAST_PLAY_TOTAL_MS - fastElapsed() - 800))).catch(() => null)
         if (item?.ok) {
           const { skip: localSkip } = await localSkipSettings(env, showId, idx)
           const url2 = item.mediaUrl || item.url
@@ -836,7 +847,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // 提前返回块内的探测顺序：原站默认 > 官方线（标签含「官方」或 official 组）> 高清标签 > 其余，
     // 同档保持既有排序。有些官方线 provider_id 不是 official/bytevod（如 dong=1080P-官方D），
     // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
-    const earlyCandidates = [...candidates].sort((a, b) => {
+    const earlyCandidates = candidates.filter((l) => !attemptedFastLines.has(l)).sort((a, b) => {
       const tier = (l) => l.originDefault ? 0 : (/官方|official/i.test(String(l.label || '')) || l.group === 'official' ? 1 : 2)
       if (tier(a) !== tier(b)) return tier(a) - tier(b)
       const qa = qualityRank(a.label) || 0
@@ -942,10 +953,12 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       }
     }
     const workers = Promise.all(Array.from({ length: Math.min(earlyCandidates.length, 4) }, () => workerLoop()))
-    // 总 deadline 5 秒：此前没有达标线就停启动新探测并收尾，不再落回全量重探
+    // 总 deadline 按全局快速路径预算剩余时间计算（不再从本块起算固定 5 秒，避免默认线超时再叠 5 秒全量）：
+    // 此前没有达标线就停启动新探测并收尾，不再落回全量重探
     // （全量重探会把慢线超时再吃一遍，实测出现过 20 秒最慢；无可用线时回可重试错误，
     // 前端自动重试一次、或下次请求吃已落盘的单线结果，远好于让用户等 20 秒）。
-    const deadline = new Promise((resolve) => setTimeout(() => resolve('deadline'), 5000))
+    const earlyDeadlineMs = Math.max(400, FAST_PLAY_TOTAL_MS - fastElapsed())
+    const deadline = new Promise((resolve) => setTimeout(() => resolve('deadline'), earlyDeadlineMs))
     const raceResult = await Promise.race([earlyPromise.then(() => earlyWinner), workers.then(() => null), deadline])
     const winner = raceResult === 'deadline' ? null : raceResult
     if (prefixTimer) clearTimeout(prefixTimer)
@@ -967,6 +980,13 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // 并行提前返回全失败才落回全量并行（极少数需要原站默认软失败重试/并发挤压恢复的情况）。
   }
 
+  // 快速路径已用完总预算仍全失败：直接回可重试错误，不落回全量重探（会把慢线超时再吃一遍）。
+  if (!requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
+    const err = new Error('线路探测超时，请稍后重试')
+    err.status = 502
+    err.retryable = true
+    throw err
+  }
   // 不再固定只探前 8 条：前 8 条全失败时第 9 条可能正好能播。
   // 真正的上限是子请求预算；预算用完的线路由 probeOne 标成「未探测」，绝不标 dead。
   const allCandidates = candidates.filter(Boolean)

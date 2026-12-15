@@ -202,5 +202,37 @@ public class PhoneOfflinePlayerTest {
             assertEquals("controls stay visible while paused",View.VISIBLE,controls.getVisibility());
         }finally{c.pause().stop().destroy();}
     }
+    @Test public void bottomRowControlsAreLaidOutWithNonZeroHeightInPortraitAndFullscreen()throws Exception{
+        JSONObject item=done("bottom-row","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{assertBottomRowLaidOut(c.get(),1080,1920,"portrait small window");
+            tagged(c.get(),"offline-fullscreen").performClick();
+            assertBottomRowLaidOut(c.get(),1920,1080,"landscape fullscreen");
+            SeekBar bar=(SeekBar)tagged(c.get(),"offline-progress");bar.setProgress(500);var listener=seekListener(bar);listener.onStartTrackingTouch(bar);listener.onStopTrackingTouch(bar);assertEquals("dragging the seek bar to the middle must seek the engine",60000,fake.position);
+        }finally{c.pause().stop().destroy();}
+    }
+    private void assertBottomRowLaidOut(android.app.Activity a,int w,int h,String where){
+        View content=a.findViewById(android.R.id.content);
+        content.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+        content.layout(0,0,content.getMeasuredWidth(),content.getMeasuredHeight());
+        for(String tag:new String[]{"offline-play","offline-progress","offline-clock"}){
+            View v=tagged(a,tag);assertNotNull(where+": "+tag+" must exist",v);
+            assertEquals(where+": "+tag+" must be visible",View.VISIBLE,v.getVisibility());
+            assertTrue(where+": "+tag+" height must be >0, was "+v.getHeight()+" (width "+v.getWidth()+")",v.getHeight()>0);
+        }
+        View bar=tagged(a,"offline-progress");assertTrue(where+": progress width must be >0, was "+bar.getWidth(),bar.getWidth()>0);
+        View row=(View)tagged(a,"offline-play").getParent();assertNotNull(where+": bottom row must exist",row);assertTrue(where+": bottom row height must be >0, was "+row.getHeight(),row.getHeight()>0);
+    }
+    @Test public void manualFullscreenStaysFullscreenWhileDeviceAngleStaysPortrait()throws Exception{
+        JSONObject item=done("manual-full","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{tagged(c.get(),"offline-fullscreen").performClick();assertEquals(View.GONE,tagged(c.get(),"offline-list").getVisibility());assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,c.get().getRequestedOrientation());
+            c.get().onDeviceAngle(0);c.get().onDeviceAngle(10);c.get().onDeviceAngle(350);
+            assertEquals("manual fullscreen must stay held while the device itself is still portrait",View.GONE,tagged(c.get(),"offline-list").getVisibility());
+            assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,c.get().getRequestedOrientation());
+            c.get().onBackPressed();assertEquals(View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());
+            c.get().onDeviceAngle(90);assertEquals("exit lock must still prevent instant re-entry after manual exit",View.VISIBLE,tagged(c.get(),"offline-list").getVisibility());
+            c.get().onDeviceAngle(0);c.get().onDeviceAngle(90);assertEquals("auto-enter on physical rotation to landscape must still work",View.GONE,tagged(c.get(),"offline-list").getVisibility());
+        }finally{c.pause().stop().destroy();}
+    }
+    private SeekBar.OnSeekBarChangeListener seekListener(SeekBar bar)throws Exception{java.lang.reflect.Field f=android.widget.AbsSeekBar.class.getDeclaredField("mOnSeekBarChangeListener");f.setAccessible(true);return (SeekBar.OnSeekBarChangeListener)f.get(bar);}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

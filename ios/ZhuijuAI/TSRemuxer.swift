@@ -450,7 +450,11 @@ enum TSRemuxer {
         var videoPayload = Data()
         var videoStarted = false
         var audioChecked = false
+        var packetCount = 0
+        mark("scan start")
         while let packet = reader.nextPacket() {
+            packetCount += 1
+            if packetCount % 500 == 0 { mark("scan packets " + String(packetCount) + " pmt=" + String(describing: pmtPID) + " vpid=" + String(describing: info.videoPID)) }
             if packet.pid == 0, packet.pusi, pmtPID == nil {
                 pmtPID = parsePAT(payload: packet.payload)
                 continue
@@ -465,6 +469,7 @@ enum TSRemuxer {
                         info.audioPID = stream.pid
                     }
                 }
+                mark("scan pmt found")
                 continue
             }
             if packet.pid == info.videoPID {

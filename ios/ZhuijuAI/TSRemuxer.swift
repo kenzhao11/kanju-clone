@@ -577,6 +577,40 @@ enum TSRemuxer {
         var audioHeader: PESHeader?
         var failedReason = ""
 
+        // 音频样本先入队，按全局 DTS 顺序与视频合并追加：AVAssetWriter 要求跨轨时间戳有序，
+        // 一个音频 PES 含多帧、整批追加会让后续视频 DTS 回落导致写出端卡住（REG-043 实测）。
+        struct PendingAudio { var data: Data; var pts: Double; var dts: Double; var duration: Double }
+        var pendingAudio: [PendingAudio] = []
+        func flushAudio(upToDTS limit: Double?) -> Bool {
+            guard let input = audioInput else { pendingAudio.removeAll(); return true }
+            while let first = pendingAudio.first {
+                if let limit = limit, first.dts > limit { break }
+                let timing = CMSampleTimingInfo(
+                    duration: CMTime(seconds: first.duration, preferredTimescale: 600),
+                    presentationTimeStamp: CMTime(seconds: first.pts + sessionShift, preferredTimescale: 600),
+                    decodeTimeStamp: CMTime(seconds: max(0, first.dts + sessionShift), preferredTimescale: 600))
+                guard let sample = makeSample(data: first.data, formatDescription: audioDescStored ?? videoDesc, timing: timing) else {
+                    NSLog("[TSRemuxer] fail reason=make-audio-sample pts=%.3f", first.pts)
+                    return false
+                }
+                var spunA = 0
+                while !input.isReadyForMoreMediaData {
+                    Thread.sleep(forTimeInterval: 0.002)
+                    spunA += 1
+                    if spunA > 2500 {
+                        NSLog("[TSRemuxer] fail reason=audio-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
+                        return false
+                    }
+                }
+                if !input.append(sample) {
+                    NSLog("[TSRemuxer] fail reason=append-audio pts=%.3f writerError=%@", first.pts, HLSRemuxer.describeError(writer.error))
+                    return false
+                }
+                pendingAudio.removeFirst()
+            }
+            return true
+        }
+
         func appendVideo(payload: [UInt8], header: PESHeader, nextDTS: Double?) -> Bool {
             guard let data = convertVideoFrame(payload: payload, codec: info.videoCodec!, info: &info), !data.isEmpty else { return true }
             let duration: Double
@@ -592,6 +626,7 @@ enum TSRemuxer {
                 duration: CMTime(seconds: adjusted.duration, preferredTimescale: 600),
                 presentationTimeStamp: CMTime(seconds: adjusted.pts + sessionShift, preferredTimescale: 600),
                 decodeTimeStamp: CMTime(seconds: max(0, adjusted.dts + sessionShift), preferredTimescale: 600))
+            guard flushAudio(upToDTS: adjusted.dts) else { return false }
             guard let sample = makeSample(data: data, formatDescription: videoDesc, timing: timing) else {
                 NSLog("[TSRemuxer] fail reason=make-video-sample pts=%.3f", header.pts)
                 return false
@@ -616,7 +651,7 @@ enum TSRemuxer {
         }
 
         func appendAudio(payload: [UInt8], header: PESHeader) -> Bool {
-            guard let input = audioInput else { return true }
+            guard audioInput != nil else { return true }
             let frames = splitADTS(payload)
             guard !frames.isEmpty else { return true }
             let frameDuration = 1024.0 / max(1, info.audioSampleRate)
@@ -624,27 +659,7 @@ enum TSRemuxer {
                 let pts = header.pts + Double(frameIndex) * frameDuration
                 let dts = header.dts + Double(frameIndex) * frameDuration
                 let adjusted = audioNormalizer.adjust(pts: pts, dts: dts, duration: frameDuration)
-                let timing = CMSampleTimingInfo(
-                    duration: CMTime(seconds: adjusted.duration, preferredTimescale: 600),
-                    presentationTimeStamp: CMTime(seconds: adjusted.pts + sessionShift, preferredTimescale: 600),
-                    decodeTimeStamp: CMTime(seconds: max(0, adjusted.dts + sessionShift), preferredTimescale: 600))
-                guard let sample = makeSample(data: Data(frame.payload), formatDescription: audioDescStored ?? videoDesc, timing: timing) else {
-                    NSLog("[TSRemuxer] fail reason=make-audio-sample pts=%.3f", pts)
-                    return false
-                }
-                var spunA = 0
-                while !input.isReadyForMoreMediaData {
-                    Thread.sleep(forTimeInterval: 0.002)
-                    spunA += 1
-                    if spunA > 2500 {
-                        NSLog("[TSRemuxer] fail reason=audio-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
-                        return false
-                    }
-                }
-                if !input.append(sample) {
-                    NSLog("[TSRemuxer] fail reason=append-audio pts=%.3f writerError=%@", pts, HLSRemuxer.describeError(writer.error))
-                    return false
-                }
+                pendingAudio.append(PendingAudio(data: Data(frame.payload), pts: adjusted.pts, dts: adjusted.dts, duration: adjusted.duration))
             }
             return true
         }
@@ -693,6 +708,10 @@ enum TSRemuxer {
         }
         if ok, let header = audioHeader, !audioBuffer.isEmpty {
             ok = appendAudio(payload: [UInt8](audioBuffer), header: header)
+            if !ok { failedReason = "append-audio-tail" }
+        }
+        if ok {
+            ok = flushAudio(upToDTS: nil)
             if !ok { failedReason = "append-audio-tail" }
         }
         guard ok else {

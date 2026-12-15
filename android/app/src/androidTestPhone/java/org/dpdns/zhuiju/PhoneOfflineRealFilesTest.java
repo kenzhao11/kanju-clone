@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -12,6 +14,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.json.JSONArray;
@@ -174,7 +177,7 @@ public class PhoneOfflineRealFilesTest {
 
     @Test public void clockShowsCombinedTimeWithSeparatorAndIsFullyOnScreenInPortraitAndLandscape() throws Exception {
         JSONObject item=doneMp4("real-clock","1");
-        FakeEngine fake=new FakeEngine(); fake.loadedPosition=1567000; fake.duration=3163000;
+        FakeEngine fake=new FakeEngine();
         PhoneOfflinePlayerActivity.setEngineFactoryForTests((owner,view)->fake);
         TextView[] clockRef=new TextView[1]; PhoneOfflinePlayerActivity[] activityRef=new PhoneOfflinePlayerActivity[1];
         try(ActivityScenario<PhoneOfflinePlayerActivity> scenario=ActivityScenario.launch(new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.optString("id")))){
@@ -182,13 +185,28 @@ public class PhoneOfflineRealFilesTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->byTag(activityRef[0].findViewById(android.R.id.content),"offline-play").performClick());
             assertFalse(fake.playing);
+            fake.loadedPosition=1567000; fake.duration=3163000;
             refreshClock(activityRef[0]);
             assertClockLabelOnScreen(clockRef[0],"26:07 / 52:43","portrait small window");
+            captureWindow(activityRef[0],"clock-portrait.png");
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->activityRef[0].setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
-            awaitClockLayout(clockRef[0],"landscape fullscreen");
+            awaitClockLayout(clockRef[0],"landscape fullscreen",1500);
             refreshClock(activityRef[0]);
             assertClockLabelOnScreen(clockRef[0],"26:07 / 52:43","landscape fullscreen");
+            captureWindow(activityRef[0],"clock-landscape.png");
         }finally{ PhoneOfflinePlayerActivity.setEngineFactoryForTests(null); }
+    }
+    private void captureWindow(PhoneOfflinePlayerActivity activity,String name) throws Exception {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            try{
+                View root=activity.getWindow().getDecorView();
+                Bitmap bmp=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);
+                root.draw(new Canvas(bmp));
+                File dir=context.getExternalFilesDir(null); assertNotNull(dir);
+                try(FileOutputStream out=new FileOutputStream(new File(dir,name))){ bmp.compress(Bitmap.CompressFormat.PNG,100,out); }
+                bmp.recycle();
+            }catch(Exception e){throw new AssertionError(e);}
+        });
     }
     private void refreshClock(PhoneOfflinePlayerActivity activity) throws Exception {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
@@ -196,12 +214,20 @@ public class PhoneOfflineRealFilesTest {
             catch(Exception e){throw new AssertionError(e);}
         });
     }
-    private void awaitClockLayout(TextView clock,String where) throws Exception {
+    private void awaitClockLayout(TextView clock,String where,int minRootWidth) throws Exception {
         long deadline=System.currentTimeMillis()+8000;
         while(true){ InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-            boolean[] ok=new boolean[1]; InstrumentationRegistry.getInstrumentation().runOnMainSync(()->ok[0]=clock!=null&&clock.getWidth()>0&&clock.getHeight()>0&&clock.isShown());
+            boolean[] ok=new boolean[1]; String[] diag=new String[1];
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+                if(clock==null){ok[0]=false;return;}
+                int[] loc=new int[2]; clock.getLocationOnScreen(loc);
+                View root=clock.getRootView(); int[] rootLoc=new int[2]; if(root!=null)root.getLocationOnScreen(rootLoc);
+                int rootW=root==null?0:root.getWidth();
+                diag[0]="clock="+loc[0]+"+"+clock.getWidth()+" root="+rootLoc[0]+"+"+rootW+" metricsW="+context.getResources().getDisplayMetrics().widthPixels;
+                ok[0]=clock.getWidth()>0&&clock.getHeight()>0&&clock.isShown()&&rootW>=minRootWidth&&loc[0]+clock.getWidth()<=rootLoc[0]+rootW;
+            });
             if(ok[0])return;
-            if(System.currentTimeMillis()>deadline)fail("timeout waiting for clock layout in "+where);
+            if(System.currentTimeMillis()>deadline)fail("timeout waiting for settled clock layout in "+where+": "+diag[0]);
             Thread.sleep(100);
         }
     }
@@ -214,9 +240,10 @@ public class PhoneOfflineRealFilesTest {
         float longest=clock.getPaint().measureText("0:00:00 / 0:00:00");
         assertTrue(where+": clock width "+clock.getWidth()+" must fit longest format "+longest+" plus padding",clock.getWidth()>=longest+clock.getPaddingLeft()+clock.getPaddingRight()-1);
         int[] loc=new int[2]; clock.getLocationOnScreen(loc);
-        int screenW=context.getResources().getDisplayMetrics().widthPixels;
-        assertTrue(where+": clock left must be on screen, was "+loc[0],loc[0]>=0);
-        assertTrue(where+": clock right must be on screen, right="+(loc[0]+clock.getWidth())+" screenW="+screenW,loc[0]+clock.getWidth()<=screenW);
+        View root=clock.getRootView(); int[] rootLoc=new int[2]; if(root!=null)root.getLocationOnScreen(rootLoc);
+        int screenRight=root==null?loc[0]+clock.getWidth():rootLoc[0]+root.getWidth();
+        assertTrue(where+": clock left must be on screen, was "+loc[0],loc[0]>=rootLoc[0]);
+        assertTrue(where+": clock right must be on screen, right="+(loc[0]+clock.getWidth())+" windowRight="+screenRight+" rootW="+(root==null?0:root.getWidth())+" metricsW="+context.getResources().getDisplayMetrics().widthPixels,loc[0]+clock.getWidth()<=screenRight);
         assertTrue(where+": clock must not wrap, lines="+clock.getLineCount(),clock.getLineCount()<=1);
     }
 

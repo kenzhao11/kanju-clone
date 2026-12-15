@@ -43,7 +43,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private LinearLayout root, controls;
     private FrameLayout stage;
     private ListView list;
-    private TextView title, clock, durationLabel, error, playButton;
+    private TextView title, clock, error, playButton;
     private TextView previous, next, speedButton, modeButton, fullscreenButton;
     private SeekBar progress;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -123,8 +123,9 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         playButton=ctl("▶","offline-play",rowMain,()->{if(engine==null)return;if(engine.playing()){engine.pause();saveProgress();syncPlayGlyph();}else{completed=false;engine.play();syncPlayGlyph();}setControlsVisible(true);},20,false);playButton.setContentDescription("播放/暂停");
         progress=new SeekBar(this);progress.setTag("offline-progress");progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(22,199,90)));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));rowMain.addView(progress,new LinearLayout.LayoutParams(0,dp(44),1));
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){scrubbing=true;handler.removeCallbacks(hideControls);}public void onProgressChanged(SeekBar b,int p,boolean user){}public void onStopTrackingTouch(SeekBar b){if(engine!=null&&engine.duration()>0){completed=false;engine.seek(engine.duration()*b.getProgress()/1000);saveProgress();}scrubbing=false;setControlsVisible(true);}});
-        clock=new TextView(this);clock.setTag("offline-clock");clock.setTextColor(-1);clock.setTextSize(12);clock.setTypeface(android.graphics.Typeface.MONOSPACE);clock.setText("00:00");rowMain.addView(clock,new LinearLayout.LayoutParams(-2,-2));
-        durationLabel=new TextView(this);durationLabel.setTextColor(-1);durationLabel.setTextSize(12);durationLabel.setTypeface(android.graphics.Typeface.MONOSPACE);durationLabel.setText("00:00");rowMain.addView(durationLabel,new LinearLayout.LayoutParams(-2,-2));
+        clock=new TextView(this);clock.setTag("offline-clock");clock.setTextColor(-1);clock.setTextSize(12);clock.setTypeface(android.graphics.Typeface.MONOSPACE);clock.setSingleLine(true);clock.setText("0:00 / --:--");clock.setPadding(dp(4),0,dp(10),0);
+        int clockWidth=(int)Math.ceil(clock.getPaint().measureText("0:00:00 / 0:00:00"))+clock.getPaddingLeft()+clock.getPaddingRight();
+        rowMain.addView(clock,new LinearLayout.LayoutParams(clockWidth,-2));
         speedButton=ctl("1x","offline-speed",rowTop,this::chooseSpeed,12,false);
         View rowSpacer=new View(this);rowTop.addView(rowSpacer,new LinearLayout.LayoutParams(0,-2,1));
         previous=ctl("|◀","offline-previous",rowTop,()->select(index-1),15,false);
@@ -152,8 +153,10 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private void chooseEpisode(){new AlertDialog.Builder(this).setTitle("选集（仅本地已完成）").setItems(episodeLabels(),(d,p)->select(p)).setNegativeButton("取消",null).show();}
     private void chooseSpeed(){String[] labels=new String[SPEEDS.length];for(int i=0;i<labels.length;i++)labels[i]=SPEEDS[i]+"x";new AlertDialog.Builder(this).setTitle("播放倍速").setItems(labels,(d,p)->{speed=SPEEDS[p];preferences().edit().putFloat("kj-speed",speed).apply();if(engine!=null)engine.speed(speed);speedButton.setText(labels[p]);}).setNegativeButton("取消",null).show();}
     private void applyMode(){int[] modes={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};mode=Math.max(0,Math.min(2,mode));video.setResizeMode(modes[mode]);modeButton.setText(new String[]{"默认","拉伸","平铺"}[mode]);}
-    private void updateProgress(){if(engine==null)return;long duration=engine.duration(),position=engine.position();clock.setText(time(position));durationLabel.setText(time(duration));syncPlayGlyph();if(!scrubbing)progress.setProgress(duration>0?(int)Math.min(1000,position*1000/duration):0);}
-    private static String time(long ms){long s=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%02d:%02d",s/60,s%60);}
+    private void updateProgress(){if(engine==null)return;long duration=engine.duration(),position=engine.position();clock.setText(timeLabel(position,duration));syncPlayGlyph();if(!scrubbing)progress.setProgress(duration>0?(int)Math.min(1000,position*1000/duration):0);}
+    private static String time(long ms){return timeComponent(ms,false);}
+    static String timeLabel(long positionMs,long durationMs){if(durationMs<=0)return timeComponent(positionMs,false)+" / --:--";boolean hours=durationMs>=3600000L;return timeComponent(positionMs,hours)+" / "+timeComponent(durationMs,hours);}
+    private static String timeComponent(long ms,boolean forceHours){if(ms<0)return "--:--";long s=ms/1000,h=s/3600,m=(s%3600)/60,sec=s%60;if(forceHours||h>0)return String.format(Locale.ROOT,"%d:%02d:%02d",h,m,sec);return String.format(Locale.ROOT,"%d:%02d",m,sec);}
     private void saveProgress(){JSONObject item=current();if(engine==null||item==null||released)return;preferences().edit().putLong(progressKey(item),completed?0:Math.max(0,engine.position())).apply();}
     void playbackEnded(){if(engine==null||released)return;completed=true;saveProgress();if(index+1<episodes.length())select(index+1);else{engine.pause();engine.seek(0);updateProgress();}}
     private void showError(String message){error.setText(message);error.setVisibility(View.VISIBLE);if(controls!=null)controls.setVisibility(View.VISIBLE);handler.removeCallbacks(hideControls);}
@@ -184,6 +187,6 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         private final PhoneOfflinePlayerActivity owner;private final ExoPlayer player;private long pendingResume;
         MediaEngine(PhoneOfflinePlayerActivity owner,PlayerView view){this.owner=owner;player=new ExoPlayer.Builder(owner).build();player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);player.setHandleAudioBecomingNoisy(true);view.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY&&pendingResume>0){long target=resumePosition(pendingResume,player.getDuration());if(target>0)player.seekTo(target);pendingResume=0;}if(state==Player.STATE_ENDED)owner.playbackEnded();}@Override public void onPlayerError(PlaybackException error){owner.showError("离线播放失败，请返回片库检查文件");}});}
         public void load(JSONObject item,long position)throws Exception{pendingResume=position;String mediaPath=item.getString("path");MediaItem media=new MediaItem.Builder().setMediaId(item.getString("id")).setUri(Uri.fromFile(new File(mediaPath))).setMimeType(mediaPath.toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")?MimeTypes.APPLICATION_M3U8:null).build();DefaultMediaSourceFactory factory=new DefaultMediaSourceFactory(localSource(owner,PhoneOfflinePlaylist.allowedFiles(owner,item)));player.setMediaSource(factory.createMediaSource(media));player.prepare();}
-        public void play(){player.play();}public void pause(){player.pause();}public void seek(long p){pendingResume=0;player.seekTo(p);}public void speed(float s){player.setPlaybackSpeed(s);}public long position(){return pendingResume>0?pendingResume:player.getCurrentPosition();}public long duration(){return Math.max(0,player.getDuration());}public boolean playing(){return player.getPlayWhenReady();}public void release(){player.release();}
+        public void play(){player.play();}public void pause(){player.pause();}public void seek(long p){pendingResume=0;player.seekTo(p);}public void speed(float s){player.setPlaybackSpeed(s);}public long position(){return pendingResume>0?pendingResume:player.getCurrentPosition();}public long duration(){return player.getDuration();}public boolean playing(){return player.getPlayWhenReady();}public void release(){player.release();}
     }
 }

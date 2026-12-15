@@ -247,8 +247,8 @@ public class PhoneOfflinePlayerTest {
         assertEquals(expected,m.invoke(null,position,duration));
     }
     @Test public void clockShowsCombinedTimeWithSeparatorAndFitsLongestFormatInPortraitAndLandscape()throws Exception{
-        JSONObject item=done("clock-label","1",".mp4");FakeEngine fake=new FakeEngine();fake.position=1567000;fake.duration=3163000;var c=launch(item,fake);
-        try{updateProgress(c.get());
+        JSONObject item=done("clock-label","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{fake.position=1567000;fake.duration=3163000;updateProgress(c.get());
             TextView clock=(TextView)tagged(c.get(),"offline-clock");assertNotNull(clock);
             assertEquals("offline-clock must show position / duration in one label, was: "+clock.getText(),"26:07 / 52:43",clock.getText().toString());
             assertClockFitsScreen(c.get(),clock,1080,1920,"portrait small window");

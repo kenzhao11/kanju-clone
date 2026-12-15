@@ -241,4 +241,57 @@ public class CastHttpServerTest {
             } catch (CastHttpServer.BlockedTargetException expected) { /* 每跳校验拦下 */ }
         }
     }
+
+    // ---- 审核三轮返修：DNS 预查与实际连接必须绑定（防 rebinding/TOCTOU）----
+    // 旧码先 getAllByName 预查、再由 HttpURLConnection 独立二次解析连接；可控域名首次答公网、
+    // 连接时改答回环/内网就能绕过预查。期望：连接器只用同一批校验过的地址，解析一次、校验与使用同一批。
+
+    @Test public void castValidatingDnsResolvesOnceAndReturnsExactlyTheValidatedAddresses() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        okhttp3.Dns fake = name -> {
+            calls.incrementAndGet();
+            return java.util.Collections.singletonList(java.net.InetAddress.getByName("93.184.216.34"));
+        };
+        java.util.List<java.net.InetAddress> result = CastHttpServer.validatingDns(fake).lookup("cdn.example");
+        assertEquals("连接器必须收到唯一一次校验解析的结果", 1, calls.get());
+        assertEquals(1, result.size());
+        assertEquals("93.184.216.34", result.get(0).getHostAddress());
+    }
+
+    @Test public void castValidatingDnsRejectsPrivateAndMixedAnswersBeforeConnecting() throws Exception {
+        for (String ip : new String[]{"127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1"}) {
+            okhttp3.Dns fake = name -> java.util.Collections.singletonList(java.net.InetAddress.getByName(ip));
+            try {
+                CastHttpServer.validatingDns(fake).lookup("rebind.example");
+                fail("非公网 DNS 答案必须在连接前拒绝: " + ip);
+            } catch (java.net.UnknownHostException expected) { /* 校验拦下 */ }
+        }
+        okhttp3.Dns mixed = name -> java.util.Arrays.asList(
+                java.net.InetAddress.getByName("93.184.216.34"), java.net.InetAddress.getByName("127.0.0.1"));
+        try {
+            CastHttpServer.validatingDns(mixed).lookup("rebind.example");
+            fail("公网+内网混答必须整批拒绝，不能只挑公网的连");
+        } catch (java.net.UnknownHostException expected) { /* 校验拦下 */ }
+    }
+
+    @Test public void proxyHostnameReboundToLoopbackDnsRejectedInSingleLookupWithoutConnecting() throws Exception {
+        FakeInternalServer internal = new FakeInternalServer("INTERNAL-SECRET");
+        java.util.concurrent.atomic.AtomicInteger dnsCalls = new java.util.concurrent.atomic.AtomicInteger();
+        CastHttpServer.setTestCastFallbackDns(name -> {
+            dnsCalls.incrementAndGet();
+            return java.util.Collections.singletonList(java.net.InetAddress.getByName("127.0.0.1"));
+        });
+        CastHttpServer server = CastHttpServer.forRemotePlaylist("http://93.184.216.34/index.m3u8", null);
+        server.start();
+        try {
+            Reply reply = get(proxySegmentUrl(server, "http://rebind.example:" + internal.port() + "/secret.ts"), null);
+            assertEquals("rebinding 到回环的域名必须在连接前拒绝", 403, reply.status);
+            assertEquals("被拒目标不许真的连上", 0, internal.hits.get());
+            assertEquals("只允许一次绑定校验的解析", 1, dnsCalls.get());
+        } finally {
+            CastHttpServer.setTestCastFallbackDns(null);
+            server.stop();
+            internal.close();
+        }
+    }
 }

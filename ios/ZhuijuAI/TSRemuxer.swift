@@ -632,7 +632,14 @@ enum TSRemuxer {
                 let v = pendingVideo.first
                 let a = pendingAudio.first
                 if let a = a, let v = v {
-                    if a.dts <= v.dts {
+                    // AVAssetWriter readiness is governed by presentation/interleave progress as well
+                    // as each track's decode order. HEVC B-frame video PTS can be ~0.2s ahead of
+                    // its DTS; sorting only by DTS submitted video at 2.54 while AAC with PTS
+                    // 2.54+ was pending, and videoInput remained not-ready waiting on that audio.
+                    // Keep each track's own DTS monotonic (normalizers do that), but feed the
+                    // cross-track multiplex queue by PTS so the audio needed for the pending video
+                    // presentation window is appended first.
+                    if a.pts <= v.pts {
                         if !appendAudioHead() { return false }
                     } else {
                         if !appendVideoHead() { return false }

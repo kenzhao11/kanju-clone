@@ -584,8 +584,14 @@ enum TSRemuxer {
             while !input.isReadyForMoreMediaData {
                 Thread.sleep(forTimeInterval: 0.002)
                 spunA += 1
-                if spunA > 2500 {
-                    NSLog("[TSRemuxer] fail reason=audio-not-ready sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedAudioCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
+                if spunA % 2500 == 0 {
+                    NSLog("[TSRemuxer] backpressure track=audio waited=%.1fs sample=%ld pts=%.3f dts=%.3f writerStatus=%ld pendingA=%ld pendingV=%ld writerError=%@", Double(spunA) * 0.002, appendedAudioCount, first.pts + sessionShift, first.dts + sessionShift, writer.status.rawValue, pendingAudio.count, pendingVideo.count, HLSRemuxer.describeError(writer.error))
+                }
+                // 2160p HEVC software/container writing on CI simulator can take >5s per
+                // backpressure window (observed ~1 frame/s on the real fixture). Do not turn
+                // writer.status=.writing + error=nil into a false hard failure after 5s.
+                if spunA > 60_000 {
+                    NSLog("[TSRemuxer] fail reason=audio-not-ready timeout=120s sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedAudioCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
                     return false
                 }
             }
@@ -612,8 +618,11 @@ enum TSRemuxer {
             while !videoInput.isReadyForMoreMediaData {
                 Thread.sleep(forTimeInterval: 0.002)
                 spun += 1
-                if spun > 2500 {
-                    NSLog("[TSRemuxer] fail reason=video-not-ready sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedVideoCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
+                if spun % 2500 == 0 {
+                    NSLog("[TSRemuxer] backpressure track=video waited=%.1fs sample=%ld pts=%.3f dts=%.3f writerStatus=%ld pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.3f lastVDTS=%.3f writerError=%@", Double(spun) * 0.002, appendedVideoCount, first.pts + sessionShift, first.dts + sessionShift, writer.status.rawValue, pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, HLSRemuxer.describeError(writer.error))
+                }
+                if spun > 60_000 {
+                    NSLog("[TSRemuxer] fail reason=video-not-ready timeout=120s sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedVideoCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
                     return false
                 }
             }

@@ -10,6 +10,7 @@ android {
         applicationId 'org.dpdns.zhuiju'
         minSdk 23
         targetSdk 35
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         versionCode 1
         versionName '0.1.0'
     }
@@ -18,8 +19,8 @@ android {
     productFlavors {
         phone {
             dimension 'device'
-            versionCode 36
-            versionName '0.1.25'
+            versionCode 37
+            versionName '0.1.26'
             // Preserve the distributed certificate while release remains non-debuggable.
             signingConfig signingConfigs.debug
         }
@@ -58,6 +59,9 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:core:1.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.*;
+import android.util.Log;
 import android.view.*;
 import android.widget.*;
 import androidx.media3.common.*;
@@ -41,10 +42,11 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private LinearLayout root, controls;
     private FrameLayout stage;
     private ListView list;
-    private TextView title, clock, error;
-    private Button previous, next, speedButton, modeButton, fullscreenButton;
+    private TextView title, clock, durationLabel, error, playButton;
+    private TextView previous, next, speedButton, modeButton, fullscreenButton;
     private SeekBar progress;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable hideControls = new Runnable() { public void run() { if (engine != null && engine.playing() && !released) controls.setVisibility(View.GONE); } };
     private final Runnable ticker = new Runnable() { public void run() { if (released) return; updateProgress(); saveProgress(); handler.postDelayed(this,1000); } };
 
     @Override protected void onCreate(Bundle state) {
@@ -61,14 +63,14 @@ public final class PhoneOfflinePlayerActivity extends Activity {
             episodes = PhoneOfflinePlaylist.load(this,rows,show);
             String selected = state == null ? wanted : state.getString("id",wanted);
             for (int i=0;i<episodes.length();i++) if (selected.equals(episodes.getJSONObject(i).optString("id"))) index=i;
-            if(index<0) throw new IOException("本集文件缺失或尚未完成");
+            if(index<0){String reason=PhoneOfflinePlaylist.rejectionReason(wanted);throw new IOException(reason!=null?reason:"本集文件缺失或尚未完成");}
             engine = testFactory == null ? new MediaEngine(this,video) : testFactory.create(this,video);
             speed = savedSpeed();
             mode = state == null ? 0 : state.getInt("mode",0);
             loadCurrent();
             if(state != null && !state.getBoolean("playing",true)) engine.pause();
             setFullscreen(state != null ? state.getBoolean("fullscreen",false) : getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE,false);
-        } catch (Exception failure) { showError("无法离线播放："+failure.getMessage()); }
+        } catch (Exception failure) { Log.w("ZhuijuOffline","open failed reason="+failure);showError("无法离线播放："+(failure.getMessage()!=null?failure.getMessage():"未知原因")); }
     }
 
     static long resumePosition(long saved,long duration){return saved>5000&&saved<duration-10000?saved:0;}
@@ -84,27 +86,42 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private String progressKey(JSONObject item) { return "progress:"+Uri.encode(item.optString("showId"))+"|"+Uri.encode(item.optString("epKey")); }
     private float savedSpeed() { float value=preferences().getFloat("kj-speed",1f);for(float candidate:SPEEDS)if(candidate==value)return value;return 1f; }
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
-    private Button button(String text,String tag,LinearLayout parent,Runnable action) { Button b=new Button(this);b.setText(text);b.setTag(tag);b.setTextSize(12);b.setOnClickListener(v->action.run());parent.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));return b; }
+    // Overlay controls are plain transparent TextViews (white glyphs on translucent bars),
+    // never system Buttons: no grey chrome over the video, matching the iOS offline player.
+    private TextView ctl(String text,String tag,ViewGroup parent,Runnable action,int sp,boolean weight){
+        TextView t=new TextView(this);t.setText(text);t.setTag(tag);t.setTextColor(-1);t.setTextSize(sp);t.setGravity(Gravity.CENTER);t.setBackgroundColor(android.graphics.Color.TRANSPARENT);t.setPadding(dp(8),dp(6),dp(8),dp(6));t.setMinimumWidth(dp(44));t.setMinimumHeight(dp(44));t.setClickable(true);t.setFocusable(true);t.setOnClickListener(v->action.run());
+        parent.addView(t,weight?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-2,-2));
+        return t;
+    }
+    private void setControlsVisible(boolean visible){if(controls==null)return;controls.setVisibility(visible?View.VISIBLE:View.GONE);handler.removeCallbacks(hideControls);if(visible&&engine!=null&&engine.playing())handler.postDelayed(hideControls,4000);}
+    private void toggleControls(){setControlsVisible(controls.getVisibility()!=View.VISIBLE);}
+    private void syncPlayGlyph(){if(playButton!=null)playButton.setText(engine!=null&&engine.playing()?"❚❚":"▶");}
     private void buildLayout() {
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(android.graphics.Color.BLACK);
-        title=new TextView(this);title.setTextColor(-1);title.setPadding(dp(12),dp(8),dp(12),dp(8));root.addView(title);
-        stage=new FrameLayout(this);video=new PlayerView(this);video.setUseController(false);stage.addView(video,new FrameLayout.LayoutParams(-1,-1));root.addView(stage);
-        controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);root.addView(controls);
-        LinearLayout top=new LinearLayout(this);controls.addView(top);
-        button("返回","offline-back",top,this::onBackPressed);
-        modeButton=button("默认","offline-mode",top,()->{mode=(mode+1)%3;applyMode();});
-        fullscreenButton=button("全屏","offline-fullscreen",top,()->setFullscreen(!fullscreen,true));
-        clock=new TextView(this);clock.setTextColor(-1);clock.setTag("offline-clock");controls.addView(clock);
-        progress=new SeekBar(this);progress.setTag("offline-progress");progress.setMax(1000);controls.addView(progress);
-        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){scrubbing=true;}public void onProgressChanged(SeekBar b,int p,boolean user){}public void onStopTrackingTouch(SeekBar b){if(engine!=null&&engine.duration()>0){completed=false;engine.seek(engine.duration()*b.getProgress()/1000);saveProgress();}scrubbing=false;}});
-        LinearLayout actions=new LinearLayout(this);controls.addView(actions);
-        button("播放/暂停","offline-play",actions,()->{if(engine==null)return;if(engine.playing()){engine.pause();saveProgress();}else{completed=false;engine.play();}});
-        previous=button("上一集","offline-previous",actions,()->select(index-1));
-        next=button("下一集","offline-next",actions,()->select(index+1));
-        speedButton=button("1x","offline-speed",actions,this::chooseSpeed);
-        button("选集","offline-episodes",actions,this::chooseEpisode);
-        error=new TextView(this);error.setTextColor(-1);error.setTag("offline-error");controls.addView(error);
-        list=new ListView(this);list.setTag("offline-list");list.setOnItemClickListener((p,v,pos,id)->select(pos));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        stage=new FrameLayout(this);stage.setTag("offline-stage");stage.setOnClickListener(v->toggleControls());video=new PlayerView(this);video.setUseController(false);stage.addView(video,new FrameLayout.LayoutParams(-1,-1));root.addView(stage);
+        controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setTag("offline-controls");controls.setOnClickListener(v->toggleControls());stage.addView(controls,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.HORIZONTAL);top.setGravity(Gravity.CENTER_VERTICAL);top.setBackgroundColor(android.graphics.Color.argb(128,0,0,0));controls.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        ctl("‹","offline-back",top,this::onBackPressed,26,false);
+        title=new TextView(this);title.setTag("offline-title");title.setTextColor(-1);title.setTextSize(14);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        modeButton=ctl("默认","offline-mode",top,()->{mode=(mode+1)%3;applyMode();},12,false);
+        fullscreenButton=ctl("⛶","offline-fullscreen",top,()->setFullscreen(!fullscreen,true),18,false);
+        View spacer=new View(this);controls.addView(spacer,new LinearLayout.LayoutParams(-1,0,1));
+        error=new TextView(this);error.setTextColor(android.graphics.Color.rgb(255,150,150));error.setTextSize(13);error.setTag("offline-error");error.setPadding(dp(16),dp(4),dp(16),dp(4));controls.addView(error,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setBackgroundColor(android.graphics.Color.argb(128,0,0,0));controls.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout rowTop=new LinearLayout(this);rowTop.setOrientation(LinearLayout.HORIZONTAL);bottom.addView(rowTop);
+        LinearLayout rowMain=new LinearLayout(this);rowMain.setOrientation(LinearLayout.HORIZONTAL);rowMain.setGravity(Gravity.CENTER_VERTICAL);bottom.addView(rowMain);
+        progress=new SeekBar(this);progress.setTag("offline-progress");progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(22,199,90)));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));rowMain.addView(progress,new LinearLayout.LayoutParams(0,-2,1));
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){scrubbing=true;handler.removeCallbacks(hideControls);}public void onProgressChanged(SeekBar b,int p,boolean user){}public void onStopTrackingTouch(SeekBar b){if(engine!=null&&engine.duration()>0){completed=false;engine.seek(engine.duration()*b.getProgress()/1000);saveProgress();}scrubbing=false;setControlsVisible(true);}});
+        durationLabel=new TextView(this);durationLabel.setTextColor(-1);durationLabel.setTextSize(12);durationLabel.setTypeface(android.graphics.Typeface.MONOSPACE);durationLabel.setText("00:00");rowMain.addView(durationLabel);
+        speedButton=ctl("1x","offline-speed",rowTop,this::chooseSpeed,12,false);
+        View rowSpacer=new View(this);rowTop.addView(rowSpacer,new LinearLayout.LayoutParams(0,-2,1));
+        previous=ctl("|◀","offline-previous",rowTop,()->select(index-1),15,false);
+        next=ctl("▶|","offline-next",rowTop,()->select(index+1),15,false);
+        ctl("选集","offline-episodes",rowTop,this::chooseEpisode,12,false);
+        playButton=ctl("▶","offline-play",rowMain,()->{if(engine==null)return;if(engine.playing()){engine.pause();saveProgress();syncPlayGlyph();}else{completed=false;engine.play();syncPlayGlyph();}setControlsVisible(true);},20,false);playButton.setContentDescription("播放/暂停");
+        clock=new TextView(this);clock.setTag("offline-clock");clock.setTextColor(-1);clock.setTextSize(12);clock.setTypeface(android.graphics.Typeface.MONOSPACE);clock.setText("00:00");rowMain.addView(clock);
+        rowMain.removeView(progress);rowMain.addView(progress,2);rowMain.removeView(durationLabel);rowMain.addView(durationLabel);
+        list=new ListView(this);list.setTag("offline-list");list.setBackgroundColor(android.graphics.Color.BLACK);list.setOnItemClickListener((p,v,pos,id)->select(pos));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);applyStageSize();
     }
 
@@ -117,28 +134,29 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         index=selected;completed=false;error.setText("");
         engine.speed(speed);engine.play();
         title.setText(item.optString("title")+" · "+item.optString("epLabel"));speedButton.setText(speed+"x");applyMode();
-        previous.setEnabled(index>0);next.setEnabled(index+1<episodes.length());
+        previous.setEnabled(index>0);previous.setAlpha(index>0?1f:0.35f);next.setEnabled(index+1<episodes.length());next.setAlpha(index+1<episodes.length()?1f:0.35f);
+        syncPlayGlyph();setControlsVisible(true);
         list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,episodeLabels()));
     }
     private String[] episodeLabels(){String[] labels=new String[episodes.length()];for(int i=0;i<labels.length;i++)labels[i]=(i==index?"▶ ":"")+episodes.optJSONObject(i).optString("epLabel");return labels;}
-    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();showError("离线文件不可用，请返回片库检查");}}
+    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();syncPlayGlyph();showError("离线文件不可用（"+(e.getMessage()!=null?e.getMessage():"未知原因")+"），请返回片库检查");}}
     private void chooseEpisode(){new AlertDialog.Builder(this).setTitle("选集（仅本地已完成）").setItems(episodeLabels(),(d,p)->select(p)).setNegativeButton("取消",null).show();}
     private void chooseSpeed(){String[] labels=new String[SPEEDS.length];for(int i=0;i<labels.length;i++)labels[i]=SPEEDS[i]+"x";new AlertDialog.Builder(this).setTitle("播放倍速").setItems(labels,(d,p)->{speed=SPEEDS[p];preferences().edit().putFloat("kj-speed",speed).apply();if(engine!=null)engine.speed(speed);speedButton.setText(labels[p]);}).setNegativeButton("取消",null).show();}
     private void applyMode(){int[] modes={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};mode=Math.max(0,Math.min(2,mode));video.setResizeMode(modes[mode]);modeButton.setText(new String[]{"默认","拉伸","平铺"}[mode]);}
-    private void updateProgress(){if(engine==null)return;long duration=engine.duration(),position=engine.position();clock.setText(time(position)+" / "+time(duration));if(!scrubbing)progress.setProgress(duration>0?(int)Math.min(1000,position*1000/duration):0);}
+    private void updateProgress(){if(engine==null)return;long duration=engine.duration(),position=engine.position();clock.setText(time(position));durationLabel.setText(time(duration));syncPlayGlyph();if(!scrubbing)progress.setProgress(duration>0?(int)Math.min(1000,position*1000/duration):0);}
     private static String time(long ms){long s=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%02d:%02d",s/60,s%60);}
     private void saveProgress(){JSONObject item=current();if(engine==null||item==null||released)return;preferences().edit().putLong(progressKey(item),completed?0:Math.max(0,engine.position())).apply();}
     void playbackEnded(){if(engine==null||released)return;completed=true;saveProgress();if(index+1<episodes.length())select(index+1);else{engine.pause();engine.seek(0);updateProgress();}}
-    private void showError(String message){error.setText(message);}
+    private void showError(String message){error.setText(message);if(controls!=null)controls.setVisibility(View.VISIBLE);handler.removeCallbacks(hideControls);}
 
-    private void setFullscreen(boolean on,boolean explicit){fullscreen=on;fullscreenButton.setText(on?"退出全屏":"全屏");list.setVisibility(on?View.GONE:View.VISIBLE);title.setVisibility(on?View.GONE:View.VISIBLE);if(on)getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(explicit){rotationBlocked=!on;setRequestedOrientation(on?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}applyStageSize();}
-    private void applyStageSize(){if(stage==null)return;root.removeView(stage);root.addView(stage,1,new LinearLayout.LayoutParams(-1,fullscreen?0:Math.round(getResources().getDisplayMetrics().widthPixels*9f/16f),fullscreen?1:0));}
+    private void setFullscreen(boolean on,boolean explicit){fullscreen=on;fullscreenButton.setText(on?"✕":"⛶");fullscreenButton.setContentDescription(on?"退出全屏":"全屏");list.setVisibility(on?View.GONE:View.VISIBLE);if(on)getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(explicit){rotationBlocked=!on;setRequestedOrientation(on?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}applyStageSize();setControlsVisible(true);}
+    private void applyStageSize(){if(stage==null)return;root.removeView(stage);root.addView(stage,0,new LinearLayout.LayoutParams(-1,fullscreen?0:Math.round(getResources().getDisplayMetrics().widthPixels*9f/16f),fullscreen?1:0));}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(!rotationBlocked)setFullscreen(config.orientation==Configuration.ORIENTATION_LANDSCAPE,false);applyStageSize();}
     @Override public void onBackPressed(){if(fullscreen){setFullscreen(false,true);return;}saveProgress();finish();}
     @Override protected void onStart(){super.onStart();released=false;if(orientationListener!=null&&orientationListener.canDetectOrientation())orientationListener.enable();if(engine!=null)handler.post(ticker);}
     @Override protected void onStop(){if(orientationListener!=null)orientationListener.disable();handler.removeCallbacks(ticker);saveProgress();if(engine!=null)engine.pause();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle state){saveProgress();JSONObject item=current();if(item!=null)state.putString("id",item.optString("id"));state.putBoolean("fullscreen",fullscreen);state.putBoolean("rotationBlocked",rotationBlocked);state.putBoolean("playing",engine!=null&&engine.playing());state.putInt("mode",mode);super.onSaveInstanceState(state);}
-    @Override protected void onDestroy(){handler.removeCallbacks(ticker);saveProgress();released=true;if(engine!=null)engine.release();video.setPlayer(null);super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(ticker);handler.removeCallbacks(hideControls);saveProgress();released=true;if(engine!=null)engine.release();video.setPlayer(null);super.onDestroy();}
 
     /** Only explicitly validated local files can be opened, including all HLS subresources. */
     static DataSource.Factory localSource(Context context,Set<String> allowed){return ()->new DataSource(){

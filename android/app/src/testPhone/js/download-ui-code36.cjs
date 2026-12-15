@@ -31,7 +31,8 @@ test('a light tap with only a few px of leftward drift does not snap the row ope
 
 test('edit toggle reveals delete buttons via the page class and switches the button label', () => {
   const page = {className: 'ios-page'};
-  const button = {textContent: '编辑'};
+  const attrs = {};
+  const button = {textContent: '编辑', setAttribute(name, value) { attrs[name] = value; }};
   const announced = [];
   const ctx = context({
     mineEditing: false,
@@ -43,10 +44,12 @@ test('edit toggle reveals delete buttons via the page class and switches the but
   assert.equal(ctx.mineEditing, true);
   assert.match(page.className, /mine-editing/, 'editing mode must be marked on the page so CSS reveals the delete buttons');
   assert.equal(button.textContent, '完成');
+  assert.equal(attrs['aria-label'], '完成');
   ctx.setMineEditing(false, button);
   assert.equal(ctx.mineEditing, false);
   assert.doesNotMatch(page.className, /mine-editing/);
   assert.equal(button.textContent, '编辑');
+  assert.equal(attrs['aria-label'], '编辑');
 });
 
 test('rendering the mine page recomputes the used-capacity footer', () => {

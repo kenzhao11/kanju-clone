@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- 本文件为 2026-12-16 真实 Chrome 批量下载验收时实际执行的 harness。实测时它放在仓库根目录以
+     ./src/episode-download.js 导入；入库副本放在 evidence 子目录，故导入路径改为 ../../src/，逻辑与其余内容与实测副本完全一致。
+     复现：在仓库根目录起静态服务（如 python -m http.server 8731 --bind 127.0.0.1），用桌面 Chrome 打开
+     /evidence/web-real-download-batch-20261216/harness.html，点按钮经系统选择器选一个空文件夹并点 Chrome 的「允许修改文件」。-->
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>真实浏览器批量下载验收 harness</title>
+<style>body{font-family:system-ui,sans-serif;margin:24px}pre{background:#111;color:#eee;padding:12px;white-space:pre-wrap;max-height:60vh;overflow:auto}button{font-size:16px;padding:10px 18px}</style>
+</head>
+<body>
+<h1>真实浏览器两集批量下载验收</h1>
+<p id="env">环境检测中…</p>
+<p>点击按钮后由真实 Chrome 弹出系统文件夹选择器；选定文件夹后，同一目录句柄（readwrite）下两集同时下载落盘。</p>
+<button id="start" type="button">选择文件夹并开始批量下载两集</button>
+<pre id="log"></pre>
+<script type="module">
+import { EpisodeDownloadQueue, createDirectorySinkFactory, createSegmentLimiter, pickDownloadDirectory, downloadEpisode } from '../../src/episode-download.js'
+
+const SHOW_ID = 'av_IO2_-jwPjGj3NGT0Gm81Kdk3Jk2J9UpnKihqNqkod1FEXMwvIuTE-VtbozeC7jtrwkHHSXo4RDI2_wc'
+const TITLE = '今天是太阳雨'
+const PROXY = 'https://kanju-api-staging.kenzhao123.workers.dev'
+const logEl = document.getElementById('log')
+const lines = []
+function log(msg) {
+  const line = `[${new Date().toISOString()}] ${msg}`
+  lines.push(line)
+  logEl.textContent = lines.join('\n')
+  console.log(line)
+}
+document.getElementById('env').textContent =
+  `UA: ${navigator.userAgent} | secureContext: ${window.isSecureContext} | showDirectoryPicker: ${typeof window.showDirectoryPicker}`
+
+async function resolveSource(task) {
+  const r = await fetch(`${PROXY}/api/play?show=${encodeURIComponent(SHOW_ID)}&ep=${task.epIdx}`)
+  const j = await r.json().catch(() => null)
+  if (!r.ok || !j?.url) throw new Error(`解析第${task.epIdx + 1}集失败 HTTP ${r.status} ${j?.error || ''}`)
+  // 只记录域名与线路，绝不把直链/令牌写进日志
+  log(`第${task.epIdx + 1}集解析成功：线路=${j.line || j.provider || ''} kind=${j.kind || ''} 直链域名=${new URL(j.url).host} 有下载令牌=${!!j.downloadToken}`)
+  return { url: j.url, downloadToken: j.downloadToken || '', kind: j.kind || '', label: j.line || j.provider || '' }
+}
+
+document.getElementById('start').addEventListener('click', async () => {
+  const startedAt = new Date().toISOString()
+  log(`开始。UA=${navigator.userAgent}`)
+  let dirHandle = null
+  try {
+    dirHandle = await pickDownloadDirectory(window) // 真实系统选择器，mode:'readwrite' 在模块内
+  } catch (e) {
+    log(`文件夹选择被取消/失败：${e?.name || e}`)
+    return
+  }
+  if (!dirHandle) { log('浏览器不支持 showDirectoryPicker'); return }
+  log(`已选目录（句柄名=${dirHandle.name || '(根)'}）`)
+
+  const segmentLimiter = createSegmentLimiter(8)
+  const queue = new EpisodeDownloadQueue({
+    concurrency: 2,
+    resolveSource,
+    downloadOne: async (task, { signal, source, onProgress, resolveLimiter }) => {
+      const result = await downloadEpisode(source, {
+        title: TITLE,
+        episodeLabel: task.label,
+        signal,
+        proxyBase: PROXY,
+        segmentLimiter,
+        resolveLimiter,
+        sinkFactory: createDirectorySinkFactory(dirHandle),
+        confirmLargeDownload: () => true, // 验收脚本内已明示两集为完整剧集，自动确认大文件
+        onProgress,
+      })
+      log(`第${task.epIdx + 1}集下载完成：${result.fileName} 大小=${result.size} 字节 格式=${result.format}`)
+      return result
+    },
+    onChange: (tasks) => {
+      log('队列状态：' + tasks.map((t) => `第${t.epIdx + 1}集=${t.status}${t.percent ? ` ${t.percent}%` : ''}${t.error ? ` (${t.error})` : ''}`).join('；'))
+    },
+  })
+
+  queue.enqueue([
+    { key: `${SHOW_ID}:0`, epIdx: 0, label: '第1集' },
+    { key: `${SHOW_ID}:1`, epIdx: 1, label: '第2集' },
+  ])
+  await queue.whenIdle()
+  const finishedAt = new Date().toISOString()
+  const tasks = queue.snapshot()
+  const manifest = {
+    startedAt, finishedAt,
+    userAgent: navigator.userAgent,
+    secureContext: window.isSecureContext,
+    hasShowDirectoryPicker: typeof window.showDirectoryPicker === 'function',
+    pickedDirName: dirHandle.name || '',
+    show: TITLE, showId: SHOW_ID, proxyBase: PROXY,
+    episodes: tasks.map((t) => ({
+      epIdx: t.epIdx, label: t.label, status: t.status,
+      fileName: t.result?.fileName || '', size: t.result?.size || 0,
+      format: t.result?.format || '', lineLabel: t.lineLabel || '', error: t.error || '',
+    })),
+    log: lines,
+  }
+  try {
+    const handle = await dirHandle.getFileHandle('batch-evidence-manifest.json', { create: true })
+    const writable = await handle.createWritable()
+    await writable.write(JSON.stringify(manifest, null, 2))
+    await writable.close()
+    log('证据清单已写进所选目录：batch-evidence-manifest.json')
+  } catch (e) {
+    log(`证据清单写入失败：${e?.name || e} ${e?.message || ''}`)
+  }
+  log(`全部结束：${tasks.map((t) => `第${t.epIdx + 1}集 ${t.status}`).join('；')}`)
+})
+</script>
+</body>
+</html>

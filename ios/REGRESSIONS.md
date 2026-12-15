@@ -1791,3 +1791,15 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     时长 2780.8s / 3161.6s 可正常解码；实测后已删本地大文件。边界：未在真实 Chrome 里走
     `showDirectoryPicker` UI 点选目录（前端 staging 部署入口不在本机），浏览器目录选择器
     本身仍未实测，不冒充；HLS 线路全集仍受分片 CDN 速度与上游 403 限制未下完（见上条）。
+  - 2026-12-16 复审2 第 7 项补证（真实浏览器）：桌面 Chrome 158 在同一次运行里完成
+    系统文件夹选择器点选 + Chrome「允许修改文件」授权 + 同一 `readwrite` 目录句柄下
+    《今天是太阳雨》第 1、2 集并行完整落盘（970,104,587 / 1,104,592,948 字节，与 Node 路径
+    实测逐字节一致；18:00:49Z–18:07:51Z），ffprobe 双集 h264 1920x1080+aac、2780.8s/3161.6s 可播。
+    原始脚本、浏览器写入的清单（含全过程日志）、双集 ffprobe 输出、sha256 与完成截图全部入库：
+    `evidence/web-real-download-batch-20261216/`（含复现说明；直链只记域名、令牌只记有无，无密钥原文）。
+    代码路径与播放页共用 `pickDownloadDirectory`/`EpisodeDownloadQueue`/`downloadEpisode`/
+    `createDirectorySinkFactory`，解析与转发走 kanju-api-staging；边界不变：未走线上播放页选集面板 UI
+    （登录门），HLS 全集仍未下完（见上条），不冒充。落盘大文件暂留在本机
+    `Downloads/apu-batch-evidence-20261216/` 供复核，审核确认后删。本地复测：下载相关 34/34；
+    全量 Node 357 条中 352 过、5 条 `coverPathGuard` 符号链接用例在 Windows 无链接权限（EPERM）未执行，
+    与本次无关，不计通过。

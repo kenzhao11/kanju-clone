@@ -273,7 +273,7 @@ enum TSRemuxer {
             var sizes = sets.map { $0.count }
             var formatDescription: CMFormatDescription?
             let status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(
-                kCFAllocatorDefault, 3, &pointers, &sizes, 4, nil, &formatDescription)
+                allocator: kCFAllocatorDefault, parameterSetCount: 3, parameterSetPointers: &pointers, parameterSetSizes: &sizes, nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &formatDescription)
             guard status == noErr else {
                 NSLog("[TSRemuxer] fail reason=hevc-format-desc status=%ld", status)
                 return nil
@@ -288,7 +288,7 @@ enum TSRemuxer {
             var sizes = sets.map { $0.count }
             var formatDescription: CMFormatDescription?
             let status = CMVideoFormatDescriptionCreateFromH264ParameterSets(
-                kCFAllocatorDefault, 2, &pointers, &sizes, 4, nil, &formatDescription)
+                allocator: kCFAllocatorDefault, parameterSetCount: 2, parameterSetPointers: &pointers, parameterSetSizes: &sizes, nalUnitHeaderLength: 4, formatDescriptionOut: &formatDescription)
             guard status == noErr else {
                 NSLog("[TSRemuxer] fail reason=h264-format-desc status=%ld", status)
                 return nil
@@ -369,15 +369,15 @@ enum TSRemuxer {
         let layoutTag: AudioChannelLayoutTag = info.audioChannels == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo
         let status = cookie.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
             CMAudioFormatDescriptionCreate(
-                kCFAllocatorDefault,
-                info.audioSampleRate,
-                layoutTag,
-                info.audioChannels,
-                0,
-                kAudioFormatMPEG4AAC,
-                raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                cookie.count,
-                &formatDescription
+                allocator: kCFAllocatorDefault,
+                sampleRate: info.audioSampleRate,
+                channelLayoutTag: layoutTag,
+                channelsPerFrame: info.audioChannels,
+                bitsPerChannel: 0,
+                formatID: kAudioFormatMPEG4AAC,
+                magicCookie: raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                magicCookieSize: cookie.count,
+                formatDescriptionOut: &formatDescription
             )
         }
         guard status == noErr else {
@@ -392,18 +392,18 @@ enum TSRemuxer {
     private static func makeSample(data: Data, formatDescription: CMFormatDescription, timing: CMSampleTimingInfo) -> CMSampleBuffer? {
         var blockBuffer: CMBlockBuffer?
         var status = CMBlockBufferCreateWithMemoryBlock(
-            kCFAllocatorDefault, nil, data.count, kCFAllocatorDefault, nil, 0, data.count, 0, &blockBuffer)
+            allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: data.count, flags: 0, blockBufferOut: &blockBuffer)
         guard status == noErr, let blockBuffer = blockBuffer else { return nil }
         status = data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
-            CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: blockBuffer, offset: 0, dataLength: data.count)
+            CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: blockBuffer, offsetIntoDestination: 0, dataLength: data.count)
         }
         guard status == noErr else { return nil }
         var sample: CMSampleBuffer?
         var localTiming = timing
         var sampleSize = data.count
         status = CMSampleBufferCreate(
-            kCFAllocatorDefault, blockBuffer, true, nil, nil,
-            formatDescription, 1, 1, &localTiming, 1, &sampleSize, &sample)
+            allocator: kCFAllocatorDefault, dataBuffer: blockBuffer, dataReady: true, makeDataReadyCallback: nil, refcon: nil,
+            formatDescription: formatDescription, sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &localTiming, sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sample)
         guard status == noErr else { return nil }
         return sample
     }

@@ -1766,3 +1766,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     （hevc+aac，701.8s，顺序正确），但本机代理下约 0.36MB/s，全集需约 55 分钟未下完，不冒充全集通过。
     mux.js 现行 4/5/6 版已无 TS→MP4 转封装器、hls.js 的转封装器不对外导出，故默认退回存 `.ts`
     并提示（已注入工厂时可转 MP4，单测覆盖）；`mux.js` 依赖已撤销。
+  - 2026-12-16 审核开发二复审（不通过 7 项）逐条修复：①`showDirectoryPicker({mode:'readwrite'})`；
+    ②所有 sink(FS/SW/Blob/目录) 实现 `abort()`，MP4/HLS 失败与取消路径统一释放写入器；
+    ③转发分片白名单扩到 `key.bin`/`.key`/`.dat` 与 BYTERANGE 常用图片扩展(`a.png` 等)，仍限同源同目录+签名；
+    ④HLS 解析 `EXT-X-MAP` 初始化段并先于分片写盘（fMP4 直拼 MP4、不走 TS 转封装），缺初始化段直接失败不报完成；
+    ⑤BYTERANGE 拉取校验 206 + Content-Range + 精确长度，上游回 200 整文件判失败；
+    ⑥过期重解析改走全页共享解析闸(≤2 在飞)且同集多分片同时过期只解析一次，不再逐分片直调；
+    ⑦新增批量 2 集同一目录完整落盘集成单测(队列+目录 sink)，补齐 7 条复审回归测试(共 32 条下载相关)。
+    本地全量 183/183 通过、vite build 通过；kanju-api-staging 已更新到 e5008722。
+    边界不变：真实桌面 Chrome 批量 2–3 集完整落盘实测仍受本机代理速度(~0.36MB/s)与上游匿名额度 403 限制
+    未完成，不冒充通过；MP4 整集与 HLS 部分文件实测结论见上一条。

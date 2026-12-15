@@ -132,6 +132,22 @@ export function parseHlsPlaylist(text, baseUrl = '') {
       pendingByteRange = { length: Number(lenRaw) || 0, offset: offRaw == null ? null : Number(offRaw) || 0 }
       continue
     }
+    if (line.startsWith('#EXT-X-MAP:')) {
+      // fMP4 初始化段：必须先于它后面的分片写盘，缺了它文件播不了。
+      const uri = attr(line, 'URI')
+      const rangeRaw = attr(line, 'BYTERANGE')
+      let byteRange = null
+      if (rangeRaw) {
+        const [lenRaw, offRaw] = rangeRaw.split('@')
+        byteRange = { length: Number(lenRaw) || 0, offset: offRaw == null ? null : Number(offRaw) || 0 }
+      }
+      if (uri) {
+        const initSegment = { url: resolveUrl(uri, baseUrl), duration: 0, key, sequence: sequence++, isInit: true }
+        if (byteRange) initSegment.byteRange = byteRange
+        segments.push(initSegment)
+      }
+      continue
+    }
     if (line.startsWith('#')) continue
     const url = resolveUrl(line, baseUrl)
     if (pendingVariant) {
@@ -150,8 +166,8 @@ export function parseHlsPlaylist(text, baseUrl = '') {
       pendingDuration = 0
     }
   }
-  if (variants.length) return { type: 'master', variants, segments: [], unsupported }
-  return { type: 'media', variants: [], segments, unsupported }
+  if (variants.length) return { type: 'master', variants, segments: [], unsupported, hasMap: false }
+  return { type: 'media', variants: [], segments, unsupported, hasMap: segments.some((s) => s.isInit) }
 }
 
 export function pickHighestVariant(variants = []) {
@@ -228,7 +244,13 @@ export function createBlobSink(mime = 'video/mp4') {
     chunks,
     async write(chunk) { chunks.push(chunk) },
     async finish() { return new Blob(chunks, { type: mime }) },
+    async abort() { chunks.length = 0 },
   }
+}
+
+/** 失败/取消时释放写入器：实现 abort() 的 sink 必须被调用，否则目录句柄会留写锁、下次重试同名文件失败。 */
+async function abortSink(sink) {
+  try { await sink?.abort?.() } catch {}
 }
 
 async function createBrowserSink(fileName, mime) {
@@ -241,6 +263,7 @@ async function createBrowserSink(fileName, mime) {
         _handle: handle,
         async write(c) { await writable.write(c) },
         async finish() { await writable.close(); return handle },
+        async abort() { try { await writable.abort() } catch {} },
       }
     } catch (error) {
       if (error?.name === 'AbortError') throw error
@@ -253,6 +276,7 @@ async function createBrowserSink(fileName, mime) {
   return {
     _blobSink: blob,
     async write(c) { await blob.write(c) },
+    async abort() { await blob.abort() },
     async finish() {
       const b = await blob.finish()
       if (typeof document !== 'undefined') {
@@ -292,6 +316,11 @@ async function createServiceWorkerSink(fileName) {
   return {
     async write(chunk) { if (!closed && controllerRef) controllerRef.enqueue(new Uint8Array(chunk)) },
     async finish() { if (!closed) { closed = true; try { controllerRef?.close() } catch {} } return null },
+    async abort() {
+      if (closed) return
+      closed = true
+      try { controllerRef?.error(new EpisodeDownloadError('已取消下载', 'aborted')) } catch {}
+    },
   }
 }
 
@@ -311,7 +340,27 @@ function concatBytes(parts) {
   return out
 }
 
-async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment', headers = null }) {
+// 过期重解析并发闸：全页共享、最多 2 个解析在飞。单个下载内多分片同时过期只发一次解析请求，
+// 避免「每片直接 reResolve」把解析打成几十并发、把 kanju-api 顶到 1102。
+let sharedResolveLimiter = null
+function createGatedReResolve(opts) {
+  if (!opts?.reResolve) return null
+  if (!sharedResolveLimiter) sharedResolveLimiter = createSegmentLimiter(2)
+  const limiter = opts.resolveLimiter || sharedResolveLimiter
+  let inflight = null
+  return () => {
+    if (!inflight) {
+      inflight = limiter.run(() => opts.reResolve()).catch(() => null).finally(() => { inflight = null })
+    }
+    return inflight
+  }
+}
+/** 注入给上层：跨集共享同一个解析闸（最多 2 并发）时用它建闸并传 resolveLimiter。 */
+export function createResolveLimiter(max = 2) {
+  return createSegmentLimiter(max)
+}
+
+async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment', headers = null, expectedRange = null }) {
   const attempts = [url]
   const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode, url })
   if (proxyUrl && proxyUrl !== url) attempts.push(proxyUrl)
@@ -320,7 +369,19 @@ async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segm
     try {
       const res = await fetchFn(target, headers ? { signal, headers } : { signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return new Uint8Array(await res.arrayBuffer())
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (expectedRange) {
+        // BYTERANGE 必须拿到 206 + 精确Content-Range + 精确长度；
+        // 上游忽略 Range 回 200 整文件时直接判失败（可改走转发），不能把整文件拼进分片流。
+        const { offset, length } = expectedRange
+        if (res.status !== 206) throw new Error(`Range 被忽略（HTTP ${res.status}），期望字节 ${offset}-${offset + length - 1}`)
+        const cr = /bytes\s+(\d+)-(\d+)\//i.exec(res.headers?.get?.('content-range') || res.headers?.get?.('Content-Range') || '')
+        if (cr && (Number(cr[1]) !== offset || Number(cr[2]) !== offset + length - 1)) {
+          throw new Error(`Content-Range 不符：${cr[0]}，期望 bytes ${offset}-${offset + length - 1}`)
+        }
+        if (bytes.length !== length) throw new Error(`BYTERANGE 长度不符：拿到 ${bytes.length} 字节，期望 ${length}`)
+      }
+      return bytes
     } catch (error) {
       if (error?.name === 'AbortError' || signal?.aborted) throw error
       lastError = error
@@ -340,6 +401,7 @@ async function downloadFromSource(source, opts) {
   }
   let token = source.downloadToken || ''
   let sourceUrl = url
+  const gatedReResolve = createGatedReResolve(opts)
   const hls = source.kind === 'hls' || isHlsUrl(url)
 
   if (!hls) {
@@ -349,9 +411,10 @@ async function downloadFromSource(source, opts) {
       const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode: 'file', name: fileName })
       const targets = proxyUrl ? [proxyUrl, sourceUrl] : [sourceUrl]
       let failed = null
+      let sink = null
       for (const target of targets) {
         try {
-          const sink = await sinkFactory(fileName, 'video/mp4')
+          sink = await sinkFactory(fileName, 'video/mp4')
           const res = await fetchFn(target, { signal })
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
           const declared = Number(res.headers?.get('content-length')) || 0
@@ -365,14 +428,16 @@ async function downloadFromSource(source, opts) {
           await sink.finish()
           return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
         } catch (error) {
-          if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+          await abortSink(sink)
+          sink = null
+          if (error?.name === 'AbortError' || error?.code === 'aborted' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
           failed = error
         }
       }
       lastError = failed
-      // 直链过期（401/403/410）：重新解析同一线路拿新地址再试一次。
-      if (attempt === 0 && opts.reResolve && /HTTP (401|403|410)\b/.test(String(failed?.message || ''))) {
-        const fresh = await opts.reResolve().catch(() => null)
+      // 直链过期（401/403/410）：重新解析同一线路拿新地址再试一次（走并发闸）。
+      if (attempt === 0 && gatedReResolve && /HTTP (401|403|410)\b/.test(String(failed?.message || ''))) {
+        const fresh = await gatedReResolve().catch(() => null)
         if (fresh?.url) { sourceUrl = fresh.url; token = fresh.downloadToken || token; continue }
       }
       break
@@ -399,9 +464,10 @@ async function downloadFromSource(source, opts) {
   }
   if (!parsed.segments.length) throw new EpisodeDownloadError('这条线路没有分片可下', 'no-segments')
 
-  const muxFactory = Object.prototype.hasOwnProperty.call(opts, 'transmuxFactory') ? transmuxFactory : (await loadTransmuxFactory())
+  const hasFmp4 = !!parsed.hasMap
+  const muxFactory = hasFmp4 ? null : (Object.prototype.hasOwnProperty.call(opts, 'transmuxFactory') ? transmuxFactory : (await loadTransmuxFactory()))
   let muxer = null
-  let format = 'ts'
+  let format = hasFmp4 ? 'mp4' : 'ts'
   const openSink = async (fmt) => {
     format = fmt
     const name = episodeDownloadName({ title, episodeLabel, episodeNumber, ext: fmt === 'mp4' ? '.mp4' : '.ts' })
@@ -445,7 +511,7 @@ async function downloadFromSource(source, opts) {
     const headers = segment.byteRange
       ? { Range: `bytes=${segment.byteRange.offset}-${segment.byteRange.offset + segment.byteRange.length - 1}` }
       : null
-    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token, headers })
+    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token, headers, expectedRange: segment.byteRange || null })
     let bytes = segmentLimiter ? await segmentLimiter.run(doFetch) : await doFetch()
     if (segment.key?.method === 'AES-128') {
       if (!keyCache.has(segment.key.uri)) {
@@ -460,9 +526,9 @@ async function downloadFromSource(source, opts) {
     try {
       return await loadSegmentOnce(segment)
     } catch (error) {
-      // 分片链接过期：重新解析同一线路，换新播放列表里同一序号分片的地址续下。
-      if (!opts.reResolve || !/HTTP (401|403|410)\b/.test(String(error?.message || '')) || signal?.aborted) throw error
-      const fresh = await opts.reResolve().catch(() => null)
+      // 分片链接过期：重新解析同一线路（走全页并发闸 + 本集内去重），换新播放列表里同一序号分片的地址续下。
+      if (!gatedReResolve || !/HTTP (401|403|410)\b/.test(String(error?.message || '')) || signal?.aborted) throw error
+      const fresh = await gatedReResolve().catch(() => null)
       if (!fresh?.url) throw error
       token = fresh.downloadToken || token
       const reparsed = await fetchMediaPlaylist(fresh.url).catch(() => null)
@@ -479,23 +545,30 @@ async function downloadFromSource(source, opts) {
   const segments = parsed.segments
   const lanes = Math.max(1, Math.min(6, concurrency || 5))
   let doneCount = 0
-  // 按批次并发拉取、批内按分片顺序写盘：并发提速但文件不乱序。
-  for (let start = 0; start < segments.length; start += lanes) {
-    if (signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
-    const batch = segments.slice(start, start + lanes)
-    const buffers = await Promise.all(batch.map((segment, i) => loadSegment(segment, start + i)))
-    for (const bytes of buffers) {
-      await writeSegment(bytes)
-      doneCount++
-      onProgress?.({ received, total: 0, percent: Math.round((doneCount / segments.length) * 100), segmentsDone: doneCount, segmentsTotal: segments.length })
+  try {
+    // 按批次并发拉取、批内按分片顺序写盘：并发提速但文件不乱序。
+    for (let start = 0; start < segments.length; start += lanes) {
+      if (signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+      const batch = segments.slice(start, start + lanes)
+      const buffers = await Promise.all(batch.map((segment, i) => loadSegment(segment, start + i)))
+      for (const bytes of buffers) {
+        await writeSegment(bytes)
+        doneCount++
+        onProgress?.({ received, total: 0, percent: Math.round((doneCount / segments.length) * 100), segmentsDone: doneCount, segmentsTotal: segments.length })
+      }
     }
+    if (muxer && format === 'mp4') {
+      const tail = muxer.flush?.()
+      if (tail?.length && opened) await opened.sink.write(tail)
+    }
+    if (!opened) opened = await openSink(format)
+    await opened.sink.finish()
+  } catch (error) {
+    // 失败/取消必须释放已创建的写入器，不能把半成品句柄留给同名重试。
+    await abortSink(opened?.sink)
+    opened = null
+    throw error
   }
-  if (muxer && format === 'mp4') {
-    const tail = muxer.flush?.()
-    if (tail?.length && opened) await opened.sink.write(tail)
-  }
-  if (!opened) opened = await openSink(format)
-  await opened.sink.finish()
   return { fileName: opened.fileName, size: received, format, sourceLabel: source.label || '' }
 }
 
@@ -574,13 +647,14 @@ export function createDirectorySinkFactory(dirHandle) {
     return {
       async write(chunk) { await writable.write(chunk) },
       async finish() { await writable.close() },
+      async abort() { try { await writable.abort() } catch {} },
     }
   }
 }
 
 export async function pickDownloadDirectory(win = typeof window !== 'undefined' ? window : null) {
   if (!win || typeof win.showDirectoryPicker !== 'function') return null
-  return win.showDirectoryPicker()
+  return win.showDirectoryPicker({ mode: 'readwrite' })
 }
 
 /**

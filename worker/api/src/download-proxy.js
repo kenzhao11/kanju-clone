@@ -54,7 +54,7 @@ export async function verifyDownloadGrant(secret, token, now = Date.now()) {
   }
 }
 
-const SEGMENT_EXT = /\.(ts|m4s|aac|mp3|mp4|m3u8|vtt)$/i
+const SEGMENT_EXT = /\.(ts|m4s|aac|mp3|mp4|m4v|mov|webm|mkv|m3u8|vtt|bin|key|dat|pem|png|jpe?g|webp|gif)$/i
 
 // 返回可转发的完整 URL；不合规返回 null。
 export function authorizeDownloadUrl(grantUrl, requestedUrl, mode) {

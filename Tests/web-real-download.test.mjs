@@ -486,7 +486,8 @@ test('BYTERANGE 分片带 Range 头拉取并按序拼接', async () => {
         seenRanges.push(init?.headers?.Range || init?.headers?.range || '')
         const range = seenRanges.at(-1)
         const [s, e] = range.replace('bytes=', '').split('-').map(Number)
-        return new Response(new Uint8Array([s, e]))
+        const full = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        return new Response(full.slice(s, e + 1), { status: 206, headers: { 'content-range': `bytes ${s}-${e}/13`, 'content-length': String(e - s + 1) } })
       },
       transmuxFactory: null,
       sinkFactory: async () => ({ write: async (c) => written.push(...c), finish: async () => {} }),
@@ -494,7 +495,7 @@ test('BYTERANGE 分片带 Range 头拉取并按序拼接', async () => {
   )
   assert.equal(result.format, 'ts')
   assert.deepEqual(seenRanges, ['bytes=2-5', 'bytes=10-12'])
-  assert.deepEqual(written, [2, 5, 10, 12])
+  assert.deepEqual(written, [2, 3, 4, 5, 10, 11, 12])
 })
 
 test('无转封装器时 TS 分片原样落盘（字节不丢）', async () => {
@@ -518,4 +519,215 @@ test('无转封装器时 TS 分片原样落盘（字节不丢）', async () => {
   )
   assert.equal(result.format, 'ts')
   assert.deepEqual(written, [...ts])
+})
+
+// ---- 审核开发二复审不通过项回归（REG-044 续）----
+
+test('复审1: 批量目录选择申请 readwrite 写权限', async () => {
+  const mod = await import('../src/episode-download.js')
+  let seenOpts = null
+  const fakeWin = { showDirectoryPicker: async (opts) => { seenOpts = opts; return { fake: 'dir' } } }
+  const dir = await mod.pickDownloadDirectory(fakeWin)
+  assert.deepEqual(dir, { fake: 'dir' })
+  assert.deepEqual(seenOpts, { mode: 'readwrite' })
+})
+
+test('复审2: 失败/取消释放 sink 写入器（MP4 与目录 sink）', async () => {
+  const mod = await import('../src/episode-download.js')
+  const aborted = []
+  const mkSink = (name) => ({
+    name,
+    write: async () => {},
+    finish: async () => {},
+    abort: async () => aborted.push(name),
+  })
+  await assert.rejects(mod.downloadEpisode(
+    { url: 'https://x.example/ep.mp4' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async () => new Response('boom', { status: 500 }),
+      sinkFactory: async (name) => mkSink(name),
+    },
+  ))
+  assert.equal(aborted.length, 1, `失败尝试的 sink 应 abort：${aborted}`)
+
+  // HLS 第二批分片失败：已打开的 sink 也必须 abort
+  aborted.length = 0
+  const media = '#EXTM3U\n#EXTINF:4,\ns0.ts\n#EXTINF:4,\ns1.ts\n#EXT-X-ENDLIST\n'
+  let segCalls = 0
+  await assert.rejects(mod.downloadEpisode(
+    { url: 'https://x.example/show/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('.m3u8')) return new Response(media)
+        segCalls++
+        return segCalls === 1 ? new Response(new Uint8Array([1])) : new Response('boom', { status: 500 })
+      },
+      transmuxFactory: null,
+      concurrency: 1,
+      sinkFactory: async (name) => mkSink(name),
+    },
+  ))
+  assert.equal(aborted.length, 1)
+})
+
+test('复审3: 转发放行同目录 key.bin 与 BYTERANGE 的 a.png，仍拒异源/异目录', async () => {
+  const proxy = await import('../worker/api/src/download-proxy.js')
+  const hls = 'https://p.example/show/index.m3u8'
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://p.example/show/key.bin', 'segment'), 'https://p.example/show/key.bin')
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://p.example/show/a.png', 'segment'), 'https://p.example/show/a.png')
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://evil.example/show/key.bin', 'segment'), null)
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://p.example/other/key.bin', 'segment'), null)
+})
+
+test('复审4: fMP4 先拉 EXT-X-MAP 初始化段再拼分片，缺初始化段不报成功', async () => {
+  const mod = await import('../src/episode-download.js')
+  const media = [
+    '#EXTM3U',
+    '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:4,',
+    's0.m4s',
+    '#EXTINF:4,',
+    's1.m4s',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+  const fetched = []
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://x.example/show/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        fetched.push(url)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        if (url.endsWith('init.mp4')) return new Response(new Uint8Array([73, 78, 73, 84]))
+        if (url.endsWith('s0.m4s')) return new Response(new Uint8Array([48]))
+        if (url.endsWith('s1.m4s')) return new Response(new Uint8Array([49]))
+        return new Response('nf', { status: 404 })
+      },
+      sinkFactory: async () => ({ write: async (c) => written.push(...c), finish: async () => {} }),
+    },
+  )
+  assert.equal(result.format, 'mp4')
+  assert.deepEqual(written, [73, 78, 73, 84, 48, 49])
+  assert.ok(fetched.some((u) => u.endsWith('init.mp4')))
+
+  await assert.rejects(mod.downloadEpisode(
+    { url: 'https://x.example/show/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        if (url.endsWith('init.mp4')) return new Response('nf', { status: 404 })
+        return new Response(new Uint8Array([48]))
+      },
+      sinkFactory: async () => ({ write: async () => {}, finish: async () => {} }),
+    },
+  ))
+})
+
+test('复审5: BYTERANGE 上游忽略 Range 回 200 整文件时拒绝拼接', async () => {
+  const mod = await import('../src/episode-download.js')
+  const media = '#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:3@2\nhttps://p.example/a.png\n#EXT-X-ENDLIST\n'
+  const written = []
+  await assert.rejects(mod.downloadEpisode(
+    { url: 'https://p.example/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        // 忽略 Range：200 + 整文件 6 字节（期望只拿 [2,3,4]）
+        return new Response(new Uint8Array([0, 1, 2, 3, 4, 5]), { status: 200 })
+      },
+      transmuxFactory: null,
+      sinkFactory: async () => ({ write: async (c) => written.push(...c), finish: async () => {} }),
+    },
+  ), /Range|长度|Content-Range/)
+  assert.deepEqual(written, [])
+})
+
+test('复审6: 过期重解析过全页并发闸（最多 2 个在飞）', async () => {
+  const mod = await import('../src/episode-download.js')
+  const resolveLimiter = mod.createResolveLimiter(2)
+  let inflight = 0
+  let maxInflight = 0
+  const playlist = (suffix) => `#EXTM3U\n#EXTINF:4,\ns0${suffix}.ts\n#EXTINF:4,\ns1${suffix}.ts\n#EXT-X-ENDLIST\n`
+  const fetchFn = async (input) => {
+    const url = String(input.url ?? input)
+    if (url.includes('/old/index.m3u8')) return new Response(playlist(''))
+    if (url.includes('/new/index.m3u8')) return new Response(playlist('-new'))
+    if (url.endsWith('s0.ts') || url.endsWith('s1.ts')) return new Response('expired', { status: 403 })
+    if (url.endsWith('-new.ts')) return new Response(new Uint8Array([7]))
+    return new Response('nf', { status: 404 })
+  }
+  const runs = [0, 1, 2].map((n) => mod.downloadEpisode(
+    { url: 'https://x.example/old/index.m3u8', label: `L${n}` },
+    {
+      title: '某剧', episodeLabel: `第${n + 1}集`, host: 'browser', fetchFn,
+      resolveLimiter,
+      reResolve: async () => {
+        inflight++
+        maxInflight = Math.max(maxInflight, inflight)
+        await new Promise((r) => setTimeout(r, 25))
+        inflight--
+        return { url: 'https://x.example/new/index.m3u8', label: `L${n}` }
+      },
+      transmuxFactory: null,
+      sinkFactory: async () => ({ write: async () => {}, finish: async () => {} }),
+    },
+  ))
+  await Promise.all(runs)
+  assert.ok(maxInflight <= 2, `重解析峰值并发 ${maxInflight} 超过 2`)
+})
+
+test('复审7: 批量 2 集在同一目录完整落盘（队列+目录 sink 集成）', async () => {
+  const mod = await import('../src/episode-download.js')
+  const files = new Map()
+  const dirHandle = {
+    async getFileHandle(name) {
+      const parts = []
+      files.set(name, parts)
+      return {
+        async createWritable() {
+          return {
+            async write(c) { parts.push(...new Uint8Array(c)) },
+            async close() {},
+            async abort() { files.delete(name) },
+          }
+        },
+      }
+    },
+  }
+  const mediaFor = (n) => `#EXTM3U\n#EXTINF:4,\ne${n}s0.ts\n#EXTINF:4,\ne${n}s1.ts\n#EXT-X-ENDLIST\n`
+  const fetchFn = async (input) => {
+    const url = String(input.url ?? input)
+    const m = /\/ep(\d)\/index\.m3u8$/.exec(url)
+    if (m) return new Response(mediaFor(m[1]))
+    const s = /e(\d)s(\d)\.ts$/.exec(url)
+    if (s) return new Response(new Uint8Array([Number(s[1]), Number(s[2])]))
+    return new Response('nf', { status: 404 })
+  }
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 2,
+    downloadOne: (task, { signal, onProgress, source }) => mod.downloadEpisode(source, {
+      title: '某剧', episodeLabel: task.label, host: 'browser', fetchFn, signal, onProgress,
+      transmuxFactory: null,
+      sinkFactory: mod.createDirectorySinkFactory(dirHandle),
+    }),
+    resolveSource: async (task) => ({ url: `https://x.example/ep${task.epIdx}/index.m3u8`, label: '720P' }),
+  })
+  queue.enqueue([
+    { key: 's-0', epIdx: 0, label: '第1集' },
+    { key: 's-1', epIdx: 1, label: '第2集' },
+  ])
+  await queue.whenIdle()
+  assert.ok(queue.snapshot().every((t) => t.status === 'done'), JSON.stringify(queue.snapshot()))
+  assert.equal(files.size, 2)
+  assert.deepEqual(files.get('阿噗影视_某剧_第1集.ts'), [0, 0, 0, 1])
+  assert.deepEqual(files.get('阿噗影视_某剧_第2集.ts'), [1, 0, 1, 1])
 })

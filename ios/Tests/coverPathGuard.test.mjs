@@ -92,7 +92,10 @@ function requireSymlink() {
 }
 
 function makeSandbox(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cover-guard-'));
+  // 先解析临时根目录的真实路径：macOS 的 $TMPDIR 是 /var/...（→ /private/var/...），
+  // 悬空链接用例里旧版 resolveReal 兜底回退 normalize(原路径)，根目录与目标路径
+  // 必须同源才不会被误判「在目录外」（CI macOS 上 #256 曾因此红）。断言不变。
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'cover-guard-')));
   const documents = path.join(base, 'Documents');
   const covers = path.join(documents, COVER_DIR);
   fs.mkdirSync(covers, { recursive: true });

@@ -1946,6 +1946,11 @@
         if (downloadPage && !downloadPage.hidden) syncDownloadPage();
         renderMinePageIfOpen();
       }
+      /* build35（REG-043）：批量任务失败/取消同样清片库条目，不能只清当前单集那条路，
+         否则面板还显示「已下载」、我的下载为空，两处继续不同步。 */
+      if ((event === 'failed' || event === 'cancelled') && payload.showId && payload.epKey !== undefined && payload.epKey !== null) {
+        forgetDownloaded(payload.showId, payload.epKey);
+      }
       if (event === 'done' || event === 'failed' || event === 'cancelled') removeQueueTask(payload.id);
       if (event === 'done') { syncDownloadPage(); renderMinePageIfOpen(); }
       return;
@@ -2063,8 +2068,10 @@
     return null;
   }
 
-  /* build35（REG-043）：面板「已下载」与「我的下载」必须同源——原生快照是唯一事实来源。
-     原生任务存在且不是 done（失败/文件没了被快照层降级）时，片库里的老条目一律作废。 */
+  /* build35（REG-043）：面板「已下载」与「我的下载」必须同源——原生快照是唯一事实来源，
+     但只对终局负状态（failed/cancelled、done 但 path 被清空=文件已不在）作废片库条目；
+     resolving/queued/running/paused 是正在（重新）下载，上一份文件可能还在且迟到快照
+     可能还没追上刚到的 done 事件，这时误删片库会把已下载集打回「解析中」（REG-008 回归）。 */
   function forgetDownloaded(showId, key) {
     var library = readLibrary();
     var changed = false;
@@ -2093,7 +2100,7 @@
       for (var e = 0; e < show.eps.length; e++) {
         var entry = show.eps[e];
         var task = dlTaskState(show.id, entry.key);
-        if (task && String(task.status) !== 'done') { changed = true; continue; }
+        if (task && (String(task.status) === 'failed' || String(task.status) === 'cancelled')) { changed = true; continue; }
         if (task && String(task.status) === 'done' && !String(task.path || '')) { changed = true; continue; }
         keep.push(entry);
       }
@@ -2107,7 +2114,7 @@
 
   function dlDownloaded(showId, key) {
     var task = dlTaskState(showId, key);
-    if (task && String(task.status) !== 'done') return false;
+    if (task && (String(task.status) === 'failed' || String(task.status) === 'cancelled')) return false;
     if (task && String(task.status) === 'done' && !String(task.path || '')) return false;
     return !!dlDownloadedEntry(showId, key);
   }

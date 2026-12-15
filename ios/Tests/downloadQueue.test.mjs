@@ -928,3 +928,50 @@ test('used space shown in the download pages comes from native downloaded bytes,
   assert.match(footer.textContent, /已使用/);
   assert.doesNotMatch(footer.textContent, /0\.0 MB/);
 });
+
+test('used space footer refreshes after native recounts following a delete, and stays fresh on re-render after download completes', () => {
+  const state = fixture({ signedIn: true, episodes: [0, 1] });
+  state.ready();
+  state.window.__zhuijuDownloads('snapshot', [
+    { id: 'a', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧', status: 'done', received: 10, total: 10, path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/a.mp4', size: 10, name: 'a.mp4' },
+    { id: 'b', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', status: 'done', received: 10, total: 10, path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/b.mp4', size: 10, name: 'b.mp4' }
+  ]);
+  state.window.__zhuijuDownload({ id: 'a', event: 'done', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧', path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/a.mp4', size: 10, name: 'a.mp4' });
+  state.window.__zhuijuDownload({ id: 'b', event: 'done', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/b.mp4', size: 10, name: 'b.mp4' });
+  state.click(state.document.getElementById('iosDlListBtn'));
+  state.window.__zhuijuStorage({ used: 209715200, free: 5000000000 });
+  const footer = state.document.getElementById('iosMineUsage');
+  assert.ok(footer, '我的下载页底部要有空间提示');
+  assert.match(footer.textContent, /已使用 200\.0 MB/, '原生推送的已用字节要立刻显示');
+  /* 删掉一集：网页发 deleteDownload，原生删文件后重算并再次推送新数字。 */
+  const row = state.document.getElementById('iosMineBody').querySelectorAll('.ip-eprow')[0];
+  const button = childWithClass(row, 'ip-epdel');
+  button.setAttribute('data-dl-show', 'fixture');
+  button.setAttribute('data-dl-key', '0');
+  state.click(button);
+  assert.equal(state.messages.at(-1).action, 'deleteDownload');
+  state.window.__zhuijuStorage({ used: 104857600, free: 5100000000 });
+  assert.match(footer.textContent, /已使用 100\.0 MB/, '删除后原生重算的数字要立刻刷新到页脚，不能停在打开页面那一刻');
+  assert.doesNotMatch(footer.textContent, /200\.0 MB/);
+  /* 另一集下载完成触发重绘：页脚按原生缓存值重绘，仍是新数字而不是旧数。 */
+  state.window.__zhuijuDownload({ id: 'b', event: 'done', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/b.mp4', size: 10, name: 'b.mp4' });
+  assert.match(state.document.getElementById('iosMineUsage').textContent, /已使用 100\.0 MB/, '下载完成重绘后已用数字不能回滚');
+});
+
+test('red delete key is revealed only in mine edit mode, never resident', () => {
+  const state = fixture({ signedIn: true, episodes: [0] });
+  state.ready();
+  state.window.__zhuijuDownloads('snapshot', [
+    { id: 'a', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧', status: 'done', received: 10, total: 10, path: '/var/mobile/Containers/Data/Application/TEST-CONTAINER/Documents/Downloads/a.mp4', size: 10, name: 'a.mp4' }
+  ]);
+  state.click(state.document.getElementById('iosDlListBtn'));
+  const page = state.document.getElementById('iosMinePage');
+  assert.ok(page, '我的下载页要存在');
+  assert.doesNotMatch(String(page.className || ''), /mine-editing/, '刚打开时不能是编辑模式，删除键不常驻露出');
+  const editButton = page.querySelectorAll('button').find((node) => node.getAttribute && node.getAttribute('data-ios-act') === 'mine-edit');
+  assert.ok(editButton, '右上角要有编辑按钮');
+  state.click(editButton);
+  assert.match(String(page.className || ''), /mine-editing/, '点编辑后才进入编辑模式露出删除键');
+  state.click(editButton);
+  assert.doesNotMatch(String(page.className || ''), /mine-editing/, '再点完成后退出编辑模式，删除键收起');
+});

@@ -52,43 +52,33 @@ enum TSRemuxer {
 
     // MARK: - TS 包解析（流式）
 
-    /// 读一个 188 字节 TS 包所需的最小状态机：逐包回调 payload。
+    /// TS 包读取：整文件映射（.mappedIfSafe），按偏移逐包取。
+    /// 之前用 FileHandle 流式读缓冲在模拟器上死在扫描开头（run 49485961753：
+    /// scan start 后 10ms 内进程退出），换映射读绕开 FileHandle 与缓冲状态机。
     private final class TSReader {
-        private let handle: FileHandle
-        private var buffer = Data()
-        private(set) var failed = false
+        private let data: Data
+        private var pos = 0
 
         init(url: URL) throws {
-            handle = try FileHandle(forReadingFrom: url)
+            data = try Data(contentsOf: url, options: .mappedIfSafe)
         }
 
-        func close() { try? handle.close() }
+        func close() {}
 
         /// 读下一包，返回 (pid, pusi, payload)。文件错位时重新同步到 0x47。
         func nextPacket() -> (pid: UInt16, pusi: Bool, payload: [UInt8])? {
-            while true {
-                if buffer.count < 188 {
-                    let chunk = ((try? handle.read(upToCount: 188 * 256)) ?? nil) ?? Data()
-                    if chunk.isEmpty {
-                        if buffer.isEmpty { return nil }
-                        // 不足一包的尾巴：丢弃
-                        buffer.removeAll()
-                        return nil
-                    }
-                    buffer.append(chunk)
-                }
-                guard let syncIndex = buffer.firstIndex(of: 0x47) else {
-                    buffer.removeAll()
+            while pos + 188 <= data.count {
+                if data[pos] != 0x47 {
+                    pos += 1
                     continue
                 }
-                if syncIndex > 0 { buffer.removeFirst(syncIndex) }
                 // 同步字节后两包 188 处也应是 0x47，否则是假同步，跳过一字节继续找
-                if buffer.count >= 377, buffer[188] != 0x47 || buffer[376] != 0x47 {
-                    buffer.removeFirst()
+                if pos + 376 < data.count && (data[pos + 188] != 0x47 || data[pos + 376] != 0x47) {
+                    pos += 1
                     continue
                 }
-                let packet = [UInt8](buffer.prefix(188))
-                buffer.removeFirst(188)
+                let packet = [UInt8](data[pos..<(pos + 188)])
+                pos += 188
                 let pusi = packet[1] & 0x40 != 0
                 let pid = UInt16(packet[1] & 0x1F) << 8 | UInt16(packet[2])
                 let adaptation = (packet[3] >> 4) & 0x3
@@ -100,6 +90,7 @@ enum TSRemuxer {
                 guard offset < 188 else { continue }
                 return (pid, pusi, Array(packet[offset...]))
             }
+            return nil
         }
     }
 

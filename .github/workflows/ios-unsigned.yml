@@ -50,6 +50,7 @@ jobs:
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart Tests/sample.mp4
           ffmpeg -hide_banner -loglevel error -i Tests/sample.mp4 -c copy -hls_time 2 -hls_list_size 0 Tests/sample.m3u8
           cp ZhuijuAI/Info.plist FixtureInfo.plist
+          /usr/libexec/PlistBuddy -c 'Delete :NSAppTransportSecurity' FixtureInfo.plist || true
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' FixtureInfo.plist
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' FixtureInfo.plist
           xcodegen generate

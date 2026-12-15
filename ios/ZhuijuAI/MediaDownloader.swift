@@ -1321,10 +1321,21 @@ final class MediaDownloader: NSObject {
     /// 队列快照：所有任务的真实状态（含排队/暂停），网页据此算整剧进度。
     /// `coverPath` / `showTotal` 只给原生片库用：`coverPath` 是本机落盘的相对路径，
     /// 不把远端地址当成「本地封面」传给界面。
+    /// build35（REG-043）：快照里「已下载」必须与「我的下载」同源——
+    /// 记录写 done 但文件已不在（换包校验删掉、外部清理）时，快照层就降级为 failed，
+    /// 网页面板据此不再显示「已下载」。文件在的 done 原样通过。
+    static func snapshotEffectiveStatus(_ record: Record) -> (status: String, reason: String) {
+        guard record.status == "done" else { return (record.status, record.reason) }
+        let exists = fileURL(forStoredPath: record.path).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        guard exists else { return ("failed", "文件不存在或已被删除") }
+        return (record.status, record.reason)
+    }
+
     private static func snapshot() -> [[String: Any]] {
         records = loadRecords()
         return records.filter { !Self.isDeleted($0) }.map { record -> [String: Any] in
             let showId = record.showId ?? ""
+            let effective = snapshotEffectiveStatus(record)
             return [
                 "id": record.id,
                 "showId": showId,
@@ -1332,12 +1343,12 @@ final class MediaDownloader: NSObject {
                 "epLabel": record.ep,
                 "title": record.title,
                 "name": record.name,
-                "status": record.status,
+                "status": effective.status,
                 "received": record.received,
                 "total": record.total,
-                "path": record.path,
-                "size": record.size,
-                "reason": record.reason,
+                "path": effective.status == "done" ? record.path : "",
+                "size": effective.status == "done" ? record.size : 0,
+                "reason": effective.reason,
                 "coverPath": record.coverPath ?? localCoverPath(showId: showId, title: record.title) ?? "",
                 "showTotal": record.meta["total"] ?? "",
             ]

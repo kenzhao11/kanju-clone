@@ -182,13 +182,68 @@ enum HLSRemuxer {
         }
     }
 
+    /// 把 NSError 展开成一行可读日志：domain/code/description + 全部 underlying error。
+    /// build35（REG-043）：之前失败只打短码 reason，拿不到 writer 真实报错，无从定位。
+    static func describeError(_ error: Error?) -> String {
+        guard let error = error else { return "nil" }
+        let nsError = error as NSError
+        var parts = ["\(nsError.domain) code=\(nsError.code) \(nsError.localizedDescription)"]
+        var underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+        var depth = 0
+        while let current = underlying, depth < 5 {
+            parts.append("underlying[\(depth)]=\(current.domain) code=\(current.code) \(current.localizedDescription)")
+            underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return parts.joined(separator: " | ")
+    }
+
+    /// fourcc 可读形式（HEVC/hvc1/hev1/mp4a…），排查 HEVC passthrough 时用。
+    static func fourCC(_ value: FourCharCode) -> String {
+        var result = ""
+        for shift in [24, 16, 8, 0] {
+            let byte = UInt8((value >> shift) & 0xFF)
+            result += (byte >= 0x20 && byte < 0x7F) ? String(Character(UnicodeScalar(byte))) : "?"
+        }
+        return result
+    }
+
+    /// 同步等 AVURLAsset 把 keys 加载完（30s 超时按失败）。
+    /// REG-043 模拟器证据：新 SDK 下 asset.tracks(withMediaType:) 同步调用直接返回空，
+    /// 转封装在第一步就以 no-tracks 失败——必须先 loadValuesAsynchronously 再取 tracks。
+    private static func loadAssetValues(_ asset: AVAsset, keys: [String]) -> Bool {
+        let semaphore = DispatchSemaphore(value: 0)
+        var loadError: NSError?
+        asset.loadValuesAsynchronously(forKeys: keys) {
+            _ = asset.statusOfValue(forKey: keys.first ?? "tracks", error: &loadError)
+            semaphore.signal()
+        }
+        guard semaphore.wait(timeout: .now() + 30) == .success else {
+            NSLog("[HLSRemuxer] fail reason=load-timeout keys=%@", keys.joined(separator: ","))
+            return false
+        }
+        if let loadError = loadError {
+            NSLog("[HLSRemuxer] fail reason=load-values error=%@", describeError(loadError))
+            return false
+        }
+        return true
+    }
+
     private static func performRemux(input: URL, output: URL) -> Bool {
         try? FileManager.default.removeItem(at: output)
         let asset = AVURLAsset(url: input)
+        guard loadAssetValues(asset, keys: ["tracks"]) else {
+            NSLog("[HLSRemuxer] fail reason=load-tracks input=%@", input.lastPathComponent)
+            return false
+        }
         let tracks = asset.tracks(withMediaType: .video) + asset.tracks(withMediaType: .audio)
         guard !tracks.isEmpty else {
-            NSLog("[HLSRemuxer] fail reason=no-tracks input=%@", input.lastPathComponent)
+            NSLog("[HLSRemuxer] fail reason=no-tracks input=%@ playable=%@", input.lastPathComponent, asset.isPlayable ? "yes" : "no")
             return false
+        }
+        for (trackIndex, track) in tracks.enumerated() {
+            let subtypes = track.formatDescriptions.compactMap { ($0 as? CMFormatDescription).map { fourCC(CMFormatDescriptionGetMediaSubType($0)) } }
+            NSLog("[HLSRemuxer] trackFormat[%ld] media=%@ subtype=%@ size=%@ fps=%.2f", trackIndex, String(describing: track.mediaType), subtypes.joined(separator: ","), NSStringFromCGSize(track.naturalSize), track.nominalFrameRate)
         }
 
         // 第一遍：按轨扫最小呈现时间，算全局原点与本次转封装的会话位移。
@@ -236,8 +291,8 @@ enum HLSRemuxer {
         }
 
         guard reader.startReading(), writer.startWriting() else {
-            NSLog("[HLSRemuxer] fail reason=start input=%@ reader=%ld writer=%@",
-                  input.lastPathComponent, reader.status.rawValue, String(describing: writer.error))
+            NSLog("[HLSRemuxer] fail reason=start input=%@ reader=%ld writerError=%@ readerError=%@",
+                  input.lastPathComponent, reader.status.rawValue, describeError(writer.error), describeError(reader.error))
             try? FileManager.default.removeItem(at: output)
             return false
         }
@@ -267,13 +322,14 @@ enum HLSRemuxer {
                     normalizer: &laneNormalizer,
                     sessionShift: sessionShift
                 ) else {
-                    NSLog("[HLSRemuxer] fail reason=adjust-sample track=%ld", index)
+                    NSLog("[HLSRemuxer] fail reason=adjust-sample track=%ld sample=pts=%.3f dts=%.3f writerError=%@", index, CMSampleBufferGetPresentationTimeStamp(sample).seconds, sampleDTS, describeError(writer.error))
                     failed = true
                     break
                 }
                 lanes[index].normalizer = laneNormalizer
                 if !lane.input.append(adjusted) {
-                    NSLog("[HLSRemuxer] fail reason=append track=%ld writer=%@", index, String(describing: writer.error))
+                    let adjustedTiming = timing(of: adjusted)
+                    NSLog("[HLSRemuxer] fail reason=append track=%ld sample=pts=%.3f dts=%.3f dur=%.3f writerStatus=%ld writerError=%@", index, adjustedTiming.presentationTimeStamp.seconds, adjustedTiming.decodeTimeStamp.seconds, adjustedTiming.duration.seconds, writer.status.rawValue, describeError(writer.error))
                     failed = true
                     break
                 }
@@ -301,7 +357,7 @@ enum HLSRemuxer {
         }
         writeDone.wait()
         guard writer.status == .completed else {
-            NSLog("[HLSRemuxer] fail reason=finish-writer status=%ld error=%@", writer.status.rawValue, String(describing: writer.error))
+            NSLog("[HLSRemuxer] fail reason=finish-writer status=%ld error=%@", writer.status.rawValue, describeError(writer.error))
             try? FileManager.default.removeItem(at: output)
             return false
         }

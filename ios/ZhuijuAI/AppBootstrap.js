@@ -1981,6 +1981,9 @@
       announce('已下载 ' + (payload.name || downloadState.name) + '（' + megabyte(payload.size) + '），点「用其他播放器播放」选择 App');
       return;
     }
+    if (event !== 'done' && payload && payload.showId && payload.epKey !== undefined && payload.epKey !== null) {
+      forgetDownloaded(payload.showId, payload.epKey);
+    }
     downloadState.busy = false;
     removeQueueTask(payload.id);
     downloadState.percent = 0;
@@ -2023,6 +2026,7 @@
     queueTasks = tasks.filter(function (task) {
       return task && !isDeletedEpisode(task.showId, task.epKey);
     });
+    reconcileLibraryAgainstSnapshot();
     saveQueue();
     renderDownloadLibrary();
     syncDownloadPage();
@@ -2059,7 +2063,52 @@
     return null;
   }
 
+  /* build35（REG-043）：面板「已下载」与「我的下载」必须同源——原生快照是唯一事实来源。
+     原生任务存在且不是 done（失败/文件没了被快照层降级）时，片库里的老条目一律作废。 */
+  function forgetDownloaded(showId, key) {
+    var library = readLibrary();
+    var changed = false;
+    var next = [];
+    for (var s = 0; s < library.shows.length; s++) {
+      var show = library.shows[s];
+      var keep = [];
+      for (var e = 0; e < show.eps.length; e++) {
+        if (String(show.id) === String(showId) && String(show.eps[e].key) === String(key)) { changed = true; continue; }
+        keep.push(show.eps[e]);
+      }
+      show.eps = keep;
+      if (keep.length) next.push(show);
+    }
+    if (changed) writeLibrary({ shows: next });
+    return changed;
+  }
+
+  function reconcileLibraryAgainstSnapshot() {
+    var library = readLibrary();
+    var changed = false;
+    var next = [];
+    for (var s = 0; s < library.shows.length; s++) {
+      var show = library.shows[s];
+      var keep = [];
+      for (var e = 0; e < show.eps.length; e++) {
+        var entry = show.eps[e];
+        var task = dlTaskState(show.id, entry.key);
+        if (task && String(task.status) !== 'done') { changed = true; continue; }
+        if (task && String(task.status) === 'done' && !String(task.path || '')) { changed = true; continue; }
+        keep.push(entry);
+      }
+      show.eps = keep;
+      if (keep.length) next.push(show);
+      else if (show.eps.length !== (library.shows[s].eps || []).length) changed = true;
+    }
+    if (changed) writeLibrary({ shows: next });
+    return changed;
+  }
+
   function dlDownloaded(showId, key) {
+    var task = dlTaskState(showId, key);
+    if (task && String(task.status) !== 'done') return false;
+    if (task && String(task.status) === 'done' && !String(task.path || '')) return false;
     return !!dlDownloadedEntry(showId, key);
   }
 
@@ -2079,7 +2128,7 @@
     if (status === 'failed') return '失败 · 点一下重试';
     if (status === 'cancelled') return '已取消';
     if (dlDownloaded(showId, key)) return '已下载';
-    if (status === 'done') return '已下载';
+    if (status === 'done' && String(task.path || '')) return '已下载';
     return '未下载';
   }
 

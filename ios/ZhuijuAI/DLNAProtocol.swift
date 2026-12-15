@@ -58,8 +58,14 @@ enum DLNAProtocol {
     static func manualDevice(host: String, port: Int = 80, name: String = "手动设备") -> DLNADevice? {
         let clean = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, port > 0, port <= 65535,
-              let address = URL(string: "http://\(clean):\(port)/") else { return nil }
-        guard let ip = address.host, isPrivateLANAddress(ip) else { return nil }
+              let rawAddress = URLComponents(string: "http://\(clean)")?.host,
+              !rawAddress.contains("/") else { return nil }
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = rawAddress
+        components.port = port
+        components.path = "/"
+        guard let address = components.url, isPrivateLANAddress(rawAddress) else { return nil }
         return DLNADevice(name: name.isEmpty ? ip : name, manufacturer: "手动添加", location: address,
                           avTransportURL: address, renderingControlURL: nil,
                           avTransportServiceType: avTransport, renderingControlServiceType: "")

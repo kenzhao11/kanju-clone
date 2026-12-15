@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import UIKit
 import WebKit
 
-final class WebViewController: UIViewController, UIDocumentInteractionControllerDelegate {
+final class WebViewController: UIViewController, UIDocumentInteractionControllerDelegate, AVPlayerViewControllerDelegate {
     private enum Site {
         static let defaultHome = URL(string: "https://zhuiju.dpdns.org/")!
         static let host = "zhuiju.dpdns.org"
@@ -573,7 +573,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             guard name.hasPrefix("en") || name.hasPrefix("bridge") else { continue }
             let address = UnsafeRawPointer(interface.ifa_addr).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
             var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            if inet_ntop(AF_INET, [address], &host, socklen_t(host.count)) != nil {
+            let converted = withUnsafePointer(to: address) { pointer in
+                inet_ntop(AF_INET, pointer, &host, socklen_t(host.count))
+            }
+            if converted != nil {
                 let value = String(cString: host)
                 if !value.hasPrefix("169.254.") { addresses.append(value) }
             }
@@ -586,8 +589,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         let label = UILabel(); label.text = "正在投屏 · \(title)"; label.textColor = .white; label.font = .boldSystemFont(ofSize: 16)
         let buttons = UIStackView(); buttons.axis = .horizontal; buttons.distribution = .fillEqually; buttons.spacing = 8
         func button(_ text: String, action: Selector) -> UIButton { let b = UIButton(type: .system); b.setTitle(text, for: .normal); b.tintColor = .white; b.addTarget(self, action: action, for: .touchUpInside); return b }
+        buttons.addArrangedSubview(button("上一集", action: #selector(castPreviousEpisode)))
         buttons.addArrangedSubview(button("播放", action: #selector(castPlay)))
         buttons.addArrangedSubview(button("暂停", action: #selector(castPause)))
+        buttons.addArrangedSubview(button("下一集", action: #selector(castNextEpisode)))
         buttons.addArrangedSubview(button("退出投屏", action: #selector(castStop)))
         let slider = UISlider(); slider.minimumValue = 0; slider.maximumValue = Float(max(1, duration)); slider.addTarget(self, action: #selector(castSeek(_:)), for: .valueChanged); slider.accessibilityLabel = "投屏进度"
         castController?.onPosition = { position, total in
@@ -605,6 +610,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
     @objc private func castPlay() { castController?.play() }
     @objc private func castPause() { castController?.pause() }
+    @objc private func castPreviousEpisode() { webView.evaluateJavaScript("(function(){var b=document.querySelector('.ep.on');var p=b&&b.previousElementSibling;if(p&&p.matches('.ep'))p.click();})()", completionHandler: nil) }
+    @objc private func castNextEpisode() { webView.evaluateJavaScript("(function(){var b=document.querySelector('.ep.on');var n=b&&b.nextElementSibling;if(n&&n.matches('.ep'))n.click();})()", completionHandler: nil) }
     @objc private func castSeek(_ slider: UISlider) { castController?.seek(milliseconds: Int64(slider.value * 1000)) }
     @objc private func castVolume(_ slider: UISlider) { castController?.setVolume(Int(slider.value)) }
     @objc private func castStop() {
@@ -627,6 +634,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         player.seek(to: CMTime(value: positionMs, timescale: 1000))
         let controller = AVPlayerViewController()
         controller.player = player
+        controller.delegate = self
         controller.modalPresentationStyle = .fullScreen
         let picker = AVRoutePickerView(frame: .zero)
         picker.tintColor = .white
@@ -666,6 +674,16 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     }
 
     @objc private func closeAirPlayPicker() { castControls?.removeFromSuperview(); castControls = nil }
+
+    func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+        castPositionSeconds = playerViewController.player?.currentTime().seconds ?? castPositionSeconds
+        playerViewController.player?.pause()
+        let seconds = castPositionSeconds
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self else { return }
+            self.webView.evaluateJavaScript("(function(){var v=document.getElementById('video');if(v){v.muted=false;v.currentTime=\(seconds);v.play().catch(function(){});}})()", completionHandler: nil)
+        }
+    }
 
     // MARK: - 下载
 

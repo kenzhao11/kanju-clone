@@ -135,6 +135,9 @@ final class LibraryDoneTests: XCTestCase, WKNavigationDelegate {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(bridge.bodies.contains(where: { $0["action"] as? String == "myDownloads" }), "点击我的应原生打开下载库")
+        _ = try await javaScript("document.getElementById('iosDlListBtn').click(); true;")
+        let playlists = try await javaScript("document.querySelector('[data-ios-act=open-playlists]')?.textContent") as? String
+        XCTAssertEqual(playlists, "片单", "原片单仍应能从我的下载页顶部进入")
     }
 
     func testFinishedSingleEpisodesAppearInMyDownloads() async throws {

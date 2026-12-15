@@ -6,7 +6,7 @@
   window.__zhuijuAndroidHost = true;
   /* Only these operations exist in the Phone Activity. Hide download/library affordances
      in the copied iOS bootstrap and reject unsupported posts even if a caller bypasses UI. */
-  window.__zhuijuAndroidNativeActions = Object.freeze({ playerFullscreen: true, downloadBatch: true, downloadSync: true, downloadControl: true, deleteDownload: true, myDownloads: true, playLocal: true, openInOtherPlayer: true });
+  window.__zhuijuAndroidNativeActions = Object.freeze({ playerFullscreen: true, downloadBatch: true, downloadSync: true, downloadControl: true, deleteDownload: true, myDownloads: true, playLocal: true, openInOtherPlayer: true, castOnline: true });
   if (window.top !== window || !window.NativeBridge) return;
   window.webkit = window.webkit || {};
   window.webkit.messageHandlers = window.webkit.messageHandlers || {};
@@ -22,7 +22,8 @@
           || action === 'downloadControl' && typeof payload.id === 'string' && ['pause','resume','retry','cancel'].indexOf(payload.command) >= 0
           || action === 'deleteDownload' && typeof payload.id === 'string'
           || action === 'playLocal' && typeof payload.path === 'string' && payload.path.length > 0
-          || action === 'openInOtherPlayer' && typeof payload.path === 'string' && payload.path.length > 0;
+          || action === 'openInOtherPlayer' && typeof payload.path === 'string' && payload.path.length > 0
+          || (action === 'castOnline' && typeof payload.url === 'string' && payload.url.length > 0 && (payload.kind === 'hls' || payload.kind === 'mp4'));
         if (!payload || payload.action !== 'playerFullscreen' && !downloadAllowed) return;
         if (action === 'playerFullscreen' && typeof payload.on !== 'boolean') return;
         if (action === 'downloadSync') {

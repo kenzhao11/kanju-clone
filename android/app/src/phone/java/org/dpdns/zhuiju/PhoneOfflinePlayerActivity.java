@@ -111,6 +111,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         ctl("‹","offline-back",top,this::onBackPressed,26,false);
         title=new TextView(this);title.setTag("offline-title");title.setTextColor(-1);title.setTextSize(14);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         modeButton=ctl("默认","offline-mode",top,()->{mode=(mode+1)%3;applyMode();},12,false);
+        ctl("投屏","offline-cast",top,this::openCast,12,false);
         fullscreenButton=ctl("⛶","offline-fullscreen",top,()->{manualFullscreen=!fullscreen;setFullscreen(!fullscreen,true);},18,false);
         View spacer=new View(this);controls.addView(spacer,new LinearLayout.LayoutParams(-1,0,1));
         error=new TextView(this);error.setTextColor(android.graphics.Color.rgb(255,150,150));error.setTextSize(13);error.setTag("offline-error");error.setPadding(dp(16),dp(4),dp(16),dp(4));error.setVisibility(View.GONE);controls.addView(error,new LinearLayout.LayoutParams(-1,-2));
@@ -150,6 +151,30 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     }
     private String[] episodeLabels(){String[] labels=new String[episodes.length()];for(int i=0;i<labels.length;i++)labels[i]=(i==index?"▶ ":"")+episodes.optJSONObject(i).optString("epLabel");return labels;}
     private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();syncPlayGlyph();showError("离线文件不可用（"+(e.getMessage()!=null?e.getMessage():"未知原因")+"），请返回片库检查");}}
+    /* 已下载集投屏：先暂停本机（声音必须只从电视出），退出投屏后从电视当前进度接着在手机上放。 */
+    private void openCast(){
+        JSONObject item=current();if(item==null||engine==null)return;
+        engine.pause();saveProgress();syncPlayGlyph();
+        Intent cast=new Intent(this,PhoneCastActivity.class)
+            .putExtra("mode","local")
+            .putExtra("id",item.optString("id"))
+            .putExtra("title",item.optString("title"))
+            .putExtra("positionMs",Math.max(0,engine.position()));
+        try{startActivityForResult(cast,7402);}catch(RuntimeException denied){showError("投屏打开失败，请稍后再试。");}
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=7402||resultCode!=RESULT_OK||data==null||engine==null||released)return;
+        long position=data.getLongExtra("positionMs",0);
+        String id=data.getStringExtra("id");
+        try{
+            if(id!=null&&!id.isEmpty()&&current()!=null&&!id.equals(current().optString("id"))){
+                for(int i=0;i<episodes.length();i++)if(id.equals(episodes.optJSONObject(i).optString("id"))){loadAt(i);break;}
+            }
+            if(position>0){completed=false;engine.seek(position);saveProgress();}
+            engine.play();syncPlayGlyph();setControlsVisible(true);
+        }catch(Exception failure){showError("回到手机播放失败，请重新打开这一集。");}
+    }
     private void chooseEpisode(){new AlertDialog.Builder(this).setTitle("选集（仅本地已完成）").setItems(episodeLabels(),(d,p)->select(p)).setNegativeButton("取消",null).show();}
     private void chooseSpeed(){String[] labels=new String[SPEEDS.length];for(int i=0;i<labels.length;i++)labels[i]=SPEEDS[i]+"x";new AlertDialog.Builder(this).setTitle("播放倍速").setItems(labels,(d,p)->{speed=SPEEDS[p];preferences().edit().putFloat("kj-speed",speed).apply();if(engine!=null)engine.speed(speed);speedButton.setText(labels[p]);}).setNegativeButton("取消",null).show();}
     private void applyMode(){int[] modes={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};mode=Math.max(0,Math.min(2,mode));video.setResizeMode(modes[mode]);modeButton.setText(new String[]{"默认","拉伸","平铺"}[mode]);}

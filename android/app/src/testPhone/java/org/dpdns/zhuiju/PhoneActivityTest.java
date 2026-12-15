@@ -247,7 +247,7 @@ public class PhoneActivityTest {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         View entry=((android.widget.FrameLayout)field("container")).findViewWithTag("phone-offline-library");
         assertNotNull("offline library entry should appear after main-frame load failure",entry);
-        assertEquals("离线片库",((android.widget.Button)entry).getText().toString());
+        assertEquals("我的下载",((android.widget.Button)entry).getText().toString());
     }
 
     @Test public void fileAndContentAccessAreDisabled() {

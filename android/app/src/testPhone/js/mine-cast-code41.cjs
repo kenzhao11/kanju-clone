@@ -8,7 +8,8 @@ const source = fs.readFileSync(path.join(__dirname, '../../phone/assets/app-boot
 function fn(name) {
   const begin = source.indexOf('  function ' + name + '(');
   assert.ok(begin >= 0, name + ' must exist in android bootstrap');
-  const next = source.indexOf('\n  function ', begin + 1);
+  let next = source.indexOf('\n  function ', begin + 1);
+  if (next < 0) next = source.indexOf('\n  if (androidHost) {', begin + 1);
   return source.slice(begin, next < 0 ? source.length : next);
 }
 function context(extra = {}) {
@@ -64,7 +65,7 @@ test('bottom playlists tab becomes Mine and opens the downloads page; playlists 
   };
   let opened = 0;
   const ctx = context({
-    androidHost: true,
+    androidHost: true, queueTasks: [],
     document: documentStub,
     localStorage: { setItem() {}, getItem() { return null; } },
     openMinePage() { opened++; },
@@ -72,7 +73,7 @@ test('bottom playlists tab becomes Mine and opens the downloads page; playlists 
     postNative() {},
     announce() {},
   });
-  vm.runInContext(fn('androidApplyMineTabAndCast'), ctx);
+  vm.runInContext(fn('androidRemoveNode') + '\n' + fn('androidRemoveDanmaku') + '\n' + String.fromCharCode(10) + fn('androidSyncLibraryFromNativeQueue') + String.fromCharCode(10) + fn('androidApplyMineTabAndCast'), ctx);
   ctx.androidApplyMineTabAndCast();
   assert.equal(label.textContent, '我的', 'fifth tab must be renamed to 我的');
   assert.equal(homeLabel.textContent, '首页', 'other tabs untouched');
@@ -102,6 +103,7 @@ test('danmaku buttons are removed, danmaku is switched off, and a Cast button ta
   const stored = {};
   const documentStub = {
     querySelectorAll(sel) {
+      if (sel.includes('data-pw-act') && sel.includes('data-pw-tab')) return [pwCastAct, pwCastTab];
       if (sel.includes('data-pw-act')) return [pwCastAct];
       if (sel.includes('data-pw-tab')) return [pwCastTab];
       if (sel.includes('dm-input') || sel.includes('dm-layer') || sel.includes('danmaku')) return [];
@@ -113,7 +115,7 @@ test('danmaku buttons are removed, danmaku is switched off, and a Cast button ta
   };
   let castStarted = 0;
   const ctx = context({
-    androidHost: true,
+    androidHost: true, queueTasks: [],
     document: documentStub,
     localStorage: { setItem(k, v) { stored[k] = v; }, getItem() { return null; } },
     openMinePage() {},
@@ -121,7 +123,7 @@ test('danmaku buttons are removed, danmaku is switched off, and a Cast button ta
     postNative() {},
     announce() {},
   });
-  vm.runInContext(fn('androidApplyMineTabAndCast'), ctx);
+  vm.runInContext(fn('androidRemoveNode') + '\n' + fn('androidRemoveDanmaku') + '\n' + String.fromCharCode(10) + fn('androidSyncLibraryFromNativeQueue') + String.fromCharCode(10) + fn('androidApplyMineTabAndCast'), ctx);
   ctx.androidApplyMineTabAndCast();
   assert.ok(!bar.children.includes(btnSet), 'btnDmSet must be removed from the player bar');
   assert.ok(!bar.children.includes(btnDm), 'btnDm must be removed too');
@@ -137,4 +139,24 @@ test('danmaku buttons are removed, danmaku is switched off, and a Cast button ta
   // second run must not duplicate the cast button or the sidebar link
   ctx.androidApplyMineTabAndCast();
   assert.equal(bar.children.filter((c) => c.id === 'androidCastBtn').length, 1);
+});
+
+test('mine page library is rebuilt from the native queue (done tasks incl. legacy HLS packages), not web records alone', () => {
+  const recorded = [];
+  const ctx = context({
+    androidHost: true, queueTasks: [],
+    queueTasks: [
+      { id: 't1', status: 'done', path: 'Downloads/剧 第1集.mp4', showId: 's1', title: '剧', epKey: '1', epLabel: '第1集', size: 100 },
+      { id: 't2', status: 'done', path: 'Downloads/hls-t2/index.m3u8', showId: 's1', title: '剧', epKey: '2', epLabel: '第2集' },
+      { id: 't3', status: 'running', path: '', showId: 's1', title: '剧', epKey: '3' },
+      { id: 't4', status: 'done', path: '', showId: 's1', title: '剧', epKey: '4' },
+    ],
+    recordDownloaded(payload, meta) { recorded.push({ payload, meta }); },
+  });
+  vm.runInContext(fn('androidSyncLibraryFromNativeQueue'), ctx);
+  ctx.androidSyncLibraryFromNativeQueue();
+  assert.equal(recorded.length, 2, 'only done tasks with a real path are rebuilt from the native queue');
+  assert.equal(recorded[0].payload.path, 'Downloads/剧 第1集.mp4');
+  assert.equal(recorded[1].payload.path, 'Downloads/hls-t2/index.m3u8', 'legacy HLS package episodes must appear in Mine too');
+  assert.equal(recorded[1].meta.epKey, '2');
 });

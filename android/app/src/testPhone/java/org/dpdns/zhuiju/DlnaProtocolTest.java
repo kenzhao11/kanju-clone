@@ -50,7 +50,7 @@ public class DlnaProtocolTest {
         assertTrue(setUri.contains("<u:SetAVTransportURI xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">"));
         assertTrue(setUri.contains("<InstanceID>0</InstanceID>"));
         assertTrue("URI 与元数据都要做 XML 转义", setUri.contains("&amp;y=2"));
-        assertTrue(setUri.contains("&lt;第1集&gt;"));
+        assertTrue(setUri.contains("&amp;lt;第1集&amp;gt;")); // 元数据是字符串字段：DIDL 转义后再整体转义，电视解一层后得到安全的标题文本；原始嵌套会丢 <res>
         assertTrue(setUri.contains("CurrentURIMetaData"));
         assertTrue(DlnaSoap.play().contains("<u:Play"));
         assertTrue(DlnaSoap.play().contains("<Speed>1</Speed>"));
@@ -78,5 +78,66 @@ public class DlnaProtocolTest {
         String volume = "<s:Envelope><s:Body><u:GetVolumeResponse><CurrentVolume>42</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>";
         assertEquals(42, DlnaClient.parseVolume(volume));
         assertEquals("714", DlnaClient.parseUpnpErrorCode("<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>714</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"));
+    }
+    @Test public void postSoapSendsActionHeaderAndBodyAndParsesPositionReply() throws Exception {
+        java.net.ServerSocket server = new java.net.ServerSocket(0);
+        String[] captured = new String[2];
+        Thread thread = new Thread(() -> {
+            try {
+                java.net.Socket socket = server.accept();
+                java.io.InputStream in = socket.getInputStream();
+                java.io.ByteArrayOutputStream raw = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                String head = "";
+                while (!head.endsWith("\r\n\r\n")) {
+                    int n = in.read(buf);
+                    if (n < 0) break;
+                    raw.write(buf, 0, n);
+                    head = new String(raw.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                    if (head.contains("\r\n\r\n")) break;
+                }
+                int bodyStart = head.indexOf("\r\n\r\n") + 4;
+                int contentLength = 0;
+                for (String line : head.split("\r\n")) {
+                    if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) {
+                        contentLength = Integer.parseInt(line.substring("content-length:".length()).trim());
+                    }
+                }
+                while (raw.size() - bodyStart < contentLength) {
+                    int n = in.read(buf);
+                    if (n < 0) break;
+                    raw.write(buf, 0, n);
+                }
+                String request = new String(raw.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                captured[0] = request;
+                captured[1] = request.substring(bodyStart);
+                String xml = "<s:Envelope><s:Body><u:GetPositionInfoResponse>"
+                        + "<TrackDuration>00:45:45</TrackDuration><RelTime>00:03:06</RelTime>"
+                        + "</u:GetPositionInfoResponse></s:Body></s:Envelope>";
+                byte[] body = xml.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                String reply = "HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\nContent-Length: "
+                        + body.length + "\r\nConnection: close\r\n\r\n";
+                java.io.OutputStream out = socket.getOutputStream();
+                out.write(reply.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.write(body);
+                out.flush();
+                socket.close();
+            } catch (Exception ignored) { }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            String reply = DlnaClient.postSoap("http://127.0.0.1:" + server.getLocalPort() + "/upnp/control/avt",
+                    DlnaSoap.AV_TRANSPORT, "GetPositionInfo", DlnaSoap.getPositionInfo());
+            thread.join(5000);
+            assertNotNull("假电视必须收到请求（头）", captured[0]);
+            assertTrue("必须带 SOAPACTION 头: " + captured[0],
+                    captured[0].toLowerCase(java.util.Locale.ROOT).contains("soapaction:")
+                            && captured[0].contains("AVTransport:1#GetPositionInfo"));
+            assertTrue("正文必须是 GetPositionInfo: " + captured[1], captured[1] != null && captured[1].contains("<u:GetPositionInfo"));
+            assertEquals(186000L, DlnaClient.parsePositionMs(reply));
+        } finally {
+            server.close();
+        }
     }
 }

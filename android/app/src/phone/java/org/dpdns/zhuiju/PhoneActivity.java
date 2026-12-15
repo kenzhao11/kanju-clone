@@ -81,7 +81,7 @@ public final class PhoneActivity extends Activity {
     private static boolean isSupportedDownloadAction(String action) {
         return "downloadBatch".equals(action) || "downloadSync".equals(action)
                 || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action)
-                || "playLocal".equals(action) || "openInOtherPlayer".equals(action);
+                || "playLocal".equals(action) || "openInOtherPlayer".equals(action) || "castOnline".equals(action);
     }
 
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
@@ -117,6 +117,12 @@ public final class PhoneActivity extends Activity {
                 || !java.util.Arrays.asList("pause","resume","retry","cancel").contains(payload.optString("command", "")))) return "invalid-download-control";
         if ("deleteDownload".equals(action) && payload.optString("id", "").isEmpty()) return "invalid-download-delete";
         if (("playLocal".equals(action) || "openInOtherPlayer".equals(action)) && payload.optString("path", "").isEmpty()) return "invalid-local-playback";
+        if ("castOnline".equals(action)) {
+            String url = payload.optString("url", "");
+            String kind = payload.optString("kind", "");
+            if (url.isEmpty() || !(url.startsWith("https://") || url.startsWith("http://"))
+                    || !(kind.isEmpty() || "hls".equals(kind) || "mp4".equals(kind))) return "invalid-cast-online";
+        }
         return null;
     }
 
@@ -221,6 +227,7 @@ public final class PhoneActivity extends Activity {
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
         if ("playLocal".equals(action)) { openLocalPlayback(payload.optString("path", "")); return; }
         if ("openInOtherPlayer".equals(action)) { openInOtherPlayer(payload.optString("path", "")); return; }
+        if ("castOnline".equals(action)) { openCastOnline(payload); return; }
         if ("downloadBatch".equals(action)) {
             JSONArray items = payload.optJSONArray("items");
             if (items == null || items.length() == 0 || items.length() > 100) { sendDownloadEvent("failed", "", "", "", "下载请求无效"); return; }
@@ -351,6 +358,40 @@ public final class PhoneActivity extends Activity {
         startActivity(new Intent(this, PhoneOfflinePlayerActivity.class).putExtra("id", task.optString("id")));
     }
 
+    private static final int REQUEST_CAST_ONLINE = 7401;
+
+    /* 在线投屏：先暂停并记住网页播放器进度（手机必须静音，声音从电视出），再开遥控页；
+       遥控页退出时把电视当前进度/集号回传，onActivityResult 里切集（如有）并从该进度续播。 */
+    private void openCastOnline(JSONObject payload) {
+        sendToPage("var __v=document.getElementById('video'); if(__v){window.__zhuijuCastPositionMs=Math.round((__v.currentTime||0)*1000); try{__v.pause();}catch(e){}}");
+        Intent cast = new Intent(this, PhoneCastActivity.class)
+                .putExtra("mode", "online")
+                .putExtra("title", payload.optString("title", ""))
+                .putExtra("epLabel", payload.optString("epLabel", ""))
+                .putExtra("epKey", payload.optString("epKey", ""))
+                .putExtra("showId", payload.optString("showId", ""))
+                .putExtra("line", payload.optString("line", ""))
+                .putExtra("url", payload.optString("url", ""))
+                .putExtra("kind", payload.optString("kind", ""))
+                .putExtra("positionMs", Math.max(0, payload.optLong("positionMs", 0)));
+        JSONArray episodes = payload.optJSONArray("episodes");
+        if (episodes != null) cast.putExtra("episodes", episodes.toString());
+        try { startActivityForResult(cast, REQUEST_CAST_ONLINE); }
+        catch (RuntimeException denied) {
+            android.widget.Toast.makeText(this, "投屏打开失败，请稍后再试。", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CAST_ONLINE || resultCode != RESULT_OK || data == null) return;
+        long positionMs = Math.max(0, data.getLongExtra("positionMs", 0));
+        String epKey = data.getStringExtra("epKey") == null ? "" : data.getStringExtra("epKey");
+        String resume = "window.__zhuijuCastResume && window.__zhuijuCastResume("
+                + JSONObject.quote(epKey) + "," + positionMs + ");";
+        sendToPage(resume);
+    }
+
     private void openInOtherPlayer(String path) {
         JSONObject task = findDoneDownloadByPath(path);
         java.io.File downloads = new java.io.File(getFilesDir(), "Downloads");
@@ -455,7 +496,7 @@ public final class PhoneActivity extends Activity {
 
     private String bootstrapInjection() {
         String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
-                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true}" : "{}";
+                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true,castOnline:true}" : "{}";
         return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
                 + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
     }
@@ -679,7 +720,7 @@ public final class PhoneActivity extends Activity {
         super.onSaveInstanceState(outState);
     }
 
-    private void showOfflineFallback(){if(isFinishing())return;runOnUiThread(()->{if(isFinishing()||container==null)return;View old=container.findViewWithTag("phone-offline-library");if(old!=null)return;android.widget.Button button=new android.widget.Button(this);button.setTag("phone-offline-library");button.setText("离线片库");FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER);container.addView(button,lp);button.setOnClickListener(v->startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)));});}
+    private void showOfflineFallback(){if(isFinishing())return;runOnUiThread(()->{if(isFinishing()||container==null)return;View old=container.findViewWithTag("phone-offline-library");if(old!=null)return;android.widget.Button button=new android.widget.Button(this);button.setTag("phone-offline-library");button.setText("我的下载");FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER);container.addView(button,lp);button.setOnClickListener(v->startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)));});}
 
     private void handleBack() {
         if (backDispatchPending) return;

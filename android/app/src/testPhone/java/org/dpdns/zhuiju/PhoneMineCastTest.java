@@ -55,7 +55,8 @@ public class PhoneMineCastTest {
         assertTrue("底部片单必须在安卓层改成我的并打开我的下载页",
                 bootstrap.contains("androidApplyMineTabAndCast")
                         && bootstrap.contains("data-android-mine-tab")
-                        && bootstrap.contains("openMinePage"));
+                        && bootstrap.contains("openMinePage")
+                        && bootstrap.contains("androidSyncLibraryFromNativeQueue"));
         assertTrue("片单入口必须保留到侧边栏，不能丢",
                 bootstrap.contains("android-playlists-link") && bootstrap.contains("/playlists/"));
         assertTrue("播放器弹幕按钮必须去掉（btnDmSet 不得再呈现）",
@@ -92,7 +93,7 @@ public class PhoneMineCastTest {
                 .put("positionMs", 12000);
         assertNull("带真实地址的在线投屏必须过桥: " + rejected.invoke(null, "https://zhuiju.dpdns.org", true, ok),
                 rejected.invoke(null, "https://zhuiju.dpdns.org", true, ok));
-        JSONObject noUrl = new JSONObject(ok.toString()).remove("url");
+        JSONObject noUrl = new JSONObject(ok.toString()); noUrl.remove("url");
         assertEquals("invalid-cast-online", rejected.invoke(null, "https://zhuiju.dpdns.org", true, noUrl));
         JSONObject badKind = new JSONObject(ok.toString()).put("kind", "blob");
         assertEquals("invalid-cast-online", rejected.invoke(null, "https://zhuiju.dpdns.org", true, badKind));

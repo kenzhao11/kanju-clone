@@ -2891,6 +2891,156 @@
     return false;
   };
 
+  function androidRemoveNode(node) {
+    if (!node) return;
+    try { if (node.remove) { node.remove(); return; } } catch (error) {}
+    if (node.parentNode && node.parentNode.removeChild) node.parentNode.removeChild(node);
+  }
+  function androidRemoveDanmaku() {
+    var ids = ['btnDm', 'btnDmSet', 'dmText', 'dmSend', 'plDm'];
+    for (var i = 0; i < ids.length; i++) androidRemoveNode(document.getElementById(ids[i]));
+    if (document.querySelectorAll) {
+      var layers = document.querySelectorAll('.dm-input, .dm-layer, .danmaku-layer, .dm-list');
+      for (var j = 0; j < layers.length; j++) androidRemoveNode(layers[j]);
+    }
+    try { localStorage.setItem('kj-dm', '0'); } catch (error) {}
+  }
+  function androidStartCast() {
+    if (!androidHost || !androidSupportsNativeAction('castOnline')) { announce('这个版本暂不支持投屏'); return; }
+    var meta = showMeta();
+    var node = currentEpNode();
+    var epKey = node ? epKeyOf(node) : '';
+    if (!epKey) { announce('先选一集再投屏'); return; }
+    var video = document.getElementById('video');
+    var positionMs = video ? Math.round((video.currentTime || 0) * 1000) : 0;
+    var episodes = [];
+    var nodes = epNodes();
+    for (var k = 0; k < nodes.length; k++) episodes.push({ epKey: epKeyOf(nodes[k]), epLabel: epLabelOf(nodes[k]) });
+    var title = String(meta.title || '');
+    var epLabel = node ? epLabelOf(node) : '';
+    var line = currentLine();
+    var sendCast = function (url, kind) {
+      postNative({ action: 'castOnline', showId: String(meta.id || ''), title: title, epKey: String(epKey), epLabel: epLabel, line: line, url: url, kind: kind, positionMs: positionMs, episodes: episodes });
+    };
+    var direct = video ? String(video.currentSrc || video.src || '') : '';
+    if (direct && direct.indexOf('blob:') !== 0 && /^https?:\/\//.test(direct)) {
+      sendCast(direct, /\.m3u8([?#]|$)/i.test(direct) ? 'hls' : 'mp4');
+      return;
+    }
+    announce('正在准备投屏地址…');
+    resolveEpisodeUrl(String(meta.id || ''), epKey, line).then(function (result) {
+      if (!result || !result.url) { announce(result && result.reason ? result.reason : '这一集没有可投屏的地址，请换一条线路或稍后再试'); return; }
+      sendCast(result.url, result.kind === 'hls' ? 'hls' : 'mp4');
+    }).catch(function () { announce('这一集没有可投屏的地址，请换一条线路或稍后再试'); });
+  }
+  window.__zhuijuCastResume = function (epKey, positionMs) {
+    var apply = function () {
+      var v = document.getElementById('video');
+      if (!v) return;
+      try { v.currentTime = Math.max(0, Number(positionMs || 0)) / 1000; } catch (error) {}
+      try { v.play(); } catch (error) {}
+    };
+    var nodes = epNodes();
+    var target = null;
+    for (var i = 0; i < nodes.length; i++) if (String(epKeyOf(nodes[i])) === String(epKey)) { target = nodes[i]; break; }
+    var alreadyOn = target && String(target.className || '').split(' ').indexOf('on') >= 0;
+    if (target && !alreadyOn && typeof target.click === 'function') {
+      target.click();
+      setTimeout(apply, 900);
+      setTimeout(apply, 2000);
+    } else {
+      apply();
+    }
+  };
+  function androidSyncLibraryFromNativeQueue() {
+    if (!androidHost || typeof queueTasks === 'undefined' || !queueTasks) return;
+    for (var i = 0; i < queueTasks.length; i++) {
+      var task = queueTasks[i];
+      if (!task || task.status !== 'done' || !task.path) continue;
+      recordDownloaded({ id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0 },
+        { id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0, epKey: task.epKey, epLabel: task.epLabel });
+    }
+  }
+  function androidApplyMineTabAndCast() {
+    if (!androidHost) return;
+    androidSyncLibraryFromNativeQueue();
+    var dmBtn = document.getElementById('btnDmSet') || document.getElementById('btnDm');
+    var dmParent = dmBtn ? dmBtn.parentNode : null;
+    androidRemoveDanmaku();
+    if (dmParent && !document.getElementById('androidCastBtn')) {
+      var castBtn = document.createElement('button');
+      castBtn.type = 'button';
+      castBtn.className = 'dm-icon';
+      castBtn.id = 'androidCastBtn';
+      castBtn.textContent = '投屏';
+      castBtn.setAttribute('aria-label', '投屏到电视');
+      castBtn.setAttribute('title', '投屏到电视');
+      castBtn.setAttribute('data-android-cast-btn', '1');
+      castBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        androidStartCast();
+      });
+      dmParent.appendChild(castBtn);
+    }
+    if (document.querySelectorAll) {
+      var olds = document.querySelectorAll('[data-pw-act="cast"], [data-pw-tab="cast"]');
+      for (var o = 0; o < olds.length; o++) { olds[o].style.display = 'none'; olds[o].hidden = true; }
+      var pane = document.getElementById('pwCast');
+      if (pane) { pane.style.display = 'none'; pane.hidden = true; }
+    }
+    if (document.querySelector) {
+      var sbLinks = document.querySelector('.sb-links') || document.querySelector('#drawer') || document.querySelector('.drawer');
+      if (sbLinks && !sbLinks.__androidPlaylistsAdded) {
+        var exists = false;
+        try { exists = String(sbLinks.innerHTML || '').indexOf('/playlists/') >= 0; } catch (error) {}
+        if (!exists) {
+          var link = document.createElement('a');
+          link.className = 'sb-link android-playlists-link';
+          link.setAttribute('href', '/playlists/');
+          var linkText = document.createElement('span');
+          linkText.textContent = '片单';
+          link.appendChild(linkText);
+          sbLinks.appendChild(link);
+          sbLinks.__androidPlaylistsAdded = true;
+        }
+      }
+    }
+    if (document.querySelectorAll) {
+      var tabs = document.querySelectorAll('.tabbar .tab');
+      for (var ti = 0; ti < tabs.length; ti++) {
+        var tab = tabs[ti];
+        var labelEl = tab.querySelector ? tab.querySelector('.tb-label') : null;
+        if (!labelEl || String(labelEl.textContent || '').trim() !== '片单') continue;
+        labelEl.textContent = '我的';
+        var ico = tab.querySelector ? tab.querySelector('.tb-ico') : null;
+        if (ico) ico.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>';
+        tab.setAttribute('data-android-mine-tab', '1');
+        tab.setAttribute('href', '#');
+        tab.setAttribute('aria-label', '我的');
+        if (!tab.__androidMineBound) {
+          tab.__androidMineBound = true;
+          tab.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            androidSyncLibraryFromNativeQueue();
+            openMinePage();
+          });
+        }
+      }
+    }
+  }
+  if (androidHost) {
+    var androidMineCastSchedule = function () { androidApplyMineTabAndCast(); };
+    androidMineCastSchedule();
+    setTimeout(androidMineCastSchedule, 400);
+    setTimeout(androidMineCastSchedule, 1200);
+    setTimeout(androidMineCastSchedule, 2500);
+    setInterval(androidMineCastSchedule, 2000);
+    onWindow('popstate', androidMineCastSchedule);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', androidMineCastSchedule, { once: true });
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', prepareLayout, { once: true });
   } else {

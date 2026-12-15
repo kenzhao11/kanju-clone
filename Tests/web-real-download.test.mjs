@@ -12,7 +12,7 @@ test('播放页下载按钮不再跳转到 /download/ 页面', () => {
   const dlBlock = playerSrc.slice(playerSrc.indexOf("key === 'dl'"), playerSrc.indexOf("key === 'dl'") + 900)
   assert.ok(dlBlock.length > 0)
   assert.doesNotMatch(dlBlock, /window\.location\.href\s*=\s*u\(['"]\/download\/['"]\)/)
-  assert.match(dlBlock, /startWebEpisodeDownload|downloadEpisode|episode-download/)
+  assert.match(dlBlock, /openEpisodeDownloadPanel|startWebEpisodeDownload|downloadEpisode|episode-download/)
 })
 
 test('mediaUrl 取真实解析源地址，不用 video.currentSrc 的 blob 地址', () => {

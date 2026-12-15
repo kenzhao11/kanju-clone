@@ -343,53 +343,68 @@ async function downloadFromSource(source, opts) {
   if (!isUsableMediaUrl(url)) {
     throw new EpisodeDownloadError('还没拿到这一集的真实地址，先播放这一集再试。', 'no-source')
   }
-  const token = source.downloadToken || ''
+  let token = source.downloadToken || ''
+  let sourceUrl = url
   const hls = source.kind === 'hls' || isHlsUrl(url)
 
   if (!hls) {
     const fileName = episodeDownloadName({ title, episodeLabel, episodeNumber, ext: extOf(url, '.mp4') })
-    const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode: 'file', name: fileName })
-    const targets = proxyUrl ? [proxyUrl, url] : [url]
     let lastError = null
-    for (const target of targets) {
-      try {
-        const sink = await sinkFactory(fileName, 'video/mp4')
-        const res = await fetchFn(target, { signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const declared = Number(res.headers?.get('content-length')) || 0
-        if (declared > 500_000_000 && typeof opts.confirmLargeDownload === 'function') {
-          const ok = await opts.confirmLargeDownload(declared)
-          if (!ok) throw new EpisodeDownloadError('已取消下载', 'aborted')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode: 'file', name: fileName })
+      const targets = proxyUrl ? [proxyUrl, sourceUrl] : [sourceUrl]
+      let failed = null
+      for (const target of targets) {
+        try {
+          const sink = await sinkFactory(fileName, 'video/mp4')
+          const res = await fetchFn(target, { signal })
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const declared = Number(res.headers?.get('content-length')) || 0
+          if (declared > 500_000_000 && typeof opts.confirmLargeDownload === 'function') {
+            const ok = await opts.confirmLargeDownload(declared)
+            if (!ok) throw new EpisodeDownloadError('已取消下载', 'aborted')
+          }
+          const { received } = await readStreamToSink(res, sink, (n, total) => {
+            onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
+          }, signal)
+          await sink.finish()
+          return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
+        } catch (error) {
+          if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+          failed = error
         }
-        const { received } = await readStreamToSink(res, sink, (n, total) => {
-          onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
-        }, signal)
-        await sink.finish()
-        return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
-      } catch (error) {
-        if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
-        lastError = error
       }
+      lastError = failed
+      // 直链过期（401/403/410）：重新解析同一线路拿新地址再试一次。
+      if (attempt === 0 && opts.reResolve && /HTTP (401|403|410)\b/.test(String(failed?.message || ''))) {
+        const fresh = await opts.reResolve().catch(() => null)
+        if (fresh?.url) { sourceUrl = fresh.url; token = fresh.downloadToken || token; continue }
+      }
+      break
     }
     throw lastError || new Error('下载失败')
   }
 
   // ---- HLS ----
   const fetchText = async (targetUrl) => new TextDecoder().decode(await fetchBytes(targetUrl, { fetchFn, signal, proxyBase, token }))
-  let playlistUrl = url
-  let parsed = parseHlsPlaylist(await fetchText(playlistUrl), playlistUrl)
-  if (parsed.type === 'master') {
-    const variant = pickHighestVariant(parsed.variants)
-    if (!variant) throw new EpisodeDownloadError('这条线路没有可下载的清晰度', 'no-variant')
-    playlistUrl = variant.url
-    parsed = parseHlsPlaylist(await fetchText(playlistUrl), playlistUrl)
+  const fetchMediaPlaylist = async (fromUrl) => {
+    let pUrl = fromUrl
+    let p = parseHlsPlaylist(await fetchText(pUrl), pUrl)
+    if (p.type === 'master') {
+      const variant = pickHighestVariant(p.variants)
+      if (!variant) throw new EpisodeDownloadError('这条线路没有可下载的清晰度', 'no-variant')
+      pUrl = variant.url
+      p = parseHlsPlaylist(await fetchText(pUrl), pUrl)
+    }
+    return p
   }
+  let parsed = await fetchMediaPlaylist(sourceUrl)
   if (parsed.unsupported) {
     throw new EpisodeDownloadError(`这条线路加密（${parsed.unsupported}），换一条`, 'unsupported-encryption')
   }
   if (!parsed.segments.length) throw new EpisodeDownloadError('这条线路没有分片可下', 'no-segments')
 
-  const muxFactory = transmuxFactory || (await loadTransmuxFactory())
+  const muxFactory = Object.prototype.hasOwnProperty.call(opts, 'transmuxFactory') ? transmuxFactory : (await loadTransmuxFactory())
   let muxer = null
   let format = 'ts'
   const openSink = async (fmt) => {
@@ -431,8 +446,10 @@ async function downloadFromSource(source, opts) {
   }
 
   const keyCache = new Map()
-  const loadSegment = async (segment) => {
-    let bytes = await fetchBytes(segment.url, { fetchFn, signal, proxyBase, token })
+  const segmentLimiter = opts.segmentLimiter || null
+  const loadSegmentOnce = async (segment) => {
+    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token })
+    let bytes = segmentLimiter ? await segmentLimiter.run(doFetch) : await doFetch()
     if (segment.key?.method === 'AES-128') {
       if (!keyCache.has(segment.key.uri)) {
         keyCache.set(segment.key.uri, await fetchBytes(segment.key.uri, { fetchFn, signal, proxyBase, token }))
@@ -442,6 +459,24 @@ async function downloadFromSource(source, opts) {
     }
     return bytes
   }
+  const loadSegment = async (segment, index) => {
+    try {
+      return await loadSegmentOnce(segment)
+    } catch (error) {
+      // 分片链接过期：重新解析同一线路，换新播放列表里同一序号分片的地址续下。
+      if (!opts.reResolve || !/HTTP (401|403|410)\b/.test(String(error?.message || '')) || signal?.aborted) throw error
+      const fresh = await opts.reResolve().catch(() => null)
+      if (!fresh?.url) throw error
+      token = fresh.downloadToken || token
+      const reparsed = await fetchMediaPlaylist(fresh.url).catch(() => null)
+      const replacement = reparsed?.segments?.[index]
+      if (!replacement) throw error
+      segment.url = replacement.url
+      if (replacement.key) segment.key = replacement.key
+      keyCache.clear()
+      return loadSegmentOnce(segment)
+    }
+  }
 
   const segments = parsed.segments
   const lanes = Math.max(1, Math.min(6, concurrency || 5))
@@ -450,7 +485,7 @@ async function downloadFromSource(source, opts) {
   for (let start = 0; start < segments.length; start += lanes) {
     if (signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
     const batch = segments.slice(start, start + lanes)
-    const buffers = await Promise.all(batch.map((segment) => loadSegment(segment)))
+    const buffers = await Promise.all(batch.map((segment, i) => loadSegment(segment, start + i)))
     for (const bytes of buffers) {
       await writeSegment(bytes)
       doneCount++
@@ -507,5 +542,238 @@ export async function downloadEpisode(source, options = {}) {
         : `正在换线路：${next.label || '其他线路'}`)
       current = next
     }
+  }
+}
+
+/** 全页面共享分片并发闸：所有任务加起来同时在拉的分片不超过上限（默认 8）。 */
+export function createSegmentLimiter(max = 8) {
+  let active = 0
+  const waiters = []
+  const acquire = async () => {
+    while (active >= max) await new Promise((resolve) => waiters.push(resolve))
+    active++
+  }
+  const release = () => {
+    active--
+    const next = waiters.shift()
+    if (next) next()
+  }
+  return {
+    max,
+    get active() { return active },
+    async run(fn) {
+      await acquire()
+      try { return await fn() } finally { release() }
+    },
+  }
+}
+
+/** 批量目录写盘：用户选一次文件夹，每集在该目录里建文件，不逐集弹保存框。 */
+export function createDirectorySinkFactory(dirHandle) {
+  return async (fileName) => {
+    const handle = await dirHandle.getFileHandle(fileName, { create: true })
+    const writable = await handle.createWritable()
+    return {
+      async write(chunk) { await writable.write(chunk) },
+      async finish() { await writable.close() },
+    }
+  }
+}
+
+export async function pickDownloadDirectory(win = typeof window !== 'undefined' ? window : null) {
+  if (!win || typeof win.showDirectoryPicker !== 'function') return null
+  return win.showDirectoryPicker()
+}
+
+/**
+ * 批量下载队列：同时跑上限集（设置 2 或 3、默认 3），完成自动补位；
+ * 每集在轮到它开始时才 resolveSource 拿地址，解析并发最多 2 个；
+ * 同集不重复排队（已下/在下/排队中都去重），单集可取消/重试，全部可取消。
+ */
+export class EpisodeDownloadQueue {
+  constructor({ concurrency = 3, downloadOne, resolveSource = null, onChange = null, resolveConcurrency = 2 } = {}) {
+    this.concurrency = Math.max(1, Math.min(3, Number(concurrency) || 3))
+    this.downloadOne = downloadOne
+    this.resolveSource = resolveSource
+    this.onChange = onChange
+    this.resolveConcurrency = Math.max(1, Number(resolveConcurrency) || 2)
+    this.tasks = new Map()
+    this.running = 0
+    this.seq = 0
+    this.idleWaiters = []
+    this.resolveActive = 0
+    this.resolveWaiters = []
+  }
+
+  setConcurrency(n) {
+    this.concurrency = Math.max(1, Math.min(3, Number(n) || 3))
+    this.pump()
+  }
+
+  snapshot() {
+    return [...this.tasks.values()]
+  }
+
+  get busy() {
+    return this.snapshot().some((t) => t.status === 'queued' || t.status === 'running')
+  }
+
+  whenIdle() {
+    if (!this.busy) return Promise.resolve()
+    return new Promise((resolve) => this.idleWaiters.push(resolve))
+  }
+
+  enqueue(items) {
+    const added = []
+    for (const item of items) {
+      const existing = this.tasks.get(item.key)
+      if (existing && ['queued', 'running', 'done'].includes(existing.status)) continue
+      if (existing && existing.status === 'failed') continue
+      const task = {
+        ...item,
+        id: `dl-${++this.seq}-${item.key}`,
+        status: 'queued',
+        percent: 0,
+        received: 0,
+        total: 0,
+        speedBps: 0,
+        error: '',
+        lineLabel: item.lineLabel || '',
+        result: null,
+        controller: null,
+      }
+      this.tasks.set(item.key, task)
+      added.push(task)
+    }
+    if (added.length) this.emit()
+    this.pump()
+    return added
+  }
+
+  cancel(id) {
+    const task = this.snapshot().find((t) => t.id === id)
+    if (!task) return
+    if (task.status === 'queued') {
+      task.status = 'cancelled'
+      this.emit()
+      this.checkIdle()
+    } else if (task.status === 'running') {
+      task.controller?.abort()
+    }
+  }
+
+  retry(id) {
+    const task = this.snapshot().find((t) => t.id === id)
+    if (!task || !['failed', 'cancelled'].includes(task.status)) return
+    task.status = 'queued'
+    task.percent = 0
+    task.error = ''
+    task.result = null
+    this.emit()
+    this.pump()
+  }
+
+  cancelAll() {
+    for (const task of this.snapshot()) {
+      if (task.status === 'queued') task.status = 'cancelled'
+      else if (task.status === 'running') task.controller?.abort()
+    }
+    this.emit()
+    this.checkIdle()
+  }
+
+  emit() {
+    try { this.onChange?.(this.snapshot()) } catch {}
+  }
+
+  checkIdle() {
+    if (this.busy) return
+    const waiters = this.idleWaiters.splice(0)
+    for (const resolve of waiters) resolve()
+  }
+
+  async acquireResolve() {
+    while (this.resolveActive >= this.resolveConcurrency) {
+      await new Promise((resolve) => this.resolveWaiters.push(resolve))
+    }
+    this.resolveActive++
+  }
+
+  releaseResolve() {
+    this.resolveActive--
+    const next = this.resolveWaiters.shift()
+    if (next) next()
+  }
+
+  pump() {
+    while (this.running < this.concurrency) {
+      const task = this.snapshot().find((t) => t.status === 'queued')
+      if (!task) {
+        this.checkIdle()
+        return
+      }
+      this.start(task)
+    }
+  }
+
+  start(task) {
+    this.running++
+    task.status = 'running'
+    const controller = new AbortController()
+    task.controller = controller
+    this.emit()
+    let lastReceived = 0
+    let lastAt = Date.now()
+    ;(async () => {
+      try {
+        let source = null
+        if (this.resolveSource) {
+          await this.acquireResolve()
+          try {
+            source = await this.resolveSource(task)
+          } finally {
+            this.releaseResolve()
+          }
+        }
+        if (controller.signal.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+        const result = await this.downloadOne(task, {
+          signal: controller.signal,
+          source,
+          onProgress: (p = {}) => {
+            const now = Date.now()
+            const received = Number(p.received) || 0
+            const dt = (now - lastAt) / 1000
+            if (dt > 0.1 && received > lastReceived) {
+              const inst = (received - lastReceived) / dt
+              task.speedBps = task.speedBps ? task.speedBps * 0.6 + inst * 0.4 : inst
+              lastReceived = received
+              lastAt = now
+            }
+            if (p.percent != null) task.percent = p.percent
+            if (p.received != null) task.received = p.received
+            if (p.total) task.total = p.total
+            this.emit()
+          },
+        })
+        task.status = 'done'
+        task.percent = 100
+        task.result = result || null
+        if (result?.sourceLabel) task.lineLabel = result.sourceLabel
+        else if (source?.label) task.lineLabel = source.label
+      } catch (error) {
+        if (error?.code === 'aborted' || error?.name === 'AbortError' || controller.signal.aborted) {
+          task.status = 'cancelled'
+        } else {
+          task.status = 'failed'
+          task.error = error?.message || String(error)
+        }
+      } finally {
+        this.running--
+        task.controller = null
+        this.emit()
+        this.pump()
+        this.checkIdle()
+      }
+    })()
   }
 }

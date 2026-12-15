@@ -21,7 +21,13 @@ const resolveReal = (p) => {
   try {
     return fs.realpathSync.native(p);
   } catch {
-    return path.normalize(p);
+    /* dangling symlink: canonicalize the nearest existing parent then append the missing name.
+       macOS exposes temp as /var -> /private/var, so lexical fallback for the whole path would
+       compare /var/... against a canonical /private/var/... parent and falsely escape root. */
+    const absolute = path.resolve(p);
+    const parent = path.dirname(absolute);
+    if (parent === absolute) return path.normalize(absolute);
+    return path.join(resolveReal(parent), path.basename(absolute));
   }
 };
 const fileExistsFollowing = (p) => fs.existsSync(p);

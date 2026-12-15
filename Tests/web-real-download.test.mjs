@@ -731,3 +731,88 @@ test('复审7: 批量 2 集在同一目录完整落盘（队列+目录 sink 集�
   assert.deepEqual(files.get('阿噗影视_某剧_第1集.ts'), [0, 0, 0, 1])
   assert.deepEqual(files.get('阿噗影视_某剧_第2集.ts'), [1, 0, 1, 1])
 })
+
+test('复审4续: EXT-X-MAP 不消耗媒体序号，AES 隐式 IV 按媒体序号(100)解密', async () => {
+  const mod = await import('../src/episode-download.js')
+  const key = Uint8Array.from({ length: 16 }, (_, i) => 200 - i)
+  const encKey = await crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt'])
+  // 无显式 IV 时 IV = 媒体序号大端 16 字节；首集序号就是 MEDIA-SEQUENCE=100，MAP 不占号。
+  const iv100 = new Uint8Array(16); new DataView(iv100.buffer).setUint32(12, 100, false)
+  const plain0 = new TextEncoder().encode('SEG-A-0123456789')
+  const iv101 = new Uint8Array(16); new DataView(iv101.buffer).setUint32(12, 101, false)
+  const plain1 = new TextEncoder().encode('SEG-B-0123456789')
+  const cipher0 = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: iv100 }, encKey, plain0))
+  const cipher1 = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: iv101 }, encKey, plain1))
+  const media = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA-SEQUENCE:100',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+    '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:4,',
+    's0.m4s',
+    '#EXTINF:4,',
+    's1.m4s',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+  const parsed = mod.parseHlsPlaylist(media, 'https://x.example/show/index.m3u8')
+  assert.deepEqual(parsed.segments.map((s) => s.sequence), [null, 100, 101])
+  const written = []
+  await mod.downloadEpisode(
+    { url: 'https://x.example/show/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        if (url.endsWith('init.mp4')) return new Response(new Uint8Array([73, 78, 73, 84]))
+        if (url.endsWith('key.bin')) return new Response(key)
+        if (url.endsWith('s0.m4s')) return new Response(cipher0)
+        if (url.endsWith('s1.m4s')) return new Response(cipher1)
+        return new Response('nf', { status: 404 })
+      },
+      sinkFactory: async () => ({ write: async (c) => written.push(...new Uint8Array(c)), finish: async () => {} }),
+    },
+  )
+  assert.deepEqual(written, [73, 78, 73, 84, ...plain0, ...plain1])
+})
+
+test('复审6续: 队列初次解析+重解析+换线共用同一解析闸，峰值并发 <=2', async () => {
+  const mod = await import('../src/episode-download.js')
+  let inflight = 0
+  let maxInflight = 0
+  const track = async (fn) => {
+    inflight++; maxInflight = Math.max(maxInflight, inflight)
+    try { return await fn() } finally { inflight-- }
+  }
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms))
+  // 每集：初次解析拿到旧列表 -> 分片 403 -> 重解析拿新列表 -> 下完；
+  // 另有一集走换线（nextSource）。三路并发若各用各闸，峰值必 >2。
+  const mediaFor = (tag) => `#EXTM3U\n#EXTINF:4,\n${tag}s0.ts\n#EXT-X-ENDLIST\n`
+  const fetchFn = async (input) => {
+    const url = String(input.url ?? input)
+    const m = /\/ep(\d)\/(old|new)\/index\.m3u8$/.exec(url)
+    if (m) return new Response(mediaFor(`${m[2]}${m[1]}`))
+    if (/old\ds0\.ts$/.test(url)) return new Response('expired', { status: 403 })
+    if (/new\ds0\.ts$/.test(url)) return new Response(new Uint8Array([9]))
+    return new Response('nf', { status: 404 })
+  }
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 3,
+    resolveSource: (task) => track(async () => { await delay(30); return { url: `https://x.example/ep${task.epIdx}/old/index.m3u8`, label: 'L' } }),
+    downloadOne: (task, { signal, onProgress, source, resolveLimiter }) => mod.downloadEpisode(source, {
+      title: '某剧', episodeLabel: task.label, host: 'browser', fetchFn, signal, onProgress, resolveLimiter,
+      transmuxFactory: null,
+      reResolve: () => track(async () => { await delay(30); return { url: `https://x.example/ep${task.epIdx}/new/index.m3u8`, label: 'L' } }),
+      nextSource: () => track(async () => { await delay(30); return null }),
+      sinkFactory: async () => ({ write: async () => {}, finish: async () => {} }),
+    }),
+  })
+  queue.enqueue([
+    { key: 'g-0', epIdx: 0, label: '第1集' },
+    { key: 'g-1', epIdx: 1, label: '第2集' },
+    { key: 'g-2', epIdx: 2, label: '第3集' },
+  ])
+  await queue.whenIdle()
+  assert.ok(queue.snapshot().every((t) => t.status === 'done'), JSON.stringify(queue.snapshot()))
+  assert.ok(maxInflight <= 2, `解析峰值并发 ${maxInflight} 超过 2（初次/重解析/换线未共用一闸）`)
+})

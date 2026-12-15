@@ -378,6 +378,36 @@ public final class PhoneActivity extends Activity {
         JSONObject event = new JSONObject();
         try { event.put("kind", "snapshot"); event.put("tasks", rows); } catch (Exception ignored) { return; }
         sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('snapshot',JSON.parse(" + JSONObject.quote(rows.toString()) + "))");
+        sendStorageInfo();
+    }
+
+    /* 「已使用」= 下载目录里所有已下载文件大小之和（含旧 HLS 包内分片）；剩余空间取系统真实可用容量。
+       与 iOS sendStorageInfo 同序：每次快照后推一次，页面加载完成、downloadSync 时也经快照推到。 */
+    static long downloadedBytesOnDisk(java.io.File root) {
+        if (root == null || !root.isDirectory()) return 0;
+        long total = 0;
+        java.util.ArrayDeque<java.io.File> stack = new java.util.ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            java.io.File[] children = stack.pop().listFiles();
+            if (children == null) continue;
+            for (java.io.File child : children) {
+                if (child.isDirectory()) stack.push(child);
+                else if (child.isFile()) total += child.length();
+            }
+        }
+        return total;
+    }
+
+    private void sendStorageInfo() {
+        java.io.File downloads = new java.io.File(getFilesDir(), "Downloads");
+        long used = downloadedBytesOnDisk(downloads);
+        long free;
+        try { free = new android.os.StatFs(getFilesDir().getAbsolutePath()).getAvailableBytes(); }
+        catch (RuntimeException ignored) { return; }
+        JSONObject payload = new JSONObject();
+        try { payload.put("used", used); payload.put("free", free); } catch (Exception ignored) { return; }
+        sendToPage("window.__zhuijuStorage && window.__zhuijuStorage(" + payload.toString() + ");");
     }
 
     private void sendDownloadPayload(JSONObject event) {
@@ -504,6 +534,13 @@ public final class PhoneActivity extends Activity {
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 closeBridgeForNavigation();
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                /* 页面可交互后重推一遍当前快照+存储：加载期间完成的下载事件若在 bootstrap
+                   定义 __zhuijuDownloads 之前 eval 会被守卫吞掉而永久丢失，格子停在旧状态；
+                   快照是全量当前状态，重推即可自愈（与 iOS didFinish 的 sendDownloadSnapshot 同理）。 */
+                if (url != null && isSite(Uri.parse(url))) sendDownloadSnapshot();
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {

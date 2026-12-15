@@ -2556,7 +2556,7 @@
       if (mineEditing) classes.push('mine-editing');
       page.className = classes.join(' ');
     }
-    if (button) button.textContent = mineEditing ? '完成' : '编辑';
+    if (button) { button.textContent = mineEditing ? '完成' : '编辑'; button.setAttribute('aria-label', mineEditing ? '完成' : '编辑'); }
     announce(mineEditing ? '点删除可删除，点完成后退出编辑' : '左滑任意一集即可删除');
   }
 

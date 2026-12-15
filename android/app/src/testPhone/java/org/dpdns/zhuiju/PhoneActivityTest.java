@@ -265,6 +265,11 @@ public class PhoneActivityTest {
         /* S20 code40 复查：已使用页脚一直是「已使用 —」，原生从未推 __zhuijuStorage；
            下载在页面加载期间完成时快照 eval 被「函数还未定义」吞掉，格子停在排队中。
            页面加载完成（onPageFinished）要重推一遍当前快照（其尾部带存储数字，与 iOS sendDownloadSnapshot 同序）。 */
+        /* sendToPage 经 webView.post 投递，未挂载窗口的视图要 visible() 挂载后队列才会被执行。 */
+        org.robolectric.android.controller.ActivityController<PhoneActivity> controller = Robolectric.buildActivity(PhoneActivity.class).create().start().resume().visible();
+        activity = controller.get();
+        webView = (WebView) field("webView");
+        client = Shadows.shadowOf(webView).getWebViewClient();
         java.io.File downloads = new java.io.File(activity.getFilesDir(), "Downloads");
         assertTrue(downloads.mkdirs());
         java.nio.file.Files.write(new java.io.File(downloads, "ep1.mp4").toPath(), new byte[100]);
@@ -276,7 +281,7 @@ public class PhoneActivityTest {
         client.onPageFinished(webView, "https://zhuiju.dpdns.org/");
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         String js = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
-        assertNotNull("onPageFinished 后要向页面推数据（快照丢失的兜底重推）", js);
+        assertNotNull("onPageFinished 后要向页面推数据（快照丢失的兜底重推），当前页=" + webView.getUrl(), js);
         assertTrue("页面完成后要推存储数字，网页才能显示已使用: " + js, js.contains("__zhuijuStorage"));
         assertTrue("used 应为 Downloads 内普通文件字节和(100+23，含旧 HLS 包分片): " + js, js.contains("\"used\":123"));
         assertTrue("free 要带真实可用容量: " + js, js.contains("\"free\":"));

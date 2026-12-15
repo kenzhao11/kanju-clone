@@ -6,9 +6,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 public class CastHttpServerTest {
@@ -98,5 +101,98 @@ public class CastHttpServerTest {
         assertFalse("加密 key 也必须走手机代理", out.contains("URI=\"key.bin\""));
         assertTrue(out.contains(proxyBase));
         assertTrue(out.contains("#EXT-X-ENDLIST"));
+    }
+
+    /** 假内网服务：记录被连次数并回固定正文，用来证明被拒目标一次都没被访问。 */
+    private static final class FakeInternalServer {
+        final ServerSocket socket;
+        final AtomicInteger hits = new AtomicInteger();
+        final Thread thread;
+        FakeInternalServer(String body) throws Exception {
+            socket = new ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"));
+            thread = new Thread(() -> {
+                while (!socket.isClosed()) {
+                    try (Socket client = socket.accept()) {
+                        hits.incrementAndGet();
+                        java.io.BufferedReader reader = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+                        String line;
+                        while ((line = reader.readLine()) != null && !line.isEmpty()) { /* 读完请求头 */ }
+                        byte[] payload = body.getBytes(StandardCharsets.UTF_8);
+                        String head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: "
+                                + payload.length + "\r\nConnection: close\r\n\r\n";
+                        client.getOutputStream().write(head.getBytes(StandardCharsets.UTF_8));
+                        client.getOutputStream().write(payload);
+                        client.getOutputStream().flush();
+                    } catch (java.io.IOException closed) {
+                        return;
+                    }
+                }
+            });
+            thread.setDaemon(true);
+            thread.start();
+        }
+        int port() { return socket.getLocalPort(); }
+        void close() throws Exception { socket.close(); }
+    }
+
+    private String proxySegmentUrl(CastHttpServer server, String target) {
+        return "http://127.0.0.1:" + server.port() + "/cast/" + server.token() + "/p/"
+                + CastHttpServer.encodeSegment(target);
+    }
+
+    @Test public void remotePlaylistProxyRejectsNonPublicSegmentsWithoutConnecting() throws Exception {
+        FakeInternalServer internal = new FakeInternalServer("INTERNAL-SECRET");
+        CastHttpServer server = CastHttpServer.forRemotePlaylist("http://93.184.216.34/index.m3u8", null);
+        server.start();
+        try {
+            String[] blocked = {
+                    "http://127.0.0.1:" + internal.port() + "/secret.ts",
+                    "http://192.168.1.1/admin",
+                    "http://10.0.0.5/seg.ts",
+                    "http://172.16.0.5/seg.ts",
+                    "http://169.254.169.254/latest/meta-data/",
+                    "http://[::1]/secret.ts",
+                    "http://0.0.0.0/secret.ts",
+            };
+            for (String target : blocked) {
+                Reply reply = get(proxySegmentUrl(server, target), null);
+                assertEquals("非公网分片地址必须在连接前拒绝: " + target, 403, reply.status);
+            }
+            assertEquals("被拒目标不许真的连上", 0, internal.hits.get());
+        } finally {
+            server.stop();
+            internal.close();
+        }
+    }
+
+    @Test public void remotePlaylistInitialUrlRejectsLoopbackWithoutConnecting() throws Exception {
+        FakeInternalServer internal = new FakeInternalServer("#EXTM3U\nINTERNAL");
+        CastHttpServer server = CastHttpServer.forRemotePlaylist(
+                "http://127.0.0.1:" + internal.port() + "/index.m3u8", null);
+        server.start();
+        try {
+            Reply reply = get(server.loopbackUrl("index.m3u8"), null);
+            assertEquals(403, reply.status);
+            assertEquals(0, internal.hits.get());
+        } finally {
+            server.stop();
+            internal.close();
+        }
+    }
+
+    @Test public void remoteFileRejectsLoopbackInitialUrlWithoutConnecting() throws Exception {
+        FakeInternalServer internal = new FakeInternalServer("INTERNAL-SECRET");
+        CastHttpServer server = CastHttpServer.forRemoteFile(
+                "http://127.0.0.1:" + internal.port() + "/movie.mp4", null);
+        server.start();
+        try {
+            Reply reply = get(server.loopbackUrl("movie.mp4"), null);
+            assertEquals(403, reply.status);
+            assertEquals(0, internal.hits.get());
+        } finally {
+            server.stop();
+            internal.close();
+        }
     }
 }

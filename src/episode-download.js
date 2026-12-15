@@ -142,7 +142,9 @@ export function parseHlsPlaylist(text, baseUrl = '') {
         byteRange = { length: Number(lenRaw) || 0, offset: offRaw == null ? null : Number(offRaw) || 0 }
       }
       if (uri) {
-        const initSegment = { url: resolveUrl(uri, baseUrl), duration: 0, key, sequence: sequence++, isInit: true }
+        // 初始化段不占媒体序号：sequence 记 null 且不递增，否则后面分片的
+        // AES 隐式 IV（=媒体序号）整体错位一格，解出来的全是乱码还报成功。
+        const initSegment = { url: resolveUrl(uri, baseUrl), duration: 0, key, sequence: null, isInit: true }
         if (byteRange) initSegment.byteRange = byteRange
         segments.push(initSegment)
       }
@@ -343,10 +345,13 @@ function concatBytes(parts) {
 // 过期重解析并发闸：全页共享、最多 2 个解析在飞。单个下载内多分片同时过期只发一次解析请求，
 // 避免「每片直接 reResolve」把解析打成几十并发、把 kanju-api 顶到 1102。
 let sharedResolveLimiter = null
+function getSharedResolveLimiter() {
+  if (!sharedResolveLimiter) sharedResolveLimiter = createSegmentLimiter(2)
+  return sharedResolveLimiter
+}
 function createGatedReResolve(opts) {
   if (!opts?.reResolve) return null
-  if (!sharedResolveLimiter) sharedResolveLimiter = createSegmentLimiter(2)
-  const limiter = opts.resolveLimiter || sharedResolveLimiter
+  const limiter = opts.resolveLimiter || getSharedResolveLimiter()
   let inflight = null
   return () => {
     if (!inflight) {
@@ -588,7 +593,11 @@ export async function downloadEpisode(source, options = {}) {
 
   const fetchFn = options.fetchFn || ((...args) => fetch(...args))
   const sinkFactory = options.sinkFactory || defaultSinkFactory()
-  const baseOpts = { ...options, fetchFn, sinkFactory }
+  // 全页统一解析闸：初次解析（队列）、过期重解析、换线解析共用同一把闸（最多 2 个在飞），
+  // 不再各用各的计数——三路叠加峰值曾经到 3，把 kanju-api 顶到 1102 的风险还在。
+  // 调用方没传 resolveLimiter 时落到模块级共享闸，队列默认也用这把，天然同一把。
+  const resolveLimiter = options.resolveLimiter || getSharedResolveLimiter()
+  const baseOpts = { ...options, fetchFn, sinkFactory, resolveLimiter }
   const tried = new Set()
   let current = source
   const attempts = []
@@ -601,7 +610,7 @@ export async function downloadEpisode(source, options = {}) {
     } catch (error) {
       attempts.push({ label, code: error?.code || '', message: error?.message || String(error) })
       if (error?.code === 'aborted' || options.signal?.aborted) throw error
-      const next = options.nextSource ? await options.nextSource(new Set(tried)).catch(() => null) : null
+      const next = options.nextSource ? await resolveLimiter.run(() => options.nextSource(new Set(tried))).catch(() => null) : null
       if (!next?.url || tried.has(next.label || '')) {
         if (error?.code === 'unsupported-encryption') {
           throw new EpisodeDownloadError('这条线路加密，换一条', 'unsupported-encryption')
@@ -632,6 +641,8 @@ export function createSegmentLimiter(max = 8) {
   return {
     max,
     get active() { return active },
+    acquire,
+    release,
     async run(fn) {
       await acquire()
       try { return await fn() } finally { release() }
@@ -663,12 +674,15 @@ export async function pickDownloadDirectory(win = typeof window !== 'undefined' 
  * 同集不重复排队（已下/在下/排队中都去重），单集可取消/重试，全部可取消。
  */
 export class EpisodeDownloadQueue {
-  constructor({ concurrency = 3, downloadOne, resolveSource = null, onChange = null, resolveConcurrency = 2 } = {}) {
+  constructor({ concurrency = 3, downloadOne, resolveSource = null, onChange = null, resolveConcurrency = 2, resolveLimiter = null } = {}) {
     this.concurrency = Math.max(1, Math.min(3, Number(concurrency) || 3))
     this.downloadOne = downloadOne
     this.resolveSource = resolveSource
     this.onChange = onChange
     this.resolveConcurrency = Math.max(1, Number(resolveConcurrency) || 2)
+    // 与 downloadEpisode 的重解析/换线共用同一把解析闸：默认落到模块级共享闸（≤2 在飞），
+    // 自定义上限或外部传入时用传入的闸，并经 downloadOne 参数传给每集下载继续共用。
+    this.resolveLimiter = resolveLimiter || (this.resolveConcurrency === 2 ? getSharedResolveLimiter() : createSegmentLimiter(this.resolveConcurrency))
     this.tasks = new Map()
     this.running = 0
     this.seq = 0
@@ -764,17 +778,13 @@ export class EpisodeDownloadQueue {
     for (const resolve of waiters) resolve()
   }
 
+  // 保留给外部按名调用：与初次解析共用同一把闸的 acquire/release，不再另起一套计数。
   async acquireResolve() {
-    while (this.resolveActive >= this.resolveConcurrency) {
-      await new Promise((resolve) => this.resolveWaiters.push(resolve))
-    }
-    this.resolveActive++
+    await this.resolveLimiter.acquire()
   }
 
   releaseResolve() {
-    this.resolveActive--
-    const next = this.resolveWaiters.shift()
-    if (next) next()
+    this.resolveLimiter.release()
   }
 
   pump() {
@@ -800,17 +810,13 @@ export class EpisodeDownloadQueue {
       try {
         let source = null
         if (this.resolveSource) {
-          await this.acquireResolve()
-          try {
-            source = await this.resolveSource(task)
-          } finally {
-            this.releaseResolve()
-          }
+          source = await this.resolveLimiter.run(() => this.resolveSource(task))
         }
         if (controller.signal.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
         const result = await this.downloadOne(task, {
           signal: controller.signal,
           source,
+          resolveLimiter: this.resolveLimiter,
           onProgress: (p = {}) => {
             const now = Date.now()
             const received = Number(p.received) || 0

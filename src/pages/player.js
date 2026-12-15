@@ -1366,13 +1366,14 @@ async function resolveEpisodeSource(task) {
   }
 }
 
-async function runQueuedEpisode(task, { signal, source, onProgress }) {
+async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter }) {
   const result = await downloadEpisode(source, {
     title: show.title,
     episodeLabel: task.label,
     signal,
     proxyBase: PROXY,
     segmentLimiter: webSegmentLimiter,
+    resolveLimiter,
     sinkFactory: downloadDirHandle ? createDirectorySinkFactory(downloadDirHandle) : undefined,
     confirmLargeDownload: (size) => window.confirm(`这一集约 ${(size / 1048576).toFixed(0)} MB，下载可能占用较多内存，继续吗？`),
     nextSource: (tried) => nextSourceForEpisode(task.epIdx, tried),

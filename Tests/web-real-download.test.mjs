@@ -746,8 +746,8 @@ test('复审4续: EXT-X-MAP 不消耗媒体序号，AES 隐式 IV 按媒体序�
   const media = [
     '#EXTM3U',
     '#EXT-X-MEDIA-SEQUENCE:100',
-    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
     '#EXT-X-MAP:URI="init.mp4"',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
     '#EXTINF:4,',
     's0.m4s',
     '#EXTINF:4,',

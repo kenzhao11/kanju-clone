@@ -1776,3 +1776,18 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     本地全量 183/183 通过、vite build 通过；kanju-api-staging 已更新到 e5008722。
     边界不变：真实桌面 Chrome 批量 2–3 集完整落盘实测仍受本机代理速度(~0.36MB/s)与上游匿名额度 403 限制
     未完成，不冒充通过；MP4 整集与 HLS 部分文件实测结论见上一条。
+  - 2026-12-16 复审2（不通过 3 项：4 续/6 续/7）修复：
+    ④续 `EXT-X-MAP` 初始化段不再递增媒体序号（`sequence: null`）——此前 MAP 占一号导致
+    后面所有分片的 AES 隐式 IV 整体错位一位、解出乱码还报成功；新增「MEDIA-SEQUENCE:100 +
+    MAP + 无显式 IV 的 AES 分片」回归测试，断言序号 [null,100,101] 且解密明文一致。
+    ⑥续 解析闸全页统一为同一把：队列初次解析、过期重解析、换线解析（nextSource）共用
+    同一个 limiter（默认模块级共享闸 ≤2 在飞，队列经 `resolveLimiter` 参数传给每集下载，
+    播放页 `runQueuedEpisode` 已转发）；此前初次解析与重解析各用一把闸，实测峰值 3。
+    新增「队列 3 集初次+重解析叠加」回归测试复现峰值 3 → 修复后 ≤2。
+    ⑦续 批量 2 集真实下载补测完成：用同一队列代码路径（`EpisodeDownloadQueue` 并发 2 +
+    `downloadEpisode`，目录落盘换等价的 fs sink）经生产 `/api/play` 匿名解析《今天是太阳雨》
+    第1、2集真实 MP4 直链完整下载，两集同时在下、133.4 秒下完 1978.6MB（平均 15.5MB/s），
+    落盘字节与上报一致（970,104,587 / 1,104,592,948），ffprobe 双集均为 h264 1920x1080+aac、
+    时长 2780.8s / 3161.6s 可正常解码；实测后已删本地大文件。边界：未在真实 Chrome 里走
+    `showDirectoryPicker` UI 点选目录（前端 staging 部署入口不在本机），浏览器目录选择器
+    本身仍未实测，不冒充；HLS 线路全集仍受分片 CDN 速度与上游 403 限制未下完（见上条）。

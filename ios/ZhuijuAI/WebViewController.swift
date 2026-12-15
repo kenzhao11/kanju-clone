@@ -479,6 +479,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         castPositionSeconds = Double(position) / 1000
         let controller = castController ?? DLNACastController(); castController = controller
         controller.onMessage = { [weak self] message in self?.notifyPlayerNotice(message) }
+        controller.onPosition = { [weak self] position, _ in self?.castPositionSeconds = Double(position) / 1000 }
         controller.onConnected = { [weak self] in self?.showCastControls(title: title, duration: (body["duration"] as? NSNumber)?.doubleValue ?? 0) }
         controller.cast(device: device, url: url, title: title, position: position, mime: (body["kind"] as? String) == "hls" ? "application/vnd.apple.mpegurl" : "video/mp4")
     }
@@ -486,7 +487,18 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     private func presentDownloadedCast(_ item: DownloadLibraryItem) {
         let path = downloader.currentStoredPath(id: item.id.isEmpty ? nil : item.id, showId: item.showId, epKey: item.epKey)
         let raw = path.isEmpty ? item.path : path
-        presentLocalCast(["path": raw, "title": item.episodeTitle, "duration": 0])
+        let body: [String: Any] = ["path": raw, "title": item.episodeTitle, "duration": 0]
+        guard UserDefaults.standard.bool(forKey: "kj-ios-cast-local-network-explained") else {
+            let explain = UIAlertController(title: "投屏需要本地网络", message: "阿噗影视需要搜索同一 Wi‑Fi 内的电视、盒子或 Macast。继续后系统会询问是否允许访问本地网络。", preferredStyle: .alert)
+            explain.addAction(UIAlertAction(title: "暂不", style: .cancel))
+            explain.addAction(UIAlertAction(title: "继续", style: .default) { [weak self] _ in
+                UserDefaults.standard.set(true, forKey: "kj-ios-cast-local-network-explained")
+                self?.presentLocalCast(body)
+            })
+            (presentedViewController ?? self).present(explain, animated: true)
+            return
+        }
+        presentLocalCast(body)
     }
 
     private func presentLocalCast(_ body: [String: Any]) {
@@ -514,6 +526,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         }
         let controller = castController ?? DLNACastController(); castController = controller
         controller.onMessage = { [weak self] message in self?.notifyPlayerNotice(message) }
+        controller.onPosition = { [weak self] position, _ in self?.castPositionSeconds = Double(position) / 1000 }
         controller.onConnected = { [weak self] in self?.showCastControls(title: body["title"] as? String ?? fileURL.lastPathComponent, duration: (body["duration"] as? NSNumber)?.doubleValue ?? 0) }
         controller.onDevices = { [weak self] devices in
             guard let self else { return }
@@ -605,47 +618,51 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
 
     private func presentAirPlay(url rawURL: String? = nil, positionMs: Int64 = 0, title: String = "视频") {
-        if let rawURL, let url = URL(string: rawURL), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            let player = AVPlayer(url: url)
-            player.seek(to: CMTime(value: positionMs, timescale: 1000))
-            airPlayPlayer = player
-            let controller = AVPlayerViewController()
-            controller.player = player
-            controller.modalPresentationStyle = .fullScreen
-            (presentedViewController ?? self).present(controller, animated: true) { player.play() }
-            let observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in self?.castPositionSeconds = time.seconds }
-            airPlayTimeObserver = observer
+        guard let rawURL, let url = URL(string: rawURL), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            notifyPlayerNotice("AirPlay 需要当前集的 HTTP/HTTPS 地址")
+            return
         }
+        let player = AVPlayer(url: url)
+        airPlayPlayer = player
+        player.seek(to: CMTime(value: positionMs, timescale: 1000))
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.modalPresentationStyle = .fullScreen
         let picker = AVRoutePickerView(frame: .zero)
         picker.tintColor = .white
         picker.activeTintColor = .systemGreen
         picker.prioritizesVideoDevices = true
+        picker.translatesAutoresizingMaskIntoConstraints = false
         let panel = UIView()
-        panel.backgroundColor = UIColor(white: 0.08, alpha: 0.97)
-        panel.layer.cornerRadius = 14
-        let title = UILabel()
-        title.text = "選擇 AirPlay 设备"
-        title.textColor = .white
-        title.font = .boldSystemFont(ofSize: 16)
-        let close = UIButton(type: .system)
-        close.setTitle("关闭", for: .normal)
-        close.addTarget(self, action: #selector(closeAirPlayPicker), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [title, picker, close])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 14
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        panel.addSubview(stack)
+        panel.backgroundColor = UIColor(white: 0.08, alpha: 0.84)
+        panel.layer.cornerRadius = 12
         panel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(panel)
+        let label = UILabel()
+        label.text = "选择 AirPlay 设备"
+        label.textColor = .white
+        label.font = .boldSystemFont(ofSize: 14)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(label)
+        panel.addSubview(picker)
         NSLayoutConstraint.activate([
-            panel.centerXAnchor.constraint(equalTo: view.centerXAnchor), panel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            panel.widthAnchor.constraint(equalToConstant: 240), stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 18),
-            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -18), stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16), picker.widthAnchor.constraint(equalToConstant: 44), picker.heightAnchor.constraint(equalToConstant: 44)
+            label.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 10),
+            label.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
+            picker.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+            picker.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -4),
+            picker.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
+            picker.widthAnchor.constraint(equalToConstant: 44), picker.heightAnchor.constraint(equalToConstant: 44),
+            panel.widthAnchor.constraint(equalToConstant: 176), panel.heightAnchor.constraint(equalToConstant: 52)
         ])
-        castControls?.removeFromSuperview()
+        if let overlay = controller.contentOverlayView {
+            overlay.addSubview(panel)
+            NSLayoutConstraint.activate([
+                panel.topAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.topAnchor, constant: 12),
+                panel.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -14)
+            ])
+        }
         castControls = panel
+        (presentedViewController ?? self).present(controller, animated: true) { player.play() }
+        airPlayTimeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in self?.castPositionSeconds = time.seconds }
     }
 
     @objc private func closeAirPlayPicker() { castControls?.removeFromSuperview(); castControls = nil }

@@ -5,7 +5,7 @@ import UIKit
 /// DLNA/UPnP 投屏会话。网络工作全部在后台队列执行，UI 只负责展示设备和遥控按钮。
 final class DLNACastController {
     private let queue = DispatchQueue(label: "org.dpdns.zhuiju.dlna")
-    private var socket: NWConnection?
+    private var multicastGroup: NWConnectionGroup?
     private var session: URLSession?
     private(set) var device: DLNADevice?
     private(set) var currentURL: URL?
@@ -22,19 +22,25 @@ final class DLNACastController {
         devices = []
         discoveryDeadline?.cancel()
         let deadline = DispatchWorkItem { [weak self] in
-            self?.socket?.cancel()
-            self?.socket = nil
+            self?.multicastGroup?.cancel()
+            self?.multicastGroup = nil
             self?.finishDiscovery()
         }
         discoveryDeadline = deadline
         queue.asyncAfter(deadline: .now() + 5, execute: deadline)
         let content = DLNAProtocol.searchRequest()
-        guard let port = NWEndpoint.Port(rawValue: 1900) else { finishDiscovery(); return }
-        let connection = NWConnection(host: NWEndpoint.Host("239.255.255.250"), port: port, using: .udp)
-        socket = connection
+        guard let port = NWEndpoint.Port(rawValue: 1900),
+              let group = try? NWMulticastGroup(for: [.hostPort(host: NWEndpoint.Host("239.255.255.250"), port: port)]),
+              let connection = try? NWConnectionGroup(with: group, using: .udp) else { finishDiscovery(); return }
+        multicastGroup = connection
+        connection.setReceiveHandler(maximumMessageSize: 65535, rejectOversizedMessages: true) { [weak self] _, content, _, _ in
+            guard let self, let content, let raw = String(data: content, encoding: .utf8),
+                  let response = DLNAProtocol.parseSSDP(raw, address: "") else { return }
+            self.fetchDescription(response.location)
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
-            if case .ready = state { self.sendSearch(connection, content: content); self.receive(connection) }
+            if case .ready = state { self.sendSearch(connection, content: content) }
             if case .failed = state { self.finishDiscovery() }
         }
         connection.start(queue: queue)
@@ -43,7 +49,7 @@ final class DLNACastController {
     func stop() {
         positionTimer?.cancel(); positionTimer = nil
         discoveryDeadline?.cancel(); discoveryDeadline = nil
-        socket?.cancel(); socket = nil
+        multicastGroup?.cancel(); multicastGroup = nil
         session?.invalidateAndCancel(); session = nil
         device = nil; currentURL = nil
     }
@@ -90,8 +96,8 @@ final class DLNACastController {
         }.resume()
     }
 
-    private func sendSearch(_ connection: NWConnection, content: Data) {
-        connection.send(content: content, completion: .contentProcessed { [weak self] _ in
+    private func sendSearch(_ connection: NWConnectionGroup, content: Data) {
+        connection.send(content: content, to: nil, completion: .contentProcessed { [weak self] _ in
             guard let self else { return }
             self.queue.asyncAfter(deadline: .now() + 3) { self.sendSearch(connection, content: content) }
         })

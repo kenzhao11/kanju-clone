@@ -1,0 +1,57 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:prePhoneDebugBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebug UP-TO-DATE
+> Task :app:checkPhoneDebugAarMetadata UP-TO-DATE
+> Task :app:generatePhoneDebugResValues UP-TO-DATE
+> Task :app:mapPhoneDebugSourceSetPaths UP-TO-DATE
+> Task :app:generatePhoneDebugResources UP-TO-DATE
+> Task :app:mergePhoneDebugResources UP-TO-DATE
+> Task :app:packagePhoneDebugResources UP-TO-DATE
+> Task :app:parsePhoneDebugLocalResources UP-TO-DATE
+> Task :app:createPhoneDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksPhoneDebug UP-TO-DATE
+> Task :app:processPhoneDebugMainManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifestForPackage UP-TO-DATE
+> Task :app:processPhoneDebugResources UP-TO-DATE
+> Task :app:compilePhoneDebugJavaWithJavac UP-TO-DATE
+> Task :app:bundlePhoneDebugClassesToRuntimeJar UP-TO-DATE
+> Task :app:bundlePhoneDebugClassesToCompileJar UP-TO-DATE
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+> Task :app:mergePhoneDebugShaders UP-TO-DATE
+> Task :app:compilePhoneDebugShaders NO-SOURCE
+> Task :app:generatePhoneDebugAssets UP-TO-DATE
+> Task :app:mergePhoneDebugAssets UP-TO-DATE
+> Task :app:packagePhoneDebugUnitTestForUnitTest UP-TO-DATE
+> Task :app:generatePhoneDebugUnitTestConfig UP-TO-DATE
+> Task :app:processPhoneDebugJavaRes NO-SOURCE
+> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
+
+> Task :app:testPhoneDebugUnitTest
+
+PhoneOfflinePlayerTest > orientationExitDoesNotImmediatelyReenterUntilDeviceReturnsPortrait FAILED
+    java.lang.NoSuchMethodException at PhoneOfflinePlayerTest.java:76
+
+PhoneOfflinePlayerTest > defaultMedia3AdapterUsesLocalItemAndRestoresProgressOnlyAwayFromTail FAILED
+    java.lang.NoSuchMethodException at PhoneOfflinePlayerTest.java:83
+
+9 tests completed, 2 failed
+
+> Task :app:testPhoneDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testPhoneDebugUnitTest'.
+> There were failing tests. See the report at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/app/build/reports/tests/testPhoneDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 27s
+24 actionable tasks: 2 executed, 22 up-to-date
+[memcap] exit 1 (limit 2048MB; if out of memory, the code under test likely loops/leaks)

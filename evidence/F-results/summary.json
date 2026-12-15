@@ -1,0 +1,60 @@
+{
+  "test_xml_files": 11,
+  "tests": 128,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "scope": "current worktree including preserved C leftovers; not isolated HEAD",
+  "lint": {
+    "Warning": 32
+  },
+  "tv_java_compile": "BUILD SUCCESSFUL",
+  "apk_built": false,
+  "main_merged": false,
+  "reports": [
+    {
+      "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
+      "sha256": "557907f4f5c181dca399f1ef3ffe2efb626ed08af4c1e6a400ff2bbce7800031"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
+      "sha256": "6db1a7b8d84591ba5e9450d69d23bf9d3b267a8f0c5087761040a08d9a816695"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
+      "sha256": "89c1904e722baad130c0ba41aca3539b15344b7e3e05ae25239ce7b7099b448e"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
+      "sha256": "6c87105525e3a4f9a2486e1f4c9d4180bfbd7a62ceab7df760d2e46bf459f72b"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
+      "sha256": "1b97e8acc55eb339328e257ebb2808c5eb9181eaf3cc8662ab77905896e740a8"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
+      "sha256": "2cd86cf2dcc058a073ddf67ef192b05bac9aaebdaf8fbdc1b59491cda8239b2c"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
+      "sha256": "f40ca2e1dacad051ca57ee7580a6dc9e7f4102ee61e94220abd5ba5fcdf07e57"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
+      "sha256": "b34d538ce58b38c83ca695fdb826178cd8b546ed5c09f5a59779c0d042162984"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
+      "sha256": "802812f51db9e5ea0d8ccf9d8449d4c944275b968f141009fc0bc281ee2c17db"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneOfflinePlayerTest.xml",
+      "sha256": "fe057cae461948c521d4ce1a38fdf54e3c9830a06fef57e855e69dae2470f04f"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "sha256": "5fba61e4ed1d453b0f3ce28ae8a816bf89bb74d03ab1b8783d2b004abc3a517b"
+    }
+  ]
+}

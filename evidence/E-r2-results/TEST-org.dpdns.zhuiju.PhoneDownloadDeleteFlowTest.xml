@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-05T01:33:24" hostname="KEN的ROG幻14" time="1.28">
+  <properties/>
+  <testcase name="serviceBroadcastRefreshesEpisodesAndCleansCoverOnlyAfterLastDelete" classname="org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest" time="0.68"/>
+  <testcase name="failedServiceDeleteBroadcastKeepsRowFileCoverAndDisplaysRetryMessage" classname="org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest" time="0.377"/>
+  <testcase name="deleteBroadcastDoesNotReopenEpisodesAfterReturningToShowList" classname="org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest" time="0.223"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest$1@19f43146], context=[android.app.ContextImpl@5cbe0b82], intentFilter=[android.content.IntentFilter@4efe84f1]], Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadLibraryActivity$1@1c884e4b], context=[android.app.ContextImpl@5cbe0b82], intentFilter=[android.content.IntentFilter@244e229d]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest$1@19f43146], context=[android.app.ContextImpl@5cbe0b82], intentFilter=[android.content.IntentFilter@4efe84f1]], Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadLibraryActivity$1@1c884e4b], context=[android.app.ContextImpl@5cbe0b82], intentFilter=[android.content.IntentFilter@244e229d]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadLibraryActivity$1@66cc0d44], context=[android.app.ContextImpl@69cdaa32], intentFilter=[android.content.IntentFilter@28690624]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadLibraryActivity$1@2333a920], context=[android.app.ContextImpl@767b073f], intentFilter=[android.content.IntentFilter@70478195]]]
+]]></system-err>
+</testsuite>

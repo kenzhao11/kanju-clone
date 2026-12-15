@@ -1,0 +1,5 @@
+C 批 HLS 跨源 HTTPS 资源回归红测（修复前）
+Command: :app:testPhoneDebugUnitTest --tests org.dpdns.zhuiju.HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps
+Memory cap: C:\Users\kenzh\hark_tasks\memcap.py 2048 MB; JDK 17.0.21+9; Gradle 8.11.1; Android SDK D:\Tools\apu-android\sdk.
+Observed: test compiled and failed at line 116 because `HlsDownloadEngine.parseMediaPlaylist` accepted a cross-origin HTTPS child instead of throwing the expected cross-origin rejection. The same regression iterates segment, AES-128 key, and MAP resource cases, and also asserts same-origin query inheritance.
+Exit code: 1 (expected red).

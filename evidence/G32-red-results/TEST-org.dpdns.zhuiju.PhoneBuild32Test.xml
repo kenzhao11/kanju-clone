@@ -1,0 +1,332 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneBuild32Test" tests="13" skipped="0" failures="10" errors="0" timestamp="2026-12-05T06:09:35" hostname="KEN的ROG幻14" time="5.254">
+  <properties/>
+  <testcase name="validationLogsInvalidInputAndMalformedResponse" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="4.587">
+    <failure message="java.lang.AssertionError: missing validation reason invalid_request" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason invalid_request
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsInvalidInputAndMalformedResponse(PhoneBuild32Test.java:45)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="httpsDomainDnsPermitsClashFakeIpRangeBoundaries" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.088">
+    <failure message="java.lang.IllegalArgumentException: 拒绝非公网网络地址（主机 hd.kuktxu.com）" type="java.lang.IllegalArgumentException">java.lang.IllegalArgumentException: 拒绝非公网网络地址（主机 hd.kuktxu.com）
+	at org.dpdns.zhuiju.DownloadAddressPolicy.denied(DownloadAddressPolicy.java:44)
+	at org.dpdns.zhuiju.DownloadAddressPolicy.publicAddress(DownloadAddressPolicy.java:41)
+	at org.dpdns.zhuiju.PhoneBuild32Test.httpsDomainDnsPermitsClashFakeIpRangeBoundaries(PhoneBuild32Test.java:29)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="streamingOversizeResponseLogsReasonWithoutBody" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.071">
+    <failure message="java.lang.AssertionError" type="java.lang.AssertionError">java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at org.dpdns.zhuiju.PhoneBuild32Test.streamingOversizeResponseLogsReasonWithoutBody(PhoneBuild32Test.java:54)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="validationLogsInvalidUrl" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.068">
+    <failure message="java.lang.AssertionError: missing validation reason invalid_url" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason invalid_url
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsInvalidUrl(PhoneBuild32Test.java:43)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="validationLogsShowMismatch" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.047">
+    <failure message="java.lang.AssertionError: missing validation reason show_id_mismatch" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason show_id_mismatch
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsShowMismatch(PhoneBuild32Test.java:39)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="fakeIpExceptionNeverAllowsLiteralUrlsOrOtherPrivateDns" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.046"/>
+  <testcase name="validationLogsUnverified" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.042">
+    <failure message="java.lang.AssertionError: missing validation reason unverified" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason unverified
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsUnverified(PhoneBuild32Test.java:41)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="validationLogsUnsupportedKind" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.04">
+    <failure message="java.lang.AssertionError: missing validation reason unsupported_kind" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason unsupported_kind
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsUnsupportedKind(PhoneBuild32Test.java:42)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="validationLogsOversizedResponse" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.029">
+    <failure message="java.lang.AssertionError: missing validation reason response_too_large" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason response_too_large
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsOversizedResponse(PhoneBuild32Test.java:44)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="http500KeepsUnavailableMessageAndStatus" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.03"/>
+  <testcase name="shippedBootstrapDownloadUiRegressions" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.152">
+    <failure message="java.lang.AssertionError: ✖ title excludes nested year and area but preserves title years (4.2756ms)&#10;✔ android failed snapshot maps zero based key to retry text (0.9996ms)&#10;✖ android request reaches native resolver even when web resolution fails (2.6042ms)&#10;✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)&#10;ℹ tests 4&#10;ℹ suites 0&#10;ℹ pass 1&#10;ℹ fail 3&#10;ℹ cancelled 0&#10;ℹ skipped 0&#10;ℹ todo 0&#10;ℹ duration_ms 16.693&#10;&#10;✖ failing tests:&#10;&#10;test at src\testPhone\js\build32-download-ui.cjs:13:1&#10;✖ title excludes nested year and area but preserves title years (4.2756ms)&#10;  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:&#10;  + actual - expected&#10;  &#10;  + '谷雨2026 · 中国大陆'&#10;  - '谷雨'&#10;       ^&#10;  &#10;      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:17:10)&#10;      at Test.runInAsyncScope (node:async_hooks:227:14)&#10;      at Test.run (node:internal/test_runner/test:1402:25)&#10;      at Test.start (node:internal/test_runner/test:1262:17)&#10;      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {&#10;    generatedMessage: true,&#10;    code: 'ERR_ASSERTION',&#10;    actual: '谷雨2026 · 中国大陆',&#10;    expected: '谷雨',&#10;    operator: 'strictEqual',&#10;    diff: 'simple'&#10;  }&#10;&#10;test at src\testPhone\js\build32-download-ui.cjs:26:1&#10;✖ android request reaches native resolver even when web resolution fails (2.6042ms)&#10;  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:&#10;  &#10;  0 !== 1&#10;  &#10;      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:31:10)&#10;      at async Test.run (node:internal/test_runner/test:1409:7)&#10;      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {&#10;    generatedMessage: true,&#10;    code: 'ERR_ASSERTION',&#10;    actual: 0,&#10;    expected: 1,&#10;    operator: 'strictEqual',&#10;    diff: 'simple'&#10;  }&#10;&#10;test at src\testPhone\js\build32-download-ui.cjs:35:1&#10;✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)&#10;  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:&#10;  &#10;  1 !== 0&#10;  &#10;      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:39:59)&#10;      at Test.runInAsyncScope (node:async_hooks:227:14)&#10;      at Test.run (node:internal/test_runner/test:1402:25)&#10;      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)&#10;      at Test.postRun (node:internal/test_runner/test:1542:19)&#10;      at Test.run (node:internal/test_runner/test:1467:12)&#10;      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {&#10;    generatedMessage: true,&#10;    code: 'ERR_ASSERTION',&#10;    actual: 1,&#10;    expected: 0,&#10;    operator: 'strictEqual',&#10;    diff: 'simple'&#10;  }&#10; expected:&lt;0&gt; but was:&lt;1&gt;" type="java.lang.AssertionError">java.lang.AssertionError: ✖ title excludes nested year and area but preserves title years (4.2756ms)
+✔ android failed snapshot maps zero based key to retry text (0.9996ms)
+✖ android request reaches native resolver even when web resolution fails (2.6042ms)
+✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16.693
+
+✖ failing tests:
+
+test at src\testPhone\js\build32-download-ui.cjs:13:1
+✖ title excludes nested year and area but preserves title years (4.2756ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '谷雨2026 · 中国大陆'
+  - '谷雨'
+       ^
+  
+      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:17:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '谷雨2026 · 中国大陆',
+    expected: '谷雨',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src\testPhone\js\build32-download-ui.cjs:26:1
+✖ android request reaches native resolver even when web resolution fails (2.6042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:31:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src\testPhone\js\build32-download-ui.cjs:35:1
+✖ failed tile retries exact persisted native task instead of reenqueuing (1.2656ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.&lt;anonymous&gt; (C:\Users\kenzh\Documents\worktrees\kanju-android-b32\android\app\src\testPhone\js\build32-download-ui.cjs:39:59)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+ expected:&lt;0&gt; but was:&lt;1&gt;
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:647)
+	at org.dpdns.zhuiju.PhoneBuild32Test.shippedBootstrapDownloadUiRegressions(PhoneBuild32Test.java:65)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="validationLogsIdxMismatch" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.022">
+    <failure message="java.lang.AssertionError: missing validation reason idx_mismatch" type="java.lang.AssertionError">java.lang.AssertionError: missing validation reason idx_mismatch
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.dpdns.zhuiju.PhoneBuild32Test.reason(PhoneBuild32Test.java:25)
+	at org.dpdns.zhuiju.PhoneBuild32Test.validationLogsIdxMismatch(PhoneBuild32Test.java:40)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+</failure>
+  </testcase>
+  <testcase name="zeroBasedIdxRemainsExactAndDoesNotGuessFromEpisodeLabel" classname="org.dpdns.zhuiju.PhoneBuild32Test" time="0.03"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

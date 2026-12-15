@@ -1715,3 +1715,4 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
+- **下载页三项小修（随安卓 0.1.23/code34，2026-12-15）**：`AppBootstrap.js` 共用正本的三处改动（安卓经同步脚本生成副本，iOS 行为面只有这三项）：① 已下载行 `.ip-epbody` 补不透明背景，红色删除键不再没左滑就透出来；② 左滑行在触摸新行时复位其他行、竖滑中止时复位当前行；③「已使用」改为网页存储用量 + 片库已下载字节之和（此前只算 navigator.storage.estimate，安卓显示 0.0 MB）；④ 原生快照合并保留 5 分钟内的 pending 乐观行（`mergeSnapshotTasks`），防连点时刚点的集被提前到达的快照整表替换掉。iOS 侧验证：`node --test ios/Tests/bootstrap.test.mjs` 80/80 全过；WKWebView 模拟器/真机未跑，随 Ken 装包确认。（③「已使用」口径后由 build33 原生推送数字取代，见上方 REG-039）

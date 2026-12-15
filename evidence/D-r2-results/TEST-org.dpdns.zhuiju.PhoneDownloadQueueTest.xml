@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadQueueTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-05T00:49:56" hostname="KEN的ROG幻14" time="0.404">
+  <properties/>
+  <testcase name="activityHandleDoesNotResetServiceOwnedRunningTaskButServiceStartupRecoversIt" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.069"/>
+  <testcase name="failureRetryRequiresFreshValidatedSource" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.051"/>
+  <testcase name="episodeIdentityIsIdempotentAndSurvivesReopen" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.051"/>
+  <testcase name="claimsAtMostTwoAndPersistsInterruptionHonestly" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.076"/>
+  <testcase name="pauseResumeCancelRejectLateProgressAndDeletionNeverRevives" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.058"/>
+  <testcase name="invalidOrUnverifiedRequestsNeverPersist" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.043"/>
+  <testcase name="unknownLengthDoesNotInventPercentAndSnapshotsAreDetached" classname="org.dpdns.zhuiju.PhoneDownloadQueueTest" time="0.056"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

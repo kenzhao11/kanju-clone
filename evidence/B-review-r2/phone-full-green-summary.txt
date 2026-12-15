@@ -1,0 +1,6 @@
+Phone 全量 Robolectric XML 统计（2026-12-02）：
+PhoneActivityTest: 47/47, failures=0, errors=0, skipped=0
+PhoneDownloadIntegrationTest: 6/6, failures=0, errors=0, skipped=0
+PhoneDownloadQueueTest: 6/6, failures=0, errors=0, skipped=0
+PlaybackSpeedsTest: 2/2, failures=0, errors=0, skipped=0
+Total: 61/61, failures=0, errors=0, skipped=0

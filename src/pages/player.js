@@ -9,7 +9,7 @@ import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLin
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
-import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
+import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
 import {
   FILL_MODES,
   clampRate,
@@ -1227,8 +1227,16 @@ function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {
   video.removeAttribute('src')
   video.load()
   if (!url) return
-  const useNativeHls = (kind === 'hls' || isHlsUrl(url)) && !!video.canPlayType('application/vnd.apple.mpegurl')
-  if (!useNativeHls && (kind === 'hls' || isHlsUrl(url)) && typeof window.MediaSource !== 'undefined') {
+  const isHlsSource = kind === 'hls' || isHlsUrl(url)
+  const canPlayNativeHls = isHlsSource && !!video.canPlayType('application/vnd.apple.mpegurl')
+  // 有 MSE 的非 Apple 平台优先 hls.js：Chromium 对 HLS 只回 canPlayType='maybe'，走原生会报
+  // 跨域 Range 不允许；hls.js 不支持时（isSupported 为假/加载失败）再回落原生（若有）。
+  // iOS/Safari 由 shouldPreferHlsJs 排除，保持原生 HLS 老行为。
+  if (isHlsSource && shouldPreferHlsJs({
+    hasMediaSource: typeof window.MediaSource !== 'undefined',
+    hasManagedMediaSource: typeof window.ManagedMediaSource !== 'undefined',
+    userAgent: navigator.userAgent || '',
+  })) {
     loadHls()
       .then((Hls) => {
         if (attempt !== playbackAttemptId) return
@@ -1239,7 +1247,17 @@ function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {
         hls.loadSource(url)
         hls.attachMedia(video)
       })
-      .catch(() => { if (attempt === playbackAttemptId) onFatal() })
+      .catch(() => {
+        if (attempt !== playbackAttemptId) return
+        if (canPlayNativeHls) {
+          video.src = url
+          video.load()
+          applyRate()
+          onAttached()
+          return
+        }
+        onFatal()
+      })
     return
   }
   video.src = url

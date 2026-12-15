@@ -1,0 +1,5 @@
+C 批 HLS 跨源 HTTPS 资源回归绿测（修复后）
+Command: :app:testPhoneDebugUnitTest --tests org.dpdns.zhuiju.HlsManifestTest.rejectsCrossOriginHttpsSegmentsKeysAndMaps
+Memory cap: C:\Users\kenzh\hark_tasks\memcap.py 2048 MB; JDK 17.0.21+9; Gradle 8.11.1; Android SDK D:\Tools\apu-android\sdk.
+Observed: targeted test passed after `resource()` rejected any resolved resource whose scheme/host/effective port differs from the playlist origin. Segment, AES-128 KEY and MAP cross-origin HTTPS cases all reject; same-origin relative segment still inherits the playlist query.
+BUILD SUCCESSFUL; 1 test, 0 failures/errors/skips. Exit code: 0.

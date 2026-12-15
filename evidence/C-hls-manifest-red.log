@@ -1,0 +1,51 @@
+> Task :app:preBuild UP-TO-DATE
+> Task :app:prePhoneDebugBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebug UP-TO-DATE
+> Task :app:checkPhoneDebugAarMetadata UP-TO-DATE
+> Task :app:generatePhoneDebugResValues UP-TO-DATE
+> Task :app:mapPhoneDebugSourceSetPaths UP-TO-DATE
+> Task :app:generatePhoneDebugResources UP-TO-DATE
+> Task :app:mergePhoneDebugResources UP-TO-DATE
+> Task :app:packagePhoneDebugResources UP-TO-DATE
+> Task :app:parsePhoneDebugLocalResources UP-TO-DATE
+> Task :app:createPhoneDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksPhoneDebug UP-TO-DATE
+> Task :app:processPhoneDebugMainManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifestForPackage UP-TO-DATE
+> Task :app:processPhoneDebugResources UP-TO-DATE
+> Task :app:compilePhoneDebugJavaWithJavac
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
+> Task :app:mergePhoneDebugShaders UP-TO-DATE
+> Task :app:compilePhoneDebugShaders NO-SOURCE
+> Task :app:generatePhoneDebugAssets UP-TO-DATE
+> Task :app:mergePhoneDebugAssets UP-TO-DATE
+> Task :app:packagePhoneDebugUnitTestForUnitTest UP-TO-DATE
+> Task :app:generatePhoneDebugUnitTestConfig UP-TO-DATE
+> Task :app:processPhoneDebugJavaRes NO-SOURCE
+> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
+> Task :app:bundlePhoneDebugClassesToRuntimeJar
+> Task :app:bundlePhoneDebugClassesToCompileJar
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+
+> Task :app:testPhoneDebugUnitTest
+
+HlsManifestTest > parsesMapByteRangeAes128AndMediaSequence FAILED
+    java.lang.AssertionError at HlsManifestTest.java:30
+
+3 tests completed, 1 failed
+
+> Task :app:testPhoneDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testPhoneDebugUnitTest'.
+> There were failing tests. See the report at: file:///C:/Users/kenzh/Documents/worktrees/kanju-android-b30/android/app/build/reports/tests/testPhoneDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 9s
+24 actionable tasks: 5 executed, 19 up-to-date

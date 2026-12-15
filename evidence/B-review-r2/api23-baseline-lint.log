@@ -1,0 +1,86 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.7.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:prePhoneDebugBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebug UP-TO-DATE
+> Task :app:checkPhoneDebugAarMetadata UP-TO-DATE
+> Task :app:generatePhoneDebugResValues UP-TO-DATE
+> Task :app:mapPhoneDebugSourceSetPaths UP-TO-DATE
+> Task :app:generatePhoneDebugResources UP-TO-DATE
+> Task :app:mergePhoneDebugResources UP-TO-DATE
+> Task :app:packagePhoneDebugResources UP-TO-DATE
+> Task :app:parsePhoneDebugLocalResources UP-TO-DATE
+> Task :app:createPhoneDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksPhoneDebug UP-TO-DATE
+> Task :app:processPhoneDebugMainManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifest UP-TO-DATE
+> Task :app:processPhoneDebugManifestForPackage UP-TO-DATE
+> Task :app:processPhoneDebugResources UP-TO-DATE
+> Task :app:compilePhoneDebugJavaWithJavac UP-TO-DATE
+> Task :app:bundlePhoneDebugClassesToCompileJar UP-TO-DATE
+> Task :app:prePhoneDebugAndroidTestBuild SKIPPED
+> Task :app:generatePhoneDebugAndroidTestResValues
+> Task :app:generatePhoneDebugAndroidTestLintModel
+> Task :app:extractProguardFiles
+> Task :app:generatePhoneDebugLintReportModel
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:generatePhoneDebugUnitTestLintModel
+> Task :app:lintAnalyzePhoneDebugAndroidTest
+> Task :app:lintAnalyzePhoneDebugUnitTest
+> Task :app:lintAnalyzePhoneDebug
+
+> Task :app:lintReportPhoneDebug
+Wrote HTML report to file:///C:/Users/kenzh/Documents/worktrees/kanju-b30-baseline-r2/android/app/build/reports/lint-results-phoneDebug.html
+
+> Task :app:lintPhoneDebug FAILED
+Lint found 8 errors, 8 warnings. First failure:
+
+C:\Users\kenzh\Documents\worktrees\kanju-b30-baseline-r2\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadWorker.java:40: Error: Call requires API level 24 (current min is 23): java.net.URLConnection#getContentLengthLong [NewApi]
+            long total=connection.getContentLengthLong();File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
+                                  ~~~~~~~~~~~~~~~~~~~~
+
+The full lint text report is located at:
+  C:\Users\kenzh\Documents\worktrees\kanju-b30-baseline-r2\android\app\build\intermediates\lint_intermediate_text_report\phoneDebug\lintReportPhoneDebug\lint-results-phoneDebug.txt
+
+[Incubating] Problems report is available at: file:///C:/Users/kenzh/Documents/worktrees/kanju-b30-baseline-r2/android/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:lintPhoneDebug' (registered by plugin 'com.android.internal.application').
+> Lint found errors in the project; aborting build.
+  
+  Fix the issues identified by lint, or create a baseline to see only new errors.
+  To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+  ```
+  android {
+      lint {
+          baseline = file("lint-baseline.xml")
+      }
+  }
+  ```
+  For more details, see https://developer.android.com/studio/write/lint#snapshot
+  
+  Lint found 8 errors, 8 warnings. First failure:
+  
+  C:\Users\kenzh\Documents\worktrees\kanju-b30-baseline-r2\android\app\src\phone\java\org\dpdns\zhuiju\PhoneDownloadWorker.java:40: Error: Call requires API level 24 (current min is 23): java.net.URLConnection#getContentLengthLong [NewApi]
+              long total=connection.getContentLengthLong();File dir=new File(context.getFilesDir(),"Downloads");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("无法创建下载目录");
+                                    ~~~~~~~~~~~~~~~~~~~~
+  
+  The full lint text report is located at:
+    C:\Users\kenzh\Documents\worktrees\kanju-b30-baseline-r2\android\app\build\intermediates\lint_intermediate_text_report\phoneDebug\lintReportPhoneDebug\lint-results-phoneDebug.txt
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.7.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 42s
+26 actionable tasks: 10 executed, 16 up-to-date

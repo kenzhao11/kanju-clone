@@ -335,7 +335,7 @@
       '.ios-page .ios-dl-task{position:relative;overflow:hidden;border-radius:10px;background:rgba(22,224,157,.12)}',
       /* inner 要不透明（#0c2a26 = .12 绿叠在 #0b1116 上的实际颜色）：否则背后的红删除键
          没左滑就一直透出来；和已下载行里那个原生 <button> 不透明背景的行为对齐。 */
-      '.ios-page .ios-dl-task-inner{padding:10px 12px;background:#0c2a26;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
+      '.ios-page .ios-dl-task-inner{position:relative;z-index:1;padding:10px 12px;background:#0c2a26;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
       '.ios-page .ios-dl-task .ip-epdel{position:absolute;right:0;top:0;bottom:0;width:82px;border:0;background:#e5484d;color:#fff;font-size:13px;font-weight:700}',
       '.ios-page .ios-dl-task-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}',
       '.ios-page .ios-dl-task-title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -350,13 +350,19 @@
       '.ios-page .ip-show .ips-title{font-size:14px;font-weight:700}',
       '.ios-page .ip-show .ips-meta{font-size:11px;color:rgba(232,241,245,.62);margin-top:3px}',
       '.ios-page .ip-eprow{position:relative;overflow:hidden;border-radius:9px;margin-top:8px;background:rgba(255,255,255,.05)}',
-      '.ios-page .ip-eprow .ip-epbody{display:flex;align-items:center;gap:10px;padding:11px 12px;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
+      /* ip-epbody 必须不透明：它透明时背后 82px 宽的红删除键会一直透出来（任务行早修过同款，ep 行漏了）。 */
+      '.ios-page .ip-eprow .ip-epbody{position:relative;z-index:1;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:11px 12px;background:#131b21;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
       '.ios-page .ip-eprow .ip-epext{flex:none;padding:4px 9px;border-radius:11px;background:rgba(76,141,255,.16);color:#8fb6ff;font-size:11px;font-weight:600}',
       '.ios-page .ip-eprow .ip-eptitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}',
       '.ios-page .ip-eprow .ip-epsize{font-size:11px;color:rgba(232,241,245,.6)}',
       '.ios-page .ip-eprow .ip-epdel{position:absolute;right:0;top:0;bottom:0;width:82px;border:0;background:#e5484d;color:#fff;font-size:13px;font-weight:700}',
+      /* 编辑模式：「编辑」点过后所有行滑开露出删除键（内层盖住删除键，平时绝不露）；
+         安卓任务行的暂停/继续/重试按钮。 */
+      '.ios-page.mine-editing .ip-eprow .ip-epbody,.ios-page.mine-editing .ios-dl-task .ios-dl-task-inner{transform:translateX(-84px)}',
+      '.ios-page .ip-dl-control{margin-top:8px;border:0;border-radius:8px;background:rgba(76,141,255,.18);color:#8fb6ff;font-size:12px;font-weight:700;padding:6px 12px}',
       /* 播放设置面板：从右侧滑出 */
       "html[data-theme='light'] .ios-page{background:#f6f7f9;color:#151b20}",
+      "html[data-theme='light'] .ios-page .ip-eprow .ip-epbody{background:#eff3f4}",
       "html[data-theme='light'] .ios-page .ip-head button,html[data-theme='light'] .ios-page .ip-cell{color:#151b20}",
       /* 首页没有站点面板（只有一句「设置面板即将上线」），注入层自带一个：
          下载进度和播放方式都在里面，任何页面都能打开。 */
@@ -781,13 +787,24 @@
      只有确认来路真的指向下载目录的路径才归一：① 裸文件名；② `Downloads/文件名`；
      ③ 旧容器的 `…/Documents/Downloads/文件名`。其它路径（`/tmp/x.mp4`、`../../outside.mp4`、
      `Downloads/子目录/x.mp4`）一律返回空串：不能只凭文件名把它们映射成下载目录里的同名文件，
-     那样删除时会误删别人的文件。 */
+     那样删除时会误删别人的文件。
+     例外：旧版 HLS 离线包 `Downloads/hls-<任务id>/index.m3u8`（含 …/Documents/Downloads/ 同形）
+     整段认作相对包路径——清单名 index.m3u8 每集同名，只取文件名会互相覆盖。 */
   function relativeDownloadPath(raw) {
     var text = String(raw === undefined || raw === null ? '' : raw).trim();
     if (!text) return '';
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
+    var parts = text.split('/');
+    if (parts.length >= 3 && parts[parts.length - 1] === 'index.m3u8'
+        && /^hls-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(parts[parts.length - 2])) {
+      var hlsRelative = DOWNLOADS_FOLDER + '/' + parts[parts.length - 2] + '/index.m3u8';
+      if (text === hlsRelative) return hlsRelative;
+      var legacyHlsSuffix = '/Documents/' + hlsRelative;
+      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;
+      return '';
+    }
     if (text.indexOf('/') < 0) return relative;
     if (text === relative) return relative;
     var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;
@@ -2020,9 +2037,7 @@
       return;
     }
     if (kind !== 'snapshot' || !tasks || typeof tasks.length !== 'number') return;
-    queueTasks = tasks.filter(function (task) {
-      return task && !isDeletedEpisode(task.showId, task.epKey);
-    });
+    queueTasks = mergeSnapshotTasks(tasks);
     saveQueue();
     renderDownloadLibrary();
     syncDownloadPage();
@@ -2030,6 +2045,28 @@
   };
 
   /// 这一集在共享队列里的状态（同一集可能有多条历史记录，取最「活跃」的一条）。
+  /* 原生快照到达时可能还没轮到刚点的那几集（原生串行解析）：pending 乐观行先留着，
+     等快照包含同一集、或超过 5 分钟没被认领时再替换/丢弃，避免连点的第三集「像没点中」。 */
+  function mergeSnapshotTasks(tasks) {
+    var incoming = tasks.filter(function (task) {
+      return task && !isDeletedEpisode(task.showId, task.epKey);
+    });
+    var seen = {};
+    for (var i = 0; i < incoming.length; i++) {
+      seen[String(incoming[i].showId || '') + '\n' + String(incoming[i].epKey)] = true;
+    }
+    var now = Date.now();
+    for (var q = 0; q < queueTasks.length; q++) {
+      var pending = queueTasks[q];
+      if (!pending || pending.pending !== true) continue;
+      if (pending.pendingAt && now - Number(pending.pendingAt) > 5 * 60 * 1000) continue;
+      if (isDeletedEpisode(pending.showId, pending.epKey)) continue;
+      if (seen[String(pending.showId || '') + '\n' + String(pending.epKey)]) continue;
+      incoming.push(pending);
+    }
+    return incoming;
+  }
+
   function dlTaskState(showId, key) {
     var rank = { running: 5, queued: 4, paused: 3, failed: 2, cancelled: 1, done: 0 };
     var best = null;
@@ -2435,6 +2472,22 @@
     storageText();
   }
 
+  var mineEditing = false;
+  var mineSwipeGuardUntil = 0;
+  /* 右上角「编辑」：给「我的下载」页加编辑标记，所有行滑开露删除键；再点一次（按钮变「完成」）退出。
+     编辑时点行不播放，免得想删的时候误触播放；标记走 className 字符串，旧内核/夹具都认得。 */
+  function setMineEditing(on, button) {
+    mineEditing = !!on;
+    var page = document.getElementById('iosMinePage');
+    if (page) {
+      var classes = String(page.className || '').split(/\s+/).filter(function (c) { return c && c !== 'mine-editing'; });
+      if (mineEditing) classes.push('mine-editing');
+      page.className = classes.join(' ');
+    }
+    if (button) button.textContent = mineEditing ? '完成' : '编辑';
+    announce(mineEditing ? '点删除可删除，点完成后退出编辑' : '左滑任意一集即可删除');
+  }
+
   var mineSwipe = null;
   function bindMineSwipe(body) {
     if (!body || body.__iosMineSwipe || typeof body.addEventListener !== 'function') return;
@@ -2459,7 +2512,16 @@
     body.addEventListener('touchstart', function (event) {
       var touch = event.touches && event.touches[0];
       if (!touch) return;
-      mineSwipe = { x: touch.clientX, y: touch.clientY, row: rowOf(event.target) };
+      var startRow = rowOf(event.target);
+      /* 新触摸落下时先把别行已滑开的位置复位，只留当前行，别让红删除键在别行一直露着。 */
+      if (body.querySelectorAll) {
+        var inners = body.querySelectorAll('.ip-eprow .ip-epbody, .ios-dl-task-inner');
+        var startInner = startRow && startRow.children ? startRow.children[0] : null;
+        for (var i = 0; i < inners.length; i++) {
+          if (inners[i] !== startInner && inners[i].style) inners[i].style.transform = '';
+        }
+      }
+      mineSwipe = { x: touch.clientX, y: touch.clientY, dx: 0, row: startRow };
     }, { passive: true });
     body.addEventListener('touchmove', function (event) {
       if (!mineSwipe || !mineSwipe.row) return;
@@ -2467,17 +2529,20 @@
       if (!touch) return;
       var dx = touch.clientX - mineSwipe.x;
       var dy = touch.clientY - mineSwipe.y;
-      if (Math.abs(dy) > Math.abs(dx) + 6) { mineSwipe = null; return; }
+      if (Math.abs(dy) > Math.abs(dx) + 6) { shift(mineSwipe.row, 0); mineSwipe = null; return; }
+      mineSwipe.dx = dx;
       if (dx > 0) return;
       shift(mineSwipe.row, dx);
     }, { passive: true });
     body.addEventListener('touchend', function () {
       if (!mineSwipe || !mineSwipe.row) return;
       var row = mineSwipe.row;
+      var dx = mineSwipe.dx || 0;
       mineSwipe = null;
-      var inner = row.children ? row.children[0] : null;
-      var moved = inner && inner.style ? /translateX\(/.test(String(inner.style.transform)) : false;
-      shift(row, moved ? -84 : 0);
+      /* 没滑够 40px 就是轻点：复位关上，别把红删除键留在那里；滑够了才吸开。
+         这次手势随后的 click 多半还是落在行上，把它当误触吞掉，别刚滑开就播起来。 */
+      if (Math.abs(dx) >= 40) mineSwipeGuardUntil = Date.now() + 600;
+      shift(row, dx <= -40 ? -84 : 0);
     }, { passive: true });
   }
 
@@ -2520,7 +2585,7 @@
       closeMinePage();
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
-    if (act === 'mine-edit') announce('左滑任意一集即可删除');
+    if (act === 'mine-edit') setMineEditing(!mineEditing, target.closest ? (target.closest('button') || target) : target);
     if (act === 'open-native-library') {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */
       closeSettingsSheet();
@@ -2528,11 +2593,12 @@
     }
     if (act === 'play-local') {
       var entry = target.closest('[data-dl-path]');
-      if (entry) postNative({ action: 'playLocal', path: entry.getAttribute('data-dl-path') });
+      /* 编辑时点行是想删不是想播；刚滑完的那下 click 也吞掉，免得滑开删除键的动作顺手把集播起来。 */
+      if (entry && !mineEditing && Date.now() >= mineSwipeGuardUntil) postNative({ action: 'playLocal', path: entry.getAttribute('data-dl-path') });
     }
     if (act === 'open-in-player') {
       var external = target.closest('[data-dl-path]');
-      if (external) postNative({ action: 'openInOtherPlayer', path: external.getAttribute('data-dl-path') });
+      if (external && !mineEditing && Date.now() >= mineSwipeGuardUntil) postNative({ action: 'openInOtherPlayer', path: external.getAttribute('data-dl-path') });
     }
     return true;
   }

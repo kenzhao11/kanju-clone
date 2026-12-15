@@ -1,0 +1,42 @@
+> Task :app:preBuild UP-TO-DATE
+> Task :app:prePhoneDebugBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebug UP-TO-DATE
+> Task :app:checkPhoneDebugAarMetadata UP-TO-DATE
+> Task :app:generatePhoneDebugResValues UP-TO-DATE
+> Task :app:mapPhoneDebugSourceSetPaths UP-TO-DATE
+> Task :app:generatePhoneDebugResources UP-TO-DATE
+> Task :app:mergePhoneDebugResources UP-TO-DATE
+> Task :app:packagePhoneDebugResources UP-TO-DATE
+> Task :app:parsePhoneDebugLocalResources UP-TO-DATE
+> Task :app:createPhoneDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksPhoneDebug UP-TO-DATE
+> Task :app:processPhoneDebugMainManifest
+> Task :app:processPhoneDebugManifest
+> Task :app:prePhoneDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompilePhoneDebugUnitTest UP-TO-DATE
+> Task :app:mergePhoneDebugShaders UP-TO-DATE
+> Task :app:compilePhoneDebugShaders NO-SOURCE
+> Task :app:generatePhoneDebugAssets UP-TO-DATE
+> Task :app:mergePhoneDebugAssets UP-TO-DATE
+> Task :app:processPhoneDebugJavaRes NO-SOURCE
+> Task :app:processPhoneDebugUnitTestJavaRes NO-SOURCE
+> Task :app:processPhoneDebugManifestForPackage
+> Task :app:processPhoneDebugResources
+
+> Task :app:compilePhoneDebugJavaWithJavac
+注: 某些输入文件使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:bundlePhoneDebugClassesToRuntimeJar
+> Task :app:bundlePhoneDebugClassesToCompileJar
+> Task :app:packagePhoneDebugUnitTestForUnitTest
+
+> Task :app:compilePhoneDebugUnitTestJavaWithJavac
+注: C:\Users\kenzh\Documents\worktrees\kanju-android-b30\android\app\src\testPhone\java\org\dpdns\zhuiju\PhoneActivityTest.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:generatePhoneDebugUnitTestConfig
+> Task :app:testPhoneDebugUnitTest
+
+BUILD SUCCESSFUL in 17s
+24 actionable tasks: 11 executed, 13 up-to-date

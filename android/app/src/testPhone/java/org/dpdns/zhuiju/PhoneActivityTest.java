@@ -1,0 +1,406 @@
+package org.dpdns.zhuiju;
+
+import static org.junit.Assert.*;
+
+import androidx.webkit.WebViewFeature;
+
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.Map;
+import org.json.JSONObject;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = {28, 35})
+public class PhoneActivityTest {
+    private PhoneActivity activity;
+    private WebView webView;
+    private WebChromeClient chrome;
+    private WebViewClient client;
+
+    private Object field(String name) throws Exception {
+        Field field = PhoneActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(activity);
+    }
+
+    @Before public void createActivity() throws Exception {
+        activity = Robolectric.buildActivity(PhoneActivity.class).create().get();
+        webView = (WebView) field("webView");
+        chrome = (WebChromeClient) field("chromeClient");
+        client = Shadows.shadowOf(webView).getWebViewClient();
+    }
+
+    @Test public void fullscreenRequestsLandscapeAndRestoresOrientationAndBars() {
+        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        activity.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        AtomicInteger hidden = new AtomicInteger();
+        chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.getRequestedOrientation());
+        assertEquals(View.GONE, webView.getVisibility());
+        assertTrue((activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0);
+        assertTrue((activity.getWindow().getDecorView().getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0);
+        chrome.onHideCustomView();
+        chrome.onHideCustomView();
+        assertEquals(1, hidden.get());
+        assertEquals(View.VISIBLE, webView.getVisibility());
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR, activity.getRequestedOrientation());
+        assertEquals(View.SYSTEM_UI_FLAG_LAYOUT_STABLE, activity.getWindow().getDecorView().getSystemUiVisibility());
+        assertEquals(0, activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Test public void duplicateFullscreenClosesOnlyNewRequest() {
+        AtomicInteger first = new AtomicInteger();
+        AtomicInteger second = new AtomicInteger();
+        chrome.onShowCustomView(new View(activity), first::incrementAndGet);
+        chrome.onShowCustomView(new View(activity), second::incrementAndGet);
+        assertEquals(0, first.get());
+        assertEquals(1, second.get());
+        chrome.onHideCustomView();
+        assertEquals(1, first.get());
+    }
+
+    @Test public void backClosesFullscreenWithoutLeavingActivity() {
+        AtomicInteger hidden = new AtomicInteger();
+        chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);
+        activity.onBackPressed();
+        assertEquals(1, hidden.get());
+        assertFalse(activity.isFinishing());
+    }
+
+    @Test public void backAtHomeMovesTaskToBackgroundWithoutFinishing() {
+        activity.onBackPressed();
+        assertFalse(activity.isFinishing());
+    }
+
+    @Test public void rotationKeepsTheSameWebViewAndFullscreenSession() throws Exception {
+        AtomicInteger hidden = new AtomicInteger();
+        chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);
+        Configuration landscape = new Configuration(activity.getResources().getConfiguration());
+        landscape.orientation = Configuration.ORIENTATION_LANDSCAPE;
+        activity.onConfigurationChanged(landscape);
+        assertSame(webView, field("webView"));
+        assertEquals(View.GONE, webView.getVisibility());
+        assertEquals(0, hidden.get());
+        chrome.onHideCustomView();
+        assertEquals(1, hidden.get());
+    }
+
+    @Test public void externalAutomaticNavigationCannotLaunchBrowser() {
+        assertTrue(client.shouldOverrideUrlLoading(webView, "https://attacker.example/"));
+        assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+    }
+
+    @Test public void fullscreenHasNoExtraSpeedControl() {
+        chrome.onShowCustomView(new View(activity), () -> { });
+        android.widget.FrameLayout container;
+        try { container = (android.widget.FrameLayout) field("container"); }
+        catch (Exception error) { throw new AssertionError(error); }
+        for (int index = 0; index < container.getChildCount(); index++) {
+            assertFalse(container.getChildAt(index) instanceof android.widget.Button);
+        }
+    }
+
+    @Test public void bridgeActionPolicyAllowsOnlyImplementedPhoneActions() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isSupportedNativeAction", String.class);
+        method.setAccessible(true);
+        assertTrue((boolean) method.invoke(null, "playerFullscreen"));
+        for (String unsupported : new String[]{"downloadBatch", "myDownloads", "playLocal", "openInOtherPlayer", "downloadSync"}) {
+            assertFalse(unsupported, (boolean) method.invoke(null, unsupported));
+        }
+    }
+
+    @Test public void bootstrapInjectionDeclaresAndroidAndEmptyCapabilitiesBeforeBootstrap() throws Exception {
+        java.lang.reflect.Field handler = PhoneActivity.class.getDeclaredField("bridgeScriptHandler");
+        handler.setAccessible(true);
+        handler.set(activity, null);
+        java.lang.reflect.Field unsupported = PhoneActivity.class.getDeclaredField("originAwareBridgeUnsupported");
+        unsupported.setAccessible(true);
+        unsupported.setBoolean(activity, true);
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("bootstrapInjection");
+        method.setAccessible(true);
+        String injection = (String) method.invoke(activity);
+        int platform = injection.indexOf("window.__zhuijuAndroidHost=true");
+        int capabilities = injection.indexOf("window.__zhuijuAndroidNativeActions=Object.freeze({})");
+        int bootstrap = injection.indexOf("/__zhuiju_app__/bootstrap.js");
+        assertTrue("platform marker must be injected even when origin-aware bridge installation fails", platform >= 0);
+        assertTrue("degraded bridge must expose an empty native-action set", capabilities > platform);
+        assertTrue("fail-closed markers must run before the iOS bootstrap", bootstrap > capabilities);
+    }
+
+    @Test public void androidBootstrapDisablesDownloadUiWithoutNativeDownloadSupport() throws Exception {
+        String bootstrap;
+        try (java.io.InputStream input = activity.getAssets().open("app-bootstrap.js")) {
+            bootstrap = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertTrue("Android download UI must be capability-gated", bootstrap.contains("__zhuijuAndroidNativeActions"));
+        assertTrue("Download click must report unsupported capability", bootstrap.contains("nativeDownloadUnavailable"));
+        assertTrue("Batch download must fail closed before any queue state is created", bootstrap.contains("androidSupportsNativeAction('downloadBatch'))"));
+        assertTrue("Unsupported batch download must resolve without queueing", bootstrap.contains("return Promise.resolve(0);"));
+    }
+
+    @Test public void androidBridgeAdapterDoesNotForwardUnsupportedNativeActions() throws Exception {
+        String shim;
+        try (java.io.InputStream input = activity.getAssets().open("bridge.js")) {
+            shim = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertTrue("Bridge adapter must expose an explicit action allowlist", shim.contains("payload.action !== 'playerFullscreen'"));
+        for (String unsupported : new String[]{"downloadBatch", "myDownloads", "playLocal", "openInOtherPlayer", "downloadSync"}) {
+            assertFalse("Bridge must not forward " + unsupported, shim.contains("action: '" + unsupported + "'"));
+        }
+    }
+
+    @Test public void bridgeIsEnabledOnlyWhenOriginAwareMessagingIsSupported() throws Exception {
+        boolean featureSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        assertEquals(featureSupported, (boolean) field("nativeBridgeEnabled"));
+        assertEquals(!featureSupported, (boolean) field("originAwareBridgeUnsupported"));
+    }
+
+    @Test public void bridgeAcceptsOnlyTrustedMainFrameOrigin() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isTrustedBridgeMessage", String.class, boolean.class);
+        method.setAccessible(true);
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org:443", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org:444", true));
+        assertFalse((boolean) method.invoke(null, "http://zhuiju.dpdns.org", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org.attacker.example", true));
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true));
+        assertFalse((boolean) method.invoke(null, "null", true));
+        assertFalse((boolean) method.invoke(null, "https://user@zhuiju.dpdns.org", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org/path", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false));
+    }
+
+    @Test public void notificationPermissionIsRequestedOnlyOnceOnFirstDownloadAndDenialDoesNotBlockService() {
+        assertTrue(PhoneActivity.shouldRequestDownloadNotificationPermission(33,false,false));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(33,false,true));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(33,true,false));
+        assertFalse(PhoneActivity.shouldRequestDownloadNotificationPermission(32,false,false));
+    }
+
+    @Test public void downloadBridgeMessageRejectsForeignOriginAndSubframes() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isAcceptedBridgeMessage", String.class, boolean.class, JSONObject.class);
+        method.setAccessible(true);
+        JSONObject download = new JSONObject().put("action", "downloadSync");
+        JSONObject fullscreen = new JSONObject().put("action", "playerFullscreen").put("on", true);
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true, download));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org", false, download));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true, download));
+        assertFalse((boolean) method.invoke(null, "https://attacker.example", true, fullscreen));
+        assertTrue((boolean) method.invoke(null, "https://zhuiju.dpdns.org", true, fullscreen));
+    }
+
+    @Test public void trustedOriginCheckRejectsOriginDecoration() throws Exception {
+        java.lang.reflect.Method method = PhoneActivity.class.getDeclaredMethod("isTrustedBridgeMessage", String.class, boolean.class);
+        method.setAccessible(true);
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org?x=1", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org#fragment", true));
+        assertFalse((boolean) method.invoke(null, "https://zhuiju.dpdns.org:0", true));
+    }
+
+
+    @Test public void blocksUntrustedTopLevelOriginsAndDangerousSchemes() {
+        assertFalse(client.shouldOverrideUrlLoading(webView, "https://zhuiju.dpdns.org/player/?id=test"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "https://zhuiju.dpdns.org:444/player/"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "https://zhuiju.dpdns.org.attacker.example/"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "https://user@zhuiju.dpdns.org/"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "javascript:alert(1)"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "file:///sdcard/test.html"));
+        assertTrue(client.shouldOverrideUrlLoading(webView, "intent://example"));
+    }
+
+    @Test public void bootstrapOnlyServedForTrustedOrigin() {
+        assertNotNull(client.shouldInterceptRequest(webView, resource("https://zhuiju.dpdns.org/__zhuiju_app__/bootstrap.js")));
+        assertNull(client.shouldInterceptRequest(webView, resource("https://zhuiju.dpdns.org:444/__zhuiju_app__/bootstrap.js")));
+        assertNull(client.shouldInterceptRequest(webView, resource("https://attacker.example/__zhuiju_app__/bootstrap.js")));
+    }
+
+    @Test public void hlsIsAvailableWithoutCdnNetwork() throws Exception {
+        WebResourceResponse response = client.shouldInterceptRequest(webView, resource("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"));
+        assertNotNull(response);
+        assertEquals("application/javascript", response.getMimeType());
+        assertTrue(response.getData().available() > 100000);
+        response.getData().close();
+    }
+
+    @Test public void mainFrameLoadFailureShowsOfflineLibraryEntry() throws Exception {
+        client.onReceivedError(webView,mainFrameResource("https://zhuiju.dpdns.org/"),null);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        View entry=((android.widget.FrameLayout)field("container")).findViewWithTag("phone-offline-library");
+        assertNotNull("offline library entry should appear after main-frame load failure",entry);
+        assertEquals("离线片库",((android.widget.Button)entry).getText().toString());
+    }
+
+    @Test public void fileAndContentAccessAreDisabled() {
+        assertFalse(webView.getSettings().getAllowFileAccess());
+        assertFalse(webView.getSettings().getAllowContentAccess());
+        assertFalse(webView.getSettings().getMediaPlaybackRequiresUserGesture());
+    }
+
+    @Test public void pauseStopsAudioAndVideo() {
+        activity.onPause();
+        assertTrue(Shadows.shadowOf(webView).getLastEvaluatedJavascript().contains("media.pause()"));
+    }
+
+    @Test public void destroyClosesFullscreenAndRestoresCallback() {
+        AtomicInteger hidden = new AtomicInteger();
+        chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);
+        activity.onDestroy();
+        assertEquals(1, hidden.get());
+    }
+
+    @Test public void retryKeepsUnavailableLineReasonInQueue() throws Exception {
+        PhoneDownloadQueue queue=(PhoneDownloadQueue)field("downloadQueue");
+        JSONObject failed=queue.enqueueResolutionFailure("show-unavailable","1","谷雨","第1集","",1,"old");
+        java.lang.reflect.Field resolverField=PhoneActivity.class.getDeclaredField("episodeResolver");resolverField.setAccessible(true);
+        resolverField.set(activity,(PhoneActivity.EpisodeResolver)(s,e,l,t,n)->{throw new IllegalStateException("线路暂时不可用（HTTP 502）");});
+        java.lang.reflect.Method retry=PhoneActivity.class.getDeclaredMethod("retryDownload",String.class);retry.setAccessible(true);retry.invoke(activity,failed.getString("id"));
+        java.util.concurrent.ExecutorService executor=(java.util.concurrent.ExecutorService)field("downloadExecutor");executor.submit(()->{}).get(3,java.util.concurrent.TimeUnit.SECONDS);
+        JSONObject result=null;org.json.JSONArray rows=queue.snapshot();for(int i=0;i<rows.length();i++)if(failed.getString("id").equals(rows.getJSONObject(i).getString("id")))result=rows.getJSONObject(i);
+        assertNotNull(result);assertEquals("failed",result.getString("status"));assertEquals("线路暂时不可用（HTTP 502）",result.getString("reason"));
+    }
+
+    @Test public void retryResolutionRunsOffMainThread() throws Exception {
+        Object queue = field("downloadQueue");
+        JSONObject failed = (JSONObject) queue.getClass().getMethod("enqueueResolutionFailure", String.class, String.class,
+                String.class, String.class, String.class, int.class, String.class)
+                .invoke(queue, "show", "1", "剧", "第1集", "", 1, "初次解析失败");
+        AtomicInteger resolverThread = new AtomicInteger();
+        java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
+        Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
+        Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
+                (proxy, method, args) -> {
+                    resolverThread.set(android.os.Looper.myLooper() == android.os.Looper.getMainLooper() ? 1 : 2);
+                    finished.countDown();
+                    throw new java.io.IOException("fixture stop after thread check");
+                });
+        java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+        resolverField.setAccessible(true);
+        resolverField.set(activity, resolver);
+        java.lang.reflect.Method retry = PhoneActivity.class.getDeclaredMethod("retryDownload", String.class);
+        retry.setAccessible(true);
+        retry.invoke(activity, failed.getString("id"));
+        assertTrue("retry resolver should execute asynchronously", finished.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("resolver must not run on UI/main thread", 2, resolverThread.get());
+    }
+
+    @Test public void destroyWhileBatchResolutionIsInFlightSkipsClosedQueueCallback() throws Exception {
+        Object queue = field("downloadQueue");
+        Class<?> resolverType = PhoneActivity.EpisodeResolver.class;
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Throwable> uncaught = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> uncaught.compareAndSet(null, error));
+        try {
+            Object resolver = java.lang.reflect.Proxy.newProxyInstance(resolverType.getClassLoader(), new Class<?>[]{resolverType},
+                    (proxy, method, args) -> {
+                        entered.countDown();
+                        boolean released = false;
+                        while (!released) {
+                            try { release.await(); released = true; }
+                            catch (InterruptedException ignored) { /* keep the parser blocked until the test releases it */ }
+                        }
+                        throw new java.io.IOException("fixture after release");
+                    });
+            java.lang.reflect.Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+            resolverField.setAccessible(true);
+            resolverField.set(activity, resolver);
+            JSONObject episode = new JSONObject().put("epKey", "2").put("epLabel", "第2集");
+            JSONObject payload = new JSONObject().put("action", "downloadBatch")
+                    .put("show", new JSONObject().put("id", "show").put("title", "剧").put("total", 2))
+                    .put("items", new org.json.JSONArray().put(episode));
+            java.lang.reflect.Method handle = PhoneActivity.class.getDeclaredMethod("handleDownloadMessage", JSONObject.class);
+            handle.setAccessible(true);
+            handle.invoke(activity, payload);
+            assertTrue("batch resolver should enter before Activity teardown", entered.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            activity.onDestroy();
+            release.countDown();
+            Field executorField = PhoneActivity.class.getDeclaredField("downloadExecutor");
+            executorField.setAccessible(true);
+            assertTrue("batch resolver must terminate", ((java.util.concurrent.ExecutorService) executorField.get(activity))
+                    .awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+            assertNull("destroyed batch callback must not access a closed queue", uncaught.get());
+        } finally {
+            release.countDown();
+            Thread.setDefaultUncaughtExceptionHandler(previous);
+        }
+    }
+
+    @Test public void renderProcessGoneReplacesWebViewInsteadOfReusingDeadInstance() throws Exception {
+        android.webkit.RenderProcessGoneDetail detail = new android.webkit.RenderProcessGoneDetail() {
+            @Override public boolean didCrash() { return true; }
+            @Override public int rendererPriorityAtExit() { return 0; }
+        };
+        WebView dead = webView;
+        assertTrue(client.onRenderProcessGone(dead, detail));
+        WebView replacement = (WebView) field("webView");
+        assertNotSame("render-process-gone must not reuse the dead WebView instance", dead, replacement);
+        assertNull("dead WebView must be removed from the hierarchy", dead.getParent());
+        assertSame("replacement must be installed in the container", ((android.widget.FrameLayout) field("container")), replacement.getParent());
+        assertEquals("replacement must load the home page", "https://zhuiju.dpdns.org/", Shadows.shadowOf(replacement).getLastLoadedUrl());
+        assertTrue(replacement.getSettings().getJavaScriptEnabled());
+        assertFalse(replacement.getSettings().getAllowFileAccess());
+        assertFalse(replacement.getSettings().getAllowContentAccess());
+        assertFalse(replacement.getSettings().getMediaPlaybackRequiresUserGesture());
+        assertNotNull("replacement must have a WebViewClient", Shadows.shadowOf(replacement).getWebViewClient());
+        assertNotNull("replacement must have a WebChromeClient", Shadows.shadowOf(replacement).getWebChromeClient());
+        assertTrue(client.onRenderProcessGone(dead, detail));
+        assertSame(replacement, field("webView"));
+    }
+
+    @Test @Config(sdk = 23) public void privateFileDeletionWorksOnMinimumSupportedAndroid() throws Exception {
+        java.io.File root = new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(), "Downloads");
+        assertTrue(root.mkdirs() || root.isDirectory());
+        java.io.File saved = new java.io.File(root, "episode.mp4");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(saved)) { out.write(1); }
+        Class<?> worker = Class.forName("org.dpdns.zhuiju.PhoneDownloadWorker");
+        assertTrue((boolean) worker.getMethod("deletePrivateFile", android.content.Context.class, String.class, String.class)
+                .invoke(null, RuntimeEnvironment.getApplication(), "task", saved.getAbsolutePath()));
+        assertFalse(saved.exists());
+        java.io.File classes = new java.io.File("build/intermediates/javac/phoneDebug/compilePhoneDebugJavaWithJavac/classes/org/dpdns/zhuiju/PhoneDownloadWorker.class");
+        assertTrue("inspect the actual Phone variant bytecode", classes.isFile());
+        byte[] bytecode;
+        try (java.io.FileInputStream input = new java.io.FileInputStream(classes);
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            bytecode = output.toByteArray();
+        }
+        String constants = new String(bytecode, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertFalse("API 23 worker bytecode must not link java.nio.file.Path", constants.contains("java/nio/file/Path"));
+        assertFalse("API 23 worker bytecode must not link java.nio.file.Files", constants.contains("java/nio/file/Files"));
+    }
+
+    private WebResourceRequest mainFrameResource(String url){return new WebResourceRequest(){@Override public Uri getUrl(){return Uri.parse(url);}@Override public boolean isForMainFrame(){return true;}@Override public boolean isRedirect(){return false;}@Override public boolean hasGesture(){return false;}@Override public String getMethod(){return "GET";}@Override public Map<String,String> getRequestHeaders(){return Collections.emptyMap();}};}
+    private WebResourceRequest resource(String url) {
+        return new WebResourceRequest() {
+            @Override public Uri getUrl() { return Uri.parse(url); }
+            @Override public boolean isForMainFrame() { return false; }
+            @Override public boolean isRedirect() { return false; }
+            @Override public boolean hasGesture() { return false; }
+            @Override public String getMethod() { return "GET"; }
+            @Override public Map<String, String> getRequestHeaders() { return Collections.emptyMap(); }
+        };
+    }
+}

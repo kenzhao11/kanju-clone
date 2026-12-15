@@ -1655,6 +1655,41 @@ test('a stored path outside the downloads folder is never mapped onto a same-nam
   }
 });
 
+/* 旧安卓 HLS 包（…/files/Downloads/hls-<任务id>/index.m3u8，相对写法 Downloads/hls-<id>/index.m3u8）
+   只凭最后一段文件名 index.m3u8 归一会互相覆盖，且旧实现直接返回空串、行被禁用。
+   只认下载根下 hls-<id>/index.m3u8 这一种包路径，迁成相对包路径后仍能离线播。 */
+test('a legacy HLS package path stays playable as Downloads/hls-<id>/index.m3u8', () => {
+  const id = '11111111-2222-3333-4444-555555555555';
+  for (const stored of [
+    'Downloads/hls-' + id + '/index.m3u8',
+    '/var/mobile/Containers/Data/Application/OLD/Documents/Downloads/hls-' + id + '/index.m3u8',
+  ]) {
+    const state = fixture({ seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 12,
+        eps: [{ key: '0', label: '第1集', name: '测试剧 第1集.mp4', path: stored, size: 1024, at: 1 }],
+      }] }),
+    } });
+    state.ready();
+    seededDoneRow(state);
+    const play = state.document.getElementById('iosMineBody').querySelector('.ip-epbody');
+    assert.equal(play.disabled, false, stored + ' 的包行必须可点播放');
+    assert.equal(play.getAttribute('data-dl-path'), 'Downloads/hls-' + id + '/index.m3u8', stored + ' 必须迁成相对包路径');
+    assert.equal(play.getAttribute('data-ios-act'), 'play-local');
+  }
+  const outside = fixture({ seed: {
+    'kj-ios-downloads': JSON.stringify({ shows: [{
+      id: 'fixture', title: '测试剧', total: 12,
+      eps: [{ key: '0', label: '第1集', name: '测试剧 第1集.mp4', path: '/tmp/Downloads/hls-' + id + '/index.m3u8', size: 1024, at: 1 }],
+    }] }),
+  } });
+  outside.ready();
+  seededDoneRow(outside);
+  const outsidePlay = outside.document.getElementById('iosMineBody').querySelector('.ip-epbody');
+  assert.equal(outsidePlay.getAttribute('data-dl-path'), null, '下载根之外的同形包路径不能被映射');
+  assert.equal(outsidePlay.disabled, true);
+});
+
 test('a new download is stored as a relative path, never the absolute sandbox path', () => {
   const state = fixture({ signedIn: true, episodes: [0], newDownloadUI: true }); state.ready();
   state.click(state.siteDownload);

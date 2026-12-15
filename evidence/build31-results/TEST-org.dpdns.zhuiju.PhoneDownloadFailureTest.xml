@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadFailureTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-05T04:25:18" hostname="KEN的ROG幻14" time="0.086">
+  <properties/>
+  <testcase name="hlsHttpFailureLogsStatusAndHostOnly" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.026"/>
+  <testcase name="rejectedHostIsLoggedWithoutVerifyCookieOrUrl" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.03"/>
+  <testcase name="resolver502ReportsUnavailableAndLogsStatusWithoutCookiesOrVerify" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.03"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

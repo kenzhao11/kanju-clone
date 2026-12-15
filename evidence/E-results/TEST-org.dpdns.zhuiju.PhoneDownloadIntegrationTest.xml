@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-05T01:23:19" hostname="KEN的ROG幻14" time="1.006">
+  <properties/>
+  <testcase name="bridgeHasOnlyNeededDownloadActionsAndKeepsOriginAwareMessaging" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.05"/>
+  <testcase name="deleteRemovesOnlyFilesInsidePrivateDownloadsAndQueueRecord" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.048"/>
+  <testcase name="deletionRechecksDownloadsRootDuringTraversal" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.044"/>
+  <testcase name="rejectsUnverifiedMismatchedWebAndExpiredSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.035"/>
+  <testcase name="phoneManifestDeclaresForegroundDownloadService" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.062"/>
+  <testcase name="foregroundDownloadServiceBuildsOngoingDownloadNotification" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.05"/>
+  <testcase name="acceptsOnlyMatchingVerifiedHttpsHlsSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.035"/>
+  <testcase name="startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.177"/>
+  <testcase name="serviceDeleteUsesStoredTaskPathAndPreservesAnotherTasksFile" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.089"/>
+  <testcase name="phoneDeclaresRuntimeNotificationPermissionForFirstDownloadPrompt" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.036"/>
+  <testcase name="deletionRefusesSymlinkWithoutFollowingIt" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.08"/>
+  <testcase name="downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.032"/>
+  <testcase name="queueSupportsRetryAndPermanentDeletionWithoutResurrection" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.045"/>
+  <testcase name="deletingCompletedHlsTaskRemovesWholePackageDirectory" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.096"/>
+  <testcase name="deleteServiceRejectsTraversalAndMissingTaskWithoutTouchingVictim" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.09"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadIntegrationTest$1@2d882e39], context=[android.app.ContextImpl@300b6c17], intentFilter=[android.content.IntentFilter@50c47c5d]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadIntegrationTest$1@2d882e39], context=[android.app.ContextImpl@300b6c17], intentFilter=[android.content.IntentFilter@50c47c5d]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadIntegrationTest$1@2d882e39], context=[android.app.ContextImpl@300b6c17], intentFilter=[android.content.IntentFilter@50c47c5d]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+]]></system-err>
+</testsuite>

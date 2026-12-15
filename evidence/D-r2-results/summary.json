@@ -1,0 +1,49 @@
+{
+  "tests": 114,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "scope": "current worktree including unchanged C leftovers; not isolated HEAD",
+  "reports": [
+    {
+      "name": "TEST-org.dpdns.zhuiju.HlsManifestTest.xml",
+      "sha256": "a4966ceaae7c2eb061d299202ec94b959c1416b69a6bc9f50cae010d04916caf"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneActivityTest.xml",
+      "sha256": "855b095e2f02c4ca84e0d149c0bc2b1e7919218dcb626aa4f9d20b76b1046ce7"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadCoverCacheTest.xml",
+      "sha256": "d2dfc082d3c1e5da026ad6f1cd4478a560c12aa0772afe494afde3805ba32460"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadDeleteFlowTest.xml",
+      "sha256": "0561cdae8d4ef201eef845392b52ba9d3daed1caafc7e4c994a8d6affd618cbf"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadIntegrationTest.xml",
+      "sha256": "f4599952fb1e505e012befd749a3dba21070133b5e2fb104fc34039594cdc2be"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadLibraryTest.xml",
+      "sha256": "b6031f0af9d9ae8928e77b41c8e42d95c3d65de2d66f346177a0ed7fd6cd1f18"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadQueueTest.xml",
+      "sha256": "bf2ece31a27bd1d2623621299f503f37657dc01e61dbee85fbc1264d09659fbc"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadShareIntentTest.xml",
+      "sha256": "1549052d0f33f2c3c30035a4753c3e1f75db377b4bea6796d5255a7550361dd7"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PhoneDownloadWorkerTest.xml",
+      "sha256": "03d1f6f84db1f4ad184f19d4175ab40c48fdeb9289a4b44f0c14f04dd2d4f9f7"
+    },
+    {
+      "name": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "sha256": "2bac0133fa84c6116aa5f4be8cfcdd898153c8f6ecb65873dd4a9e2de0d6b1f7"
+    }
+  ]
+}

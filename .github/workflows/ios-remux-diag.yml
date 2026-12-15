@@ -1,0 +1,66 @@
+name: iOS remux diagnosis (simulator)
+
+# build35（REG-043）：在 macOS 模拟器上跑真实 2160P fixture 的转封装回归，
+# 产出 [HLSRemuxer] 完整 writer error 日志。只手动触发，不进 push 门禁
+# （主线 CI 的 Node 基线问题与这条诊断无关，分开跑才能拿到证据）。
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref:
+        description: '要跑的 commit SHA（默认当前分支 HEAD）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  remux-diag:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.code_ref }}
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          mkdir -p Tests
+          cp ZhuijuAI/Info.plist FixtureInfo.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' FixtureInfo.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' FixtureInfo.plist
+          xcodegen generate
+
+      - name: Run Build35 remux regression on simulator
+        working-directory: ios
+        run: |
+          set -uo pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPhone")))')
+          echo "device=$DEVICE" | tee remux-diag.log
+          xcrun simctl boot "$DEVICE" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$DEVICE" -b >> remux-diag.log 2>&1 || true
+          set +e
+          xcodebuild -project ZhuijuAI.xcodeproj -scheme ZhuijuAI \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -derivedDataPath build \
+            -resultBundlePath remux-diag.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO INFOPLIST_FILE=FixtureInfo.plist \
+            -only-testing:ZhuijuAITests/Build35RemuxTests test 2>&1 | tee -a remux-diag.log
+          echo "xcodebuild-exit=${PIPESTATUS[0]}" | tee -a remux-diag.log
+          grep -n 'HLSRemuxer\|HLSFinalize\|error:\|failed\|TEST' remux-diag.log | tail -n 120 || true
+
+      - name: Upload diagnosis evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-remux-diag-${{ github.sha }}
+          path: |
+            ios/remux-diag.log
+            ios/remux-diag.xcresult
+          if-no-files-found: ignore
+          retention-days: 14

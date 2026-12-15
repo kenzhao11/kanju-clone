@@ -72,7 +72,7 @@ test('离线播放器 item 失败：显示「本集文件无法播放」并停�
     '加载失败绝不能当成播完自动跳下一集');
 });
 
-test('版本号为 0.1.21 build34', () => {
+test('版本号为 0.1.21 build35', () => {
   assert.ok(project.includes('MARKETING_VERSION: "0.1.21"'));
-  assert.ok(project.includes('CURRENT_PROJECT_VERSION: "34"'));
+  assert.ok(project.includes('CURRENT_PROJECT_VERSION: "35"'));
 });

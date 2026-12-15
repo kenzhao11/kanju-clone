@@ -440,6 +440,8 @@ enum TSRemuxer {
         var pmtPID: UInt16?
         var videoPayload = Data()
         var videoStarted = false
+        var audioStarted = false
+        var audioPayload = Data()
         var audioChecked = false
         var packetCount = 0
         mark("scan start")
@@ -465,10 +467,9 @@ enum TSRemuxer {
             }
             if packet.pid == info.videoPID {
                 if packet.pusi {
-                    if videoStarted, !videoPayload.isEmpty, info.videoCodec != nil {
-                        // 已拿到首帧：扫描参数集后就可以停（参数集一般在首帧）
+                    if videoStarted, !videoPayload.isEmpty, info.videoCodec != nil, info.sps == nil {
+                        // 已拿到首帧：扫描参数集。音频信息没采齐之前不退出扫描（REG-043）。
                         _ = convertVideoFrame(payload: [UInt8](videoPayload), codec: info.videoCodec!, info: &info)
-                        if info.sps != nil { break }
                     }
                     videoStarted = true
                     videoPayload.removeAll()
@@ -483,14 +484,11 @@ enum TSRemuxer {
                     videoPayload.append(contentsOf: packet.payload)
                 }
             }
-            if packet.pid == info.audioPID, !audioChecked || info.firstAudioPTS == nil {
-                if packet.pusi, let header = parsePESHeader(payload: packet.payload) {
-                    if info.firstAudioPTS == nil {
-                        info.firstAudioPTS = header.pts
-                        info.firstAudioDTS = header.dts
-                    }
-                    let body = Array(packet.payload[header.headerLength...])
-                    if let frame = splitADTS(body).first {
+            if packet.pid == info.audioPID {
+                if packet.pusi {
+                    // 上一音频 PES 收齐才解析 ADTS 头（首包只有 184 字节，帧不完整）
+                    if audioStarted, !audioPayload.isEmpty, info.audioSampleRate == 0,
+                       let frame = splitADTS([UInt8](audioPayload)).first {
                         info.audioProfile = frame.profile
                         info.audioSamplingIndex = frame.samplingIndex
                         info.audioChannels = UInt32(max(1, frame.channels))
@@ -499,6 +497,17 @@ enum TSRemuxer {
                         }
                         audioChecked = true
                     }
+                    audioStarted = true
+                    audioPayload.removeAll()
+                    if let header = parsePESHeader(payload: packet.payload) {
+                        if info.firstAudioPTS == nil {
+                            info.firstAudioPTS = header.pts
+                            info.firstAudioDTS = header.dts
+                        }
+                        audioPayload.append(contentsOf: packet.payload[header.headerLength...])
+                    }
+                } else if audioStarted {
+                    audioPayload.append(contentsOf: packet.payload)
                 }
             }
             if info.sps != nil, info.firstAudioPTS != nil, info.audioSampleRate > 0 { break }

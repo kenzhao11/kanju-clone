@@ -12,6 +12,12 @@ import Foundation
 /// 时间戳复用 RemuxTimestampNormalizer（按 DTS 判接缝，与 fMP4 路同一套归一化）。
 enum TSRemuxer {
 
+    /// 无缓冲进度标记（写 stderr，进程崩溃时已写出的行不会丢）。
+    static func mark(_ text: String) {
+        FileHandle.standardError.write(Data("[TSMARK] \(text)
+".utf8))
+    }
+
     // MARK: - 流信息
 
     enum VideoCodec {
@@ -61,7 +67,7 @@ enum TSRemuxer {
         func nextPacket() -> (pid: UInt16, pusi: Bool, payload: [UInt8])? {
             while true {
                 if buffer.count < 188 {
-                    let chunk = handle.readData(ofLength: 188 * 256)
+                    let chunk = ((try? handle.read(upToCount: 188 * 256)) ?? nil) ?? Data()
                     if chunk.isEmpty {
                         if buffer.isEmpty { return nil }
                         // 不足一包的尾巴：丢弃
@@ -401,6 +407,7 @@ enum TSRemuxer {
     // MARK: - 样本创建
 
     private static func makeSample(data: Data, formatDescription: CMFormatDescription, timing: CMSampleTimingInfo) -> CMSampleBuffer? {
+        guard !data.isEmpty else { return nil }
         var blockBuffer: CMBlockBuffer?
         var status = CMBlockBufferCreateWithMemoryBlock(
             allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: data.count, flags: 0, blockBufferOut: &blockBuffer)
@@ -513,8 +520,11 @@ enum TSRemuxer {
 
     private static func performRemux(input: URL, output: URL) -> (Bool, String) {
         try? FileManager.default.removeItem(at: output)
-        guard var info = scanFirstPass(url: input) else { return (false, "scan") }
-        guard let videoDesc = makeVideoFormatDescription(info: info) else { return (false, "video-format-desc") }
+        mark("performRemux start")
+        guard var info = scanFirstPass(url: input) else { mark("scan failed"); return (false, "scan") }
+        mark("scan done")
+        guard let videoDesc = makeVideoFormatDescription(info: info) else { mark("video format desc failed"); return (false, "video-format-desc") }
+        mark("video format desc ok")
         let originCandidates = [info.firstVideoPTS, info.firstAudioPTS].compactMap { $0 }
         guard let origin = originCandidates.min() else { return (false, "no-origin") }
         let firstDelta = (info.firstVideoDTS ?? info.firstVideoPTS!) - info.firstVideoPTS!
@@ -546,6 +556,7 @@ enum TSRemuxer {
             return (false, "start-writing")
         }
         writer.startSession(atSourceTime: CMTime.zero)
+        mark("writer started")
         NSLog("[TSRemuxer] writer started origin=%.3f shift=%.3f audio=%@", origin, sessionShift, audioInput != nil ? "yes" : "no")
 
         guard let reader = try? TSReader(url: input) else { return (false, "reader-open") }
@@ -594,6 +605,7 @@ enum TSRemuxer {
                 return false
             }
             lastVideoDTS = header.dts
+            mark("video append ok pts=\(header.pts)")
             return true
         }
 

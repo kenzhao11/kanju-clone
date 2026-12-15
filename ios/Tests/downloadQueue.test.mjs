@@ -970,8 +970,12 @@ test('red delete key is revealed only in mine edit mode, never resident', () => 
   assert.doesNotMatch(String(page.className || ''), /mine-editing/, '刚打开时不能是编辑模式，删除键不常驻露出');
   const editButton = page.querySelectorAll('button').find((node) => node.getAttribute && node.getAttribute('data-ios-act') === 'mine-edit');
   assert.ok(editButton, '右上角要有编辑按钮');
+  assert.equal(editButton.getAttribute('aria-label'), '编辑');
   state.click(editButton);
   assert.match(String(page.className || ''), /mine-editing/, '点编辑后才进入编辑模式露出删除键');
+  assert.equal(editButton.textContent, '完成');
+  assert.equal(editButton.getAttribute('aria-label'), '完成', '按钮变完成时 aria-label 也要同步，不然读屏还念编辑');
   state.click(editButton);
   assert.doesNotMatch(String(page.className || ''), /mine-editing/, '再点完成后退出编辑模式，删除键收起');
+  assert.equal(editButton.getAttribute('aria-label'), '编辑');
 });

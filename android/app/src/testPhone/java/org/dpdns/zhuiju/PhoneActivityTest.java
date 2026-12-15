@@ -261,6 +261,27 @@ public class PhoneActivityTest {
         assertTrue(Shadows.shadowOf(webView).getLastEvaluatedJavascript().contains("media.pause()"));
     }
 
+    @Test public void pageFinishedRepushesSnapshotAndStorageWithUsedBytesFromDownloads() throws Exception {
+        /* S20 code40 复查：已使用页脚一直是「已使用 —」，原生从未推 __zhuijuStorage；
+           下载在页面加载期间完成时快照 eval 被「函数还未定义」吞掉，格子停在排队中。
+           页面加载完成（onPageFinished）要重推一遍当前快照（其尾部带存储数字，与 iOS sendDownloadSnapshot 同序）。 */
+        java.io.File downloads = new java.io.File(activity.getFilesDir(), "Downloads");
+        assertTrue(downloads.mkdirs());
+        java.nio.file.Files.write(new java.io.File(downloads, "ep1.mp4").toPath(), new byte[100]);
+        java.io.File pkg = new java.io.File(downloads, "hls-ep2");
+        assertTrue(pkg.mkdir());
+        java.nio.file.Files.write(new java.io.File(pkg, "seg0.ts").toPath(), new byte[23]);
+        webView.loadUrl("https://zhuiju.dpdns.org/");
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        client.onPageFinished(webView, "https://zhuiju.dpdns.org/");
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        String js = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
+        assertNotNull("onPageFinished 后要向页面推数据（快照丢失的兜底重推）", js);
+        assertTrue("页面完成后要推存储数字，网页才能显示已使用: " + js, js.contains("__zhuijuStorage"));
+        assertTrue("used 应为 Downloads 内普通文件字节和(100+23，含旧 HLS 包分片): " + js, js.contains("\"used\":123"));
+        assertTrue("free 要带真实可用容量: " + js, js.contains("\"free\":"));
+    }
+
     @Test public void destroyClosesFullscreenAndRestoresCallback() {
         AtomicInteger hidden = new AtomicInteger();
         chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);

@@ -19,7 +19,7 @@ public class PhoneOfflinePlayerTest {
     private Context context;
     private PhoneDownloadQueue queue;
     @Before public void setup(){context=RuntimeEnvironment.getApplication();context.deleteDatabase("phone-downloads.db");queue=new PhoneDownloadQueue(context,false);}
-    @After public void close(){PhoneOfflinePlayerActivity.setEngineFactoryForTests(null);queue.close();}
+    @After public void close(){PhoneOfflinePlayerActivity.setEngineFactoryForTests(null);PhoneDownloadWorker.setTestSymlinkChecker(null);queue.close();}
     private JSONObject done(String show,String ep,String suffix)throws Exception{
         JSONObject item=queue.enqueue(new JSONObject().put("showId",show).put("epKey",ep).put("title","离线测试剧").put("epLabel","第"+ep+"集").put("url","https://media.example/a.mp4").put("kind","mp4").put("verified",true));
         JSONArray claimed=queue.claim();long gen=0;for(int i=0;i<claimed.length();i++)if(item.getString("id").equals(claimed.getJSONObject(i).getString("id")))gen=claimed.getJSONObject(i).getLong("generation");
@@ -151,5 +151,56 @@ public class PhoneOfflinePlayerTest {
         assertEquals(false,accept.invoke(null,"https://zhuiju.dpdns.org",false,new JSONObject().put("action","playLocal").put("path","Downloads/a.mp4")));
     }
     private androidx.media3.ui.PlayerView findVideo(View v){if(v instanceof androidx.media3.ui.PlayerView)return (androidx.media3.ui.PlayerView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){var found=findVideo(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
+    private boolean isDescendant(View view,View ancestor){Object p=view.getParent();while(p instanceof View){if(p==ancestor)return true;p=((View)p).getParent();}return false;}
+    @Test public void ancestorSymlinkAboveDownloadsDoesNotBlockPlaybackButSymlinkAtOrInsideDownloadsStillRejected()throws Exception{
+        JSONObject item=done("ancestor-link","1",".mp4");
+        File root=new File(context.getFilesDir(),"Downloads");File above=root.getParentFile();File file=new File(item.getString("path"));
+        PhoneDownloadWorker.setTestSymlinkChecker(f->f.getAbsoluteFile().equals(above.getAbsoluteFile()));
+        try{assertFalse("a symlink above Downloads (e.g. /data/user/0 on a real phone) must not block playback",PhoneOfflinePlaylist.allowedFiles(context,item).isEmpty());assertEquals(1,PhoneOfflinePlaylist.load(context,queue.snapshot(),"ancestor-link").length());}
+        finally{PhoneDownloadWorker.setTestSymlinkChecker(null);}
+        PhoneDownloadWorker.setTestSymlinkChecker(f->f.getAbsoluteFile().equals(root.getAbsoluteFile()));
+        try{PhoneOfflinePlaylist.allowedFiles(context,item);fail("a symlink at the Downloads root itself must still be rejected");}catch(java.io.IOException expected){}finally{PhoneDownloadWorker.setTestSymlinkChecker(null);}
+        PhoneDownloadWorker.setTestSymlinkChecker(f->f.getAbsoluteFile().equals(file.getAbsoluteFile()));
+        try{PhoneOfflinePlaylist.allowedFiles(context,item);fail("a symlink file inside Downloads must still be rejected");}catch(java.io.IOException expected){}finally{PhoneDownloadWorker.setTestSymlinkChecker(null);}
+    }
+    @Test public void legacyHlsPackageAncestorSymlinkAboveDownloadsDoesNotBlockPlayback()throws Exception{
+        JSONObject item=done("ancestor-hls","1",".mp4");File root=new File(context.getFilesDir(),"Downloads");File folder=new File(root,"hls-"+item.getString("id"));assertTrue(folder.mkdirs()||folder.isDirectory());File manifest=new File(folder,"index.m3u8");Files.write(manifest.toPath(),"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));Files.write(new File(folder,"segment.ts").toPath(),new byte[]{1,2,3});JSONObject row=new JSONObject(item.toString()).put("kind","hls").put("path",manifest.getAbsolutePath());
+        PhoneDownloadWorker.setTestSymlinkChecker(f->f.getAbsoluteFile().equals(root.getParentFile().getAbsoluteFile()));
+        try{assertEquals(2,PhoneOfflinePlaylist.allowedFiles(context,row).size());}finally{PhoneDownloadWorker.setTestSymlinkChecker(null);}
+    }
+    @Test public void loadLogsWhyEachCompletedRowWasRejected()throws Exception{
+        JSONObject missing=done("log-reject","1",".mp4");assertTrue(new File(missing.getString("path")).delete());
+        assertEquals(0,PhoneOfflinePlaylist.load(context,queue.snapshot(),"log-reject").length());
+        boolean logged=false;for(org.robolectric.shadows.ShadowLog.LogItem log:org.robolectric.shadows.ShadowLog.getLogsForTag("ZhuijuOffline")){if(log.msg.contains(missing.getString("id"))&&log.msg.contains(missing.getString("path")))logged=true;}
+        assertTrue("load() must Log.w each rejected row with id/path so a real phone logcat shows the blocking check",logged);
+    }
+    @Test public void launchErrorStatesRealRejectionReasonNotGenericMissing()throws Exception{
+        JSONObject item=done("real-reason","1",".mp4");
+        PhoneDownloadWorker.setTestSymlinkChecker(f->f.getAbsolutePath().equals(item.getString("path")));
+        try{var c=Robolectric.buildActivity(PhoneOfflinePlayerActivity.class,new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.getString("id"))).setup();
+            try{String error=((TextView)tagged(c.get(),"offline-error")).getText().toString();assertTrue("error must state the real reason, was: "+error,error.contains("符号链接")||error.toLowerCase(java.util.Locale.ROOT).contains("link"));assertFalse("a linked file is not a missing file: "+error,error.contains("缺失"));}
+            finally{c.pause().stop().destroy();}
+        }finally{PhoneDownloadWorker.setTestSymlinkChecker(null);}
+    }
+    @Test public void controlsOverlayVideoStageWithTopAndBottomBarsAndTapTogglesThem()throws Exception{
+        JSONObject item=done("overlay-ui","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{View controls=tagged(c.get(),"offline-controls");assertNotNull("controls must overlay the video, not sit below it in a grey column",controls);assertEquals(View.VISIBLE,controls.getVisibility());
+            View stage=tagged(c.get(),"offline-stage");assertNotNull(stage);assertTrue(isDescendant(controls,stage));androidx.media3.ui.PlayerView video=findVideo(c.get().findViewById(android.R.id.content));assertNotNull(video);assertTrue(isDescendant(video,stage));
+            View play=tagged(c.get(),"offline-play");assertNotNull(play);assertFalse("play/pause must be an icon affordance, not a system grey Button",play instanceof Button);String playText=play instanceof TextView?((TextView)play).getText().toString():"";assertFalse("play/pause must not be the wrapping text label",playText.contains("播放/暂停"));
+            assertNotNull(tagged(c.get(),"offline-back"));View title=tagged(c.get(),"offline-title");assertNotNull(title);assertTrue(isDescendant(title,stage));assertTrue(((TextView)title).getText().toString().contains(item.optString("epLabel")));
+            controls.performClick();assertEquals("tapping the video area hides the control overlay",View.GONE,controls.getVisibility());
+            controls.performClick();assertEquals("tapping again shows the control overlay",View.VISIBLE,controls.getVisibility());
+        }finally{c.pause().stop().destroy();}
+    }
+    @Test public void controlsAutoHideWhilePlayingAndStayVisibleWhilePaused()throws Exception{
+        JSONObject item=done("auto-hide","1",".mp4");FakeEngine fake=new FakeEngine();var c=launch(item,fake);
+        try{View controls=tagged(c.get(),"offline-controls");assertNotNull(controls);assertTrue(fake.playing);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6));
+            assertEquals("controls auto-hide after a few seconds of playback",View.GONE,controls.getVisibility());
+            tagged(c.get(),"offline-play").performClick();assertFalse(fake.playing);assertEquals(View.VISIBLE,controls.getVisibility());
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6));
+            assertEquals("controls stay visible while paused",View.VISIBLE,controls.getVisibility());
+        }finally{c.pause().stop().destroy();}
+    }
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

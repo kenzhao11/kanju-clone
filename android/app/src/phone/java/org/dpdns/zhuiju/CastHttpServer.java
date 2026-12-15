@@ -8,9 +8,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
@@ -20,8 +20,10 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,10 +34,12 @@ import java.util.regex.Pattern;
  *   播放同款请求头（UA/Referer），电视不用处理签名与 Referer；
  * - 在线 mp4：同样经本机转发并透传 Range。
  * 退出投屏即 stop()，端口随之关闭，不留服务。
- * SSRF 防护：在线清单里的分片/密钥地址、初始片源地址与每次重定向目标在连接前
- * 逐跳校验——只允许 http(s) 公网地址（域名解析出的每个地址都必须为公网），
- * 回环/内网/链路本地（含云元数据 169.254.169.254）/组播/保留与文档段一律拒绝，
- * 重定向改为手动跟随并对每一跳重新校验，不再自动跟随、不设单跳上限之外放行。
+ * SSRF 防护：在线清单里的分片/密钥地址、初始片源地址与每次重定向目标逐跳校验——
+ * 只允许 http(s) 公网地址，回环/内网/链路本地（含云元数据 169.254.169.254）/组播/
+ * 保留与文档段一律拒绝，重定向手动跟随并对每一跳重新校验。DNS 与连接绑定：
+ * 域名不在连接前预查解析（预查与连接是两次解析，rebinding 可在两次之间改答内网），
+ * 而是由 OkHttp 的 validatingDns 只解析一次、整批校验公网性后把同一批地址原样交给
+ * 连接器，连接不再二次解析；TLS 证书仍按原域名校验（OkHttp 默认 hostnameVerifier 与 SNI）。
  */
 final class CastHttpServer {
     private enum Mode { LOCAL_FILE, LOCAL_PACKAGE, REMOTE_PLAYLIST, REMOTE_FILE }
@@ -296,28 +300,28 @@ final class CastHttpServer {
     }
 
     private void serveRemotePlaylist(String method, String host, OutputStream out) throws IOException {
-        HttpURLConnection connection;
+        okhttp3.Response response;
         try {
-            connection = openRemote(remoteUrl, null);
+            response = openRemote(remoteUrl, null);
         } catch (BlockedTargetException blocked) {
             writeStatus(new SocketHolder(out), 403, "Forbidden");
             return;
         }
-        int status = connection.getResponseCode();
-        if (status < 200 || status >= 300) {
-            connection.disconnect();
-            writeStatus(new SocketHolder(out), 502, "Bad Gateway");
-            return;
-        }
-        String playlist = new String(DlnaClient.readAll(connection.getInputStream(), 4 * 1024 * 1024),
-                StandardCharsets.UTF_8);
-        connection.disconnect();
-        String rewritten = rewritePlaylist(playlist, remoteUrl, proxyBaseFor(host));
-        byte[] body = rewritten.getBytes(StandardCharsets.UTF_8);
-        writeHead(out, 200, "OK", "application/x-mpegURL", body.length, null, null);
-        if (!"HEAD".equals(method)) {
-            out.write(body);
-            out.flush();
+        try (okhttp3.Response upstream = response) {
+            int status = upstream.code();
+            if (status < 200 || status >= 300 || upstream.body() == null) {
+                writeStatus(new SocketHolder(out), 502, "Bad Gateway");
+                return;
+            }
+            String playlist = new String(DlnaClient.readAll(upstream.body().byteStream(), 4 * 1024 * 1024),
+                    StandardCharsets.UTF_8);
+            String rewritten = rewritePlaylist(playlist, remoteUrl, proxyBaseFor(host));
+            byte[] body = rewritten.getBytes(StandardCharsets.UTF_8);
+            writeHead(out, 200, "OK", "application/x-mpegURL", body.length, null, null);
+            if (!"HEAD".equals(method)) {
+                out.write(body);
+                out.flush();
+            }
         }
     }
 
@@ -330,30 +334,30 @@ final class CastHttpServer {
 
     private void proxyRemote(String target, String method, String range, OutputStream out, boolean isProxySegment)
             throws IOException {
-        HttpURLConnection connection;
+        okhttp3.Response response;
         try {
-            connection = openRemote(target, range);
+            response = openRemote(target, range);
         } catch (BlockedTargetException blocked) {
             // 分片/片源指向内网或不可验证为公网时在连接前拒绝，电视只看到 403 分片失败。
             writeStatus(new SocketHolder(out), 403, "Forbidden");
             return;
         }
-        int status = connection.getResponseCode();
-        InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-        String contentType = connection.getHeaderField("Content-Type");
-        String contentRange = connection.getHeaderField("Content-Range");
-        long length = parseContentLength(connection.getHeaderField("Content-Length"));
-        writeHead(out, status, reasonPhrase(status),
-                contentType != null && !contentType.isEmpty() ? contentType : mimeFor(target),
-                length, range != null && status == 206 ? contentRange : contentRange, null);
-        if (!"HEAD".equals(method) && in != null) {
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-            out.flush();
+        try (okhttp3.Response upstream = response) {
+            int status = upstream.code();
+            InputStream in = upstream.body() == null ? null : upstream.body().byteStream();
+            String contentType = upstream.header("Content-Type");
+            String contentRange = upstream.header("Content-Range");
+            long length = parseContentLength(upstream.header("Content-Length"));
+            writeHead(out, status, reasonPhrase(status),
+                    contentType != null && !contentType.isEmpty() ? contentType : mimeFor(target),
+                    length, contentRange, null);
+            if (!"HEAD".equals(method) && in != null) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                out.flush();
+            }
         }
-        if (in != null) in.close();
-        connection.disconnect();
     }
 
     /** 上游目标被 SSRF 防护拒绝（非公网/不可验证/重定向跳数超限）：在连接前抛出，绝不真的发起请求。 */
@@ -361,22 +365,68 @@ final class CastHttpServer {
         BlockedTargetException(String message) { super(message); }
     }
 
-    private HttpURLConnection openRemote(String target, String range) throws IOException {
-        // 逐跳手动跟随重定向：每一跳在连接前重新解析并校验公网地址，任何一跳落到内网即在连接前拒绝。
-        URL current = validatePublicHttpUrl(new URL(target));
-        for (int hop = 0; hop <= 5; hop++) {
-            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(30000);
-            connection.setInstanceFollowRedirects(false);
-            for (Map.Entry<String, String> header : headers.entrySet()) {
-                connection.setRequestProperty(header.getKey(), header.getValue());
+    /** DNS 答案里混入非公网地址（含混答）时抛出的拒绝信号，与普通断网区分：代理回 403 而不是断连。 */
+    static final class DeniedAddressException extends UnknownHostException {
+        DeniedAddressException(String host) { super(host); }
+    }
+
+    private static volatile okhttp3.Dns testCastFallbackDns;
+    static void setTestCastFallbackDns(okhttp3.Dns dns) { testCastFallbackDns = dns; }
+
+    /**
+     * 只解析一次、整批校验公网性后把同一批地址原样交给连接器：校验用的地址就是连接用的地址，
+     * 连接不再二次解析，rebinding 在连接时改答内网即在连接前被拒。TLS 主机名校验保留 OkHttp
+     * 默认（不设置自定义 hostnameVerifier）：套接字连校验过的 IP，证书仍按原域名验、SNI 仍是原域名。
+     */
+    static okhttp3.Dns validatingDns(okhttp3.Dns fallback) {
+        return name -> {
+            List<InetAddress> addresses = fallback.lookup(name);
+            if (addresses == null || addresses.isEmpty()) throw new DeniedAddressException(name);
+            for (InetAddress address : addresses) {
+                if (!isPublicAddress(address)) throw new DeniedAddressException(name);
             }
-            if (range != null && !range.isEmpty()) connection.setRequestProperty("Range", range);
-            int status = connection.getResponseCode();
+            return addresses;
+        };
+    }
+
+    static okhttp3.OkHttpClient castHttpClient(okhttp3.Dns fallback) {
+        return new okhttp3.OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+                .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+                .dns(validatingDns(fallback != null ? fallback : okhttp3.Dns.SYSTEM))
+                .connectTimeout(8, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
+    }
+
+    private static boolean causedByDnsFailure(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnknownHostException) return true;
+        }
+        return false;
+    }
+
+    private okhttp3.Response openRemote(String target, String range) throws IOException {
+        // 逐跳手动跟随重定向：每一跳先做语法/IP 字面量校验，域名公网性由连接时的 validatingDns
+        // 对实际使用地址校验（解析只发生一次、校验与使用是同一批），任何一跳落到内网即在连接前拒绝。
+        URL current = validatePublicHttpUrl(new URL(target));
+        okhttp3.OkHttpClient client = castHttpClient(testCastFallbackDns);
+        for (int hop = 0; hop <= 5; hop++) {
+            okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(current.toString());
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                request.header(header.getKey(), header.getValue());
+            }
+            if (range != null && !range.isEmpty()) request.header("Range", range);
+            okhttp3.Response response;
+            try {
+                response = client.newCall(request.build()).execute();
+            } catch (IOException connectFailure) {
+                if (causedByDnsFailure(connectFailure)) {
+                    throw new BlockedTargetException("unresolvable or denied host: " + current.getHost());
+                }
+                throw connectFailure;
+            }
+            int status = response.code();
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                String location = connection.getHeaderField("Location");
-                connection.disconnect();
+                String location = response.header("Location");
+                response.close();
                 if (location == null || location.trim().isEmpty()) {
                     throw new IOException("redirect without Location");
                 }
@@ -384,7 +434,7 @@ final class CastHttpServer {
                 current = resolveCheckedRedirect(current, location);
                 continue;
             }
-            return connection;
+            return response;
         }
         throw new BlockedTargetException("too many redirects");
     }
@@ -398,8 +448,10 @@ final class CastHttpServer {
     }
 
     /**
-     * 校验一个上游目标可被手机代理访问：必须是 http/https、无 userInfo、host 非空，
-     * 且 host 解析出的每一个地址都是公网地址；DNS 解析失败也拒绝（无法验证即不放行）。
+     * 校验一个上游目标的形态与 IP 字面量：必须是 http/https、无 userInfo、host 非空；
+     * 字面量 IP 直接按其自身地址判公网。域名不在这里预查解析——预查与连接是两次解析，
+     * 正是 rebinding 的来源；域名的公网性由连接时的 validatingDns 对连接实际使用的
+     * 同一批地址校验，解析失败（无法验证）同样在连接前拒绝。
      */
     static URL validatePublicHttpUrl(URL url) throws IOException {
         if (url == null) throw new BlockedTargetException("null url");
@@ -412,21 +464,29 @@ final class CastHttpServer {
         }
         String host = url.getHost();
         if (host == null || host.isEmpty()) throw new BlockedTargetException("empty host");
-        InetAddress[] addresses;
-        try {
-            addresses = InetAddress.getAllByName(host);
-        } catch (UnknownHostException unresolvable) {
-            throw new BlockedTargetException("unresolvable host: " + host);
-        }
-        if (addresses == null || addresses.length == 0) {
-            throw new BlockedTargetException("unresolvable host: " + host);
-        }
-        for (InetAddress address : addresses) {
-            if (!isPublicAddress(address)) {
-                throw new BlockedTargetException("non-public target: " + host + " -> " + address.getHostAddress());
+        if (isIpLiteralHost(host)) {
+            InetAddress literal;
+            try {
+                literal = InetAddress.getByName(host);
+            } catch (UnknownHostException unparseable) {
+                throw new BlockedTargetException("unparseable literal host: " + host);
+            }
+            if (!isPublicAddress(literal)) {
+                throw new BlockedTargetException("non-public target: " + host + " -> " + literal.getHostAddress());
             }
         }
         return url;
+    }
+
+    /** host 是否是 IP 字面量（IPv4 纯数字点段，或 URL.getHost() 已去括号的 IPv6）；字面量解析不查 DNS。 */
+    private static boolean isIpLiteralHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        if (host.indexOf(':') >= 0) return true;
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if ((c < '0' || c > '9') && c != '.') return false;
+        }
+        return true;
     }
 
     /** 一个地址是否可视为公网单播：回环/链路本地/站点本地（内网）/组播/未指定及各保留段一律不算。 */

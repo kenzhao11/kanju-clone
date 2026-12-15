@@ -1715,3 +1715,45 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
+
+## REG-044 网页播放页「下载」跳 App 下载页、且取 blob: 地址永远下不到文件
+
+- **现象**：普通浏览器打开播放页点「下载」，不下载当前这一集，反而跳到 `/download/` 的 App 下载页；
+  即使不跳，旧 `mediaUrl()` 取 `video.currentSrc`，HLS 播放时是 `blob:` 地址，拿它下载必然失败。
+  控制栏「外放 → 下载本集」另一套逻辑只支持 MP4、m3u8 直接拒绝，还把整集读进内存拼 Blob。
+- **复现步骤**：
+  1. 普通浏览器（非 App）打开任意剧集播放页并播放一集。
+  2. 点侧栏「下载」按钮。
+  3. 观察：跳到 App 下载页，而不是把这一集文件存到本机；点控制栏「外放 → 下载本集」遇 HLS 只提示不能下载。
+- **根因**（`src/pages/player.js`、`src/player-ctrl.js`）：
+  1. 播放页 `key === 'dl'` 无 iOS 桥时直接 `window.location.href = u('/download/')`。
+  2. `mediaUrl()` 优先返回 `video.currentSrc`，HLS 下是 `blob:`；真实源地址是 `/api/play` 返回、
+     `hls.loadSource` 用的那个，页面没有保存它。
+  3. 控制栏下载分支自成一套：拒绝 m3u8、整集进内存、文件名 `追剧AI_` 与播放页不一致。
+- **修复**：
+  - 下载逻辑抽成公共模块 `src/episode-download.js`：播放页按钮与控制栏「下载本集」共用；
+    App 内（iOS `iosPlayer` 桥 / 安卓注入标记 `__zhuijuAndroidHost`、`__zhuijuAndroidNativeActions` 或 WebView UA 的 `wv`）
+    一律交给原生，普通安卓 Chrome 不是 App、不被误判。安卓原生代码未动。
+  - `currentSource` 保存当前集 `/api/play` 的真实 url/downloadToken/kind，`mediaUrl()` 只取它（不再取 `currentSrc`）；
+    传给 iOS 桥的仍是这一真实地址。自动换线成功时同步更新。
+  - MP4：经 kanju-api 新增 `/api/download` 签名转发（`worker/api/src/download-proxy.js`，
+    HMAC+6 小时过期，只认刚签发地址，文件模式精确匹配、分片模式同源同目录），流式透传、带
+    `Content-Disposition: attachment`、透传 Range，不缓冲整文件；前端边下边写（File System Access /
+    Service Worker / Blob 三级 sink）。
+  - HLS：master 选最高画质 → 分片 4~6 并发拉取 → AES-128 WebCrypto 解密 → mux.js 转封装 MP4，
+    失败退回存 `.ts`；分片跨域被拒改走转发接口分片模式。SAMPLE-AES 等下不了的线路明确提示并自动试同集其他线路。
+  - 交互：下载中按钮变百分比、再点取消、完成 toast「已下载 xx（xx MB）」；未登录弹登录（保持原规则）；
+    文件名统一 `阿噗影视_片名_第N集.mp4` 并去掉非法字符。
+- **测试名**（Node，`Tests/web-real-download.test.mjs` 16 条）：
+  按钮不再跳转、mediaUrl 不用 blob:/传 iOS 桥仍是真实地址、安卓 App 分流不走网页下载不报错、
+  iOS App 分流、host 识别（普通安卓 Chrome 为 browser）、文件名、master 选最高画质、AES 解密向量、
+  SAMPLE-AES 判不支持、MP4 流式写盘、HLS 全链路转封装、转封装失败退回 .ts、加密线路自动换线、
+  签名过期/篡改被拒且只认授权地址、控制栏不再拒绝 m3u8、转发接口流式+下载头+Range。
+  XCTest：`InjectedUITests.testSiteDownloadButtonStaysOnTheNativePathInTheApp`
+  （iPhone App 内点站点下载仍进原生下载页、URL 不变）。S20：以 host 识别单测覆盖
+  （`__zhuijuAndroidHost` / WebView `wv` UA 判 android-app，普通安卓 Chrome 判 browser），
+  安卓原生代码未动，真机 S20 点击仍需真机验收。
+- **修复版本**：网页 fix/web-real-download（未发版，staging 验证后合 main）
+- **验证边界**：Node 单测与转发接口集成测试在本机全过；真实片源（MP4/普通 HLS/AES HLS 各一集完整下载、
+  mpv 打开核时长与声音、取消重下、内存上限）需在 staging 用桌面 Chrome 实测记录后才算验收，
+  本机无站点登录态与真实选集时不冒充已实测。SAMPLE-AES/DRM 线路按设计提示换线、自动试其他线路。

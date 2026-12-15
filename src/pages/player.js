@@ -5,7 +5,8 @@ import { shell, bindShell, initTheme, pageHead, posterCard, showToast } from '..
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
-import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku } from '../runtime.js'
+import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
+import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl } from '../episode-download.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
@@ -1086,9 +1087,12 @@ document.addEventListener('click', (event) => {
       document.getElementById('pwSide')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
     if (key === 'dl') {
+      // App 内一律交给原生：iOS 走 iosPlayer 桥（地址用真实解析源，不是 blob:），
+      // 安卓走 App 自己的注入/下载面板（注入层会先于本处理拦截，这里只兜底不跳页）。
       const bridge = window.webkit?.messageHandlers?.iosPlayer
       if (bridge) bridge.postMessage({ action: 'download', url: mediaUrl(), name: downloadName() })
-      else window.location.href = u('/download/')
+      else if (detectDownloadHost() === 'android-app') { /* 交给安卓 App 下载面板，不走网页下载、不报错 */ }
+      else void startWebEpisodeDownload(act)
     }
     if (key === 'share') {
       const url = location.href
@@ -1290,19 +1294,79 @@ function currentEpIdx() {
   return Number(document.querySelector('.ep.on')?.dataset.ep ?? eps[0]?.idx ?? 0)
 }
 
+// 当前这一集真正解析出的源地址（/api/play 返回、attach 用的那个）。
+// hls.js 播放时 video.currentSrc 是 blob: 地址，下载绝不能用它。
+let currentSource = { url: '', downloadToken: '', kind: '', label: '' }
+let webDownloadController = null
+
 function mediaUrl() {
-  const direct = video.currentSrc || video.src || ''
-  if (direct) return direct
+  if (isUsableMediaUrl(currentSource.url)) return currentSource.url
   const ep = eps.find((e) => Number(e.idx) === currentEpIdx())
-  return ep?.url || ''
+  return isUsableMediaUrl(ep?.url) ? ep.url : ''
 }
 
 function downloadName() {
   const url = mediaUrl()
   const match = /\.(mp4|m4v|mov|mkv|ts)(?:[?#]|$)/i.exec(url || '')
   const ext = match ? `.${match[1].toLowerCase()}` : '.mp4'
-  const name = epLabel(currentEpIdx()).replace(/\s+/g, '')
-  return `阿噗影视_${name}${ext}`
+  return episodeDownloadName({ title: show.title, episodeLabel: epLabel(currentEpIdx()), ext })
+}
+
+async function nextDownloadSource(triedLabels) {
+  const epIdx = currentEpIdx()
+  await ensureLines(epIdx).catch(() => null)
+  const options = rankPlayableLines(lineOptions(epIdx), { targetQuality: actualQuality || 1080 })
+    .filter((o) => !triedLabels.has(o.label) && o.status !== 'dead' && o.status !== 'dup')
+  for (const candidate of options) {
+    const resolved = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
+    if (resolved?.url && !resolved.error) {
+      return { url: resolved.url, downloadToken: resolved.downloadToken || '', kind: resolved.kind || '', label: candidate.label }
+    }
+  }
+  return null
+}
+
+async function startWebEpisodeDownload(act) {
+  const labelEl = act?.querySelector('span')
+  if (webDownloadController) {
+    webDownloadController.abort()
+    return
+  }
+  let signedIn = false
+  try { signedIn = !!localStorage.getItem('kj-auth-token') } catch {}
+  if (!signedIn) {
+    showToast('登录后才能下载本集')
+    document.querySelector('[data-action="login"]')?.click()
+    return
+  }
+  const controller = new AbortController()
+  webDownloadController = controller
+  const setLabel = (text) => { if (labelEl) labelEl.textContent = text }
+  setLabel('0%')
+  try {
+    const result = await downloadEpisode(
+      { ...currentSource, url: mediaUrl() },
+      {
+        title: show.title,
+        episodeLabel: epLabel(currentEpIdx()),
+        signal: controller.signal,
+        proxyBase: PROXY,
+        nextSource: nextDownloadSource,
+        onStatus: (text) => { showToast(text); sayPlayStatus(text) },
+        confirmLargeDownload: (size) => window.confirm(`这一集约 ${(size / 1048576).toFixed(0)} MB，下载可能占用较多内存，继续吗？`),
+        onProgress: ({ percent }) => { if (percent > 0) setLabel(`${percent}%`) },
+      },
+    )
+    if (result?.delegated) return
+    showToast(`已下载 ${result.fileName}（${(result.size / 1048576).toFixed(1)} MB）`)
+  } catch (error) {
+    if (error?.name === 'AbortError' || error?.code === 'aborted') showToast('已取消下载')
+    else if (error?.code === 'unsupported-encryption') showToast('这条线路加密，换一条线路再试')
+    else showToast(`下载失败：${error?.message || '稍后再试'}`)
+  } finally {
+    if (webDownloadController === controller) webDownloadController = null
+    setLabel('下载')
+  }
 }
 
 /* ---------------- 播放主流程 ---------------- */
@@ -1460,6 +1524,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       }
       currentProvider = candidate.provider
       currentLineKey = candidate.key || lineKeyOf(candidate)
+      currentSource = { url: result.url, downloadToken: result.downloadToken || '', kind: result.kind || '', label: candidate.label || '' }
       const switched = await new Promise((resolve) => {
         let metadataReady = false
         let started = false
@@ -1565,6 +1630,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   switchingAutomatically = false
   switchingGeneration = null
   attach('')
+  if (!sameEpisode) currentSource = { url: '', downloadToken: '', kind: '', label: '' }
   playbackWanted = autoplay
   activeEpisode = null
   mediaStarted = false
@@ -1631,6 +1697,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   }
   activeEpisode = Number(ep.idx)
   if (fresh?.provider) currentProvider = fresh.provider
+  currentSource = { url, downloadToken: fresh.downloadToken || '', kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
   currentLineKey = fresh?.line != null ? `${fresh.provider}|${fresh.line}` : ''
   activeAttemptId = fresh.attemptId || ''
   actualQuality = Number(fresh.quality || 0)

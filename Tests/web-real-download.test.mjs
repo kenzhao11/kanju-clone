@@ -12,7 +12,7 @@ test('播放页下载按钮不再跳转到 /download/ 页面', () => {
   const dlBlock = playerSrc.slice(playerSrc.indexOf("key === 'dl'"), playerSrc.indexOf("key === 'dl'") + 900)
   assert.ok(dlBlock.length > 0)
   assert.doesNotMatch(dlBlock, /window\.location\.href\s*=\s*u\(['"]\/download\/['"]\)/)
-  assert.match(dlBlock, /downloadEpisode|episode-download/)
+  assert.match(dlBlock, /startWebEpisodeDownload|downloadEpisode|episode-download/)
 })
 
 test('mediaUrl 取真实解析源地址，不用 video.currentSrc 的 blob 地址', () => {
@@ -223,10 +223,10 @@ test('下载签名：过期与篡改被拒，文件模式只认原地址，分�
   const proxy = await import('../worker/api/src/download-proxy.js')
   const secret = 'test-secret'
   const url = 'https://media.example/show/ep1.mp4'
-  const token = proxy.issueDownloadGrant(secret, url, Date.now())
-  assert.deepEqual(proxy.verifyDownloadGrant(secret, token, Date.now())?.url, url)
-  assert.equal(proxy.verifyDownloadGrant(secret, token, Date.now() + proxy.DOWNLOAD_GRANT_TTL_MS + 1), null)
-  assert.equal(proxy.verifyDownloadGrant(secret, `${token}x`, Date.now()), null)
+  const token = await proxy.issueDownloadGrant(secret, url, Date.now())
+  assert.deepEqual((await proxy.verifyDownloadGrant(secret, token, Date.now()))?.url, url)
+  assert.equal(await proxy.verifyDownloadGrant(secret, token, Date.now() + proxy.DOWNLOAD_GRANT_TTL_MS + 1), null)
+  assert.equal(await proxy.verifyDownloadGrant(secret, `${token}x`, Date.now()), null)
   assert.equal(proxy.authorizeDownloadUrl(url, url, 'file'), url)
   assert.equal(proxy.authorizeDownloadUrl(url, 'https://media.example/show/ep2.mp4', 'file'), null)
   assert.equal(proxy.authorizeDownloadUrl(url, 'https://evil.example/show/ep1.mp4', 'file'), null)
@@ -249,7 +249,7 @@ test('转发接口流式透传并带下载头与 Range', async () => {
   const proxy = await import('../worker/api/src/download-proxy.js')
   const secret = 'test-secret-2'
   const upstreamUrl = 'https://media.example/show/ep1.mp4'
-  const token = proxy.issueDownloadGrant(secret, upstreamUrl, Date.now())
+  const token = await proxy.issueDownloadGrant(secret, upstreamUrl, Date.now())
   const seen = []
   globalThis.fetch = async (input, init) => {
     seen.push([String(input.url ?? input), init?.headers?.range || ''])

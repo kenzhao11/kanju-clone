@@ -11,6 +11,8 @@
 
 const RATE_ORDER = [1, 1.5, 2, 2.5, 3]
 
+import { downloadEpisode, detectDownloadHost } from './episode-download.js'
+
 function clockText(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0))
   const minutes = Math.floor(total / 60)
@@ -25,8 +27,12 @@ function clockText(seconds) {
  * @param {(text: string) => void} [options.announce] 提示文案输出
  * @param {(on: boolean) => void} [options.onFullscreen] 全屏回调（App 端锁方向用）
  * @param {number[]} [options.speeds]
+ * @param {Function} [options.onDownload] 播放页注入的整集下载（公共模块 episode-download）
+ * @param {Function} [options.getDownloadSource] 返回 {url, downloadToken, kind, label}
+ * @param {string} [options.downloadTitle]
+ * @param {string} [options.proxyBase]
  */
-export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscreen = null, speeds = RATE_ORDER }) {
+export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscreen = null, speeds = RATE_ORDER, onDownload = null, getDownloadSource = null, downloadTitle = '', proxyBase = '' }) {
   if (!player || !video) return null
   const existing = document.getElementById('ppCtrl')
   if (existing) return existing
@@ -228,15 +234,15 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     downloadRow.className = text ? 'pc-menu-row busy' : 'pc-menu-row'
   }
 
-  // 菜单里的说明必须说真话：没登录说登录，没直链说没直链，分片线路说不能整集下载
+  // 菜单里的说明必须说真话：没登录说登录，普通浏览器能下任意线路（含 HLS 分片）
   const downloadNote = () => {
     if (downloading && downloading.percent !== undefined) {
       return downloading.percent ? `${downloading.percent}%` : '准备中'
     }
     if (!signedIn()) return '需登录'
+    if (onDownload || getDownloadSource) return '开始下载'
     const state = mediaState()
     if (!state.url) return state.reason === 'opaque' ? '线路不可下载' : '还没拿到直链'
-    if (/\.m3u8(?:[?#]|$)/i.test(state.url)) return '分片线路不可下载'
     return '开始下载'
   }
   const refreshNote = () => setNote('ppDownload', downloadNote())
@@ -286,67 +292,53 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     return String(text).replace(/\s+/g, '').slice(0, 16)
   }
 
-  const downloadName = () => {
-    const url = mediaUrl()
-    const match = /\.(mp4|m4v|mov|mkv|ts)(?:[?#]|$)/i.exec(url || '')
-    const ext = match ? `.${match[1].toLowerCase()}` : '.mp4'
-    const label = episodeLabel()
-    return `追剧AI${label ? `_${label}` : ''}${ext}`
-  }
-
-  // 浏览器端下载：拉完一整段再存盘（不并发、不批量），中途可取消
+  // 浏览器端下载统一走公共模块 episode-download：流式写盘、不整段进内存，
+  // MP4 与 HLS 分片（AES 解密+转封装）都支持；App 里由注入层先行交给原生。
   const startDownload = async () => {
-    /* 顺序很重要：先判登录，再说直链。
-       以前先报「还没解析出直链」，用户明明是登录状态、这一集也刚播过，很冤。 */
     if (!signedIn()) { closeCastMenu(); askLogin(); return }
     if (downloading) { downloading.controller.abort(); return }
-    const url = mediaUrl()
-    if (!url) { closeCastMenu(); say(mediaReason()); return }
-    if (/\.m3u8(?:[?#]|$)/i.test(url)) {
-      closeCastMenu()
-      say('HLS 分片线路没法整集下载；换一条 MP4 线路再试。')
-      return
-    }
-    const name = downloadName()
+    const host = detectDownloadHost()
+    if (host !== 'browser') { closeCastMenu(); return }
     const controller = new AbortController()
     downloading = { controller, percent: 0 }
     closeCastMenu()
     setBusyLabel('下载 0%')
     setNote('ppDownload', '0%')
+    const onProgress = ({ percent }) => {
+      if (downloading) downloading.percent = percent
+      setBusyLabel(`下载 ${percent}%`)
+      setNote('ppDownload', `${percent}%`)
+    }
     try {
-      const response = await fetch(url, { signal: controller.signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const total = Number(response.headers.get('content-length')) || 0
-      const chunks = []
-      let received = 0
-      const reader = response.body?.getReader?.()
-      if (!reader) throw new Error('这条线路不支持边下边存，请换一条')
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        chunks.push(value)
-        received += value.length
-        const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0
-        if (downloading) downloading.percent = percent
-        setBusyLabel(`下载 ${percent}%`)
-        setNote('ppDownload', `${percent}%`)
+      let result
+      if (onDownload) {
+        result = await onDownload({ signal: controller.signal, onProgress })
+      } else {
+        const supplied = getDownloadSource ? getDownloadSource() : null
+        const url = supplied?.url || mediaUrl()
+        if (!url) { say(mediaReason()); refreshNote(); return }
+        result = await downloadEpisode(
+          { ...(supplied || {}), url },
+          {
+            host: 'browser',
+            title: downloadTitle || document.title.replace(/\s*-\s*阿噗影视.*$/, ''),
+            episodeLabel: episodeLabel(),
+            signal: controller.signal,
+            proxyBase,
+            onProgress,
+            onStatus: (text) => say(text),
+          },
+        )
       }
-      const type = response.headers.get('content-type') || 'video/mp4'
-      const blob = new Blob(chunks, { type })
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = name
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000)
-      say(`已下载 ${name}（${(received / 1048576).toFixed(1)} MB），点「外放」可交给其他播放器`)
+      if (result?.delegated) return
+      if (result?.fileName) say(`已下载 ${result.fileName}（${((result.size || 0) / 1048576).toFixed(1)} MB）`)
       setNote('ppDownload', '已下载')
     } catch (error) {
-      if (error?.name === 'AbortError') say('已取消下载')
+      if (error?.name === 'AbortError' || error?.code === 'aborted') say('已取消下载')
       else if (/Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || error))) {
         say('片源服务器不允许网页直接下载，请在 App 内下载这一集')
-      } else say(`下载失败：${error?.message || '网络不给力，稍后再试'}`)
+      } else if (error?.code === 'unsupported-encryption') say('这条线路加密，换一条')
+      else say(`下载失败：${error?.message || '网络不给力，稍后再试'}`)
       refreshNote()
     } finally {
       downloading = null

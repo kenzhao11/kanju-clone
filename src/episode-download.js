@@ -1,0 +1,511 @@
+/**
+ * 播放页「下载本集」公共模块：播放页按钮与控制栏外放菜单共用。
+ *
+ * 分工：
+ * - App 内（iOS iosPlayer 桥 / 安卓 WebView 注入标记）不走这里，按优先级交给原生；
+ * - 普通浏览器里才真下载：MP4 走签名转发接口流式存盘，HLS 前端拉分片、
+ *   AES-128 用 WebCrypto 解密、转封装失败退回 .ts；
+ * - 取源只认 /api/play 解析出的真实地址，永不拿 video.currentSrc 的 blob: 地址。
+ */
+
+export class EpisodeDownloadError extends Error {
+  constructor(message, code) {
+    super(message)
+    this.name = 'EpisodeDownloadError'
+    this.code = code
+  }
+}
+
+export function isBlobUrl(url) {
+  return /^blob:/i.test(String(url || ''))
+}
+
+export function isHlsUrl(url) {
+  try {
+    return /\.m3u8(?:[?#]|$)/i.test(new URL(String(url)).pathname) || /\.m3u8(?:[?#]|$)/i.test(String(url || ''))
+  } catch {
+    return /\.m3u8(?:[?#]|$)/i.test(String(url || ''))
+  }
+}
+
+export function isUsableMediaUrl(url) {
+  const s = String(url || '')
+  return /^https?:\/\//i.test(s) && !isBlobUrl(s)
+}
+
+/** App 环境识别：网页下载只在普通浏览器里生效。 */
+export function detectDownloadHost({ win = null, userAgent = '' } = {}) {
+  const w = win || (typeof window !== 'undefined' ? window : null)
+  if (w?.webkit?.messageHandlers?.iosPlayer) return 'ios-app'
+  if (w?.__zhuijuAndroidHost === true) return 'android-app'
+  if (w?.__zhuijuAndroidNativeActions && typeof w.__zhuijuAndroidNativeActions === 'object') return 'android-app'
+  const ua = String(userAgent || (typeof navigator !== 'undefined' ? navigator.userAgent : '') || '')
+  // 安卓 WebView 的 UA 带独立的 wv 标记；普通安卓 Chrome 没有这个标记，不能误判成 App。
+  if (/Android/i.test(ua) && /(?:^|[;\s])wv(?:[;\s)]|$)/i.test(ua)) return 'android-app'
+  return 'browser'
+}
+
+export function sanitizeFileNamePart(value) {
+  return String(value || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '')
+}
+
+export function episodeDownloadName({ title = '', episodeLabel = '', episodeNumber = null, ext = '.mp4' } = {}) {
+  const safeTitle = sanitizeFileNamePart(title) || '影视'
+  const label = episodeLabel
+    ? sanitizeFileNamePart(episodeLabel)
+    : episodeNumber != null && Number(episodeNumber) > 0
+      ? `第${Number(episodeNumber)}集`
+      : ''
+  const cleanExt = /^\.[a-z0-9]+$/i.test(ext) ? ext.toLowerCase() : '.mp4'
+  return `阿噗影视_${safeTitle}${label ? `_${label}` : ''}${cleanExt}`
+}
+
+const attr = (line, key) => {
+  const m = new RegExp(`${key}=("[^"]*"|[^,\\s]+)`).exec(line)
+  if (!m) return ''
+  return m[1].startsWith('"') ? m[1].slice(1, -1) : m[1]
+}
+
+const resolveUrl = (ref, base) => {
+  try {
+    return new URL(ref, base).href
+  } catch {
+    return String(ref || '')
+  }
+}
+
+export function parseHlsPlaylist(text, baseUrl = '') {
+  const lines = String(text || '').split(/\r?\n/)
+  const variants = []
+  const segments = []
+  let key = null
+  let unsupported = ''
+  let sequence = 0
+  let pendingVariant = null
+  let pendingDuration = 0
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const bandwidth = Number(attr(line, 'BANDWIDTH')) || 0
+      const res = /RESOLUTION=(\d+)x(\d+)/.exec(line)
+      pendingVariant = {
+        bandwidth,
+        width: res ? Number(res[1]) : 0,
+        height: res ? Number(res[2]) : 0,
+        url: '',
+      }
+      continue
+    }
+    if (line.startsWith('#EXT-X-KEY:')) {
+      const method = (attr(line, 'METHOD') || '').toUpperCase()
+      if (method === 'NONE') key = null
+      else if (method === 'AES-128') {
+        const ivRaw = attr(line, 'IV')
+        key = {
+          method,
+          uri: resolveUrl(attr(line, 'URI'), baseUrl),
+          ivHex: ivRaw ? ivRaw.replace(/^0x/i, '') : '',
+        }
+      } else if (method) {
+        unsupported = method
+      }
+      continue
+    }
+    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      sequence = Number(line.split(':')[1]) || 0
+      continue
+    }
+    if (line.startsWith('#EXTINF:')) {
+      pendingDuration = Number(line.slice(8).split(',')[0]) || 0
+      continue
+    }
+    if (line.startsWith('#')) continue
+    const url = resolveUrl(line, baseUrl)
+    if (pendingVariant) {
+      pendingVariant.url = url
+      variants.push(pendingVariant)
+      pendingVariant = null
+    } else {
+      segments.push({ url, duration: pendingDuration, key, sequence: sequence++ })
+      pendingDuration = 0
+    }
+  }
+  if (variants.length) return { type: 'master', variants, segments: [], unsupported }
+  return { type: 'media', variants: [], segments, unsupported }
+}
+
+export function pickHighestVariant(variants = []) {
+  if (!variants.length) return null
+  return [...variants].sort((a, b) =>
+    (b.bandwidth || 0) - (a.bandwidth || 0)
+    || (b.height || 0) - (a.height || 0)
+    || (b.width || 0) - (a.width || 0),
+  )[0]
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || '').replace(/^0x/i, '')
+  return Uint8Array.from(clean.match(/../g) || [], (h) => parseInt(h, 16))
+}
+
+export async function decryptAes128Segment(data, keyBytes, ivHexOrSequence) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt'])
+  let iv
+  if (typeof ivHexOrSequence === 'number') {
+    iv = new Uint8Array(16)
+    new DataView(iv.buffer).setUint32(12, ivHexOrSequence >>> 0, false)
+  } else {
+    iv = hexToBytes(ivHexOrSequence)
+    if (iv.length === 0) iv = new Uint8Array(16)
+    if (iv.length < 16) {
+      const padded = new Uint8Array(16)
+      padded.set(iv, 16 - iv.length)
+      iv = padded
+    }
+  }
+  const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, key, data)
+  return new Uint8Array(plain)
+}
+
+export function buildDownloadProxyUrl({ proxyBase = '', token = '', mode = 'file', name = '', url = '' } = {}) {
+  if (!proxyBase || !token) return ''
+  const params = new URLSearchParams({ token, mode })
+  if (name) params.set('name', name)
+  if (mode === 'segment' && url) params.set('u', url)
+  return `${String(proxyBase).replace(/\/+$/, '')}/api/download?${params}`
+}
+
+async function readStreamToSink(response, sink, onChunk, signal) {
+  const total = Number(response.headers?.get('content-length')) || 0
+  let received = 0
+  const write = async (chunk) => {
+    if (signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+    await sink.write(chunk)
+    received += chunk.length
+    onChunk?.(received, total)
+  }
+  if (response.body?.getReader) {
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value?.length) await write(value)
+    }
+  } else {
+    const buf = new Uint8Array(await response.arrayBuffer())
+    if (buf.length) await write(buf)
+  }
+  return { received, total }
+}
+
+function defaultSinkFactory() {
+  return async (fileName, mime) => createBrowserSink(fileName, mime)
+}
+
+export function createBlobSink(mime = 'video/mp4') {
+  const chunks = []
+  return {
+    chunks,
+    async write(chunk) { chunks.push(chunk) },
+    async finish() { return new Blob(chunks, { type: mime }) },
+  }
+}
+
+async function createBrowserSink(fileName, mime) {
+  // Chrome/Edge 桌面：File System Access 边下边写，不进内存。
+  if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: fileName })
+      const writable = await handle.createWritable()
+      return {
+        _handle: handle,
+        async write(c) { await writable.write(c) },
+        async finish() { await writable.close(); return handle },
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error
+      // 其余失败落回 SW 流式路径，再不行才用 Blob。
+    }
+  }
+  const swSink = await createServiceWorkerSink(fileName).catch(() => null)
+  if (swSink) return swSink
+  const blob = createBlobSink(mime)
+  return {
+    _blobSink: blob,
+    async write(c) { await blob.write(c) },
+    async finish() {
+      const b = await blob.finish()
+      if (typeof document !== 'undefined') {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(b)
+        a.download = fileName
+        document.body?.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+      }
+      return b
+    },
+  }
+}
+
+async function createServiceWorkerSink(fileName) {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) return null
+  const base = `${window.location.origin}${import.meta.env?.BASE_URL || '/'}`.replace(/\/+$/, '/')
+  const registration = await navigator.serviceWorker.register(`${base}download-sw.js`)
+  await navigator.serviceWorker.ready
+  const worker = registration.active || registration.installing || registration.waiting
+  if (!worker) return null
+  const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  let controllerRef = null
+  const stream = new ReadableStream({
+    start(controller) { controllerRef = controller },
+  })
+  worker.postMessage({ type: 'episode-download-stream', id, stream }, [stream])
+  const anchor = document.createElement('a')
+  anchor.href = `${base}__episode_download__?id=${encodeURIComponent(id)}&name=${encodeURIComponent(fileName)}`
+  anchor.download = fileName
+  document.body?.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  let closed = false
+  return {
+    async write(chunk) { if (!closed && controllerRef) controllerRef.enqueue(new Uint8Array(chunk)) },
+    async finish() { if (!closed) { closed = true; try { controllerRef?.close() } catch {} } return null },
+  }
+}
+
+let defaultTransmuxFactory = null
+export function setTransmuxFactory(factory) { defaultTransmuxFactory = factory }
+async function loadTransmuxFactory() {
+  if (defaultTransmuxFactory) return defaultTransmuxFactory
+  try {
+    // mux.js 按需加载：只有下 HLS 的那一刻才拉这份转封装代码。
+    const mod = await import('mux.js')
+    const Mux = mod.default || mod
+    return () => {
+      const transmuxer = new Mux.mp2t.Transmuxer({ remux: true, keepOriginalTimestamps: true })
+      const pending = []
+      transmuxer.on('data', (seg) => { if (seg.data?.length) pending.push(seg.data) })
+      return {
+        push(ts) {
+          pending.length = 0
+          transmuxer.push(new Uint8Array(ts))
+          transmuxer.flush()
+          const out = pending.splice(0)
+          return out.length ? concatBytes(out) : new Uint8Array(0)
+        },
+        flush() { return new Uint8Array(0) },
+      }
+    }
+  } catch {
+    return null
+  }
+}
+
+function concatBytes(parts) {
+  const total = parts.reduce((n, p) => n + p.length, 0)
+  const out = new Uint8Array(total)
+  let off = 0
+  for (const p of parts) { out.set(p, off); off += p.length }
+  return out
+}
+
+async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment' }) {
+  const attempts = [url]
+  const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode, url })
+  if (proxyUrl && proxyUrl !== url) attempts.push(proxyUrl)
+  let lastError = null
+  for (const target of attempts) {
+    try {
+      const res = await fetchFn(target, { signal })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return new Uint8Array(await res.arrayBuffer())
+    } catch (error) {
+      if (error?.name === 'AbortError' || signal?.aborted) throw error
+      lastError = error
+    }
+  }
+  throw lastError || new Error('下载分片失败')
+}
+
+async function downloadFromSource(source, opts) {
+  const {
+    title, episodeLabel, episodeNumber, fetchFn, proxyBase = '', onProgress, signal,
+    sinkFactory, transmuxFactory, concurrency = 5,
+  } = opts
+  const url = String(source?.url || '')
+  if (!isUsableMediaUrl(url)) {
+    throw new EpisodeDownloadError('还没拿到这一集的真实地址，先播放这一集再试。', 'no-source')
+  }
+  const token = source.downloadToken || ''
+  const hls = source.kind === 'hls' || isHlsUrl(url)
+
+  if (!hls) {
+    const fileName = episodeDownloadName({ title, episodeLabel, episodeNumber, ext: extOf(url, '.mp4') })
+    const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode: 'file', name: fileName })
+    const targets = proxyUrl ? [proxyUrl, url] : [url]
+    let lastError = null
+    for (const target of targets) {
+      try {
+        const sink = await sinkFactory(fileName, 'video/mp4')
+        const res = await fetchFn(target, { signal })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const declared = Number(res.headers?.get('content-length')) || 0
+        if (declared > 500_000_000 && typeof opts.confirmLargeDownload === 'function') {
+          const ok = await opts.confirmLargeDownload(declared)
+          if (!ok) throw new EpisodeDownloadError('已取消下载', 'aborted')
+        }
+        const { received } = await readStreamToSink(res, sink, (n, total) => {
+          onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
+        }, signal)
+        await sink.finish()
+        return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+        lastError = error
+      }
+    }
+    throw lastError || new Error('下载失败')
+  }
+
+  // ---- HLS ----
+  const fetchText = async (targetUrl) => new TextDecoder().decode(await fetchBytes(targetUrl, { fetchFn, signal, proxyBase, token }))
+  let playlistUrl = url
+  let parsed = parseHlsPlaylist(await fetchText(playlistUrl), playlistUrl)
+  if (parsed.type === 'master') {
+    const variant = pickHighestVariant(parsed.variants)
+    if (!variant) throw new EpisodeDownloadError('这条线路没有可下载的清晰度', 'no-variant')
+    playlistUrl = variant.url
+    parsed = parseHlsPlaylist(await fetchText(playlistUrl), playlistUrl)
+  }
+  if (parsed.unsupported) {
+    throw new EpisodeDownloadError(`这条线路加密（${parsed.unsupported}），换一条`, 'unsupported-encryption')
+  }
+  if (!parsed.segments.length) throw new EpisodeDownloadError('这条线路没有分片可下', 'no-segments')
+
+  const muxFactory = transmuxFactory || (await loadTransmuxFactory())
+  let muxer = null
+  let format = 'ts'
+  const openSink = async (fmt) => {
+    format = fmt
+    const name = episodeDownloadName({ title, episodeLabel, episodeNumber, ext: fmt === 'mp4' ? '.mp4' : '.ts' })
+    return { sink: await sinkFactory(name, fmt === 'mp4' ? 'video/mp4' : 'video/mp2t'), fileName: name }
+  }
+  // 先不建最终 sink：等第一片试转封装，成了走 MP4、败了走 TS，文件名一次定死。
+  let opened = null
+  let received = 0
+  const writeSegment = async (bytes) => {
+    let out = bytes
+    if (muxFactory && !opened) {
+      try {
+        muxer = muxFactory()
+        const converted = muxer.push(bytes)
+        if (converted) { out = converted; opened = await openSink('mp4') }
+        else opened = await openSink('mp4')
+      } catch {
+        muxer = null
+        opened = await openSink('ts')
+        out = bytes
+      }
+    } else if (muxFactory && muxer && format === 'mp4') {
+      try {
+        out = muxer.push(bytes)
+      } catch {
+        // 已经在写 MP4 途中转封装失败：继续把原始 TS 片写进同一文件会坏文件，
+        // 明确报错而不是悄悄存一个播不了的混合文件。
+        throw new EpisodeDownloadError('转封装失败，这集没能完整下载', 'transmux-failed')
+      }
+    }
+    if (!opened) opened = await openSink(format)
+    if (out?.length) {
+      await opened.sink.write(out)
+      received += out.length
+    }
+    onProgress?.({ received, total: 0, percent: 0, segmentsDone: undefined })
+  }
+
+  const keyCache = new Map()
+  const loadSegment = async (segment) => {
+    let bytes = await fetchBytes(segment.url, { fetchFn, signal, proxyBase, token })
+    if (segment.key?.method === 'AES-128') {
+      if (!keyCache.has(segment.key.uri)) {
+        keyCache.set(segment.key.uri, await fetchBytes(segment.key.uri, { fetchFn, signal, proxyBase, token }))
+      }
+      const iv = segment.key.ivHex ? segment.key.ivHex : segment.sequence
+      bytes = await decryptAes128Segment(bytes, keyCache.get(segment.key.uri), iv)
+    }
+    return bytes
+  }
+
+  const segments = parsed.segments
+  const lanes = Math.max(1, Math.min(6, concurrency || 5))
+  let doneCount = 0
+  // 按批次并发拉取、批内按分片顺序写盘：并发提速但文件不乱序。
+  for (let start = 0; start < segments.length; start += lanes) {
+    if (signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+    const batch = segments.slice(start, start + lanes)
+    const buffers = await Promise.all(batch.map((segment) => loadSegment(segment)))
+    for (const bytes of buffers) {
+      await writeSegment(bytes)
+      doneCount++
+      onProgress?.({ received, total: 0, percent: Math.round((doneCount / segments.length) * 100), segmentsDone: doneCount, segmentsTotal: segments.length })
+    }
+  }
+  if (muxer && format === 'mp4') {
+    const tail = muxer.flush?.()
+    if (tail?.length && opened) await opened.sink.write(tail)
+  }
+  if (!opened) opened = await openSink(format)
+  await opened.sink.finish()
+  return { fileName: opened.fileName, size: received, format, sourceLabel: source.label || '' }
+}
+
+function extOf(url, fallback) {
+  const m = /\.(mp4|m4v|mov|mkv|webm)(?:[?#]|$)/i.exec(String(url || ''))
+  return m ? `.${m[1].toLowerCase()}` : fallback
+}
+
+/**
+ * 下载当前这一集；线路下不了（加密等）时按 nextSource 顺序试同集其他线路。
+ * App 环境直接返回 delegated，绝不调用 fetch/sink——原生桥由调用方先行处理。
+ */
+export async function downloadEpisode(source, options = {}) {
+  const host = options.host || detectDownloadHost({ win: options.win || null, userAgent: options.userAgent || '' })
+  if (host === 'ios-app') return { delegated: 'ios-app' }
+  if (host === 'android-app') return { delegated: 'android-app' }
+
+  const fetchFn = options.fetchFn || ((...args) => fetch(...args))
+  const sinkFactory = options.sinkFactory || defaultSinkFactory()
+  const baseOpts = { ...options, fetchFn, sinkFactory }
+  const tried = new Set()
+  let current = source
+  const attempts = []
+  for (;;) {
+    const label = current?.label || ''
+    if (label) tried.add(label)
+    try {
+      const result = await downloadFromSource(current, baseOpts)
+      return { ...result, attempts }
+    } catch (error) {
+      attempts.push({ label, code: error?.code || '', message: error?.message || String(error) })
+      if (error?.code === 'aborted' || options.signal?.aborted) throw error
+      const next = options.nextSource ? await options.nextSource(new Set(tried)).catch(() => null) : null
+      if (!next?.url || tried.has(next.label || '')) {
+        if (error?.code === 'unsupported-encryption') {
+          throw new EpisodeDownloadError('这条线路加密，换一条', 'unsupported-encryption')
+        }
+        throw error
+      }
+      options.onStatus?.(error?.code === 'unsupported-encryption'
+        ? `这条线路加密，换一条：${next.label || '其他线路'}`
+        : `正在换线路：${next.label || '其他线路'}`)
+      current = next
+    }
+  }
+}

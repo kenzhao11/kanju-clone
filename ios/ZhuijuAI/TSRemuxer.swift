@@ -376,17 +376,19 @@ enum TSRemuxer {
         asbd.mBitsPerChannel = 0
         asbd.mReserved = 0
         var formatDescription: CMFormatDescription?
-        // 这个 SDK 里 CMAudioFormatDescriptionCreate 是 ASBD 版签名（编译器错误为准）；
-        // magic cookie 通过 format description extensions 带进去（esds）。
-        let extensions: [String: Any] = [kCMFormatDescriptionExtension_MagicCookieData as String: cookie]
-        let status = CMAudioFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            asbd: &asbd,
-            layoutSize: 0,
-            layout: nil,
-            extensions: extensions as CFDictionary,
-            formatDescriptionOut: &formatDescription
-        )
+        // 这个 SDK 里 CMAudioFormatDescriptionCreate 是 ASBD 版签名，且带 magicCookie 参数（编译器错误为准）。
+        let status: OSStatus = cookie.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
+            CMAudioFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                asbd: &asbd,
+                layoutSize: 0,
+                layout: nil,
+                magicCookieSize: cookie.count,
+                magicCookie: raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                extensions: nil,
+                formatDescriptionOut: &formatDescription
+            )
+        }
         guard status == noErr else {
             NSLog("[TSRemuxer] fail reason=audio-format-desc status=%ld", status)
             return nil

@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+
+// REG-044：网页播放页「下载」必须是真下载——下当前这一集、真实源地址、
+// APP 内仍走原生、浏览器内不再跳 /download/。
+
+const playerSrc = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
+const ctrlSrc = readFileSync(new URL('../src/player-ctrl.js', import.meta.url), 'utf8')
+
+test('播放页下载按钮不再跳转到 /download/ 页面', () => {
+  const dlBlock = playerSrc.slice(playerSrc.indexOf("key === 'dl'"), playerSrc.indexOf("key === 'dl'") + 900)
+  assert.ok(dlBlock.length > 0)
+  assert.doesNotMatch(dlBlock, /window\.location\.href\s*=\s*u\(['"]\/download\/['"]\)/)
+  assert.match(dlBlock, /downloadEpisode|episode-download/)
+})
+
+test('mediaUrl 取真实解析源地址，不用 video.currentSrc 的 blob 地址', () => {
+  assert.match(playerSrc, /currentSource/)
+  const fn = playerSrc.slice(playerSrc.indexOf('function mediaUrl()'), playerSrc.indexOf('function mediaUrl()') + 500)
+  assert.doesNotMatch(fn, /video\.currentSrc/)
+  assert.match(fn, /currentSource/)
+})
+
+test('传给 iOS 桥的仍是真实源地址', () => {
+  assert.match(playerSrc, /iosPlayer[\s\S]{0,300}url:\s*mediaUrl\(\)/)
+})
+
+test('安卓 App 内点下载不走网页下载、不报错（交给 App 下载面板）', async () => {
+  const mod = await import('../src/episode-download.js')
+  const dlBlock = playerSrc.slice(playerSrc.indexOf("key === 'dl'"), playerSrc.indexOf("key === 'dl'") + 900)
+  assert.match(dlBlock, /android/)
+  let fetched = false
+  const result = await mod.downloadEpisode(
+    { url: 'https://media.example/ep1.mp4' },
+    {
+      host: 'android-app',
+      title: '某剧', episodeLabel: '第1集',
+      fetchFn: async () => { fetched = true; throw new Error('不应在安卓 App 里走网页下载') },
+      sinkFactory: async () => { throw new Error('不应在安卓 App 里建网页 sink') },
+    },
+  )
+  assert.equal(fetched, false)
+  assert.equal(result.delegated, 'android-app')
+})
+
+test('iOS App 内点下载交给原生，不走网页下载', async () => {
+  const mod = await import('../src/episode-download.js')
+  const result = await mod.downloadEpisode(
+    { url: 'https://media.example/ep1.m3u8?x=1' },
+    { host: 'ios-app', title: '某剧', episodeLabel: '第1集', fetchFn: async () => { throw new Error('不应走网页下载') } },
+  )
+  assert.equal(result.delegated, 'ios-app')
+})
+
+test('host 识别：注入标记优先，普通安卓 Chrome 不算 App', async () => {
+  const mod = await import('../src/episode-download.js')
+  assert.equal(mod.detectDownloadHost({ win: { webkit: { messageHandlers: { iosPlayer: {} } } }, userAgent: '' }), 'ios-app')
+  assert.equal(mod.detectDownloadHost({ win: { __zhuijuAndroidHost: true }, userAgent: '' }), 'android-app')
+  assert.equal(mod.detectDownloadHost({ win: { __zhuijuAndroidNativeActions: { downloadBatch: true } }, userAgent: '' }), 'android-app')
+  assert.equal(mod.detectDownloadHost({ win: {}, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 wv' }), 'android-app')
+  assert.equal(mod.detectDownloadHost({ win: {}, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' }), 'browser')
+  assert.equal(mod.detectDownloadHost({ win: {}, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36' }), 'browser')
+})
+
+test('文件名统一且去掉非法字符', async () => {
+  const mod = await import('../src/episode-download.js')
+  assert.equal(
+    mod.episodeDownloadName({ title: '百日/谎言:第二季?', episodeLabel: '第3集' }),
+    '阿噗影视_百日谎言第二季_第3集.mp4',
+  )
+  assert.equal(
+    mod.episodeDownloadName({ title: '  凡人修仙传  ', episodeNumber: 7, ext: '.ts' }),
+    '阿噗影视_凡人修仙传_第7集.ts',
+  )
+})
+
+test('master 选最高画质并解析相对地址', async () => {
+  const mod = await import('../src/episode-download.js')
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720',
+    '720/index.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080',
+    '1080/index.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=854x480',
+    '480.m3u8',
+  ].join('\n')
+  const parsed = mod.parseHlsPlaylist(master, 'https://media.example/show/master.m3u8')
+  assert.equal(parsed.type, 'master')
+  assert.equal(mod.pickHighestVariant(parsed.variants).url, 'https://media.example/show/1080/index.m3u8')
+})
+
+test('AES-128 解密向量正确，SAMPLE-AES 判为不支持', async () => {
+  const mod = await import('../src/episode-download.js')
+  const key = Uint8Array.from({ length: 16 }, (_, i) => i)
+  const iv = '000102030405060708090a0b0c0d0e0f'
+  const plain = new TextEncoder().encode('hello-segment-padded!')
+  const encKey = await crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt'])
+  const ivBytes = Uint8Array.from(iv.match(/../g), (h) => parseInt(h, 16))
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: ivBytes }, encKey, plain))
+  const out = await mod.decryptAes128Segment(cipher, key, iv)
+  assert.deepEqual([...out], [...plain])
+
+  const media = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="key.bin"\n#EXTINF:4,\n1.ts\n'
+  const parsed = mod.parseHlsPlaylist(media, 'https://media.example/s/index.m3u8')
+  assert.equal(parsed.unsupported, 'SAMPLE-AES')
+})
+
+test('MP4 线路流式下载不整段进内存，进度与文件名正确', async () => {
+  const mod = await import('../src/episode-download.js')
+  const chunks = [new Uint8Array(100), new Uint8Array(50)]
+  const writes = []
+  const progress = []
+  let seenUrl = ''
+  const result = await mod.downloadEpisode(
+    { url: 'https://media.example/ep1.mp4?token=abc' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (url) => {
+        seenUrl = String(url)
+        return new Response(new Blob(chunks).stream(), { headers: { 'content-length': '150' } })
+      },
+      sinkFactory: async (name) => ({
+        name,
+        write: async (c) => writes.push(c.length),
+        finish: async () => {},
+      }),
+      onProgress: (p) => progress.push(p.percent),
+    },
+  )
+  assert.equal(seenUrl, 'https://media.example/ep1.mp4?token=abc')
+  assert.equal(result.fileName, '阿噗影视_某剧_第1集.mp4')
+  assert.equal(result.size, 150)
+  assert.deepEqual(writes, [100, 50])
+  assert.equal(progress.at(-1), 100)
+})
+
+test('HLS：master→最高画质→分片并发下载→AES 解密→转封装 MP4', async () => {
+  const mod = await import('../src/episode-download.js')
+  const key = Uint8Array.from({ length: 16 }, (_, i) => 255 - i)
+  const encKey = await crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt'])
+  const ivHex = '101112131415161718191a1b1c1d1e1f'
+  const ivBytes = Uint8Array.from(ivHex.match(/../g), (h) => parseInt(h, 16))
+  const plainSegs = [new TextEncoder().encode('SEGMENT-ONE-0123'), new TextEncoder().encode('SEGMENT-TWO-0456')]
+  const cipherSegs = []
+  for (const p of plainSegs) cipherSegs.push(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: ivBytes }, encKey, p)))
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9999,RESOLUTION=1920x1080\nhi.m3u8\n'
+  const media = `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x${ivHex}\n#EXTINF:4,\ns0.ts\n#EXTINF:4,\ns1.ts\n#EXT-X-ENDLIST\n`
+  const fetchFn = async (input) => {
+    const url = String(input.url ?? input)
+    if (url.endsWith('master.m3u8')) return new Response(master)
+    if (url.endsWith('hi.m3u8')) return new Response(media)
+    if (url.endsWith('key.bin')) return new Response(key)
+    if (url.endsWith('s0.ts')) return new Response(cipherSegs[0])
+    if (url.endsWith('s1.ts')) return new Response(cipherSegs[1])
+    return new Response('nf', { status: 404 })
+  }
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://media.example/show/master.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第2集', host: 'browser', fetchFn,
+      transmuxFactory: () => ({
+        push: (seg) => Uint8Array.from([...new TextEncoder().encode('MP4:'), ...seg]),
+        flush: () => new Uint8Array(0),
+      }),
+      sinkFactory: async (name) => ({ name, write: async (c) => written.push(new TextDecoder().decode(c)), finish: async () => {} }),
+    },
+  )
+  assert.equal(result.format, 'mp4')
+  assert.equal(result.fileName, '阿噗影视_某剧_第2集.mp4')
+  assert.match(written.join('|'), /MP4:SEGMENT-ONE/)
+})
+
+test('HLS 转封装失败退回 .ts', async () => {
+  const mod = await import('../src/episode-download.js')
+  const media = '#EXTM3U\n#EXTINF:4,\ns0.ts\n#EXT-X-ENDLIST\n'
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://media.example/show/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        if (url.endsWith('s0.ts')) return new Response(new Uint8Array([1, 2, 3]))
+        return new Response('nf', { status: 404 })
+      },
+      transmuxFactory: () => ({ push: () => { throw new Error('mux boom') }, flush: () => new Uint8Array(0) }),
+      sinkFactory: async (name) => ({ name, write: async (c) => written.push(c.length), finish: async () => {} }),
+    },
+  )
+  assert.equal(result.format, 'ts')
+  assert.match(result.fileName, /\.ts$/)
+  assert.deepEqual(written, [3])
+})
+
+test('加密下不了的线路自动试同集其他线路', async () => {
+  const mod = await import('../src/episode-download.js')
+  const statuses = []
+  const media = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="k"\n#EXTINF:4,\ns0.ts\n'
+  const result = await mod.downloadEpisode(
+    { url: 'https://a.example/index.m3u8', label: '1080P-官方Z' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.includes('a.example')) return new Response(media)
+        if (url.endsWith('ep.mp4')) return new Response(new Blob([new Uint8Array(10)]).stream(), { headers: { 'content-length': '10' } })
+        return new Response('nf', { status: 404 })
+      },
+      nextSource: async () => ({ url: 'https://b.example/ep.mp4', label: '720P-普通' }),
+      sinkFactory: async (name) => ({ name, write: async () => {}, finish: async () => {} }),
+      onStatus: (s) => statuses.push(s),
+    },
+  )
+  assert.equal(result.sourceLabel, '720P-普通')
+  assert.ok(statuses.some((s) => /换/.test(s) && /720P-普通/.test(s)), statuses.join('/'))
+})
+
+test('下载签名：过期与篡改被拒，文件模式只认原地址，分片模式只认同源同目录', async () => {
+  const proxy = await import('../worker/api/src/download-proxy.js')
+  const secret = 'test-secret'
+  const url = 'https://media.example/show/ep1.mp4'
+  const token = proxy.issueDownloadGrant(secret, url, Date.now())
+  assert.deepEqual(proxy.verifyDownloadGrant(secret, token, Date.now())?.url, url)
+  assert.equal(proxy.verifyDownloadGrant(secret, token, Date.now() + proxy.DOWNLOAD_GRANT_TTL_MS + 1), null)
+  assert.equal(proxy.verifyDownloadGrant(secret, `${token}x`, Date.now()), null)
+  assert.equal(proxy.authorizeDownloadUrl(url, url, 'file'), url)
+  assert.equal(proxy.authorizeDownloadUrl(url, 'https://media.example/show/ep2.mp4', 'file'), null)
+  assert.equal(proxy.authorizeDownloadUrl(url, 'https://evil.example/show/ep1.mp4', 'file'), null)
+
+  const hls = 'https://media.example/show/1080/index.m3u8'
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://media.example/show/1080/s0.ts', 'segment'), 'https://media.example/show/1080/s0.ts')
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://media.example/other/s0.ts', 'segment'), null)
+  assert.equal(proxy.authorizeDownloadUrl(hls, 'https://evil.example/show/1080/s0.ts', 'segment'), null)
+})
+
+test('控制栏「下载本集」不再拒绝 m3u8、不整段读进内存、文件名统一', () => {
+  assert.doesNotMatch(ctrlSrc, /HLS 分片线路没法整集下载/)
+  assert.doesNotMatch(ctrlSrc, /new Blob\(chunks/)
+  assert.doesNotMatch(ctrlSrc, /追剧AI/)
+  assert.match(ctrlSrc, /episode-download|onDownload/)
+})
+
+test('转发接口流式透传并带下载头与 Range', async () => {
+  const worker = (await import('../worker/api/src/index.js')).default
+  const proxy = await import('../worker/api/src/download-proxy.js')
+  const secret = 'test-secret-2'
+  const upstreamUrl = 'https://media.example/show/ep1.mp4'
+  const token = proxy.issueDownloadGrant(secret, upstreamUrl, Date.now())
+  const seen = []
+  globalThis.fetch = async (input, init) => {
+    seen.push([String(input.url ?? input), init?.headers?.range || ''])
+    return new Response(new Uint8Array([1, 2, 3, 4]), { status: 206, headers: { 'content-length': '4', 'content-range': 'bytes 0-3/100', 'content-type': 'video/mp4' } })
+  }
+  try {
+    const res = await worker.fetch(
+      new Request(`https://api.example/api/download?token=${encodeURIComponent(token)}&mode=file&name=${encodeURIComponent('阿噗影视_某剧_第1集.mp4')}`, { headers: { range: 'bytes=0-3' } }),
+      { KJ_SECRET: secret },
+      { waitUntil: () => {} },
+    )
+    assert.equal(res.status, 206)
+    assert.match(res.headers.get('content-disposition') || '', /attachment/)
+    assert.match(res.headers.get('content-disposition') || '', /filename\*?=/)
+    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array([1, 2, 3, 4]))
+    assert.equal(seen[0][1], 'bytes=0-3')
+
+    const bad = await worker.fetch(new Request('https://api.example/api/download?token=nope&mode=file'), { KJ_SECRET: secret }, { waitUntil: () => {} })
+    assert.equal(bad.status, 403)
+  } finally {
+    globalThis.fetch = undefined
+  }
+})

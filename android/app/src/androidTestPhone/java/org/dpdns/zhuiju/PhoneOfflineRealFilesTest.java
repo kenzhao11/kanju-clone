@@ -33,14 +33,14 @@ public class PhoneOfflineRealFilesTest {
     private PhoneDownloadQueue queue;
 
     static class FakeEngine implements PhoneOfflinePlayerActivity.Engine {
-        String id; boolean playing, released; long loadedPosition, seekTo=-1;
+        String id; boolean playing, released; long loadedPosition, seekTo=-1, duration=120000;
         public void load(JSONObject item, long p){ id=item.optString("id"); loadedPosition=p; }
         public void play(){ playing=true; }
         public void pause(){ playing=false; }
         public void seek(long p){ seekTo=p; loadedPosition=p; }
         public void speed(float s){}
         public long position(){ return loadedPosition; }
-        public long duration(){ return 120000; }
+        public long duration(){ return duration; }
         public boolean playing(){ return playing; }
         public void release(){ released=true; }
     }
@@ -170,6 +170,54 @@ public class PhoneOfflineRealFilesTest {
             if(System.currentTimeMillis()>deadline)fail("timeout waiting for laid-out bottom row in "+where+": play="+(views[0]==null?"null":views[0].getWidth()+"x"+views[0].getHeight())+" progress="+(views[1]==null?"null":views[1].getWidth()+"x"+views[1].getHeight())+" clock="+(views[2]==null?"null":views[2].getWidth()+"x"+views[2].getHeight()));
             Thread.sleep(100);
         }
+    }
+
+    @Test public void clockShowsCombinedTimeWithSeparatorAndIsFullyOnScreenInPortraitAndLandscape() throws Exception {
+        JSONObject item=doneMp4("real-clock","1");
+        FakeEngine fake=new FakeEngine(); fake.loadedPosition=1567000; fake.duration=3163000;
+        PhoneOfflinePlayerActivity.setEngineFactoryForTests((owner,view)->fake);
+        TextView[] clockRef=new TextView[1]; PhoneOfflinePlayerActivity[] activityRef=new PhoneOfflinePlayerActivity[1];
+        try(ActivityScenario<PhoneOfflinePlayerActivity> scenario=ActivityScenario.launch(new Intent(context,PhoneOfflinePlayerActivity.class).putExtra("id",item.optString("id")))){
+            scenario.onActivity(activity->{ activityRef[0]=activity; clockRef[0]=(TextView)byTag(activity.findViewById(android.R.id.content),"offline-clock"); });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->byTag(activityRef[0].findViewById(android.R.id.content),"offline-play").performClick());
+            assertFalse(fake.playing);
+            refreshClock(activityRef[0]);
+            assertClockLabelOnScreen(clockRef[0],"26:07 / 52:43","portrait small window");
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->activityRef[0].setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+            awaitClockLayout(clockRef[0],"landscape fullscreen");
+            refreshClock(activityRef[0]);
+            assertClockLabelOnScreen(clockRef[0],"26:07 / 52:43","landscape fullscreen");
+        }finally{ PhoneOfflinePlayerActivity.setEngineFactoryForTests(null); }
+    }
+    private void refreshClock(PhoneOfflinePlayerActivity activity) throws Exception {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            try{java.lang.reflect.Method m=PhoneOfflinePlayerActivity.class.getDeclaredMethod("updateProgress");m.setAccessible(true);m.invoke(activity);}
+            catch(Exception e){throw new AssertionError(e);}
+        });
+    }
+    private void awaitClockLayout(TextView clock,String where) throws Exception {
+        long deadline=System.currentTimeMillis()+8000;
+        while(true){ InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            boolean[] ok=new boolean[1]; InstrumentationRegistry.getInstrumentation().runOnMainSync(()->ok[0]=clock!=null&&clock.getWidth()>0&&clock.getHeight()>0&&clock.isShown());
+            if(ok[0])return;
+            if(System.currentTimeMillis()>deadline)fail("timeout waiting for clock layout in "+where);
+            Thread.sleep(100);
+        }
+    }
+    private void assertClockLabelOnScreen(TextView clock,String expected,String where){
+        assertNotNull(where+": offline-clock must exist",clock);
+        assertEquals(where+": offline-clock must show position / duration in one label, was: "+clock.getText(),expected,clock.getText().toString());
+        assertTrue(where+": clock text must contain the separator",clock.getText().toString().contains(" / "));
+        assertTrue(where+": clock must be shown",clock.isShown());
+        assertTrue(where+": clock height must be >0, was "+clock.getHeight(),clock.getHeight()>0);
+        float longest=clock.getPaint().measureText("0:00:00 / 0:00:00");
+        assertTrue(where+": clock width "+clock.getWidth()+" must fit longest format "+longest+" plus padding",clock.getWidth()>=longest+clock.getPaddingLeft()+clock.getPaddingRight()-1);
+        int[] loc=new int[2]; clock.getLocationOnScreen(loc);
+        int screenW=context.getResources().getDisplayMetrics().widthPixels;
+        assertTrue(where+": clock left must be on screen, was "+loc[0],loc[0]>=0);
+        assertTrue(where+": clock right must be on screen, right="+(loc[0]+clock.getWidth())+" screenW="+screenW,loc[0]+clock.getWidth()<=screenW);
+        assertTrue(where+": clock must not wrap, lines="+clock.getLineCount(),clock.getLineCount()<=1);
     }
 
     @Test public void manualFullscreenStaysFullscreenWhileDeviceAngleStaysPortrait() throws Exception {

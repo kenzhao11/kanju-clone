@@ -233,6 +233,43 @@ public class PhoneOfflinePlayerTest {
             c.get().onDeviceAngle(0);c.get().onDeviceAngle(90);assertEquals("auto-enter on physical rotation to landscape must still work",View.GONE,tagged(c.get(),"offline-list").getVisibility());
         }finally{c.pause().stop().destroy();}
     }
+    @Test public void timeLabelFormatsPositionAndDurationWithSeparatorHoursAndUnknownTotal()throws Exception{
+        assertTimeLabel(0L,120000L,"0:00 / 2:00");
+        assertTimeLabel(45000L,52000L,"0:45 / 0:52");
+        assertTimeLabel(1567000L,3163000L,"26:07 / 52:43");
+        assertTimeLabel(3723000L,4200000L,"1:02:03 / 1:10:00");
+        assertTimeLabel(65000L,-1L,"1:05 / --:--");
+        assertTimeLabel(65000L,0L,"1:05 / --:--");
+    }
+    private void assertTimeLabel(long position,long duration,String expected)throws Exception{
+        java.lang.reflect.Method m=null;try{m=PhoneOfflinePlayerActivity.class.getDeclaredMethod("timeLabel",long.class,long.class);}catch(NoSuchMethodException e){}
+        assertNotNull("timeLabel(positionMs,durationMs) must format one combined clock label",m);m.setAccessible(true);
+        assertEquals(expected,m.invoke(null,position,duration));
+    }
+    @Test public void clockShowsCombinedTimeWithSeparatorAndFitsLongestFormatInPortraitAndLandscape()throws Exception{
+        JSONObject item=done("clock-label","1",".mp4");FakeEngine fake=new FakeEngine();fake.position=1567000;fake.duration=3163000;var c=launch(item,fake);
+        try{updateProgress(c.get());
+            TextView clock=(TextView)tagged(c.get(),"offline-clock");assertNotNull(clock);
+            assertEquals("offline-clock must show position / duration in one label, was: "+clock.getText(),"26:07 / 52:43",clock.getText().toString());
+            assertClockFitsScreen(c.get(),clock,1080,1920,"portrait small window");
+            fake.position=65000;fake.duration=-1;updateProgress(c.get());assertEquals("1:05 / --:--",clock.getText().toString());
+            fake.position=3723000;fake.duration=4200000;updateProgress(c.get());assertEquals("1:02:03 / 1:10:00",clock.getText().toString());
+            assertClockFitsScreen(c.get(),clock,1080,1920,"portrait with hour-long label");
+            assertClockFitsScreen(c.get(),clock,1920,1080,"landscape fullscreen");
+        }finally{c.pause().stop().destroy();}
+    }
+    private void updateProgress(android.app.Activity a)throws Exception{java.lang.reflect.Method m=PhoneOfflinePlayerActivity.class.getDeclaredMethod("updateProgress");m.setAccessible(true);m.invoke(a);}
+    private void assertClockFitsScreen(android.app.Activity a,TextView clock,int w,int h,String where){
+        View content=a.findViewById(android.R.id.content);
+        content.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));content.layout(0,0,content.getMeasuredWidth(),content.getMeasuredHeight());
+        assertTrue(where+": clock must have a fixed width for the longest format, was "+clock.getWidth(),clock.getWidth()>0);
+        float textWidth=clock.getPaint().measureText("0:00:00 / 0:00:00");
+        assertTrue(where+": clock width "+clock.getWidth()+" must fit longest format width "+textWidth+" plus padding",clock.getWidth()>=textWidth+clock.getPaddingLeft()+clock.getPaddingRight()-1);
+        assertTrue(where+": clock must not wrap to a second line",clock.getLineCount()<=1);
+        assertTrue(where+": clock left must be on screen, was "+clock.getLeft(),clock.getLeft()>=0);
+        assertTrue(where+": clock right must be on screen with a safe right margin, right="+clock.getRight()+" screen="+w+" paddingRight="+clock.getPaddingRight(),clock.getRight()<=w&&clock.getPaddingRight()>0);
+        View row=(View)clock.getParent();assertTrue(where+": clock right must stay inside its bottom row, right-off="+(clock.getRight()-clock.getLeft())+" rowW="+row.getWidth(),clock.getRight()-row.getLeft()<=row.getWidth());
+    }
     private SeekBar.OnSeekBarChangeListener seekListener(SeekBar bar)throws Exception{Class<?> c=bar.getClass();while(c!=null){for(java.lang.reflect.Field f:c.getDeclaredFields())if(SeekBar.OnSeekBarChangeListener.class.isAssignableFrom(f.getType())){f.setAccessible(true);return (SeekBar.OnSeekBarChangeListener)f.get(bar);}c=c.getSuperclass();}throw new NoSuchFieldException("seek listener");}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

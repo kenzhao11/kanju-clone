@@ -1803,3 +1803,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     `Downloads/apu-batch-evidence-20261216/` 供复核，审核确认后删。本地复测：下载相关 34/34；
     全量 Node 357 条中 352 过、5 条 `coverPathGuard` 符号链接用例在 Windows 无链接权限（EPERM）未执行，
     与本次无关，不计通过。
+  - 2026-12-16 合并门禁补修（REG-037 基线红，非 REG-044 引入）：最新审核确认第 4/6/7 项
+    全过、只剩 CI 红在既有 `coverPathGuard`「悬空链接」一条（run `49606319987`：356 过/1 红，
+    `c0bc823` 的 run `49611808171` 仍 queued 未出结果）。根因是测试脚手架的平台别名问题：
+    macOS `$TMPDIR` 为 `/var/...`（→`/private/var/...`），悬空链接的 `realpath` 抛错后兜底
+    回退整条词法路径，与已解析的根目录不同源，被误判「在目录外」返回 `null`，旧版缺陷在
+    macOS 上复现不出来（Linux/WSL 默认 TMPDIR 无别名时原样通过）。修法（断言不变）：沙盒根
+    先 `realpathSync.native`（同 REG-043 分支 `b0a438b` 的既有修法），`resolveReal` 兜底改为
+    只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
+    一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
+    均 9/9。产品代码 `MediaDownloader.coverURL` 未动。

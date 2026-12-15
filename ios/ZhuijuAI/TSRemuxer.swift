@@ -1,0 +1,671 @@
+import AVFoundation
+import Foundation
+
+/// build35（REG-043）：自写 MPEG-TS 解复用 → AVAssetWriter passthrough。
+///
+/// 为什么不用 AVAssetReader：模拟器实测（run 49470517415）AVURLAsset 对裸 .ts
+/// 报 -11828「无法打开」，对本地 m3u8 播放列表 tracks 永远为空、duration 报错、
+/// AVAssetReader 建不出来。iOS 只在流式 HLS 里解 TS，不读本地 TS 文件。
+/// 所以自己解析 TS：PAT→PMT 找流，PES 组装样本，视频 Annex B 转 AVCC
+/// （参数集进 format description，HEVC 用 CMVideoFormatDescriptionCreateFromHEVCParameterSets，
+/// 输出 sample entry 由系统写 hvc1），音频 ADTS AAC 去头并构造 esds magic cookie。
+/// 时间戳复用 RemuxTimestampNormalizer（按 DTS 判接缝，与 fMP4 路同一套归一化）。
+enum TSRemuxer {
+
+    // MARK: - 流信息
+
+    enum VideoCodec {
+        case hevc
+        case h264
+    }
+
+    struct StreamInfo {
+        var videoPID: UInt16?
+        var audioPID: UInt16?
+        var videoCodec: VideoCodec?
+        var audioSampleRate: Double = 0
+        var audioChannels: UInt32 = 2
+        var audioProfile: UInt8 = 1 // AAC LC
+        var audioSamplingIndex: UInt8 = 4
+        var firstVideoPTS: Double?
+        var firstVideoDTS: Double?
+        var firstAudioPTS: Double?
+        var firstAudioDTS: Double?
+        // 首个视频 AU 里找到的参数集
+        var vps: [UInt8]?
+        var sps: [UInt8]?
+        var pps: [UInt8]?
+    }
+
+    struct PESHeader {
+        var pts: Double
+        var dts: Double
+        var headerLength: Int // PES 头总长（含可选字段）
+    }
+
+    // MARK: - TS 包解析（流式）
+
+    /// 读一个 188 字节 TS 包所需的最小状态机：逐包回调 payload。
+    private final class TSReader {
+        private let handle: FileHandle
+        private var buffer = Data()
+        private(set) var failed = false
+
+        init(url: URL) throws {
+            handle = try FileHandle(forReadingFrom: url)
+        }
+
+        func close() { try? handle.close() }
+
+        /// 读下一包，返回 (pid, pusi, payload)。文件错位时重新同步到 0x47。
+        func nextPacket() -> (pid: UInt16, pusi: Bool, payload: [UInt8])? {
+            while true {
+                if buffer.count < 188 {
+                    let chunk = handle.readData(ofLength: 188 * 256)
+                    if chunk.isEmpty {
+                        if buffer.isEmpty { return nil }
+                        // 不足一包的尾巴：丢弃
+                        buffer.removeAll()
+                        return nil
+                    }
+                    buffer.append(chunk)
+                }
+                guard let syncIndex = buffer.firstIndex(of: 0x47) else {
+                    buffer.removeAll()
+                    continue
+                }
+                if syncIndex > 0 { buffer.removeFirst(syncIndex) }
+                // 同步字节后两包 188 处也应是 0x47，否则是假同步，跳过一字节继续找
+                if buffer.count >= 377, buffer[188] != 0x47 || buffer[376] != 0x47 {
+                    buffer.removeFirst()
+                    continue
+                }
+                let packet = [UInt8](buffer.prefix(188))
+                buffer.removeFirst(188)
+                let pusi = packet[1] & 0x40 != 0
+                let pid = UInt16(packet[1] & 0x1F) << 8 | UInt16(packet[2])
+                let adaptation = (packet[3] >> 4) & 0x3
+                var offset = 4
+                if adaptation == 2 || adaptation == 3 {
+                    offset += 1 + Int(packet[4])
+                }
+                if adaptation == 0 || adaptation == 2 { continue }
+                guard offset < 188 else { continue }
+                return (pid, pusi, Array(packet[offset...]))
+            }
+        }
+    }
+
+    /// PAT：找 program_number != 0 的 PMT pid。
+    private static func parsePAT(payload: [UInt8]) -> UInt16? {
+        guard payload.count >= 12 else { return nil }
+        let pointer = Int(payload[0])
+        let section = Array(payload[(1 + pointer)...])
+        guard section.count >= 12, section[0] == 0x00 else { return nil }
+        let sectionLength = Int(section[1] & 0x0F) << 8 | Int(section[2])
+        let end = min(section.count, 3 + sectionLength - 4)
+        var index = 8
+        while index + 4 <= end {
+            let program = UInt16(section[index]) << 8 | UInt16(section[index + 1])
+            let pid = UInt16(section[index + 2] & 0x1F) << 8 | UInt16(section[index + 3])
+            if program != 0 { return pid }
+            index += 4
+        }
+        return nil
+    }
+
+    /// PMT：解析流表，返回 (streams, pcrPID)。streams 为 (streamType, pid)。
+    private static func parsePMT(payload: [UInt8]) -> [(type: UInt8, pid: UInt16)] {
+        guard payload.count >= 12 else { return [] }
+        let pointer = Int(payload[0])
+        let section = Array(payload[(1 + pointer)...])
+        guard section.count >= 12, section[0] == 0x02 else { return [] }
+        let sectionLength = Int(section[1] & 0x0F) << 8 | Int(section[2])
+        let programInfoLength = Int(section[10] & 0x0F) << 8 | Int(section[11])
+        let end = min(section.count, 3 + sectionLength - 4)
+        var result: [(UInt8, UInt16)] = []
+        var index = 12 + programInfoLength
+        while index + 5 <= end {
+            let type = section[index]
+            let pid = UInt16(section[index + 1] & 0x1F) << 8 | UInt16(section[index + 2])
+            let esInfoLength = Int(section[index + 3] & 0x0F) << 8 | Int(section[index + 4])
+            result.append((type, pid))
+            index += 5 + esInfoLength
+        }
+        return result
+    }
+
+    private static func streamKind(type: UInt8) -> (video: VideoCodec?, audio: Bool) {
+        switch type {
+        case 0x24: return (.hevc, false)
+        case 0x1B: return (.h264, false)
+        case 0x10: return (.h264, false)
+        case 0x0F: return (nil, true) // AAC ADTS
+        case 0x11: return (nil, true) // AAC LATM（当 ADTS 同样处理，头格式不同则探测失败）
+        default: return (nil, false)
+        }
+    }
+
+    /// PES 头：返回 pts/dts（秒）与头长。解析失败返回 nil。
+    private static func parsePESHeader(payload: [UInt8]) -> PESHeader? {
+        guard payload.count >= 9, payload[0] == 0, payload[1] == 0, payload[2] == 1 else { return nil }
+        let flags = payload[7]
+        let ptsDTSFlag = (flags >> 6) & 0x3
+        let headerDataLength = Int(payload[8])
+        let total = 9 + headerDataLength
+        guard payload.count >= total else { return nil }
+        func decodeTimestamp(at offset: Int) -> Double {
+            let b = payload
+            let value = (UInt64(b[offset] & 0x0E) << 29)
+                | (UInt64(b[offset + 1]) << 22)
+                | (UInt64(b[offset + 2] & 0xFE) << 14)
+                | (UInt64(b[offset + 3]) << 7)
+                | UInt64(b[offset + 4] >> 1)
+            return Double(value) / 90000.0
+        }
+        var pts = 0.0
+        var dts = 0.0
+        if ptsDTSFlag == 2 || ptsDTSFlag == 3 {
+            guard headerDataLength >= 5 else { return nil }
+            pts = decodeTimestamp(at: 9)
+            dts = pts
+        }
+        if ptsDTSFlag == 3 {
+            guard headerDataLength >= 10 else { return nil }
+            dts = decodeTimestamp(at: 14)
+        }
+        return PESHeader(pts: pts, dts: dts, headerLength: total)
+    }
+
+    // MARK: - Annex B → AVCC
+
+    /// 拆 Annex B：返回 [(nalType, payload)]，payload 不含起始码。
+    private static func splitAnnexB(_ data: [UInt8], codec: VideoCodec) -> [(type: Int, payload: ArraySlice<UInt8>)] {
+        var starts: [(pos: Int, codeLength: Int)] = []
+        var i = 0
+        while i + 2 < data.count {
+            if data[i] == 0, data[i + 1] == 0, data[i + 2] == 1 {
+                starts.append((i, 3))
+                i += 3
+            } else if i + 3 < data.count, data[i] == 0, data[i + 1] == 0, data[i + 2] == 0, data[i + 3] == 1 {
+                starts.append((i, 4))
+                i += 4
+            } else {
+                i += 1
+            }
+        }
+        var result: [(Int, ArraySlice<UInt8>)] = []
+        for (index, start) in starts.enumerated() {
+            let payloadStart = start.pos + start.codeLength
+            let payloadEnd = index + 1 < starts.count ? starts[index + 1].pos : data.count
+            guard payloadStart < payloadEnd else { continue }
+            let payload = data[payloadStart..<payloadEnd]
+            let nalType: Int
+            switch codec {
+            case .hevc: nalType = payload.count >= 1 ? Int((payload[payload.startIndex] >> 1) & 0x3F) : -1
+            case .h264: nalType = payload.count >= 1 ? Int(payload[payload.startIndex] & 0x1F) : -1
+            }
+            result.append((nalType, payload))
+        }
+        return result
+    }
+
+    private static func isParameterSet(type: Int, codec: VideoCodec) -> Bool {
+        switch codec {
+        case .hevc: return type == 32 || type == 33 || type == 34
+        case .h264: return type == 7 || type == 8
+        }
+    }
+
+    private static func isSkippableNAL(type: Int, codec: VideoCodec) -> Bool {
+        switch codec {
+        case .hevc: return type == 35 || type == 39 || type == 40 // AUD, SEI
+        case .h264: return type == 9 || type == 6 // AUD, SEI
+        }
+    }
+
+    /// 把一帧 PES 载荷转 AVCC：剔参数集/AUD/SEI，其余 NAL 写 4 字节长度前缀。
+    /// 顺带把参数集回填到 info（只填第一份，与输出 format description 保持一致）。
+    private static func convertVideoFrame(payload: [UInt8], codec: VideoCodec, info: inout StreamInfo) -> Data? {
+        let nals = splitAnnexB(payload, codec: codec)
+        var output = Data()
+        for (type, nal) in nals {
+            if isParameterSet(type: type, codec: codec) {
+                switch codec {
+                case .hevc:
+                    if type == 32, info.vps == nil { info.vps = Array(nal) }
+                    if type == 33, info.sps == nil { info.sps = Array(nal) }
+                    if type == 34, info.pps == nil { info.pps = Array(nal) }
+                case .h264:
+                    if type == 7, info.sps == nil { info.sps = Array(nal) }
+                    if type == 8, info.pps == nil { info.pps = Array(nal) }
+                }
+                continue
+            }
+            if isSkippableNAL(type: type, codec: codec) { continue }
+            guard type >= 0 else { continue }
+            let length = UInt32(nal.count)
+            output.append(UInt8((length >> 24) & 0xFF))
+            output.append(UInt8((length >> 16) & 0xFF))
+            output.append(UInt8((length >> 8) & 0xFF))
+            output.append(UInt8(length & 0xFF))
+            output.append(contentsOf: nal)
+        }
+        return output.isEmpty ? nil : output
+    }
+
+    private static func makeVideoFormatDescription(info: StreamInfo) -> CMFormatDescription? {
+        guard let codec = info.videoCodec else { return nil }
+        func makeCopies(_ sets: [[UInt8]]) -> [UnsafeMutablePointer<UInt8>] {
+            sets.map { src in
+                let pointer = UnsafeMutablePointer<UInt8>.allocate(capacity: max(1, src.count))
+                pointer.initialize(from: src, count: src.count)
+                return pointer
+            }
+        }
+        switch codec {
+        case .hevc:
+            guard let vps = info.vps, let sps = info.sps, let pps = info.pps else { return nil }
+            let sets = [vps, sps, pps]
+            let copies = makeCopies(sets)
+            defer { copies.forEach { $0.deallocate() } }
+            var pointers = copies.map { UnsafePointer($0) }
+            var sizes = sets.map { $0.count }
+            var formatDescription: CMFormatDescription?
+            let status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                kCFAllocatorDefault, 3, &pointers, &sizes, 4, nil, &formatDescription)
+            guard status == noErr else {
+                NSLog("[TSRemuxer] fail reason=hevc-format-desc status=%ld", status)
+                return nil
+            }
+            return formatDescription
+        case .h264:
+            guard let sps = info.sps, let pps = info.pps else { return nil }
+            let sets = [sps, pps]
+            let copies = makeCopies(sets)
+            defer { copies.forEach { $0.deallocate() } }
+            var pointers = copies.map { UnsafePointer($0) }
+            var sizes = sets.map { $0.count }
+            var formatDescription: CMFormatDescription?
+            let status = CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                kCFAllocatorDefault, 2, &pointers, &sizes, 4, nil, &formatDescription)
+            guard status == noErr else {
+                NSLog("[TSRemuxer] fail reason=h264-format-desc status=%ld", status)
+                return nil
+            }
+            return formatDescription
+        }
+    }
+
+    // MARK: - ADTS AAC
+
+    private static let adtsSampleRates: [Double] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
+
+    struct ADTSFrame {
+        var payload: ArraySlice<UInt8>
+        var profile: UInt8
+        var samplingIndex: UInt8
+        var channels: UInt8
+    }
+
+    /// 拆一个 PES 载荷里的 ADTS 帧序列，解不出返回空。
+    private static func splitADTS(_ data: [UInt8]) -> [ADTSFrame] {
+        var result: [ADTSFrame] = []
+        var offset = 0
+        while offset + 7 <= data.count {
+            guard data[offset] == 0xFF, data[offset + 1] & 0xF0 == 0xF0 else { break }
+            let protectionAbsent = data[offset + 1] & 0x01 != 0
+            let profile = (data[offset + 2] >> 6) & 0x3
+            let samplingIndex = (data[offset + 2] >> 2) & 0x0F
+            let channels = ((data[offset + 2] & 0x01) << 2) | ((data[offset + 3] >> 6) & 0x3)
+            let frameLength = Int(data[offset + 3] & 0x03) << 11 | Int(data[offset + 4]) << 3 | Int((data[offset + 5] >> 5) & 0x7)
+            let headerLength = protectionAbsent ? 7 : 9
+            guard frameLength >= headerLength, offset + frameLength <= data.count else { break }
+            result.append(ADTSFrame(payload: data[(offset + headerLength)..<(offset + frameLength)], profile: profile, samplingIndex: samplingIndex, channels: channels))
+            offset += frameLength
+        }
+        return result
+    }
+
+    /// esds magic cookie：给 MP4 里的 AAC（objectType 0x40）。
+    private static func makeAudioMagicCookie(profile: UInt8, samplingIndex: UInt8, channels: UInt8) -> Data {
+        // AudioSpecificConfig: audioObjectType(5) samplingFrequencyIndex(4) channelConfiguration(4)
+        let objectType = profile + 1
+        let asc: [UInt8] = [
+            UInt8(objectType << 3) | UInt8(samplingIndex >> 1),
+            UInt8((samplingIndex & 0x1) << 7) | UInt8(channels << 3),
+        ]
+        func descriptor(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
+            var out: [UInt8] = [tag]
+            if body.count < 128 {
+                out.append(UInt8(body.count))
+            } else {
+                out.append(0x80 | UInt8((body.count >> 8) & 0x7F))
+                out.append(UInt8(body.count & 0xFF))
+            }
+            out.append(contentsOf: body)
+            return out
+        }
+        let decSpecific = descriptor(0x05, asc)
+        var decConfigBody: [UInt8] = [0x40, 0x15, 0, 0, 0]
+        decConfigBody += [0, 0, 0, 0] // maxBitrate
+        decConfigBody += [0, 0, 0, 0] // avgBitrate
+        decConfigBody += decSpecific
+        let decConfig = descriptor(0x04, decConfigBody)
+        let slConfig = descriptor(0x06, [0x02])
+        var esBody: [UInt8] = [0, 0, 0x00]
+        esBody += decConfig
+        esBody += slConfig
+        let esDescriptor = descriptor(0x03, esBody)
+        var esds: [UInt8] = [0, 0, 0, 0] // version/flags
+        esds += esDescriptor
+        return Data(esds)
+    }
+
+    private static func makeAudioFormatDescription(info: StreamInfo) -> CMFormatDescription? {
+        guard info.audioSampleRate > 0, info.audioSamplingIndex < 15 else { return nil }
+        let cookie = makeAudioMagicCookie(profile: info.audioProfile, samplingIndex: info.audioSamplingIndex, channels: UInt8(info.audioChannels))
+        var formatDescription: CMFormatDescription?
+        let layoutTag: AudioChannelLayoutTag = info.audioChannels == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo
+        let status = cookie.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
+            CMAudioFormatDescriptionCreate(
+                kCFAllocatorDefault,
+                info.audioSampleRate,
+                layoutTag,
+                info.audioChannels,
+                0,
+                kAudioFormatMPEG4AAC,
+                raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                cookie.count,
+                &formatDescription
+            )
+        }
+        guard status == noErr else {
+            NSLog("[TSRemuxer] fail reason=audio-format-desc status=%ld", status)
+            return nil
+        }
+        return formatDescription
+    }
+
+    // MARK: - 样本创建
+
+    private static func makeSample(data: Data, formatDescription: CMFormatDescription, timing: CMSampleTimingInfo) -> CMSampleBuffer? {
+        var blockBuffer: CMBlockBuffer?
+        var status = CMBlockBufferCreateWithMemoryBlock(
+            kCFAllocatorDefault, nil, data.count, kCFAllocatorDefault, nil, 0, data.count, 0, &blockBuffer)
+        guard status == noErr, let blockBuffer = blockBuffer else { return nil }
+        status = data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
+            CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: blockBuffer, offset: 0, dataLength: data.count)
+        }
+        guard status == noErr else { return nil }
+        var sample: CMSampleBuffer?
+        var localTiming = timing
+        var sampleSize = data.count
+        status = CMSampleBufferCreate(
+            kCFAllocatorDefault, blockBuffer, true, nil, nil,
+            formatDescription, 1, 1, &localTiming, 1, &sampleSize, &sample)
+        guard status == noErr else { return nil }
+        return sample
+    }
+
+    // MARK: - 主流程
+
+    /// 同步入口（供 HLSRemuxer.performRemux 在自己线程里直接调）。
+    static func remuxSync(input: URL, output: URL) -> (Bool, String) {
+        performRemux(input: input, output: output)
+    }
+
+    static func remux(input: URL, output: URL, completion: @escaping (Bool, String) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let (ok, reason) = performRemux(input: input, output: output)
+            DispatchQueue.main.async { completion(ok, reason) }
+        }
+    }
+
+    /// 第一遍：找 PMT/流、首帧参数集与每轨首个 PTS/DTS、音频首帧头。
+    private static func scanFirstPass(url: URL) -> StreamInfo? {
+        guard let reader = try? TSReader(url: url) else { return nil }
+        defer { reader.close() }
+        var info = StreamInfo()
+        var pmtPID: UInt16?
+        var videoPayload = Data()
+        var videoStarted = false
+        var audioChecked = false
+        while let packet = reader.nextPacket() {
+            if packet.pid == 0, packet.pusi, pmtPID == nil {
+                pmtPID = parsePAT(payload: packet.payload)
+                continue
+            }
+            if let pmt = pmtPID, packet.pid == pmt, packet.pusi {
+                for stream in parsePMT(payload: packet.payload) {
+                    let kind = streamKind(type: stream.type)
+                    if let codec = kind.video, info.videoPID == nil {
+                        info.videoPID = stream.pid
+                        info.videoCodec = codec
+                    } else if kind.audio, info.audioPID == nil {
+                        info.audioPID = stream.pid
+                    }
+                }
+                continue
+            }
+            if packet.pid == info.videoPID {
+                if packet.pusi {
+                    if videoStarted, !videoPayload.isEmpty, info.videoCodec != nil {
+                        // 已拿到首帧：扫描参数集后就可以停（参数集一般在首帧）
+                        _ = convertVideoFrame(payload: [UInt8](videoPayload), codec: info.videoCodec!, info: &info)
+                        if info.sps != nil { break }
+                    }
+                    videoStarted = true
+                    videoPayload.removeAll()
+                    if let header = parsePESHeader(payload: packet.payload), info.firstVideoPTS == nil {
+                        info.firstVideoPTS = header.pts
+                        info.firstVideoDTS = header.dts
+                    }
+                    if let header = parsePESHeader(payload: packet.payload) {
+                        videoPayload.append(contentsOf: packet.payload[header.headerLength...])
+                    }
+                } else {
+                    videoPayload.append(contentsOf: packet.payload)
+                }
+            }
+            if packet.pid == info.audioPID, !audioChecked || info.firstAudioPTS == nil {
+                if packet.pusi, let header = parsePESHeader(payload: packet.payload) {
+                    if info.firstAudioPTS == nil {
+                        info.firstAudioPTS = header.pts
+                        info.firstAudioDTS = header.dts
+                    }
+                    let body = Array(packet.payload[header.headerLength...])
+                    if let frame = splitADTS(body).first {
+                        info.audioProfile = frame.profile
+                        info.audioSamplingIndex = frame.samplingIndex
+                        info.audioChannels = UInt32(max(1, frame.channels))
+                        if Int(frame.samplingIndex) < Self.adtsSampleRates.count {
+                            info.audioSampleRate = Self.adtsSampleRates[Int(frame.samplingIndex)]
+                        }
+                        audioChecked = true
+                    }
+                }
+            }
+            if info.sps != nil, info.firstAudioPTS != nil, info.audioSampleRate > 0 { break }
+        }
+        guard info.videoPID != nil, info.videoCodec != nil, info.firstVideoPTS != nil else {
+            NSLog("[TSRemuxer] fail reason=scan-no-video")
+            return nil
+        }
+        return info
+    }
+
+    private static func performRemux(input: URL, output: URL) -> (Bool, String) {
+        try? FileManager.default.removeItem(at: output)
+        guard var info = scanFirstPass(url: input) else { return (false, "scan") }
+        guard let videoDesc = makeVideoFormatDescription(info: info) else { return (false, "video-format-desc") }
+        let originCandidates = [info.firstVideoPTS, info.firstAudioPTS].compactMap { $0 }
+        guard let origin = originCandidates.min() else { return (false, "no-origin") }
+        let firstDelta = (info.firstVideoDTS ?? info.firstVideoPTS!) - info.firstVideoPTS!
+        let sessionShift = max(0, -firstDelta) + 0.5
+
+        guard let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else { return (false, "writer-init") }
+        writer.movieTimeScale = 600
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: videoDesc)
+        guard writer.canAdd(videoInput) else {
+            NSLog("[TSRemuxer] fail reason=writer-canadd-video")
+            return (false, "writer-canadd-video")
+        }
+        writer.add(videoInput)
+        var audioInput: AVAssetWriterInput?
+        var audioDescStored: CMFormatDescription?
+        if info.audioPID != nil, info.audioSampleRate > 0, let audioDesc = makeAudioFormatDescription(info: info) {
+            audioDescStored = audioDesc
+            let inputAudio = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: audioDesc)
+            if writer.canAdd(inputAudio) {
+                writer.add(inputAudio)
+                audioInput = inputAudio
+            } else {
+                NSLog("[TSRemuxer] fail reason=writer-canadd-audio (继续无声)")
+            }
+        }
+        guard writer.startWriting() else {
+            NSLog("[TSRemuxer] fail reason=start-writing error=%@", HLSRemuxer.describeError(writer.error))
+            try? FileManager.default.removeItem(at: output)
+            return (false, "start-writing")
+        }
+        writer.startSession(atSourceTime: CMTime.zero)
+
+        guard let reader = try? TSReader(url: input) else { return (false, "reader-open") }
+        defer { reader.close() }
+
+        var videoNormalizer = RemuxTimestampNormalizer(globalOrigin: origin)
+        var audioNormalizer = RemuxTimestampNormalizer(globalOrigin: origin)
+        var videoBuffer = Data()
+        var videoHeader: PESHeader?
+        var lastVideoDTS: Double?
+        var audioBuffer = Data()
+        var audioHeader: PESHeader?
+        var failedReason = ""
+
+        func appendVideo(payload: [UInt8], header: PESHeader, nextDTS: Double?) -> Bool {
+            guard let data = convertVideoFrame(payload: payload, codec: info.videoCodec!, info: &info), !data.isEmpty else { return true }
+            let duration: Double
+            if let nextDTS = nextDTS, nextDTS > header.dts {
+                duration = nextDTS - header.dts
+            } else if let last = lastVideoDTS, header.dts > last {
+                duration = header.dts - last
+            } else {
+                duration = 0.04
+            }
+            let adjusted = videoNormalizer.adjust(pts: header.pts, dts: header.dts, duration: duration)
+            var timing = CMSampleTimingInfo(
+                duration: CMTime(seconds: adjusted.duration, preferredTimescale: 600),
+                presentationTimeStamp: CMTime(seconds: adjusted.pts + sessionShift, preferredTimescale: 600),
+                decodeTimeStamp: CMTime(seconds: max(0, adjusted.dts + sessionShift), preferredTimescale: 600))
+            guard let sample = makeSample(data: data, formatDescription: videoDesc, timing: timing) else {
+                NSLog("[TSRemuxer] fail reason=make-video-sample pts=%.3f", header.pts)
+                return false
+            }
+            _ = timing
+            while !videoInput.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            if !videoInput.append(sample) {
+                NSLog("[TSRemuxer] fail reason=append-video pts=%.3f dts=%.3f writerError=%@", header.pts, header.dts, HLSRemuxer.describeError(writer.error))
+                return false
+            }
+            lastVideoDTS = header.dts
+            return true
+        }
+
+        func appendAudio(payload: [UInt8], header: PESHeader) -> Bool {
+            guard let input = audioInput else { return true }
+            let frames = splitADTS(payload)
+            guard !frames.isEmpty else { return true }
+            let frameDuration = 1024.0 / max(1, info.audioSampleRate)
+            for (frameIndex, frame) in frames.enumerated() {
+                let pts = header.pts + Double(frameIndex) * frameDuration
+                let dts = header.dts + Double(frameIndex) * frameDuration
+                let adjusted = audioNormalizer.adjust(pts: pts, dts: dts, duration: frameDuration)
+                let timing = CMSampleTimingInfo(
+                    duration: CMTime(seconds: adjusted.duration, preferredTimescale: 600),
+                    presentationTimeStamp: CMTime(seconds: adjusted.pts + sessionShift, preferredTimescale: 600),
+                    decodeTimeStamp: CMTime(seconds: max(0, adjusted.dts + sessionShift), preferredTimescale: 600))
+                guard let sample = makeSample(data: Data(frame.payload), formatDescription: audioDescStored ?? videoDesc, timing: timing) else {
+                    NSLog("[TSRemuxer] fail reason=make-audio-sample pts=%.3f", pts)
+                    return false
+                }
+                while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+                if !input.append(sample) {
+                    NSLog("[TSRemuxer] fail reason=append-audio pts=%.3f writerError=%@", pts, HLSRemuxer.describeError(writer.error))
+                    return false
+                }
+            }
+            return true
+        }
+
+        var pmtPID: UInt16?
+        var ok = true
+        while ok, let packet = reader.nextPacket() {
+            if packet.pid == 0, packet.pusi, pmtPID == nil {
+                pmtPID = parsePAT(payload: packet.payload)
+                continue
+            }
+            if packet.pid == info.videoPID {
+                if packet.pusi {
+                    if let header = videoHeader, !videoBuffer.isEmpty {
+                        let nextHeader = parsePESHeader(payload: packet.payload)
+                        ok = appendVideo(payload: [UInt8](videoBuffer), header: header, nextDTS: nextHeader?.dts)
+                        if !ok { failedReason = "append-video"; break }
+                    }
+                    videoBuffer.removeAll()
+                    videoHeader = parsePESHeader(payload: packet.payload)
+                    if let header = videoHeader {
+                        videoBuffer.append(contentsOf: packet.payload[header.headerLength...])
+                    }
+                } else {
+                    videoBuffer.append(contentsOf: packet.payload)
+                }
+            } else if packet.pid == info.audioPID {
+                if packet.pusi {
+                    if let header = audioHeader, !audioBuffer.isEmpty {
+                        ok = appendAudio(payload: [UInt8](audioBuffer), header: header)
+                        if !ok { failedReason = "append-audio"; break }
+                    }
+                    audioBuffer.removeAll()
+                    audioHeader = parsePESHeader(payload: packet.payload)
+                    if let header = audioHeader {
+                        audioBuffer.append(contentsOf: packet.payload[header.headerLength...])
+                    }
+                } else {
+                    audioBuffer.append(contentsOf: packet.payload)
+                }
+            }
+        }
+        if ok, let header = videoHeader, !videoBuffer.isEmpty {
+            ok = appendVideo(payload: [UInt8](videoBuffer), header: header, nextDTS: nil)
+            if !ok { failedReason = "append-video-tail" }
+        }
+        if ok, let header = audioHeader, !audioBuffer.isEmpty {
+            ok = appendAudio(payload: [UInt8](audioBuffer), header: header)
+            if !ok { failedReason = "append-audio-tail" }
+        }
+        guard ok else {
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: output)
+            return (false, failedReason.isEmpty ? "append" : failedReason)
+        }
+        videoInput.markAsFinished()
+        audioInput?.markAsFinished()
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        done.wait()
+        guard writer.status == .completed else {
+            NSLog("[TSRemuxer] fail reason=finish-writer status=%ld error=%@", writer.status.rawValue, HLSRemuxer.describeError(writer.error))
+            try? FileManager.default.removeItem(at: output)
+            return (false, "finish-writer")
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size > 0 else {
+            NSLog("[TSRemuxer] fail reason=empty-output")
+            try? FileManager.default.removeItem(at: output)
+            return (false, "empty-output")
+        }
+        NSLog("[TSRemuxer] done size=%lld codec=%@", size, info.videoCodec == .hevc ? "hevc" : "h264")
+        return (true, "")
+    }
+}

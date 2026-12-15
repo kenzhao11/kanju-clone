@@ -231,6 +231,15 @@ enum HLSRemuxer {
 
     private static func performRemux(input: URL, output: URL) -> Bool {
         try? FileManager.default.removeItem(at: output)
+        // build35（REG-043）：裸 TS 在 iOS 上 AVURLAsset 打不开（实测 -11828），
+        // 走自写 TS 解复用；fMP4/MP4 输入保留 AVAssetReader 路。
+        if RemuxPolicy.classify(fileAt: input) == .mpegTS {
+            let (ok, reason) = TSRemuxer.remuxSync(input: input, output: output)
+            if !ok {
+                NSLog("[HLSRemuxer] fail reason=ts-demux detail=%@ input=%@", reason, input.lastPathComponent)
+            }
+            return ok
+        }
         let asset = AVURLAsset(url: input)
         guard loadAssetValues(asset, keys: ["tracks"]) else {
             NSLog("[HLSRemuxer] fail reason=load-tracks input=%@", input.lastPathComponent)

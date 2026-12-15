@@ -33,7 +33,7 @@ final class DLNACastController {
               let group = try? NWMulticastGroup(for: [.hostPort(host: NWEndpoint.Host("239.255.255.250"), port: port)]),
               let connection = try? NWConnectionGroup(with: group, using: .udp) else { finishDiscovery(); return }
         multicastGroup = connection
-        connection.setReceiveHandler(maximumMessageSize: 65535, rejectOversizedMessages: true) { [weak self] _, content, _, _ in
+        connection.setReceiveHandler(maximumMessageSize: 65535, rejectOversizedMessages: true) { [weak self] _, content, _ in
             guard let self, let content, let raw = String(data: content, encoding: .utf8),
                   let response = DLNAProtocol.parseSSDP(raw, address: "") else { return }
             self.fetchDescription(response.location)
@@ -97,10 +97,10 @@ final class DLNACastController {
     }
 
     private func sendSearch(_ connection: NWConnectionGroup, content: Data) {
-        connection.send(content: content, to: nil, completion: .contentProcessed { [weak self] _ in
+        connection.send(content: content, to: nil) { [weak self] _ in
             guard let self else { return }
             self.queue.asyncAfter(deadline: .now() + 3) { self.sendSearch(connection, content: content) }
-        })
+        }
     }
 
     func probe(host: String, port: Int, completion: @escaping (DLNADevice?) -> Void) {

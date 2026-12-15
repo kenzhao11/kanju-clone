@@ -66,7 +66,7 @@ enum DLNAProtocol {
         components.port = port
         components.path = "/"
         guard let address = components.url, isPrivateLANAddress(rawAddress) else { return nil }
-        return DLNADevice(name: name.isEmpty ? ip : name, manufacturer: "手动添加", location: address,
+        return DLNADevice(name: name.isEmpty ? rawAddress : name, manufacturer: "手动添加", location: address,
                           avTransportURL: address, renderingControlURL: nil,
                           avTransportServiceType: avTransport, renderingControlServiceType: "")
     }

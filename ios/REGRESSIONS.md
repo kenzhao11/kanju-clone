@@ -1715,3 +1715,55 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
+
+## REG-042 build33 新下载的 HLS 文件离线播放黑屏 00:00/00:00（AVFoundation -11829）（build34）
+
+- **现象**（2026-12-15 11:20–11:32，iPhone 14 Plus，build33）：
+  云初令 2160P 新下第1–3集都能标「已下载」，但在离线播放器里黑屏、时间 00:00/00:00、点播放没反应；
+  系统日志 `AVFoundationErrorDomain -11829`、`AVAssetInspectorLoader: No completed batches`；
+  从详情页点第2集还自动跳到第3集（加载失败被当成播完）。build33 的独立分片目录、并发 finalize 保护、
+  已使用统计、详情页进离线、Release 日志均正常，不回退。
+- **根因**（代码核查）：
+  1. `HLSRemuxer` 旧归一化器按 **PTS** 判接缝（回退超过 0.25s 就当接缝），但视频按解码顺序读样本时
+     B 帧重排会让 PTS 正常回退（P 帧 0.40 后面的 B 帧 PTS 0.08），被误判成接缝并累计平移整条时间线，
+     导致 `AVAssetWriter` 产出损坏/不完整 MP4（或 append 失败退回备用文件）。
+  2. fallback 把裸 MPEG-TS 拼接文件直接改名成 `.mp4`，AVFoundation 按扩展名当 MP4 解析，
+     报 -11829「No completed batches」。
+  3. finalize 只检查文件大小 >0 就标「已下载」，没有用 AVURLAsset 验证文件是否真的可播。
+  4. `OfflinePlayerViewController` 只监听 `AVPlayerItemDidPlayToEndTime`，item 加载失败时没有失败态处理，
+     会被当成播完自动跳下一集。
+- **修复**：
+  - `RemuxTimestampNormalizer` 新增按 **DTS**（解码顺序单调递增）判接缝的入口：只有 DTS 回退/前跳
+    超过阈值才平移本轨，PTS 与 DTS 的差（B 帧重排量）保持不变；会话位移多留 0.5s 起点余量，
+    保证输出 DTS 严格非负；旧 `adjust(pts:duration:)` 与旧断言保留不动。
+  - `HLSRemuxer` 输出失败时在 Release 也打 `[HLSRemuxer] fail reason=…`，成功打 tracks/origin/sessionShift/size。
+  - fallback 按源容器用扩展名：TS → `.ts`，fMP4 → `.mp4`（`HLSFinalizePolicy.fallbackExtension`）；
+    离线播放目标允许 `ts`。
+  - 新增 `HLSOutputValidator`（AVURLAsset 加载验证 `isPlayable=true` 且 `duration>0`，12s 超时按失败）
+    与 `HLSFinalizePolicy.decision`：remux=done 与 fallback 两条路都必须验证通过才 `finish` 标 done；
+    验证不过先退回备用拼接文件再验，仍不过就标失败并写原因「合成后的文件无法播放（AVFoundation 打不开）」。
+  - `OfflinePlayerViewController` 监听 `AVPlayerItem.status == .failed` 与
+    `AVPlayerItemFailedToPlayToEndTime`：暂停并显示「本集文件无法播放」，停在本集不自动跳下一集；
+    从详情页进入（`fromDetailPage`）提示「可返回改在线播放」。
+- **测试名**：
+  - XCTest `ios/Tests/Build34PlaybackTests.swift`：
+    `testValidatedRemuxOutputIsMarkedDoneAndValidatedFallbackIsMarkedFallback`、
+    `testUnvalidatedOutputNeverBecomesDoneOrFallback`、
+    `testFallbackKeepsSourceContainerExtension`、
+    `testValidatorRejectsGarbageFileAndAcceptsRealMedia`、
+    `testBFramePTSReorderIsNotTreatedAsASealBecauseDTSIsMonotonic`（实际方法名
+    `testBFramePTSReorderIsNotTreatedAsASeamBecauseDTSIsMonotonic`）、
+    `testRealBackwardSeamStillCollapsesUsingDTS`、
+    `testOfflinePlayerFailureStaysOnCurrentEpisodeAndShowsMessage`。
+  - Node `ios/Tests/build34Finalize.test.mjs` 6 条（验证闸门、AVURLAsset 校验、fallback 扩展名、DTS 归一化、
+    播放器失败不跳集、版本号）。
+- **旧断言说明**：
+  - 仅版本号断言 `testBuildIs0121Build33` → `testBuildIs0121Build34`（CFBundleVersion 33→34），
+    随发布版本号更新，语义不变。
+  - build33 的两条旧断言改写理由仍见 REG-041：`downloadFailure.test.mjs` 因删目录改走带日志/归属的
+    `removeSegmentDirectory` 且僵尸清理新增 `!finalizing.contains`；`hlsDownload.test.mjs` 因合成完删缓存
+    必须经统一入口校验归属。两条均未删除测试、未放宽断言。
+- **修复版本**：0.1.21（build34）
+- **验证边界**：本机 Windows 无 macOS/iOS 模拟器，新增 XCTest 未在本机跑；Node 6 个测试文件 141/141 全过
+  （含 build34 新增 6 条）。CI 基线 `coverPathGuard` 悬空链接问题仍在，XCTest 需 macOS 模拟器/真机验证；
+  真机 3 集下载与离线播放待 build34 验收。

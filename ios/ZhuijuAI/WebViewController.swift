@@ -746,7 +746,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             notifyPlayerNotice("这一部剧还没有下载完成的集")
             return
         }
-        let player = OfflinePlayerViewController(playlist: playlist, startIndex: startIndex, resumeAt: resumeAt)
+        let player = OfflinePlayerViewController(playlist: playlist, startIndex: startIndex, resumeAt: resumeAt, fromDetailPage: true)
         player.owner = self
         /* 离线播的进度同步回在线那份（localStorage kj-progress + 登录时服务端），下次在线续播不从头。 */
         player.onProgress = { [weak self] showId, epKey, position, duration in

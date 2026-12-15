@@ -19,6 +19,18 @@ struct OfflinePlaylist {
     var episodes: [OfflineEpisode]
 }
 
+/// build34（REG-042）：离线文件加载失败时的统一策略。
+/// 失败不能当播完自动跳下一集，要停在本集并明确提示；从详情页进来时提示可改在线播。
+enum OfflinePlaybackFailurePolicy {
+    static let shouldAdvance = false
+    static let message = "本集文件无法播放"
+    static let detailMessage = "本集文件无法播放，可返回改在线播放"
+
+    static func message(fromDetailPage: Bool) -> String {
+        fromDetailPage ? detailMessage : message
+    }
+}
+
 /// 原生离线播放器：和在线播放同一套控件（进度条、倍速、上一集/下一集、选集、
 /// 默认/拉伸/平铺、全屏横屏），片源是本机文件，飞行模式下一样能用。
 ///
@@ -99,6 +111,10 @@ final class OfflinePlayerViewController: UIViewController {
     private let episodesButton = UIButton(type: .system)
     private let listHeader = UILabel()
     private let listTable = UITableView(frame: .zero, style: .plain)
+    private let errorLabel = UILabel()
+    private var itemStatusObservation: NSKeyValueObservation?
+    private var failedObserver: NSObjectProtocol?
+    private let fromDetailPage: Bool
 
     private var stageHeight: NSLayoutConstraint?
     private var listConstraints: [NSLayoutConstraint] = []
@@ -116,8 +132,9 @@ final class OfflinePlayerViewController: UIViewController {
     /// 当前倍速：`AVPlayer.rate` 在暂停时读回来是 0，所以档位自己记一份。
     private var speed: Double = 1
 
-    init(playlist: OfflinePlaylist, startIndex: Int, resumeAt: Double = 0) {
+    init(playlist: OfflinePlaylist, startIndex: Int, resumeAt: Double = 0, fromDetailPage: Bool = false) {
         self.playlist = playlist
+        self.fromDetailPage = fromDetailPage
         self.index = min(max(0, startIndex), max(0, playlist.episodes.count - 1))
         if resumeAt.isFinite, resumeAt > 0, self.index >= 0, self.index < playlist.episodes.count {
             self.resumeHintKey = playlist.episodes[self.index].progressKey
@@ -142,6 +159,10 @@ final class OfflinePlayerViewController: UIViewController {
         if let observer = endObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let observer = failedObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        itemStatusObservation?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -241,6 +262,19 @@ final class OfflinePlayerViewController: UIViewController {
         controls.translatesAutoresizingMaskIntoConstraints = false
         stage.addSubview(controls)
 
+        errorLabel.text = OfflinePlaybackFailurePolicy.message(fromDetailPage: fromDetailPage)
+        errorLabel.textColor = .white
+        errorLabel.font = .preferredFont(forTextStyle: .headline)
+        errorLabel.numberOfLines = 0
+        errorLabel.textAlignment = .center
+        errorLabel.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        errorLabel.layer.cornerRadius = 8
+        errorLabel.clipsToBounds = true
+        errorLabel.isHidden = true
+        errorLabel.isUserInteractionEnabled = false
+        errorLabel.translatesAutoresizingMaskIntoConstraints = false
+        stage.addSubview(errorLabel)
+
         NSLayoutConstraint.activate([
             stage.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -253,7 +287,12 @@ final class OfflinePlayerViewController: UIViewController {
             controls.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
             controls.topAnchor.constraint(equalTo: stage.topAnchor),
             controls.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+            errorLabel.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+            errorLabel.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+            errorLabel.leadingAnchor.constraint(greaterThanOrEqualTo: stage.leadingAnchor, constant: 24),
+            errorLabel.trailingAnchor.constraint(lessThanOrEqualTo: stage.trailingAnchor, constant: -24),
         ])
+        stage.bringSubviewToFront(errorLabel)
         let height = stage.heightAnchor.constraint(equalToConstant: 200)
         height.isActive = true
         stageHeight = height
@@ -515,11 +554,34 @@ final class OfflinePlayerViewController: UIViewController {
     private func loadCurrentEpisode(autoplay: Bool) {
         guard let episode = current else { return }
         didSeekForResume = false
+        errorLabel.isHidden = true
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
         let item = AVPlayerItem(url: episode.fileURL)
         /* 倍速时保持音高：显式用 timeDomain，避免高倍速下变调/算法回退默认档。
            切倍速只改 player.rate，不重建 item（见 speedTapped）。 */
         item.audioTimePitchAlgorithm = .timeDomain
         player.replaceCurrentItem(with: item)
+        /* build34：item 加载失败（文件损坏/打不开）时停在本集并提示，绝不能当播完跳下一集。 */
+        itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            guard observed.status == .failed else { return }
+            DispatchQueue.main.async {
+                guard let self = self, observed === self.player.currentItem else { return }
+                self.handlePlaybackFailure()
+            }
+        }
+        if failedObserver == nil {
+            failedObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let self = self,
+                      let item = note.object as? AVPlayerItem,
+                      item === self.player.currentItem else { return }
+                self.handlePlaybackFailure()
+            }
+        }
         if !timeControlKVOAdded {
             timeControlKVOAdded = true
             player.addObserver(self, forKeyPath: "timeControlStatus", options: [.new], context: nil)
@@ -564,7 +626,20 @@ final class OfflinePlayerViewController: UIViewController {
         }
     }
 
+    /// item 失败：暂停、显示「本集文件无法播放」、留在当前集；不调用 itemDidFinish，不自动跳集。
+    private func handlePlaybackFailure() {
+        player.pause()
+        errorLabel.text = OfflinePlaybackFailurePolicy.message(fromDetailPage: fromDetailPage)
+        errorLabel.isHidden = false
+        stage.bringSubviewToFront(errorLabel)
+        updatePlayButton()
+    }
+
     @objc private func itemDidFinish() {
+        if player.currentItem?.status == .failed {
+            handlePlaybackFailure()
+            return
+        }
         saveProgress(position: 0, key: current?.progressKey)
         if index + 1 < playlist.episodes.count {
             index += 1

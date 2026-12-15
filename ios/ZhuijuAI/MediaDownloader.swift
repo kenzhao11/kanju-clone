@@ -1369,7 +1369,7 @@ final class MediaDownloader: NSObject {
         let wantedShow = showId.trimmingCharacters(in: .whitespacesAndNewlines)
         let wantedEp = epKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wantedShow.isEmpty, !wantedEp.isEmpty else { return nil }
-        let playable: Set<String> = ["mp4", "m4v", "mov"]
+        let playable: Set<String> = ["mp4", "m4v", "mov", "ts"]
         let items = snapshot().compactMap { DownloadLibraryItem($0) }
         let mine = items.filter { $0.isDone && $0.showId == wantedShow && !$0.path.isEmpty }
         guard !mine.isEmpty else { return nil }

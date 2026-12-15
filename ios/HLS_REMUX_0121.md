@@ -81,3 +81,12 @@ Windows 环境没有 iOS 真机/模拟器通道，站点片源又需要登录态
 - 「已使用」= `Documents/Downloads` 普通文件大小之和（原生算好推给网页）。
 - 详情页/播放页点已下载集 → 原生离线播放器（播放列表=该剧所有已下载集）；未下载/文件被删回退在线；
   续播进度与在线共用 `kj-progress`（登录时同步 `/api/user/progress`）。
+
+## build34 补充（REG-042：新下载文件黑屏不可播）
+
+- **根因**：归一化器按 PTS 判接缝，B 帧重排导致 PTS 正常回退被误判成接缝；fallback 把裸 TS 命名成 `.mp4`；
+  finalize 没有用 AVURLAsset 验证产物可播；离线播放器失败被当成播完自动跳集。
+- **修复**：归一化改按 DTS 判接缝（旧 PTS 单测保留）；fallback 按源容器 `.ts`/`.mp4`；
+  新增 `HLSOutputValidator`（isPlayable=true、duration>0，12s 超时）与 `HLSFinalizePolicy`，
+  remux=done 与 fallback 都必须验证通过才标「已下载」，否则标失败并写原因；
+  离线播放器监听 item failed，显示「本集文件无法播放」并停在本集（详情页进入提示可改在线播）。

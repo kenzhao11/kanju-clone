@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import CommonCrypto
 
 /// HLS 整集下载：主清单 → 媒体清单 → 逐片下载（并发 ≤ 4、每片失败重试 3 次）→ AES-128 解密 → 合成一个文件。
@@ -37,6 +38,59 @@ enum HLSLifecycle {
         case "finalize": return finalizing ? .none : .finalize
         default: return .plan
         }
+    }
+}
+
+/// AVURLAsset 实际加载验证：isPlayable=true 且 duration>0 才算可播；12 秒不返回按失败算，
+/// 不能让 finalizing 状态永久卡住。completion 固定在主队列回调。
+enum HLSOutputValidator {
+    static func validate(url: URL, completion: @escaping (Bool, Double) -> Void) {
+        let asset = AVURLAsset(url: url)
+        var finished = false
+        let finish: (Bool, Double) -> Void = { ok, duration in
+            guard !finished else { return }
+            finished = true
+            completion(ok, duration)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+            if !finished {
+                NSLog("[HLSValidate] timeout url=%@", url.lastPathComponent)
+                finish(false, 0)
+            }
+        }
+        asset.loadValuesAsynchronously(forKeys: ["playable", "duration"]) {
+            var error: NSError?
+            let playableStatus = asset.statusOfValue(forKey: "playable", error: &error)
+            let durationStatus = asset.statusOfValue(forKey: "duration", error: &error)
+            let duration = asset.duration.seconds
+            let ok = playableStatus == .loaded && durationStatus == .loaded
+                && asset.isPlayable && duration.isFinite && duration > 0
+            DispatchQueue.main.async {
+                finish(ok, ok ? duration : 0)
+            }
+        }
+    }
+}
+
+/// build34（REG-042）：finalize 产物必须真能被 AVFoundation 打开才算完成。
+/// remux=done 与 fallback 两条路共用同一判定：validated=false 一律标失败并写原因，
+/// 不许把打不开的文件标成「已下载」。
+enum HLSFinalizePolicy {
+    enum Decision: Equatable {
+        case done
+        case fallback
+        case fail(String)
+    }
+
+    static func decision(remuxSucceeded: Bool, validated: Bool) -> Decision {
+        guard validated else { return .fail("合成后的文件无法播放（AVFoundation 打不开）") }
+        return remuxSucceeded ? .done : .fallback
+    }
+
+    /// fallback 保留拼接文件时按源容器选扩展名：裸 MPEG-TS 不能用 .mp4，
+    /// 否则 AVFoundation 按扩展名当 MP4 解析会报 -11829（No completed batches）。
+    static func fallbackExtension(container: String) -> String {
+        container == "ts" ? "ts" : "mp4"
     }
 }
 
@@ -855,6 +909,9 @@ final class HLSDownloader: NSObject {
            转封装失败不丢数据：拼接文件直接当备用（记录标未优化），照常能播。 */
         let targetName = renamed(job.name, container: Container.mp4.rawValue)
         let target = directory.appendingPathComponent(targetName)
+        let fallbackExt = HLSFinalizePolicy.fallbackExtension(container: job.container)
+        let fallbackName = renamed(job.name, container: fallbackExt)
+        let fallbackURL = directory.appendingPathComponent(fallbackName)
         let concatURL = directory.appendingPathComponent(targetName + ".concat-part")
         let startedAt = Date()
         if FileManager.default.fileExists(atPath: concatURL.path) {
@@ -909,9 +966,9 @@ final class HLSDownloader: NSObject {
             finalizing.remove(id)
             return
         }
-        func finish(optimized: Bool) {
+        func finish(optimized: Bool, fileURL: URL, fileName: String) {
             var size: Int64 = 0
-            if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
                let number = attributes[.size] as? NSNumber {
                 size = number.int64Value
             }
@@ -927,26 +984,52 @@ final class HLSDownloader: NSObject {
             bumpGeneration(id: id)
             persist()
             finalizing.remove(id)
-            MediaDownloader.hlsComplete(id: id, path: target.path, size: size, name: targetName, optimized: optimized)
+            MediaDownloader.hlsComplete(id: id, path: fileURL.path, size: size, name: fileName, optimized: optimized)
         }
         func keepConcatAsFallback() -> Bool {
-            if FileManager.default.fileExists(atPath: target.path) {
-                try? FileManager.default.removeItem(at: target)
+            if FileManager.default.fileExists(atPath: fallbackURL.path) {
+                try? FileManager.default.removeItem(at: fallbackURL)
             }
             do {
-                try FileManager.default.moveItem(at: concatURL, to: target)
+                try FileManager.default.moveItem(at: concatURL, to: fallbackURL)
                 return true
             } catch {
                 return false
             }
         }
+        /// build34（REG-042）：任何最终产物先让 AVURLAsset 实际加载，
+        /// isPlayable=true 且 duration>0 才允许标已下载；否则标失败并写原因。
+        func validateAndFinish(remuxSucceeded: Bool, fileURL: URL, fileName: String) {
+            HLSOutputValidator.validate(url: fileURL) { ok, duration in
+                guard Self.isCurrent(id: id, gen: gen) else {
+                    try? FileManager.default.removeItem(at: fileURL)
+                    Self.finalizing.remove(id)
+                    NSLog("[HLSFinalize] id=%@ stale validation gen=%d dropped", id, gen)
+                    return
+                }
+                let decision = HLSFinalizePolicy.decision(remuxSucceeded: remuxSucceeded, validated: ok)
+                switch decision {
+                case .done, .fallback:
+                    let optimized: Bool
+                    if case .done = decision { optimized = true } else { optimized = false }
+                    NSLog("[HLSFinalize] id=%@ validate=ok duration=%.2fs optimized=%@ file=%@",
+                          id, duration, optimized ? "done" : "fallback", fileName)
+                    finish(optimized: optimized, fileURL: fileURL, fileName: fileName)
+                case .fail(let reason):
+                    NSLog("[HLSFinalize] id=%@ validate=failed duration=%.2fs file=%@", id, duration, fileName)
+                    try? FileManager.default.removeItem(at: fileURL)
+                    Self.finalizing.remove(id)
+                    Self.fail(id: id, reason: reason)
+                }
+            }
+        }
         let concatSize = ((try? FileManager.default.attributesOfItem(atPath: concatURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
         let freeBytes: Int64 = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
         guard RemuxPolicy.shouldRemux(fileSize: concatSize, freeBytes: freeBytes) else {
-            /* 空间不够就保留拼接文件当备用，不硬转。 */
+            /* 空间不够就保留拼接文件当备用，不硬转；备用文件同样要过 AVURLAsset 验证。 */
             NSLog("[HLSFinalize] id=%@ remux=fallback reason=space concatSize=%lld free=%lld", id, concatSize, freeBytes)
             if keepConcatAsFallback() {
-                finish(optimized: false)
+                validateAndFinish(remuxSucceeded: false, fileURL: fallbackURL, fileName: fallbackName)
             } else {
                 finalizing.remove(id)
                 fail(id: id, reason: "转封装跳过且备用文件保存失败")
@@ -965,11 +1048,35 @@ final class HLSDownloader: NSObject {
                     return
                 }
                 if success {
-                    try? FileManager.default.removeItem(at: concatURL)
-                    finish(optimized: true)
+                    /* 转封装“成功”不等于文件真能播：验证通过才删拼接文件并标 done；
+                       验证不过就退回按源容器扩展名的备用拼接文件再验一次。 */
+                    HLSOutputValidator.validate(url: target) { ok, duration in
+                        guard Self.isCurrent(id: id, gen: gen) else {
+                            try? FileManager.default.removeItem(at: concatURL)
+                            try? FileManager.default.removeItem(at: target)
+                            Self.finalizing.remove(id)
+                            NSLog("[HLSFinalize] id=%@ stale remux validation gen=%d dropped", id, gen)
+                            return
+                        }
+                        let decision = HLSFinalizePolicy.decision(remuxSucceeded: true, validated: ok)
+                        if case .done = decision {
+                            NSLog("[HLSFinalize] id=%@ validate=ok duration=%.2fs optimized=done file=%@", id, duration, targetName)
+                            try? FileManager.default.removeItem(at: concatURL)
+                            finish(optimized: true, fileURL: target, fileName: targetName)
+                        } else {
+                            NSLog("[HLSFinalize] id=%@ validate=failed duration=%.2fs file=%@ — 退回备用拼接文件", id, duration, targetName)
+                            try? FileManager.default.removeItem(at: target)
+                            if keepConcatAsFallback() {
+                                validateAndFinish(remuxSucceeded: false, fileURL: fallbackURL, fileName: fallbackName)
+                            } else {
+                                Self.finalizing.remove(id)
+                                Self.fail(id: id, reason: "转封装产物无法播放且备用文件保存失败")
+                            }
+                        }
+                    }
                 } else if keepConcatAsFallback() {
                     NSLog("[HLSFinalize] id=%@ remux=fallback reason=remux-failed", id)
-                    finish(optimized: false)
+                    validateAndFinish(remuxSucceeded: false, fileURL: fallbackURL, fileName: fallbackName)
                 } else {
                     Self.finalizing.remove(id)
                     Self.fail(id: id, reason: "转封装失败且备用文件保存失败")

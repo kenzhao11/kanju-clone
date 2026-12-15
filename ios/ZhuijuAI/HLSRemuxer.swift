@@ -32,6 +32,9 @@ struct RemuxTimestampNormalizer {
     private var hasFirstSample = false
     private var shift = 0.0
     private var lastEnd = 0.0
+    /// 按 DTS（解码顺序）判接缝的状态：B 帧重排时 PTS 会回退，但 DTS 始终单调递增。
+    private var lastDTS = 0.0
+    private var lastDTSDuration = 0.04
 
     init(globalOrigin: Double? = nil) {
         origin = globalOrigin
@@ -72,6 +75,54 @@ struct RemuxTimestampNormalizer {
         if candidate < 0 { candidate = 0 }
         lastEnd = max(lastEnd, candidate + safeDuration)
         return (candidate, safeDuration)
+    }
+
+    /// build34（REG-042）：按 DTS 判接缝的归一化。
+    /// PTS 在 B 帧重排时会按解码顺序回退（例如 P 帧 0.40 后面跟着 PTS 0.08 的 B 帧），
+    /// 拿 PTS 判「回跳超过 0.25s 就是接缝」会把正常重排误判成接缝、把整条时间线推歪；
+    /// DTS 在解码顺序里单调递增，只在真实接缝（DTS 回跳或前跳超过 2s）时平移本轨。
+    /// PTS 与 DTS 的差（B 帧重排量）保持不变。
+    mutating func adjust(pts: Double, dts: Double, duration: Double) -> (pts: Double, dts: Double, duration: Double) {
+        let safeDuration = duration.isFinite && duration > 0 ? duration : 0.04
+        let rawPTS = pts.isFinite ? pts : (dts.isFinite ? dts : 0)
+        let rawDTS = dts.isFinite ? dts : rawPTS
+        guard let originValue = origin else {
+            origin = rawPTS
+            hasFirstSample = true
+            shift = 0
+            lastDTS = 0
+            lastDTSDuration = safeDuration
+            lastEnd = safeDuration
+            return (0, 0, safeDuration)
+        }
+        if seeded && !hasFirstSample {
+            hasFirstSample = true
+            let p = rawPTS - originValue
+            let d = rawDTS - originValue
+            lastDTS = d
+            lastDTSDuration = safeDuration
+            lastEnd = max(0, p) + safeDuration
+            return (max(0, p), d, safeDuration)
+        }
+        hasFirstSample = true
+        var candidatePTS = rawPTS - originValue + shift
+        var candidateDTS = rawDTS - originValue + shift
+        let expectedDTS = lastDTS + lastDTSDuration
+        /* DTS 必须单调递增；只容忍浮点抖动（0.5ms）。 */
+        if candidateDTS < lastDTS - 0.0005 {
+            shift += expectedDTS - candidateDTS
+            candidateDTS = expectedDTS
+            candidatePTS = rawPTS - originValue + shift
+        } else if candidateDTS > expectedDTS + Self.forwardTolerance {
+            shift -= candidateDTS - expectedDTS
+            candidateDTS = expectedDTS
+            candidatePTS = rawPTS - originValue + shift
+        }
+        if candidatePTS < 0 { candidatePTS = 0 }
+        lastDTS = candidateDTS
+        lastDTSDuration = safeDuration
+        lastEnd = max(lastEnd, candidatePTS + safeDuration)
+        return (candidatePTS, candidateDTS, safeDuration)
     }
 }
 
@@ -135,16 +186,25 @@ enum HLSRemuxer {
         try? FileManager.default.removeItem(at: output)
         let asset = AVURLAsset(url: input)
         let tracks = asset.tracks(withMediaType: .video) + asset.tracks(withMediaType: .audio)
-        guard !tracks.isEmpty else { return false }
+        guard !tracks.isEmpty else {
+            NSLog("[HLSRemuxer] fail reason=no-tracks input=%@", input.lastPathComponent)
+            return false
+        }
 
         // 第一遍：按轨扫最小呈现时间，算全局原点与本次转封装的会话位移。
         // 位移必须是本次调用的局部值：两集并发 finalize 时不能共用一个静态变量（REG-041）。
-        guard let scan = scanTimeline(asset: asset, tracks: tracks) else { return false }
+        guard let scan = scanTimeline(asset: asset, tracks: tracks) else {
+            NSLog("[HLSRemuxer] fail reason=scan input=%@ tracks=%ld", input.lastPathComponent, tracks.count)
+            return false
+        }
         let globalOrigin = scan.origin
         let sessionShift = scan.sessionShift
 
         guard let reader = try? AVAssetReader(asset: asset),
-              let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else { return false }
+              let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else {
+            NSLog("[HLSRemuxer] fail reason=reader-writer-init input=%@", input.lastPathComponent)
+            return false
+        }
         writer.movieTimeScale = 600
 
         struct Lane {
@@ -176,6 +236,8 @@ enum HLSRemuxer {
         }
 
         guard reader.startReading(), writer.startWriting() else {
+            NSLog("[HLSRemuxer] fail reason=start input=%@ reader=%ld writer=%@",
+                  input.lastPathComponent, reader.status.rawValue, String(describing: writer.error))
             try? FileManager.default.removeItem(at: output)
             return false
         }
@@ -195,16 +257,23 @@ enum HLSRemuxer {
                 madeProgress = true
                 // 每轨自己的归一化器：接缝只在本轨内收敛，跨轨不串扰（REG-040 返工）。
                 var laneNormalizer = lanes[index].normalizer
+                let sampleTiming = timing(of: sample)
+                let sampleDTS = sampleTiming.decodeTimeStamp != CMTime.invalid
+                    ? sampleTiming.decodeTimeStamp.seconds
+                    : CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 guard let adjusted = adjustedSample(
                     sample,
+                    dts: sampleDTS,
                     normalizer: &laneNormalizer,
                     sessionShift: sessionShift
                 ) else {
+                    NSLog("[HLSRemuxer] fail reason=adjust-sample track=%ld", index)
                     failed = true
                     break
                 }
                 lanes[index].normalizer = laneNormalizer
                 if !lane.input.append(adjusted) {
+                    NSLog("[HLSRemuxer] fail reason=append track=%ld writer=%@", index, String(describing: writer.error))
                     failed = true
                     break
                 }
@@ -217,6 +286,7 @@ enum HLSRemuxer {
         }
         let readerOK = reader.status == .completed || lanes.allSatisfy({ $0.finished })
         if failed || !readerOK {
+            NSLog("[HLSRemuxer] fail reason=read-loop failed=%@ readerStatus=%ld", failed ? "yes" : "no", reader.status.rawValue)
             reader.cancelReading()
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: output)
@@ -231,15 +301,18 @@ enum HLSRemuxer {
         }
         writeDone.wait()
         guard writer.status == .completed else {
+            NSLog("[HLSRemuxer] fail reason=finish-writer status=%ld error=%@", writer.status.rawValue, String(describing: writer.error))
             try? FileManager.default.removeItem(at: output)
             return false
         }
         // 成功也要有真数据：空文件不算完成。
         let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.int64Value ?? 0
         if size <= 0 {
+            NSLog("[HLSRemuxer] fail reason=empty-output")
             try? FileManager.default.removeItem(at: output)
             return false
         }
+        NSLog("[HLSRemuxer] done tracks=%ld origin=%.3f sessionShift=%.3f size=%lld", tracks.count, globalOrigin, sessionShift, size)
         return true
     }
 
@@ -253,6 +326,7 @@ enum HLSRemuxer {
     /// 把一条样本的呈现/解码时间换到连续化时间线上，DTS 与 PTS 的差原样保留。
     private static func adjustedSample(
         _ sample: CMSampleBuffer,
+        dts: Double,
         normalizer: inout RemuxTimestampNormalizer,
         sessionShift: Double
     ) -> CMSampleBuffer? {
@@ -261,12 +335,10 @@ enum HLSRemuxer {
         guard pts.isFinite else { return nil }
         let rawDuration = timing.duration.seconds
         let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.04
-        let adjusted = normalizer.adjust(pts: pts, duration: duration)
-        let presentation = CMTime(seconds: adjusted.start + sessionShift,
+        let adjusted = normalizer.adjust(pts: pts, dts: dts, duration: duration)
+        let presentation = CMTime(seconds: adjusted.pts + sessionShift,
                                   preferredTimescale: 600)
-        let decodeDelta = (timing.decodeTimeStamp != CMTime.invalid)
-            ? pts - timing.decodeTimeStamp.seconds : 0
-        let decodeSeconds = max(0, adjusted.start + sessionShift - decodeDelta)
+        let decodeSeconds = max(0, adjusted.dts + sessionShift)
         var newTiming = timing
         newTiming.duration = CMTime(seconds: adjusted.duration, preferredTimescale: 600)
         newTiming.presentationTimeStamp = presentation
@@ -321,9 +393,10 @@ enum HLSRemuxer {
         }
         guard sawAny,
               let origin = RemuxTimestampNormalizer.unifiedOrigin(perTrackMinPTS) else { return nil }
-        let sessionShift = max(0, -minDelta)
-        // 会话起点固定为 0：连续化后时间线从全局原点起（各轨偏移已含在时间戳里），
-        // 解码时间被位移后最小不小于 0（decodeSeconds 已保证 >= 0）。
+        /* 多留 0.5s 起点余量：B 帧重排下最早 DTS 可能比全局最小 PTS 还早，
+           保证所有输出 DTS 严格 >= 0，避免 AVAssetWriter 因负/重复 DTS 拒绝样本。 */
+        let sessionShift = max(0, -minDelta) + 0.5
+        // 会话起点固定为 0：连续化后时间线从全局原点起（各轨偏移已含在时间戳里）。
         return (origin: origin, sessionShift: sessionShift)
     }
 }

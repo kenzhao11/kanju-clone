@@ -365,21 +365,28 @@ enum TSRemuxer {
     private static func makeAudioFormatDescription(info: StreamInfo) -> CMFormatDescription? {
         guard info.audioSampleRate > 0, info.audioSamplingIndex < 15 else { return nil }
         let cookie = makeAudioMagicCookie(profile: info.audioProfile, samplingIndex: info.audioSamplingIndex, channels: UInt8(info.audioChannels))
+        var asbd = AudioStreamBasicDescription()
+        asbd.mSampleRate = info.audioSampleRate
+        asbd.mFormatID = kAudioFormatMPEG4AAC
+        asbd.mFormatFlags = 0
+        asbd.mBytesPerPacket = 0
+        asbd.mFramesPerPacket = 1024
+        asbd.mBytesPerFrame = 0
+        asbd.mChannelsPerFrame = info.audioChannels
+        asbd.mBitsPerChannel = 0
+        asbd.mReserved = 0
         var formatDescription: CMFormatDescription?
-        let layoutTag: AudioChannelLayoutTag = info.audioChannels == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo
-        let status = cookie.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> OSStatus in
-            CMAudioFormatDescriptionCreate(
-                allocator: kCFAllocatorDefault,
-                sampleRate: info.audioSampleRate,
-                channelLayoutTag: layoutTag,
-                channelsPerFrame: info.audioChannels,
-                bitsPerChannel: 0,
-                formatID: kAudioFormatMPEG4AAC,
-                magicCookie: raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                magicCookieSize: cookie.count,
-                formatDescriptionOut: &formatDescription
-            )
-        }
+        // 这个 SDK 里 CMAudioFormatDescriptionCreate 是 ASBD 版签名（编译器错误为准）；
+        // magic cookie 通过 format description extensions 带进去（esds）。
+        let extensions: [String: Any] = [kCMFormatDescriptionExtension_MagicCookieData as String: cookie]
+        let status = CMAudioFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            asbd: &asbd,
+            layoutSize: 0,
+            layout: nil,
+            extensions: extensions as CFDictionary,
+            formatDescriptionOut: &formatDescription
+        )
         guard status == noErr else {
             NSLog("[TSRemuxer] fail reason=audio-format-desc status=%ld", status)
             return nil

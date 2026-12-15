@@ -565,6 +565,10 @@ enum TSRemuxer {
         struct PendingVideo { var data: Data; var pts: Double; var dts: Double; var duration: Double; var rawDTS: Double }
         var pendingAudio: [PendingAudio] = []
         var pendingVideo: [PendingVideo] = []
+        var appendedAudioCount = 0
+        var appendedVideoCount = 0
+        var lastAppendedAudioDTS: Double?
+        var lastAppendedVideoDTS: Double?
         var audioInProgressRawDTS: Double?
         func appendAudioHead() -> Bool {
             guard let input = audioInput, let first = pendingAudio.first else { pendingAudio.removeFirst(); return true }
@@ -581,7 +585,7 @@ enum TSRemuxer {
                 Thread.sleep(forTimeInterval: 0.002)
                 spunA += 1
                 if spunA > 2500 {
-                    NSLog("[TSRemuxer] fail reason=audio-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
+                    NSLog("[TSRemuxer] fail reason=audio-not-ready sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedAudioCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
                     return false
                 }
             }
@@ -590,6 +594,8 @@ enum TSRemuxer {
                 return false
             }
             pendingAudio.removeFirst()
+            appendedAudioCount += 1
+            lastAppendedAudioDTS = first.dts + sessionShift
             return true
         }
         func appendVideoHead() -> Bool {
@@ -607,7 +613,7 @@ enum TSRemuxer {
                 Thread.sleep(forTimeInterval: 0.002)
                 spun += 1
                 if spun > 2500 {
-                    NSLog("[TSRemuxer] fail reason=video-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
+                    NSLog("[TSRemuxer] fail reason=video-not-ready sample=%ld pts=%.6f dts=%.6f pendingA=%ld pendingV=%ld appendedA=%ld appendedV=%ld lastADTS=%.6f lastVDTS=%.6f writerStatus=%ld writerError=%@", appendedVideoCount, first.pts + sessionShift, max(0, first.dts + sessionShift), pendingAudio.count, pendingVideo.count, appendedAudioCount, appendedVideoCount, lastAppendedAudioDTS ?? -1, lastAppendedVideoDTS ?? -1, writer.status.rawValue, HLSRemuxer.describeError(writer.error))
                     return false
                 }
             }
@@ -616,6 +622,8 @@ enum TSRemuxer {
                 return false
             }
             pendingVideo.removeFirst()
+            appendedVideoCount += 1
+            lastAppendedVideoDTS = first.dts + sessionShift
             lastVideoDTS = first.rawDTS
             return true
         }

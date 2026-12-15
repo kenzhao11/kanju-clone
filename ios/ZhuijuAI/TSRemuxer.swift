@@ -12,10 +12,11 @@ import Foundation
 /// 时间戳复用 RemuxTimestampNormalizer（按 DTS 判接缝，与 fMP4 路同一套归一化）。
 enum TSRemuxer {
 
-    /// 无缓冲进度标记（写 stderr，进程崩溃时已写出的行不会丢）。
+    /// 无缓冲进度标记：NSLog（xcodebuild 日志能看到）+ stderr 双写，进程崩溃时已写出的不会丢。
     static func mark(_ text: String) {
-        FileHandle.standardError.write(Data("[TSMARK] \(text)
-".utf8))
+        let line = "[TSMARK] " + text
+        NSLog("%@", line)
+        FileHandle.standardError.write(Data(line.utf8))
     }
 
     // MARK: - 流信息

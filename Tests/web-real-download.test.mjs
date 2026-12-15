@@ -273,3 +273,191 @@ test('转发接口流式透传并带下载头与 Range', async () => {
     globalThis.fetch = undefined
   }
 })
+
+// ---- 批量下载（REG-044 补充）：队列 / 并发 / 去重 / 过期重解析 / 目录写盘 ----
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+test('批量队列同时运行不超过上限，完成后自动补位', async () => {
+  const mod = await import('../src/episode-download.js')
+  const gates = new Map()
+  let running = 0
+  let maxRunning = 0
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 3,
+    downloadOne: async (task) => {
+      running++
+      maxRunning = Math.max(maxRunning, running)
+      const gate = deferred()
+      gates.set(task.epIdx, gate)
+      await gate.promise
+      running--
+      return { fileName: `ep${task.epIdx}.mp4`, size: 1 }
+    },
+  })
+  queue.enqueue([0, 1, 2, 3, 4].map((i) => ({ key: `s-${i}`, epIdx: i, label: `第${i + 1}集` })))
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(queue.snapshot().filter((t) => t.status === 'running').length, 3)
+  assert.equal(queue.snapshot().filter((t) => t.status === 'queued').length, 2)
+  gates.get(0).resolve()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(queue.snapshot().find((t) => t.epIdx === 0).status, 'done')
+  assert.equal(queue.snapshot().filter((t) => t.status === 'running').length, 3)
+  for (const gate of gates.values()) gate.resolve()
+  await new Promise((r) => setTimeout(r, 20))
+  for (const gate of gates.values()) gate.resolve()
+  await queue.whenIdle()
+  assert.equal(maxRunning, 3)
+  assert.ok(queue.snapshot().every((t) => t.status === 'done'))
+})
+
+test('批量队列：去重、取消、全部取消、失败重试', async () => {
+  const mod = await import('../src/episode-download.js')
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 2,
+    downloadOne: async (task, { signal }) => {
+      if (task.epIdx === 1) throw new Error('boom')
+      await new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'aborted' })))
+        setTimeout(resolve, 30)
+      })
+      return { fileName: 'x.mp4', size: 1 }
+    },
+  })
+  const added = queue.enqueue([
+    { key: 's-0', epIdx: 0, label: '第1集' },
+    { key: 's-0', epIdx: 0, label: '第1集' },
+    { key: 's-1', epIdx: 1, label: '第2集' },
+    { key: 's-2', epIdx: 2, label: '第3集' },
+  ])
+  assert.equal(added.length, 3)
+  assert.equal(queue.enqueue([{ key: 's-0', epIdx: 0, label: '第1集' }]).length, 0)
+  const t2 = queue.snapshot().find((t) => t.epIdx === 2)
+  queue.cancel(t2.id)
+  await queue.whenIdle()
+  const byEp = Object.fromEntries(queue.snapshot().map((t) => [t.epIdx, t.status]))
+  assert.equal(byEp[1], 'failed')
+  assert.equal(byEp[2], 'cancelled')
+  queue.retry(queue.snapshot().find((t) => t.epIdx === 1).id)
+  await queue.whenIdle()
+  assert.equal(queue.snapshot().find((t) => t.epIdx === 1).status, 'failed')
+  queue.cancelAll()
+  assert.ok(queue.snapshot().every((t) => ['done', 'cancelled', 'failed'].includes(t.status)))
+})
+
+test('批量解析请求最多 2 并发、且轮到该集才解析（不一次解析全部）', async () => {
+  const mod = await import('../src/episode-download.js')
+  let resolving = 0
+  let maxResolving = 0
+  const resolvedEps = []
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 3,
+    resolveSource: async (task) => {
+      resolving++
+      maxResolving = Math.max(maxResolving, resolving)
+      resolvedEps.push(task.epIdx)
+      await new Promise((r) => setTimeout(r, 15))
+      resolving--
+      return { url: `https://x.example/${task.epIdx}.mp4`, label: '720P' }
+    },
+    downloadOne: async (task, { source }) => {
+      assert.equal(source.url, `https://x.example/${task.epIdx}.mp4`)
+      await new Promise((r) => setTimeout(r, 5))
+      return { fileName: 'x.mp4', size: 1 }
+    },
+  })
+  queue.enqueue([0, 1, 2, 3, 4].map((i) => ({ key: `s-${i}`, epIdx: i, label: `第${i + 1}集` })))
+  await new Promise((r) => setTimeout(r, 5))
+  assert.ok(resolvedEps.length <= 2, `未轮到的集不应先解析：${resolvedEps}`)
+  await queue.whenIdle()
+  assert.ok(maxResolving <= 2)
+  assert.equal(resolvedEps.length, 5)
+})
+
+test('分片总并发（跨全部任务）不超过 8', async () => {
+  const mod = await import('../src/episode-download.js')
+  const limiter = mod.createSegmentLimiter(8)
+  let inflight = 0
+  let maxInflight = 0
+  const media = `#EXTM3U\n${Array.from({ length: 12 }, (_, i) => `#EXTINF:4,\ns${i}.ts`).join('\n')}\n#EXT-X-ENDLIST\n`
+  const fetchFn = async (input) => {
+    const url = String(input.url ?? input)
+    if (url.endsWith('.m3u8')) return new Response(media)
+    inflight++
+    maxInflight = Math.max(maxInflight, inflight)
+    await new Promise((r) => setTimeout(r, 8))
+    inflight--
+    return new Response(new Uint8Array([1]))
+  }
+  const sinkFactory = async () => ({ write: async () => {}, finish: async () => {} })
+  await Promise.all([0, 1, 2].map((n) => mod.downloadEpisode(
+    { url: `https://x.example/${n}/index.m3u8` },
+    { title: '某剧', episodeLabel: `第${n + 1}集`, host: 'browser', fetchFn, sinkFactory, segmentLimiter: limiter, concurrency: 6, transmuxFactory: () => ({ push: (b) => b, flush: () => new Uint8Array(0) }) },
+  )))
+  assert.ok(maxInflight <= 8, `分片峰值并发 ${maxInflight} 超过 8`)
+})
+
+test('下到一半链接过期（403）重新解析同线路再续下', async () => {
+  const mod = await import('../src/episode-download.js')
+  let resolveCount = 0
+  const playlist = (suffix) => `#EXTM3U\n#EXTINF:4,\ns0${suffix}.ts\n#EXT-X-ENDLIST\n`
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://old.example/index.m3u8', label: '1080P-官方Z' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.includes('old.example/index.m3u8')) return new Response(playlist(''))
+        if (url.includes('new.example/index.m3u8')) return new Response(playlist('-new'))
+        if (url.endsWith('s0.ts')) return new Response('expired', { status: 403 })
+        if (url.endsWith('s0-new.ts')) return new Response(new Uint8Array([9, 9]))
+        return new Response('nf', { status: 404 })
+      },
+      reResolve: async () => { resolveCount++; return { url: 'https://new.example/index.m3u8', label: '1080P-OfficialZ' } },
+      sinkFactory: async () => ({ write: async (c) => written.push(...c), finish: async () => {} }),
+      transmuxFactory: null,
+    },
+  )
+  assert.equal(resolveCount, 1)
+  assert.equal(result.format, 'ts')
+  assert.deepEqual(written, [9, 9])
+})
+
+test('批量目录写盘：选一次文件夹，每集在该目录建文件', async () => {
+  const mod = await import('../src/episode-download.js')
+  const files = new Map()
+  const dirHandle = {
+    async getFileHandle(name) {
+      const parts = []
+      files.set(name, parts)
+      return {
+        async createWritable() {
+          return {
+            async write(c) { parts.push(...new Uint8Array(c)) },
+            async close() {},
+          }
+        },
+      }
+    },
+  }
+  const sinkFactory = mod.createDirectorySinkFactory(dirHandle)
+  const sink = await sinkFactory('阿噗影视_某剧_第1集.mp4', 'video/mp4')
+  await sink.write(new Uint8Array([1, 2]))
+  await sink.write(new Uint8Array([3]))
+  await sink.finish()
+  assert.deepEqual(files.get('阿噗影视_某剧_第1集.mp4'), [1, 2, 3])
+})
+
+test('播放页批量面板：选集默认勾当前集、上限设置、beforeunload、目录选择（源码）', () => {
+  assert.match(playerSrc, /开始下载/)
+  assert.match(playerSrc, /beforeunload/)
+  assert.match(playerSrc, /showDirectoryPicker/)
+  assert.match(playerSrc, /EpisodeDownloadQueue|episode-download/)
+  assert.match(playerSrc, /kj-web-dl-concurrency|下载并发|同时下载/)
+})

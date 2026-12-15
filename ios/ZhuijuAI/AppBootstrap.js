@@ -193,6 +193,20 @@
     if (!event.target) return;
     var target = event.target.closest ? event.target : event.target.parentElement;
     if (!target) return;
+    var castTrigger = target.closest ? target.closest('[data-ios-cast]') : null;
+    if (castTrigger) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      requestCast();
+      return;
+    }
+    var mineTrigger = target.closest ? target.closest('[data-ios-mine-tab]') : null;
+    if (mineTrigger) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      postNative({ action: 'myDownloads' });
+      return;
+    }
     /* 站点自己的下载入口有两处：新版播放页的 [data-pw-act="dl"]，
        以及站点控制栏里那个「下载本集」菜单行 #ppDownload。
        网页版在浏览器里只能「抓整段再存盘」，App 里统一改走原生队列（能后台、能离线播）。 */
@@ -378,7 +392,9 @@
       '.tabbar .tab.center .tab-circle{background-image:var(--brand-logo);background-size:cover;background-position:center;overflow:hidden}',
       '.tabbar .tab.center .tab-circle>svg{display:none}',
       '.dm-layer{contain:layout paint;transform:translateZ(0);opacity:var(--ios-dm-opacity,1);clip-path:inset(0 0 calc(100% - var(--ios-dm-area,100%)) 0)}',
-      'html[data-ios-dm-off] .dm-layer{display:none!important}',
+      'html[data-ios-dm-off] .dm-layer,html[data-ios-danmaku-disabled] .dm-layer{display:none!important}',
+      '[data-ios-cast]{display:inline-flex!important;align-items:center;justify-content:center;gap:4px}',
+      '.ios-mine-tab .tb-ico{color:inherit}',
       '.dm-item{left:0!important;font-size:var(--ios-dm-size,18px)!important;animation:dm-fly-x var(--ios-dm-duration,var(--dur,9s)) linear forwards!important;will-change:transform!important}',
       '@keyframes dm-fly-x{from{transform:translateX(100vw)}to{transform:translateX(-100%)}}',
       /* App 内场景：固定/粘性顶栏的 backdrop-filter 在 iOS 的 WebKit 里滚动时每帧重算，
@@ -399,6 +415,8 @@
     document.head.appendChild(style);
     ensureDownloadPage();
     ensureMinePage();
+    installMineAndCastUI();
+    [250, 900, 2200].forEach(function (delay) { setTimeout(installMineAndCastUI, delay); });
     installPlaybackGuard();
   }
 
@@ -1096,8 +1114,7 @@
       + '<button class="ios-set-row" data-setting-toggle="kj-skip-intro"><span><b>跳过片头</b><small>使用影片已设置的时间点</small></span><i></i></button>'
       + '<button class="ios-set-row" data-setting-toggle="kj-skip-outro"><span><b>跳过片尾</b><small>使用影片已设置的时间点</small></span><i></i></button>'
       + '<button class="ios-set-row" data-setting-toggle="kj-hq"><span><b>画质增强</b><small>下次打开视频时使用</small></span><i></i></button>'
-      + '<button class="ios-set-row" data-setting-toggle="kj-dm"><span><b>显示弹幕</b><small>关闭后隐藏视频弹幕</small></span><i></i></button>'
-      + '<button class="ios-set-row" id="iosDanmakuExpand" aria-expanded="false" aria-controls="iosDanmakuSettings"><span><b>弹幕设置</b><small>透明度、字号、速度和显示区域</small></span><span>›</span></button>'
+      + '<div class="ios-set-row" aria-disabled="true"><span><b>弹幕</b><small>iOS 版已关闭</small></span><span>已关闭</span></div>'
       + '<div id="iosDanmakuSettings" hidden><label>透明度 <input type="range" min="0.2" max="1" step="0.1" data-dm-setting="kj-dm-opacity"></label>'
       + '<label>字号 <input type="range" min="12" max="28" step="1" data-dm-setting="kj-dm-size"></label>'
       + '<label>速度 <input type="range" min="4" max="14" step="1" data-dm-setting="kj-dm-speed"></label>'
@@ -1175,6 +1192,8 @@
 
   function applyDanmakuPreference() {
     var root = document.documentElement;
+    /* iOS build36 用投屏替换弹幕入口，并关闭网页弹幕，避免手机和接收端重复渲染。 */
+    root.setAttribute('data-ios-danmaku-disabled', '');
     if (settingValue('kj-dm') === '0') root.setAttribute('data-ios-dm-off', '');
     else root.removeAttribute('data-ios-dm-off');
     if (!root.style || !root.style.setProperty) return;
@@ -2065,6 +2084,60 @@
   }
 
   /* ---- ③ 我的下载（正在下载 + 按剧分组 + 左滑删除 + 底部占用） ---- */
+  function installMineAndCastUI() {
+    var siteCastButtons = document.querySelectorAll ? document.querySelectorAll('.ep-head [data-action="cast"]') : [];
+    for (var c = 0; c < siteCastButtons.length; c++) {
+      siteCastButtons[c].setAttribute('data-ios-cast', '1');
+      siteCastButtons[c].setAttribute('aria-label', '投屏');
+      siteCastButtons[c].setAttribute('title', '投屏');
+      siteCastButtons[c].textContent = '投屏';
+    }
+    var castButton = document.getElementById('btnDmSet') || document.getElementById('dmBtn');
+    if (!castButton && document.querySelector) castButton = document.querySelector('[aria-label="弹幕设置"], [title="弹幕设置"]');
+    if (castButton) {
+      castButton.id = 'iosCastButton';
+      castButton.setAttribute('data-ios-cast', '1');
+      castButton.setAttribute('aria-label', '投屏');
+      castButton.setAttribute('title', '投屏');
+      castButton.textContent = '投屏';
+      castButton.className = String(castButton.className || '').replace(/\bon\b/g, '').trim();
+    }
+    var danmakuToggles = document.querySelectorAll ? document.querySelectorAll('#btnDm, #dmBtn') : [];
+    for (var d = 0; d < danmakuToggles.length; d++) {
+      if (danmakuToggles[d] === castButton) continue;
+      danmakuToggles[d].hidden = true;
+      danmakuToggles[d].setAttribute('aria-hidden', 'true');
+      if (danmakuToggles[d].style) danmakuToggles[d].style.display = 'none';
+    }
+    var tabs = document.querySelectorAll ? document.querySelectorAll('.tabbar .tab') : [];
+    for (var t = 0; t < tabs.length; t++) {
+      if (String(tabs[t].textContent || '').indexOf('片单') < 0) continue;
+      tabs[t].className = String(tabs[t].className || '') + ' ios-mine-tab';
+      tabs[t].setAttribute('data-ios-mine-tab', '1');
+      tabs[t].setAttribute('aria-label', '我的');
+      tabs[t].setAttribute('href', '#ios-mine');
+      var label = tabs[t].querySelector ? tabs[t].querySelector('.tb-label') : null;
+      if (label) label.textContent = '我的';
+      var icon = tabs[t].querySelector ? tabs[t].querySelector('.tb-ico') : null;
+      if (icon) icon.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"></circle><path d="M4.5 20c.8-3.7 3.3-5.5 7.5-5.5s6.7 1.8 7.5 5.5"></path></svg>';
+    }
+  }
+
+  function requestCast() {
+    var video = document.getElementById('video');
+    var meta = showMeta();
+    var selected = document.querySelector('.ep.on');
+    var epKey = selected && selected.getAttribute ? selected.getAttribute('data-ep') : '';
+    var source = video && (video.currentSrc || video.src || '');
+    if (!source || /^blob:|^data:/i.test(source)) {
+      announce('当前线路没有可投屏的直链，请先播放或切换线路');
+      return false;
+    }
+    if (video && typeof video.pause === 'function') { video.pause(); video.muted = true; }
+    postNative({ action: 'cast', url: source, title: meta.title, showId: meta.id, epKey: epKey, episode: selected ? selected.textContent : '', position: Math.round((video && video.currentTime || 0) * 1000), duration: Math.round((video && video.duration || 0) * 1000), kind: /\.m3u8(?:$|\?)/i.test(source) ? 'hls' : 'mp4', referer: window.location.href });
+    return true;
+  }
+
   function ensureMinePage() {
     if (document.getElementById('iosMinePage')) return document.getElementById('iosMinePage');
     if (!document.body) return null;
@@ -2076,6 +2149,7 @@
       + '<div class="ip-head">'
       + '  <button type="button" data-ios-act="mine-back" aria-label="返回下载页">‹</button>'
       + '  <span class="ip-title">我的下载</span>'
+      + '  <button type="button" data-ios-act="open-playlists" aria-label="片单">片单</button>'
       + '  <button type="button" data-ios-act="mine-edit" aria-label="编辑">编辑</button>'
       + '</div>'
       + '<div class="ip-body" id="iosMineBody"></div>'
@@ -2287,6 +2361,7 @@
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
     if (act === 'mine-edit') announce('左滑任意一集即可删除');
+    if (act === 'open-playlists') window.location.href = '/playlists/';
     if (act === 'open-native-library') {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */
       closeSettingsSheet();

@@ -1584,3 +1584,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **线上注入自测**（临时夹具提取现有 `fixture()`，把线上接口真实返回喂给同一份 AppBootstrap.js，未入库）：《多喜一家人》与《光阴之外》第 1 集返回 `verified:false`，注入后 `window.fetch` 均 200 起播；伪造 showId 不符的返回仍被拦。《多喜一家人》第 1–3 集全为 `verified:false`，三集逐一点击均成功入队（`downloadBatch` 3 条消息）。三集真实链接 curl Range GET 为 206/206/302（跟随后 206），探针不会误杀。
 - **验证边界**：以上都是注入层/夹具层验证；WKWebView 模拟器与真机未跑（本任务不跑云端测试 CI），需 Ken 装 build31 包后在真机确认：冷启动未校验剧第 1 集能播、批量下载未播过的集能下完。原生全屏改道与离线播放器未动。
 - **修复版本**：0.1.20（build 31）
+
+
+## REG-039 iOS build36：底部「我的」下载库与播放器 DLNA/AirPlay 投屏
+
+- **范围**：build31/a54478c 上只改 iOS；底部「片单」在 iOS 重标为「我的」并打开原生下载库，原片单入口保留在「我的下载」页头；播放器弹幕入口替换为投屏并关闭弹幕。
+- **新增测试**：`ios/Tests/MineCastTests.swift`（SSDP/XML、SOAP、局域网手动地址、本地 HTTP Range/token）及 `ios/Tests/mine-cast-contract.test.mjs`（片单入口保留、iOS 我的/投屏钩子、本地网络文案）。
+- **实现**：DLNA 解析及 SOAP、SSDP 发现、手动 IP 端口探测、已用设备记忆、本地文件随机 token HTTP 服务与 Range 分块传输、DLNA 播放/暂停/Seek/Stop/音量/进度轮询；AirPlay 使用 AVPlayer + AVRoutePickerView；首次投屏前说明本地网络权限。版本设为 0.1.22/build36。
+- **验证**：Node 回归 83/83 通过（bootstrap + mine-cast 合同）；`git diff --check` 通过。Swift XCTest 与 iOS Simulator 尚未由本机运行，须等待本分支 macOS Actions。
+- **已知限制**：iOS 组播 entitlement 需 Apple 授权，侧载包是否能 SSDP 尚未实测；在线片源当前仍直接下发来源 URL，带 Referer/HLS 的安全局域网代理、投屏时设备间集数控制和音量键控制尚未完成；AirPlay 选择播放路由的真机行为未验证。不得把本记录当成完整验收。
+- **验证边界**：未跑真机/电视/Macast；不合 main，待 Hark/Ken 实测。

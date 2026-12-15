@@ -31,6 +31,13 @@ final class MineCastTests: XCTestCase {
         XCTAssertEqual(device.renderingControlURL?.absoluteString, "http://192.168.1.20:49152/upnp/control/rc")
     }
 
+    func testSsdpRejectsNonLanLocationsAndManualAddressRejectsPublicHosts() {
+        let outside = "HTTP/1.1 200 OK\\r\\nLOCATION: http://example.com/desc.xml\\r\\n\\r\\n"
+        XCTAssertNil(DLNAProtocol.parseSSDP(outside, address: "203.0.113.4"))
+        XCTAssertNil(DLNAProtocol.manualDevice(host: "8.8.8.8", port: 80, name: "public"))
+        XCTAssertNil(DLNAProtocol.manualDevice(host: "192.168.1.2", port: 70000, name: "bad-port"))
+    }
+
     func testDlnaSoapEscapesUriAndBuildsTransportActions() {
         let metadata = DLNAProtocol.videoMetadata(title: "第1集 <测试>", mime: "video/mp4", uri: "http://phone/cast?a=1&b=2")
         let body = DLNAProtocol.setAVTransportURI(uri: "http://phone/cast?a=1&b=2", metadata: metadata)
@@ -57,22 +64,15 @@ final class MineCastTests: XCTestCase {
         try Data("0123456789".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let server = try CastHTTPServer(fileURL: file)
-        try server.start()
-        defer { server.stop() }
         XCTAssertFalse(server.token.isEmpty)
         XCTAssertEqual(server.response(path: "/wrong/video.mp4", range: nil).statusCode, 403)
         let result = server.response(path: server.path, range: "bytes=2-5")
         XCTAssertEqual(result.statusCode, 206)
         XCTAssertEqual(result.body, Data("2345".utf8))
         XCTAssertEqual(result.headers["Content-Range"], "bytes 2-5/10")
-    }
-
-    func testBootstrapReplacesDanmakuWithMineAndCastContracts() throws {
-        let source = try String(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "AppBootstrap", withExtension: "js")), encoding: .utf8)
-        XCTAssertTrue(source.contains("iosMinePage"))
-        XCTAssertTrue(source.contains("data-ios-cast"))
-        XCTAssertTrue(source.contains("弹幕"))
-        XCTAssertTrue(source.contains("投屏"))
-        XCTAssertTrue(source.contains("myDownloads"))
+        let suffix = server.response(path: server.path, range: "bytes=-3")
+        XCTAssertEqual(suffix.statusCode, 206)
+        XCTAssertEqual(suffix.body, Data("789".utf8))
+        XCTAssertEqual(server.response(path: server.path + "../private.mp4", range: nil).statusCode, 403)
     }
 }

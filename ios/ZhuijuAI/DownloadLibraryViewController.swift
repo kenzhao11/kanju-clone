@@ -221,6 +221,7 @@ final class DownloadLibraryViewController: UITableViewController {
     /// 播放交给 `WebViewController`（它已经管着离线播放器的生命周期，删除时要先停播）。
     /// 交过去的是整部剧「已完成且本地存在」的集和起点，选集 / 上一集 / 下一集都在里面走。
     var onPlay: ((OfflinePlaylist, Int) -> Void)?
+    var onCast: ((DownloadLibraryItem) -> Void)?
     /// 删除文件前先停掉正在播的同一集。
     var onStopPlayback: ((String) -> Void)?
 
@@ -437,6 +438,7 @@ final class DownloadLibraryViewController: UITableViewController {
         let show = shows[indexPath.row]
         let controller = DownloadEpisodesViewController(show: show, downloader: downloader)
         controller.onPlay = onPlay
+        controller.onCast = onCast
         controller.onStopPlayback = onStopPlayback
         navigationController?.pushViewController(controller, animated: true)
     }
@@ -559,6 +561,7 @@ fileprivate func downloadLibraryDeletionPaths(
 final class DownloadEpisodesViewController: UITableViewController {
     /// 和一级一样：交过去的是整部剧的播放单和起点。
     var onPlay: ((OfflinePlaylist, Int) -> Void)?
+    var onCast: ((DownloadLibraryItem) -> Void)?
     var onStopPlayback: ((String) -> Void)?
 
     private let downloader: MediaDownloader
@@ -693,10 +696,13 @@ final class DownloadEpisodesViewController: UITableViewController {
                     self.share(item, at: indexPath)
                 }
             }
+            let cast = UIAction(title: "投屏到电视", image: UIImage(systemName: "airplayvideo")) { _ in
+                self.onCast?(item)
+            }
             let share = UIAction(title: "分享本地文件", image: UIImage(systemName: "square.and.arrow.up")) { _ in
                 self.share(item, at: indexPath)
             }
-            return UIMenu(title: item.episodeTitle, children: [primary, share])
+            return UIMenu(title: item.episodeTitle, children: [primary, cast, share])
         }
     }
 

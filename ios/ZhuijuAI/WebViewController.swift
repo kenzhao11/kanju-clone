@@ -1,4 +1,5 @@
 import AVKit
+import Darwin
 import LinkPresentation
 import UniformTypeIdentifiers
 import UIKit
@@ -54,6 +55,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         case playerFullscreen
         /// 设置面板最上方「我的下载」：打开原生离线片库（不加载网页也能用）。
         case myDownloads
+        case cast
+        case castLocal
     }
 
     /// 系统分享面板里的链接项：声明成标准 URL（`public.url`）并带上链接元数据，
@@ -121,6 +124,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
                 target?.deleteLocalFile(path: body["path"] as? String)
             case PlayerAction.myDownloads.rawValue:
                 target?.presentDownloadLibrary()
+            case PlayerAction.cast.rawValue:
+                target?.presentCast(body)
+            case PlayerAction.castLocal.rawValue:
+                target?.presentLocalCast(body)
             case PlayerAction.playerFullscreen.rawValue:
                 target?.setPlayerFullscreen(body["on"] as? Bool ?? false)
             default:
@@ -144,6 +151,12 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     private var documentInteraction: UIDocumentInteractionController?
     /// 用户是在菜单里选了 App，还是把菜单关掉了：只有后者才算“取消”。
     private var sendingToExternalPlayer = false
+    private var castController: DLNACastController?
+    private var castServer: CastHTTPServer?
+    private var castControls: UIView?
+    private var castPositionSeconds: Double = 0
+    private var airPlayPlayer: AVPlayer?
+    private var airPlayTimeObserver: Any?
 
     /// 站点用它区分「App 内」和浏览器。版本号从包信息里取，别再手写 ——
     /// 0.1.2 到 0.1.5 每版都靠改这一行字符串，一忘就会和包版本对不上。
@@ -252,6 +265,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        castController?.stop()
+        castServer?.stop()
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -396,6 +411,244 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         }
         presenter.present(controller, animated: true)
     }
+
+    // MARK: - 投屏
+
+    private func presentCast(_ body: [String: Any]) {
+        guard UserDefaults.standard.bool(forKey: "kj-ios-cast-local-network-explained") else {
+            let explain = UIAlertController(title: "投屏需要本地网络", message: "阿噗影视需要搜索同一 Wi‑Fi 内的电视、盒子或 Macast。继续后系统会询问是否允许访问本地网络。", preferredStyle: .alert)
+            explain.addAction(UIAlertAction(title: "暂不", style: .cancel))
+            explain.addAction(UIAlertAction(title: "继续", style: .default) { [weak self] _ in
+                UserDefaults.standard.set(true, forKey: "kj-ios-cast-local-network-explained")
+                self?.showCastDeviceSheet(body)
+            })
+            (presentedViewController ?? self).present(explain, animated: true)
+            return
+        }
+        showCastDeviceSheet(body)
+    }
+
+    private func showCastDeviceSheet(_ body: [String: Any]) {
+        let alert = UIAlertController(title: "投屏设备", message: "正在搜索同一 Wi‑Fi 的电视、盒子和 Macast…", preferredStyle: .actionSheet)
+        alert.addAction(UIAlertAction(title: "手动添加设备", style: .default) { [weak self] _ in self?.askManualCast(body) })
+        alert.addAction(UIAlertAction(title: "使用 AirPlay", style: .default) { [weak self] _ in self?.presentAirPlay(url: body["url"] as? String, positionMs: (body["position"] as? NSNumber)?.int64Value ?? 0, title: body["title"] as? String ?? "视频") })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        let controller = DLNACastController()
+        castController = controller
+        controller.onDevices = { [weak self, weak alert] devices in
+            guard let self, let alert else { return }
+            for device in devices {
+                alert.addAction(UIAlertAction(title: device.name, style: .default) { [weak self] _ in self?.startCast(body, device: device) })
+            }
+            alert.message = devices.isEmpty ? "没有找到设备。请确认手机和电视在同一个 Wi‑Fi；电脑需安装 Macast，也可以手动输入设备 IP。" : "请选择设备"
+        }
+        controller.discover()
+        let presenter = presentedViewController ?? self
+        if let popover = alert.popoverPresentationController { popover.sourceView = view; popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
+        presenter.present(alert, animated: true)
+    }
+
+    private func askManualCast(_ body: [String: Any], localFile: URL? = nil, server: CastHTTPServer? = nil) {
+        let alert = UIAlertController(title: "手动添加设备", message: "输入电视或 Macast 的局域网 IP，可选端口。", preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = "192.168.1.20:12211" }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "连接", style: .default) { [weak self, weak alert] _ in
+            guard let text = alert?.textFields?.first?.text else { return }
+            let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+            let port = parts.count > 1 ? Int(parts[1]) ?? 80 : 80
+            guard let fallback = DLNAProtocol.manualDevice(host: parts[0], port: port) else { self?.notifyPlayerNotice("请输入同一 Wi‑Fi 内的局域网 IP"); return }
+            guard let self else { return }
+            let controller = self.castController ?? DLNACastController(); self.castController = controller
+            controller.probePorts(host: fallback.location.host ?? parts[0], ports: [port, 12211, 49152, 80, 1400]) { device in
+                guard let device else { self.notifyPlayerNotice("没有读到设备描述，设备可能不支持 DLNA，请改用 AirPlay 或确认接收端已启动"); return }
+                self.rememberCastDevice(device)
+                if let localFile, let server, let host = Self.localIPv4Address(), let url = server.playbackURL(host: host) {
+                    controller.onMessage = { [weak self] message in self?.notifyPlayerNotice(message) }
+                    controller.onConnected = { [weak self] in self?.showCastControls(title: body["title"] as? String ?? localFile.lastPathComponent, duration: 0) }
+                    controller.cast(device: device, url: url, title: body["title"] as? String ?? localFile.lastPathComponent, mime: Self.mimeType(for: localFile))
+                } else { self.startCast(body, device: device) }
+            }
+        })
+        (presentedViewController ?? self).present(alert, animated: true)
+    }
+
+    private func startCast(_ body: [String: Any], device: DLNADevice) {
+        guard let raw = body["url"] as? String, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { notifyPlayerNotice("当前线路没有可投屏地址"); return }
+        let title = body["title"] as? String ?? "视频"
+        let position = (body["position"] as? NSNumber)?.int64Value ?? 0
+        castPositionSeconds = Double(position) / 1000
+        let controller = castController ?? DLNACastController(); castController = controller
+        controller.onMessage = { [weak self] message in self?.notifyPlayerNotice(message) }
+        controller.onConnected = { [weak self] in self?.showCastControls(title: title, duration: (body["duration"] as? NSNumber)?.doubleValue ?? 0) }
+        controller.cast(device: device, url: url, title: title, position: position, mime: (body["kind"] as? String) == "hls" ? "application/vnd.apple.mpegurl" : "video/mp4")
+    }
+
+    private func presentDownloadedCast(_ item: DownloadLibraryItem) {
+        let path = downloader.currentStoredPath(id: item.id.isEmpty ? nil : item.id, showId: item.showId, epKey: item.epKey)
+        let raw = path.isEmpty ? item.path : path
+        presentLocalCast(["path": raw, "title": item.episodeTitle, "duration": 0])
+    }
+
+    private func presentLocalCast(_ body: [String: Any]) {
+        guard let raw = body["path"] as? String, let fileURL = MediaDownloader.fileURL(forStoredPath: raw),
+              isInDownloadDirectory(fileURL), FileManager.default.fileExists(atPath: fileURL.path) else {
+            notifyPlayerNotice("本地视频文件不存在或不在下载目录里")
+            return
+        }
+        let server: CastHTTPServer
+        do { server = try CastHTTPServer(fileURL: fileURL) }
+        catch { notifyPlayerNotice("本地视频文件不可读取"); return }
+        castServer?.stop(); castServer = server
+        server.onReady = { [weak self] in self?.beginLocalCastDiscovery(body, fileURL: fileURL, server: server) }
+        do { try server.start() }
+        catch { notifyPlayerNotice("本地投屏服务启动失败，请检查本地网络权限"); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak server] in
+            guard let self, let server, server.port == 0 else { return }
+            self.notifyPlayerNotice("本地网络权限未开启，无法投屏；请到系统设置允许本地网络")
+        }
+    }
+
+    private func beginLocalCastDiscovery(_ body: [String: Any], fileURL: URL, server: CastHTTPServer) {
+        guard let host = Self.localIPv4Address(), let url = server.playbackURL(host: host) else {
+            server.stop(); notifyPlayerNotice("无法获取 Wi‑Fi 地址，请确认手机已连接同一 Wi‑Fi"); return
+        }
+        let controller = castController ?? DLNACastController(); castController = controller
+        controller.onMessage = { [weak self] message in self?.notifyPlayerNotice(message) }
+        controller.onConnected = { [weak self] in self?.showCastControls(title: body["title"] as? String ?? fileURL.lastPathComponent, duration: (body["duration"] as? NSNumber)?.doubleValue ?? 0) }
+        controller.onDevices = { [weak self] devices in
+            guard let self else { return }
+            let alert = UIAlertController(title: "投放本地视频", message: devices.isEmpty ? "搜索不到设备，请确认同一 Wi‑Fi 并开启 Macast 接收端，或手动添加 IP。" : "选择播放设备", preferredStyle: .actionSheet)
+            for device in devices {
+                alert.addAction(UIAlertAction(title: device.name, style: .default) { _ in
+                    self.rememberCastDevice(device)
+                    controller.cast(device: device, url: url, title: body["title"] as? String ?? fileURL.lastPathComponent, position: 0, mime: Self.mimeType(for: fileURL))
+                })
+            }
+            alert.addAction(UIAlertAction(title: "手动添加设备", style: .default) { [weak self] _ in self?.askManualCast(body, localFile: fileURL, server: server) })
+            alert.addAction(UIAlertAction(title: "AirPlay…", style: .default) { [weak self] _ in
+                guard let self, let ip = Self.localIPv4Address(), let streamURL = server.playbackURL(host: ip) else { return }
+                self.presentAirPlay(url: streamURL.absoluteString, positionMs: 0, title: body["title"] as? String ?? fileURL.lastPathComponent)
+            })
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in server.stop() })
+            if let popover = alert.popoverPresentationController { popover.sourceView = self.view; popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1) }
+            (self.presentedViewController ?? self).present(alert, animated: true)
+        }
+        controller.discover()
+    }
+
+    private static func mimeType(for fileURL: URL) -> String {
+        switch fileURL.pathExtension.lowercased() { case "mkv": return "video/x-matroska"; case "mov": return "video/quicktime"; case "m4v": return "video/x-m4v"; case "ts": return "video/mp2t"; default: return "video/mp4" }
+    }
+
+    private func rememberCastDevice(_ device: DLNADevice) {
+        let record: [String: String] = ["name": device.name, "host": device.location.host ?? "", "port": String(device.location.port ?? 80)]
+        var saved = UserDefaults.standard.array(forKey: "kj-ios-cast-devices") as? [[String: String]] ?? []
+        saved.removeAll { $0["host"] == record["host"] && $0["port"] == record["port"] }
+        saved.insert(record, at: 0)
+        UserDefaults.standard.set(Array(saved.prefix(12)), forKey: "kj-ios-cast-devices")
+    }
+
+    private static func localIPv4Address() -> String? {
+        var addresses: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let interface = ptr.pointee
+            guard interface.ifa_addr.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            let name = String(cString: interface.ifa_name)
+            guard name.hasPrefix("en") || name.hasPrefix("bridge") else { continue }
+            let address = UnsafeRawPointer(interface.ifa_addr).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
+            var host = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            if inet_ntop(AF_INET, [address], &host, socklen_t(host.count)) != nil {
+                let value = String(cString: host)
+                if !value.hasPrefix("169.254.") { addresses.append(value) }
+            }
+        }
+        return addresses.first
+    }
+
+    private func showCastControls(title: String, duration: Double) {
+        let panel = UIView(); panel.backgroundColor = UIColor(white: 0.08, alpha: 0.97); panel.layer.cornerRadius = 14
+        let label = UILabel(); label.text = "正在投屏 · \(title)"; label.textColor = .white; label.font = .boldSystemFont(ofSize: 16)
+        let buttons = UIStackView(); buttons.axis = .horizontal; buttons.distribution = .fillEqually; buttons.spacing = 8
+        func button(_ text: String, action: Selector) -> UIButton { let b = UIButton(type: .system); b.setTitle(text, for: .normal); b.tintColor = .white; b.addTarget(self, action: action, for: .touchUpInside); return b }
+        buttons.addArrangedSubview(button("播放", action: #selector(castPlay)))
+        buttons.addArrangedSubview(button("暂停", action: #selector(castPause)))
+        buttons.addArrangedSubview(button("退出投屏", action: #selector(castStop)))
+        let slider = UISlider(); slider.minimumValue = 0; slider.maximumValue = Float(max(1, duration)); slider.addTarget(self, action: #selector(castSeek(_:)), for: .valueChanged); slider.accessibilityLabel = "投屏进度"
+        castController?.onPosition = { position, total in
+            DispatchQueue.main.async {
+                slider.maximumValue = Float(max(1, total) / 1000)
+                if !slider.isTracking { slider.value = Float(position / 1000) }
+            }
+        }
+        let volume = UISlider(); volume.minimumValue = 0; volume.maximumValue = 100; volume.value = 50; volume.addTarget(self, action: #selector(castVolume(_:)), for: .valueChanged); volume.accessibilityLabel = "电视音量"
+        let stack = UIStackView(arrangedSubviews: [label, slider, volume, buttons]); stack.axis = .vertical; stack.spacing = 14; stack.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(stack); panel.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(panel)
+        NSLayoutConstraint.activate([panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20), panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20), panel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20), stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 16), stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -16), stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16)])
+        castControls?.removeFromSuperview(); castControls = panel
+    }
+
+    @objc private func castPlay() { castController?.play() }
+    @objc private func castPause() { castController?.pause() }
+    @objc private func castSeek(_ slider: UISlider) { castController?.seek(milliseconds: Int64(slider.value * 1000)) }
+    @objc private func castVolume(_ slider: UISlider) { castController?.setVolume(Int(slider.value)) }
+    @objc private func castStop() {
+        castController?.stopPlayback(); castController?.onPosition = nil; castServer?.stop(); castServer = nil
+        if let observer = airPlayTimeObserver, let item = airPlayPlayer?.currentItem { airPlayPlayer?.removeTimeObserver(observer); airPlayTimeObserver = nil }
+        airPlayPlayer?.pause(); airPlayPlayer = nil
+        castControls?.removeFromSuperview(); castControls = nil
+        let seconds = castPositionSeconds
+        webView.evaluateJavaScript("(function(){var v=document.getElementById('video');if(v){v.muted=false;v.currentTime=\(seconds);v.play().catch(function(){});}})()", completionHandler: nil)
+    }
+
+
+    private func presentAirPlay(url rawURL: String? = nil, positionMs: Int64 = 0, title: String = "视频") {
+        if let rawURL, let url = URL(string: rawURL), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            let player = AVPlayer(url: url)
+            player.seek(to: CMTime(value: positionMs, timescale: 1000))
+            airPlayPlayer = player
+            let controller = AVPlayerViewController()
+            controller.player = player
+            controller.modalPresentationStyle = .fullScreen
+            (presentedViewController ?? self).present(controller, animated: true) { player.play() }
+            let observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in self?.castPositionSeconds = time.seconds }
+            airPlayTimeObserver = observer
+        }
+        let picker = AVRoutePickerView(frame: .zero)
+        picker.tintColor = .white
+        picker.activeTintColor = .systemGreen
+        picker.prioritizesVideoDevices = true
+        let panel = UIView()
+        panel.backgroundColor = UIColor(white: 0.08, alpha: 0.97)
+        panel.layer.cornerRadius = 14
+        let title = UILabel()
+        title.text = "選擇 AirPlay 设备"
+        title.textColor = .white
+        title.font = .boldSystemFont(ofSize: 16)
+        let close = UIButton(type: .system)
+        close.setTitle("关闭", for: .normal)
+        close.addTarget(self, action: #selector(closeAirPlayPicker), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [title, picker, close])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(stack)
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.centerXAnchor.constraint(equalTo: view.centerXAnchor), panel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            panel.widthAnchor.constraint(equalToConstant: 240), stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 18),
+            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -18), stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16), picker.widthAnchor.constraint(equalToConstant: 44), picker.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        castControls?.removeFromSuperview()
+        castControls = panel
+    }
+
+    @objc private func closeAirPlayPicker() { castControls?.removeFromSuperview(); castControls = nil }
 
     // MARK: - 下载
 
@@ -664,6 +917,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         /* 播放和停播仍交给本类：它已经管着离线播放器的生命周期（同一集删之前先停播）。 */
         library.onPlay = { [weak self] playlist, startIndex in
             self?.presentOfflinePlayer(playlist, startIndex: startIndex)
+        }
+        library.onCast = { [weak self] item in
+            self?.presentDownloadedCast(item)
         }
         library.onStopPlayback = { [weak self] path in
             self?.stopLibraryPlayback(path: path)

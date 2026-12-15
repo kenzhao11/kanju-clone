@@ -242,8 +242,8 @@ enum HLSRemuxer {
             return false
         }
         for (trackIndex, track) in tracks.enumerated() {
-            let subtypes = track.formatDescriptions.compactMap { ($0 as? CMFormatDescription).map { fourCC(CMFormatDescriptionGetMediaSubType($0)) } }
-            NSLog("[HLSRemuxer] trackFormat[%ld] media=%@ subtype=%@ size=%@ fps=%.2f", trackIndex, String(describing: track.mediaType), subtypes.joined(separator: ","), NSStringFromCGSize(track.naturalSize), track.nominalFrameRate)
+            let subtypes = track.formatDescriptions.map { fourCC(CMFormatDescriptionGetMediaSubType($0 as! CMFormatDescription)) }
+            NSLog("[HLSRemuxer] trackFormat[%ld] media=%@ subtype=%@ size=%.0fx%.0f fps=%.2f", trackIndex, String(describing: track.mediaType), subtypes.joined(separator: ","), track.naturalSize.width, track.naturalSize.height, track.nominalFrameRate)
         }
 
         // 第一遍：按轨扫最小呈现时间，算全局原点与本次转封装的会话位移。

@@ -883,3 +883,48 @@ test('a needsRefresh arriving while hidden waits for the foreground', async () =
   await settle();
   assert.equal(state.messages.filter((item) => item.action === 'downloadBatch').length, 1, '回前台后要补做换链');
 });
+
+/* ===== 0.1.21 build33：详情页点已下载集走离线 / 进度共用 / 已使用空间 ===== */
+
+test('episode tap asks native first, sends online resume progress, and offline progress writes back to kj-progress', () => {
+  const state = fixture({
+    signedIn: true,
+    episodes: [0, 1],
+    seed: {
+      'kj-progress': JSON.stringify({ fixture: { idx: 0, label: '第1集', position: 42, duration: 100, updated: 1 } }),
+    },
+  });
+  state.ready();
+  const siteClicks = [];
+  state.document.addEventListener('click', (event) => { siteClicks.push(event.target); }, true);
+  state.click(state.epButtons[0]);
+  const tap = state.messages.find((item) => item.action === 'playEpisode');
+  assert.ok(tap, '点集要先交给原生判断有没有本地已完成文件');
+  assert.equal(tap.showId, 'fixture');
+  assert.equal(tap.epKey, '0');
+  assert.equal(tap.resumeAt, 42, '要带上在线那份 kj-progress 的续播位置');
+  assert.equal(siteClicks.length, 0, '交给原生判断时不能同时触发站点在线播放');
+
+  /* 原生发现文件缺失/未下载时回调 __zhuijuPlayOnline：放行这一次点击给站点走在线 */
+  state.epButtons[0].click = () => state.click(state.epButtons[0]);
+  assert.equal(state.window.__zhuijuPlayOnline('fixture', '0'), true);
+  assert.equal(siteClicks.length, 1, '回退在线要真的把点击交给站点播放器');
+  assert.equal(state.epButtons[0], siteClicks[0]);
+
+  /* 离线播放进度写回在线那份 kj-progress（同一份续播记录） */
+  state.window.__zhuijuOfflineProgress({ showId: 'fixture', epKey: '0', position: 77, duration: 100 });
+  const progress = JSON.parse(state.storage['kj-progress']);
+  assert.equal(progress.fixture.idx, 0);
+  assert.equal(progress.fixture.position, 77);
+});
+
+test('used space shown in the download pages comes from native downloaded bytes, not 0.0 MB estimate', () => {
+  const state = fixture({ episodes: [0] });
+  state.ready();
+  state.click(state.siteDownload);
+  state.window.__zhuijuStorage({ used: 1963900000, free: 5000000000 });
+  const footer = state.document.getElementById('iosDlFree');
+  assert.ok(footer, '下载页底部要有空间提示');
+  assert.match(footer.textContent, /已使用/);
+  assert.doesNotMatch(footer.textContent, /0\.0 MB/);
+});

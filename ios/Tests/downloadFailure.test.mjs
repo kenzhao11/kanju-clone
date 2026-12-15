@@ -101,14 +101,14 @@ test('暂停的一集不会被启动对账当僵尸清掉：缓存留着，调�
   assert.match(reconcile, /\$0\.status == "paused"/, '暂停态要算活任务，否则会被 discardZombies 清缓存');
   assert.match(reconcile, /discardZombies\(isLive:[\s\S]*isPaused:/);
   const zombies = section(hls, 'static func discardZombies(', 'private static func generation(for');
-  assert.match(zombies, /let dead = jobs\.keys\.filter \{ !isLive\(\$0\) \}/);
+  assert.match(zombies, /let dead = jobs\.keys\.filter \{ !isLive\(\$0\) && !finalizing\.contains\(\$0\) \}/);
   const deadLoop = zombies.slice(zombies.indexOf('for id in dead'), zombies.indexOf('/* paused'));
   assert.match(deadLoop, /jobs\.removeValue\(forKey: id\)/);
-  assert.match(deadLoop, /removeItem\(at: segmentDirectory/);
+  assert.match(deadLoop, /removeSegmentDirectory\(id: id, reason: "zombie"\)/);
   const pausedLoop = zombies.slice(zombies.indexOf('for id in jobs.keys where isPaused'));
   assert.match(pausedLoop, /paused\.insert\(id\)/);
   assert.match(pausedLoop, /cancelTasks\(id: id\)/, '暂停任务要停分片，别再调度');
-  assert.doesNotMatch(pausedLoop, /jobs\.removeValue|removeItem\(at: segmentDirectory/, '暂停任务的分片缓存必须保留');
+  assert.doesNotMatch(pausedLoop, /jobs\.removeValue|removeSegmentDirectory|removeItem\(at: segmentDirectory/, '暂停任务的分片缓存必须保留');
 });
 
 test('同一 id 换清单：旧清单、密钥、分片回调按代次作废', () => {

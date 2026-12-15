@@ -137,10 +137,11 @@ enum HLSRemuxer {
         let tracks = asset.tracks(withMediaType: .video) + asset.tracks(withMediaType: .audio)
         guard !tracks.isEmpty else { return false }
 
-        // 第一遍：按轨扫最小呈现时间，算全局原点与会话起点（最小解码时间）。
+        // 第一遍：按轨扫最小呈现时间，算全局原点与本次转封装的会话位移。
+        // 位移必须是本次调用的局部值：两集并发 finalize 时不能共用一个静态变量（REG-041）。
         guard let scan = scanTimeline(asset: asset, tracks: tracks) else { return false }
-        let sessionStart = scan.sessionStart
         let globalOrigin = scan.origin
+        let sessionShift = scan.sessionShift
 
         guard let reader = try? AVAssetReader(asset: asset),
               let writer = try? AVAssetWriter(outputURL: output, fileType: .mp4) else { return false }
@@ -178,7 +179,7 @@ enum HLSRemuxer {
             try? FileManager.default.removeItem(at: output)
             return false
         }
-        writer.startSession(atSourceTime: sessionStart)
+        writer.startSession(atSourceTime: CMTime.zero)
 
         var failed = false
         while reader.status == .reading, !failed {
@@ -196,7 +197,8 @@ enum HLSRemuxer {
                 var laneNormalizer = lanes[index].normalizer
                 guard let adjusted = adjustedSample(
                     sample,
-                    normalizer: &laneNormalizer
+                    normalizer: &laneNormalizer,
+                    sessionShift: sessionShift
                 ) else {
                     failed = true
                     break
@@ -251,7 +253,8 @@ enum HLSRemuxer {
     /// 把一条样本的呈现/解码时间换到连续化时间线上，DTS 与 PTS 的差原样保留。
     private static func adjustedSample(
         _ sample: CMSampleBuffer,
-        normalizer: inout RemuxTimestampNormalizer
+        normalizer: inout RemuxTimestampNormalizer,
+        sessionShift: Double
     ) -> CMSampleBuffer? {
         let timing = timing(of: sample)
         let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
@@ -282,14 +285,10 @@ enum HLSRemuxer {
         return copy
     }
 
-    /// 扫描时间线要用的全局位移（由 scanTimeline 在第一遍算出，第二遍沿用）。
-    /// 单次转封装是串行调用的（调用方一次只跑一个），类级状态不串扰。
-    private static var sessionShift: Double = 0
-
     /// 第一遍扫描：按轨收集最小呈现时间（统一原点）与 B 帧重排量（会话位移）。
     /// 连续化本身不在扫描里做：第二遍每轨独立归一化、共用这里算出的全局原点，
     /// 才能保住音轨晚开始这类真实跨轨偏移。
-    private static func scanTimeline(asset: AVAsset, tracks: [AVAssetTrack]) -> (origin: Double, sessionStart: CMTime)? {
+    private static func scanTimeline(asset: AVAsset, tracks: [AVAssetTrack]) -> (origin: Double, sessionShift: Double)? {
         guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         var outputs: [AVAssetReaderTrackOutput] = []
         for track in tracks {
@@ -322,9 +321,9 @@ enum HLSRemuxer {
         }
         guard sawAny,
               let origin = RemuxTimestampNormalizer.unifiedOrigin(perTrackMinPTS) else { return nil }
-        sessionShift = max(0, -minDelta)
-        // 会话起点：连续化后时间线从全局原点起（各轨偏移已含在时间戳里），
-        // 解码时间被位移后最小不小于 0，直接从 0 开始即可（decodeSeconds 已保证 >= 0）。
-        return (origin: origin, sessionStart: CMTime.zero)
+        let sessionShift = max(0, -minDelta)
+        // 会话起点固定为 0：连续化后时间线从全局原点起（各轨偏移已含在时间戳里），
+        // 解码时间被位移后最小不小于 0（decodeSeconds 已保证 >= 0）。
+        return (origin: origin, sessionShift: sessionShift)
     }
 }

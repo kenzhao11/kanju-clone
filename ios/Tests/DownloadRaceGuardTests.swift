@@ -52,4 +52,52 @@ final class DownloadRaceGuardTests: XCTestCase {
                        "进程重启后 phase=finalize 且不在进行中才重新合成")
         XCTAssertEqual(HLSLifecycle.resumeAction(phase: "segments", finalizing: false), .pumpSegments)
     }
+
+    func testOfflinePlaybackTargetUsesOnlyFinishedExistingEpisodes() throws {
+        let defaults = UserDefaults.standard
+        let key = MediaDownloader.tasksKey
+        let old = defaults.data(forKey: key)
+        defer {
+            if let old = old { defaults.set(old, forKey: key) } else { defaults.removeObject(forKey: key) }
+            if let directory = MediaDownloader.directory() {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent("build33-ep1.mp4"))
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent("build33-ep2.mp4"))
+            }
+        }
+        guard let directory = MediaDownloader.directory() else { return XCTFail("no downloads dir") }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: directory.appendingPathComponent("build33-ep1.mp4"))
+        try Data([4, 5, 6]).write(to: directory.appendingPathComponent("build33-ep2.mp4"))
+
+        func record(id: String, ep: String, status: String, path: String) -> MediaDownloader.Record {
+            var item = MediaDownloader.Record(
+                id: id, url: "https://media.example/x.m3u8", name: path, title: "测试剧", ep: "第" + ep + "集",
+                meta: ["kind": "hls"], received: 3, total: 3, status: status, path: path, size: 3,
+                reason: "", delivered: true, taskIdentifier: 0, updatedAt: 1)
+            item.showId = "show-x"
+            item.epKey = ep
+            return item
+        }
+        let records = [
+            record(id: "a", ep: "1", status: "done", path: "Downloads/build33-ep1.mp4"),
+            record(id: "b", ep: "2", status: "done", path: "Downloads/build33-ep2.mp4"),
+            record(id: "c", ep: "3", status: "running", path: ""),
+            record(id: "d", ep: "4", status: "done", path: "Downloads/build33-missing.mp4"),
+        ]
+        defaults.set(try JSONEncoder().encode(records), forKey: key)
+
+        let first = MediaDownloader.offlinePlaybackTarget(showId: "show-x", epKey: "1")
+        XCTAssertNotNil(first, "已下载且文件存在的集要走离线")
+        XCTAssertEqual(first?.0.episodes.count, 2, "播放列表=这部剧所有已下载且存在的集")
+        XCTAssertEqual(first?.1, 0)
+        XCTAssertEqual(first?.0.episodes.first?.epKey, "1")
+
+        let second = MediaDownloader.offlinePlaybackTarget(showId: "show-x", epKey: "2")
+        XCTAssertEqual(second?.1, 1, "从点的那一集开始")
+
+        XCTAssertNil(MediaDownloader.offlinePlaybackTarget(showId: "show-x", epKey: "3"),
+                     "下载中/失败的集不能走离线")
+        XCTAssertNil(MediaDownloader.offlinePlaybackTarget(showId: "show-x", epKey: "4"),
+                     "记录完成但文件被删了要回退在线")
+    }
 }

@@ -193,6 +193,25 @@
     if (!event.target) return;
     var target = event.target.closest ? event.target : event.target.parentElement;
     if (!target) return;
+    /* 详情页/播放页点某一集：先交给原生查这部剧这一集有没有已完成且存在的本地文件，
+       有就走离线播放器（进度共用在线那份），没有由原生回调 __zhuijuPlayOnline 走在线。
+       回退时 offlineBypassKey 放行这一次合成 click，避免又落回这里死循环。 */
+    var epTap = target.closest ? target.closest('.ep') : null;
+    if (epTap && epTap.dataset && epTap.dataset.ep !== undefined && epTap.dataset.ep !== null
+        && !(target.closest && target.closest('.ios-page'))) {
+      var tapShow = dlShowId();
+      var tapKey = String(epTap.dataset.ep);
+      var bypass = offlineBypassKey && offlineBypassKey === tapShow + '|' + tapKey;
+      if (!bypass && tapKey !== '') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var episodePayload = { action: 'playEpisode', showId: tapShow, epKey: tapKey };
+        var resumeAt = offlineResumeFromWeb(tapShow, tapKey);
+        if (resumeAt > 0) episodePayload.resumeAt = resumeAt;
+        postNative(episodePayload);
+        return;
+      }
+    }
     /* 站点自己的下载入口有两处：新版播放页的 [data-pw-act="dl"]，
        以及站点控制栏里那个「下载本集」菜单行 #ppDownload。
        网页版在浏览器里只能「抓整段再存盘」，App 里统一改走原生队列（能后台、能离线播）。 */
@@ -2102,25 +2121,84 @@
 
   /* ==================== 下载页 / 我的下载 ==================== */
 
-  /* ---- 剩余空间：真实取一次设备容量（拿不到就如实写「未知」，不编数字） ---- */
-  function storageText() {
-    var quota = navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null;
-    if (!quota || typeof quota.then !== 'function') return { used: '', free: '剩余空间未知' };
-    var box = { used: '', free: '剩余空间未知' };
-    quota.then(function (info) {
-      var usage = Number(info && info.usage) || 0;
-      var total = Number(info && info.quota) || 0;
-      if (total > 0) {
-        box.used = '已使用 ' + megabyte(usage);
-        box.free = '剩余 ' + megabyte(Math.max(0, total - usage)) + ' 可用';
-      }
-      var footer = document.getElementById('iosDlFree');
-      if (footer) footer.textContent = box.free;
-      var footer2 = document.getElementById('iosMineUsage');
-      if (footer2) footer2.textContent = (box.used ? box.used + ' · ' : '') + box.free;
-    }).catch(function () { /* 保底文案已经写着「未知」 */ });
-    return box;
+  /* ---- 已使用/剩余空间：问原生要真实数字（WKWebView 的 navigator.storage.estimate 恒为 0）。
+     原生按 Documents/Downloads 里普通文件大小求和，即「已下载文件大小之和」。 ---- */
+  var nativeStorage = { used: null, free: null };
+  function applyStorageFooters() {
+    var usedText = nativeStorage.used === null ? '已使用 —' : '已使用 ' + megabyte(nativeStorage.used);
+    var freeText = nativeStorage.free === null ? '剩余空间未知' : '剩余 ' + megabyte(Math.max(0, nativeStorage.free)) + ' 可用';
+    var footer = document.getElementById('iosDlFree');
+    if (footer) footer.textContent = usedText + ' · ' + freeText;
+    var footer2 = document.getElementById('iosMineUsage');
+    if (footer2) footer2.textContent = usedText + ' · ' + freeText;
+    return { used: usedText, free: freeText };
   }
+  function storageText() {
+    /* 原生在页面加载/快照/进度变化时主动推 window.__zhuijuStorage，这里只渲染缓存值。 */
+    return applyStorageFooters();
+  }
+  window.__zhuijuStorage = function (info) {
+    if (!info || typeof info !== 'object') return;
+    nativeStorage.used = Number(info.used) || 0;
+    nativeStorage.free = info.free === null || info.free === undefined ? null : (Number(info.free) || 0);
+    applyStorageFooters();
+  };
+
+  /* 网页点集：原生先查本地是否有已完成且存在的文件；有走离线播放器，没有回调这里走在线。
+     离线续播位置与在线共用 localStorage 的 kj-progress，登录时同步服务端进度。 */
+  var offlineBypassKey = '';
+  function offlineResumeFromWeb(showId, epKey) {
+    try {
+      var all = JSON.parse(readStore('kj-progress') || '{}');
+      var entry = all && all[showId];
+      if (!entry || String(entry.idx) !== String(epKey)) return 0;
+      var position = Number(entry.position) || 0;
+      return position > 5 ? position : 0;
+    } catch (error) { return 0; }
+  }
+  window.__zhuijuPlayOnline = function (showId, epKey) {
+    var nodes = document.querySelectorAll ? document.querySelectorAll('.ep') : [];
+    for (var i = 0; i < nodes.length; i++) {
+      var nodeKey = nodes[i].dataset ? nodes[i].dataset.ep : undefined;
+      if (nodeKey === undefined || nodeKey === null || String(nodeKey) !== String(epKey)) continue;
+      offlineBypassKey = String(showId || '') + '|' + String(epKey);
+      try { nodes[i].click(); } catch (error) { /* 站点自己没绑 click 时忽略 */ }
+      finally { offlineBypassKey = ''; }
+      return true;
+    }
+    return false;
+  };
+  window.__zhuijuOfflineProgress = function (payload) {
+    if (!payload || typeof payload !== 'object') return;
+    var showId = String(payload.showId || '');
+    var epKey = payload.epKey === undefined || payload.epKey === null ? '' : String(payload.epKey);
+    var position = Number(payload.position);
+    if (!showId || !epKey || !isFinite(position) || position < 0) return;
+    var duration = Number(payload.duration);
+    var idx = Number(epKey);
+    if (!isFinite(idx)) idx = 0;
+    var entry = dlDownloadedEntry(showId, epKey);
+    var label = (entry && entry.label) ? entry.label : ('第' + (idx + 1) + '集');
+    try {
+      var all = JSON.parse(readStore('kj-progress') || '{}');
+      if (!all || typeof all !== 'object') all = {};
+      all[showId] = { idx: idx, label: label, position: position,
+        duration: isFinite(duration) && duration > 0 ? duration : null, updated: Date.now() };
+      writeStore('kj-progress', JSON.stringify(all));
+    } catch (error) { /* 隐私模式 */ }
+    var token = '';
+    try { token = localStorage.getItem('kj-auth-token') || ''; } catch (error) { token = ''; }
+    if (token && typeof window.fetch === 'function') {
+      try {
+        window.fetch('/api/user/progress', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+          body: JSON.stringify({ showId: showId, idx: idx, position: position,
+            duration: isFinite(duration) && duration > 0 ? duration : null })
+        }).catch(function () {});
+      } catch (error) { /* 离线/未登录时只留本机 */ }
+    }
+  };
 
   /* ---- ② 下载页（整页推入） ---- */
   function ensureDownloadPage() {
@@ -2353,6 +2431,8 @@
       body.appendChild(block);
     }
     bindMineSwipe(body);
+    /* 下载完成/删除后重算底部「已使用」，数字不会停在打开页面那一刻。 */
+    storageText();
   }
 
   var mineSwipe = null;

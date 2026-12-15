@@ -140,9 +140,9 @@ final class RemuxAndRefreshTests: XCTestCase {
         }
     }
 
-    func testBuildIs0121Build32() {
+    func testBuildIs0121Build33() {
         let info = Bundle.main.infoDictionary
         XCTAssertEqual(info?["CFBundleShortVersionString"] as? String, "0.1.21")
-        XCTAssertEqual(info?["CFBundleVersion"] as? String, "32")
+        XCTAssertEqual(info?["CFBundleVersion"] as? String, "33")
     }
 }

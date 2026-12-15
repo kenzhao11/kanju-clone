@@ -67,11 +67,16 @@ final class OfflinePlayerViewController: UIViewController {
     var onFullscreenChange: ((Bool, Bool) -> Void)?
     /// 用户关掉播放器（全屏里先退出全屏，再关）。
     var onClose: (() -> Void)?
+    /// 进度保存时回调（给 WebViewController 同步回在线那份 kj-progress / 服务端进度）。
+    var onProgress: ((String, String, Double, Double) -> Void)?
     /// 方向与生命周期由 WebViewController 统一管理（在线播放也走那一套全局掩码）。
     weak var owner: WebViewController?
 
     private var playlist: OfflinePlaylist
     private var index: Int
+    /// 从网页详情页进入时，网页在线进度（kj-progress）里的续播位置；只作用于起始这一集。
+    private var resumeHintKey: String?
+    private var resumeHintSeconds: Double = 0
     private let player = AVPlayer()
     private let playerLayer = AVPlayerLayer()
 
@@ -111,9 +116,13 @@ final class OfflinePlayerViewController: UIViewController {
     /// 当前倍速：`AVPlayer.rate` 在暂停时读回来是 0，所以档位自己记一份。
     private var speed: Double = 1
 
-    init(playlist: OfflinePlaylist, startIndex: Int) {
+    init(playlist: OfflinePlaylist, startIndex: Int, resumeAt: Double = 0) {
         self.playlist = playlist
         self.index = min(max(0, startIndex), max(0, playlist.episodes.count - 1))
+        if resumeAt.isFinite, resumeAt > 0, self.index >= 0, self.index < playlist.episodes.count {
+            self.resumeHintKey = playlist.episodes[self.index].progressKey
+            self.resumeHintSeconds = resumeAt
+        }
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -168,7 +177,7 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     override func viewDidDisappear(_ animated: Bool) {
-        debugLogPlaybackStats(context: "disappear")
+        logPlaybackStats(context: "disappear")
         super.viewDidDisappear(animated)
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         stopTimers()
@@ -469,42 +478,38 @@ final class OfflinePlayerViewController: UIViewController {
     var currentFilePath: String? { current?.fileURL.path }
 
     private var timeControlKVOAdded = false
-    #if DEBUG
-    private var debugWaitStartedAt: Date?
-    private var debugWaitCount = 0
-    private var debugWaitSeconds: TimeInterval = 0
-    private var debugSaveTick = 0
-    #endif
+    /* 0.1.21 build33：正式包也要能量 2.5x/3x 卡顿，统计计数不再只在 DEBUG 编译。
+       只记时间戳/次数，开销可忽略；accessLog 汇总只在每 30 秒、切倍速、退出时做。 */
+    private var waitStartedAt: Date?
+    private var waitCount = 0
+    private var waitSeconds: TimeInterval = 0
+    private var saveTick = 0
 
     override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
         guard keyPath == "timeControlStatus" else {
             super.observeValue(forKeyPath: keyPath, of: object, change: change, context: context)
             return
         }
-        #if DEBUG
         if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
-            if debugWaitStartedAt == nil {
-                debugWaitStartedAt = Date()
-                debugWaitCount += 1
+            if waitStartedAt == nil {
+                waitStartedAt = Date()
+                waitCount += 1
             }
-        } else if let started = debugWaitStartedAt {
-            debugWaitSeconds += Date().timeIntervalSince(started)
-            debugWaitStartedAt = nil
+        } else if let started = waitStartedAt {
+            waitSeconds += Date().timeIntervalSince(started)
+            waitStartedAt = nil
         }
-        #endif
     }
 
-    /// Debug 播放统计（0.1.21 测量用）：Release 不输出、不计数。
-    private func debugLogPlaybackStats(context: String) {
-        #if DEBUG
+    /// 离线播放统计（Release 也输出，前缀固定）：每 30 秒、切倍速、退出各一条。
+    private func logPlaybackStats(context: String) {
         guard let item = player.currentItem else { return }
         let events = item.accessLog()?.events ?? []
         let dropped = events.reduce(0) { $0 + $1.numberOfDroppedVideoFrames }
         let stalls = events.reduce(0) { $0 + $1.numberOfStalls }
         NSLog("[OfflinePlayerStats] ctx=%@ ep=%@ rate=%.2f status=%ld droppedVideoFrames=%ld stalls=%ld waitingCount=%ld waitingSeconds=%.1f",
               context, current?.epLabel ?? "?", speed, player.timeControlStatus.rawValue,
-              dropped, stalls, debugWaitCount, debugWaitSeconds)
-        #endif
+              dropped, stalls, waitCount, waitSeconds)
     }
 
     private func loadCurrentEpisode(autoplay: Bool) {
@@ -587,7 +592,11 @@ final class OfflinePlayerViewController: UIViewController {
         elapsedLabel.text = Self.timeText(seconds)
         if !didSeekForResume, let episode = current {
             didSeekForResume = true
-            let saved = Self.savedProgress(for: episode.progressKey)
+            var saved = Self.savedProgress(for: episode.progressKey)
+            /* 从网页详情页点进来时，在线那份进度（kj-progress）也要共用：取两边更新的位置。 */
+            if resumeHintKey == episode.progressKey, resumeHintSeconds.isFinite, resumeHintSeconds > saved {
+                saved = resumeHintSeconds
+            }
             /* 快看完了就不续播，从头开始；否则点开就只剩片尾。 */
             if saved > 5, saved < duration - 10 {
                 seek(to: saved)
@@ -632,12 +641,10 @@ final class OfflinePlayerViewController: UIViewController {
         let saver = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.saveProgress()
-            #if DEBUG
-            self.debugSaveTick += 1
-            if self.debugSaveTick % 6 == 0 {
-                self.debugLogPlaybackStats(context: "periodic30s")
+            self.saveTick += 1
+            if self.saveTick % 6 == 0 {
+                self.logPlaybackStats(context: "periodic30s")
             }
-            #endif
         }
         RunLoop.main.add(saver, forMode: .common)
         saveTimer = saver
@@ -658,6 +665,9 @@ final class OfflinePlayerViewController: UIViewController {
         var store = Self.readProgressStore()
         store[episode.progressKey] = seconds
         UserDefaults.standard.set(store, forKey: Self.progressStoreKey)
+        let rawDuration = player.currentItem?.duration.seconds ?? 0
+        let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0
+        onProgress?(episode.showId, episode.epKey, seconds, duration)
     }
 
     private static func readProgressStore() -> [String: Double] {
@@ -742,6 +752,7 @@ final class OfflinePlayerViewController: UIViewController {
                 }
                 UserDefaults.standard.set(candidate, forKey: "kj-speed")
                 self.speedButton.setTitle(Self.speedText(candidate), for: .normal)
+                self.logPlaybackStats(context: "speed")
             })
         }
         sheet.addAction(UIAlertAction(title: "取消", style: .cancel))

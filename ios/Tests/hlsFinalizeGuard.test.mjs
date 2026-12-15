@@ -23,7 +23,7 @@ function section(source, startMark, endMark) {
 }
 
 test('长 showId 的每一集分片目录必须唯一（不能只取前 80 字符）', () => {
-  const dir = section(hls, 'private static func segmentDirectory', '}\n}\n\nextension HLSDownloader');
+  const dir = section(hls, 'static func segmentDirectoryName', 'static func segmentDirectory(');
   assert.ok(!dir.includes('safe.prefix(80)'), '只截前 80 字符会让同一部剧所有集共用一个分片目录');
   assert.ok(hls.includes('segmentDirectoryName(id:'), '目录名要用完整 id 的稳定摘要');
   assert.ok(/stableHash|fnv|hash/i.test(hls), '目录名必须带完整 id 的稳定哈希');
@@ -89,7 +89,8 @@ test('「已使用」等于已下载文件大小之和（原生统计传给网�
   assert.ok(bootstrap.includes('window.__zhuijuStorage'), '网页要接收原生统计结果');
   const storage = section(bootstrap, 'function storageText()', 'function ensureDownloadPage()');
   assert.ok(!storage.includes('navigator.storage.estimate'), 'WKWebView 的 estimate 恒为 0，不能用它算已使用');
-  assert.ok(storage.includes('nativeStorage') && storage.includes('已使用'), '要用原生回传的已下载字节数');
+  assert.ok(storage.includes('applyStorageFooters'), '要用原生回传的已下载字节数');
+  assert.ok(bootstrap.includes('nativeStorage') && bootstrap.includes('已使用'), '要用原生回传的已下载字节数');
   assert.ok(web.includes('downloadStorage'), '网页会向原生要下载占用');
   assert.ok(downloader.includes('static func downloadedBytesOnDisk()'), '原生按磁盘上已下载文件求和');
   const bytes = section(downloader, 'static func downloadedBytesOnDisk()', '// MARK:');
@@ -102,7 +103,7 @@ test('网页点已下载集先问原生走离线；文件缺失/未下载回退�
   assert.ok(bootstrap.includes('kj-progress'), '要读取在线续播进度');
   assert.ok(bootstrap.includes('window.__zhuijuOfflineProgress'), '离线播放进度要写回在线那份');
   assert.ok(web.includes('case playEpisode'), '原生要处理 playEpisode 动作');
-  const handler = section(web, 'fileprivate func beginPlayEpisode', '// MARK: - 下载');
+  const handler = section(web, 'fileprivate func beginPlayEpisode', 'private static func javaScriptString');
   assert.ok(handler.includes('offlinePlaybackTarget'), '原生先查这部剧这一集有没有已完成且存在的本地文件');
   assert.ok(handler.includes('__zhuijuPlayOnline'), '没有本地文件时回退在线');
   assert.ok(downloader.includes('static func offlinePlaybackTarget(showId:'), '离线播放列表=这部剧所有已下载且存在的集');

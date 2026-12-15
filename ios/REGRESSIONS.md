@@ -1652,3 +1652,66 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   （`coverPathGuard` 悬空链接 1 条，311 过 1 红，与本次无关、基线既有），未进 Swift 编译，
   故 XCTest 红绿以审核静态复核 + 出包编译为准，模拟器全量待该基线 Node 问题修复后补跑，
   不在此冒充已跑。
+
+## REG-041 批量下载 HLS：分片文件在 finalize 时消失（长 showId 目录撞名 + 并发 finalize）（build33）
+
+- **现象**（2026-12-15 09:34，iPhone 14 Plus，云初令 2160P HLS 连点第 1–10 集）：
+  下完 7 集里 5 集在合成时失败「合成这一集失败：未能打开文件 seg-N.part，因为它不存在」
+  （第2集 seg-1、第4集 seg-9、第5集 seg-14、第6集 seg-286、第7集 seg-0），只有第1、3集成功；
+  底部「已使用 0.0 MB」但实际已下 1963.9 MB。
+- **根因**（`ios/ZhuijuAI/HLSDownloader.swift segmentDirectory`）：
+  真实剧集 showId 形如 `av_<100+ 字符>`（见 `src/catalog.gen.js`），网页生成的 job id
+  `dl-<showId>-<集>-<时间>-<随机>` 的前 80 个字符对同一部剧每一集**完全相同**；
+  旧 `segmentDirectory` 只取 `safe.prefix(80)`，10 集全部共用同一个 `Caches/hls/<前80字符>` 目录。
+  两集并发下载写同一批 `seg-i.part` 互相覆盖；先合成完的一集 `finish()` 又删掉整个共享目录，
+  另一集 finalize 读分片时就报不存在（先成功的 1、3 集与后面失败的交错正好对应这一时序）。
+  次要竞态：`HLSRemuxer` 用静态 `sessionShift`，两集并发转封装会互相覆盖时间线位移；
+  `resume` 在 finalize 期间把 phase 改回 segments；`begin` 在 finalize 期间会换代并删目录。
+- **修复**：
+  - 分片目录名改为「短前缀 + 完整 id 的 FNV-1a 64 位摘要」，同一部长 showId 各集目录唯一；
+    目标文件名超长时同样带摘要，不再截断撞名。旧版遗留的共享目录不再复用（未完成任务重下）。
+  - 所有删分片目录走统一入口 `removeSegmentDirectory(id:reason:)`，Release 也输出
+    `[HLSDir] remove id=… reason=…`；finalize 开始/缺片/开始转封装/remux=done|fallback + elapsed
+    都输出 `[HLSFinalize]` NSLog，先拿日志能证明谁在什么时候删/缺了哪片。
+  - finalize 拼文件前用 `missingSegmentIndices` 逐片核对存在且非空；缺片不丢数据也不直接失败，
+    只把缺的片标回未完成重下，下齐再合成。
+  - `HLSLifecycle`：`resume` 在 finalizing 时直接返回、不再把 phase 改回 segments；
+    `begin` 在 finalize 期间忽略同一 id 的重入（不换代、不删目录）；
+    `discardZombies` 跳过 finalizing 的 job。
+  - `HLSRemuxer` 去掉静态 `sessionShift`，改为每次 remux 的局部值；remux 回调固定主线程
+    （并再兜一层），两集并发 finalize 不再互相改状态。
+  - `migrateOldDownloads` 只处理 done 且 `!HLSDownloader.hasJob(id:)` 的记录，不碰正在下载/合成。
+  - 「已使用」改由原生按 `Documents/Downloads` 普通文件大小求和（`MediaDownloader.downloadedBytesOnDisk`），
+    通过 `window.__zhuijuStorage` 推给网页；不再用 WKWebView 恒为 0 的 `navigator.storage.estimate()`。
+  - 网页详情页/播放页点某一集：先发 `playEpisode` 给原生；原生只认已完成、文件存在、App 内可播的集，
+    打开 `OfflinePlayerViewController`（播放列表=这部剧所有已下载集，从该集开始）；
+    否则回调 `window.__zhuijuPlayOnline` 走在线。续播进度与在线共用 `kj-progress`
+    （进入时读在线位置，离线保存时写回 localStorage，登录时同步 `/api/user/progress`）。
+  - `[OfflinePlayerStats]` 去掉 `#if DEBUG`：Release 也输出，每 30 秒一条 + 切倍速一条 + 退出一条。
+- **测试名**（Node，`ios/Tests/hlsFinalizeGuard.test.mjs` 9 条 + `ios/Tests/downloadQueue.test.mjs` 2 条）：
+  `长 showId 的每一集分片目录必须唯一（不能只取前 80 字符）`、
+  `两集并发 finalize：各自的 finish 只能删自己的分片目录`、
+  `finalize 中途来 needsRefresh / 重新入队：不重置阶段、不换代、不删分片目录`、
+  `并发转封装不共用静态 sessionShift（两集同时 finalize 不互相改时间线）`、
+  `finalize 始终输出 remux=done/fallback 与耗时（Release 也打日志）`、
+  `旧下载迁移不碰正在下载/合成的任务`、
+  `Release 包也输出离线播放统计（30 秒、切倍速、退出各一条）`、
+  `「已使用」等于已下载文件大小之和（原生统计传给网页，不再用 navigator.storage.estimate）`、
+  `网页点已下载集先问原生走离线；文件缺失/未下载回退在线；进度与在线共用`、
+  `episode tap asks native first, sends online resume progress, and offline progress writes back to kj-progress`、
+  `used space shown in the download pages comes from native downloaded bytes, not 0.0 MB estimate`。
+  XCTest `DownloadRaceGuardTests`（长 id 目录唯一、一集 finish 不删另一集分片、finalize 缺片检测、
+  needsRefresh 中途不能重置/换代、offlinePlaybackTarget 已下载离线/未下载在线/文件删了回退）。
+- **两条旧断言改写说明**（`downloadFailure.test.mjs`、`hlsDownload.test.mjs`）：
+  - `downloadFailure.test.mjs`：删除分片目录改走带日志/归属的统一入口 `removeSegmentDirectory`，
+    僵尸清理筛选条件新增 `&& !finalizing.contains($0)`（不能清正在 finalize 的 job）；
+    断言从旧的 `removeItem(at: segmentDirectory…)` / `filter { !isLive($0) }` 同步到新写法，
+    保留的语义不变（死任务清缓存、暂停任务必须保留缓存、finalizing 不清理）。
+  - `hlsDownload.test.mjs`：「合成完要清掉分片缓存」断言从 `removeItem(at: directoryOfSegments)`
+    改为 `removeSegmentDirectory(id: id, reason:`，因为 finalize 不再直接按捕获目录删，
+    必须经统一入口校验归属并留日志。其余旧断言未删未改。
+- **修复版本**：0.1.21（build33）
+- **验证边界**：Windows 本机可跑 Node 测试（新增 11 条全过；基线 `coverPathGuard` 5 条因
+  Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
+  CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
+  未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。

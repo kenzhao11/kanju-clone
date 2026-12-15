@@ -68,3 +68,16 @@ Windows 环境没有 iOS 真机/模拟器通道，站点片源又需要登录态
    `[OfflinePlayerStats]` 日志，前后对比 dropped/stalls/waiting（旧拼接文件用同一集旧包数据对照）。
 2. 旧下载：回前台后自动逐个迁移，迁移完仍能播、进度条续播位置不变；正在播的那集不被迁移。
 3. 导出的 MP4（分享/打开方式）用系统播放器和 mpv 能打开；转封装失败的备用文件同样可播（日志里 meta=fallback）。
+
+## build33 补充（REG-041：finalize 分片消失 / 批量下载）
+
+- 根因：真实 showId 长 >100 字符，旧 `segmentDirectory` 截前 80 字符导致同一部剧所有集共用
+  一个分片目录；并发下载互相覆盖，先完成的 `finish()` 删掉共享目录，其他集 finalize 报
+  `seg-N.part` 不存在。现目录名带完整 id 的 FNV-1a 摘要，目标文件名超长也带摘要。
+- finalize 前逐片核对，缺片只重下缺的片；`resume/begin` 在 finalize 期间不改阶段/不换代/不删目录；
+  `HLSRemuxer` 的 `sessionShift` 改局部值，并发 remux 不串扰。
+- Release 日志：`[HLSFinalize] remux=done|fallback elapsed=…`、`[HLSDir] remove …`、
+  `[OfflinePlayerStats]`（30s/切倍速/退出）。
+- 「已使用」= `Documents/Downloads` 普通文件大小之和（原生算好推给网页）。
+- 详情页/播放页点已下载集 → 原生离线播放器（播放列表=该剧所有已下载集）；未下载/文件被删回退在线；
+  续播进度与在线共用 `kj-progress`（登录时同步 `/api/user/progress`）。

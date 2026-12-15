@@ -259,6 +259,8 @@ final class MediaDownloader: NSObject {
         let playingName = playingPath.map { ($0 as NSString).lastPathComponent }
         for record in records where record.status == "done" && !record.path.isEmpty {
             if excluding.contains(record.id) { continue }
+            /* 还有 HLS job（包括正在 finalize）的记录绝不碰：旧迁移只处理真正下完的历史文件。 */
+            if HLSDownloader.hasJob(id: record.id) { continue }
             let mark = record.meta["remux"] ?? ""
             if mark == "done" || mark == "missing" { continue }
             let name = (record.path as NSString).lastPathComponent
@@ -1342,6 +1344,59 @@ final class MediaDownloader: NSObject {
         }
     }
 
+    /// 下载目录里所有普通文件的大小之和（「已使用」与原生片库底部共用这一个口径）。
+    static func downloadedBytesOnDisk() -> Int64 {
+        guard let directory = directory() else { return 0 }
+        let manager = FileManager.default
+        guard let files = try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for file in files {
+            let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true, let size = values?.fileSize else { continue }
+            total += Int64(size)
+        }
+        return total
+    }
+
+    /// 网页点某一集时原生先查这里：只认已完成、文件真的存在、App 内能播的集；
+    /// 播放列表=这部剧所有满足条件的集（按集号排），从点的那一集开始。
+    /// 找不到（未下载 / 下载中 / 失败 / 文件被删）返回 nil，调用方回退在线播放。
+    static func offlinePlaybackTarget(showId: String, epKey: String) -> (OfflinePlaylist, Int)? {
+        let wantedShow = showId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wantedEp = epKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wantedShow.isEmpty, !wantedEp.isEmpty else { return nil }
+        let playable: Set<String> = ["mp4", "m4v", "mov"]
+        let items = snapshot().compactMap { DownloadLibraryItem($0) }
+        let mine = items.filter { $0.isDone && $0.showId == wantedShow && !$0.path.isEmpty }
+        guard !mine.isEmpty else { return nil }
+        let ordered = mine.sorted { left, right in
+            let l = Int(left.epKey) ?? Int.max
+            let r = Int(right.epKey) ?? Int.max
+            if l != r { return l < r }
+            return left.episodeTitle.localizedStandardCompare(right.episodeTitle) == .orderedAscending
+        }
+        var episodes: [OfflineEpisode] = []
+        var start = -1
+        var title = ""
+        for item in ordered {
+            let ext = item.storedExtension
+            guard playable.contains(ext), let url = fileURL(forStoredPath: item.path),
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
+            if item.showTitle != "未命名剧集" { title = item.showTitle }
+            if item.epKey == wantedEp {
+                start = episodes.count
+            }
+            episodes.append(OfflineEpisode(showId: item.showId, epKey: item.epKey,
+                                            epLabel: item.episodeTitle, fileURL: url))
+        }
+        guard start >= 0, !episodes.isEmpty else { return nil }
+        return (OfflinePlaylist(showTitle: title.isEmpty ? wantedShow : title, episodes: episodes), start)
+    }
+
     /// 把内存里的状态推给界面（界面再转发给网页）。
     private static func emitStateEvents() {
         guard let sink = eventSink else { return }
@@ -1659,6 +1714,10 @@ final class MediaDownloader: NSObject {
         guard let candidate = nextRemuxCandidate(records: records, playingPath: playingPath, excluding: excluding) else { return }
         var processed = excluding
         processed.insert(candidate.id)
+        guard !HLSDownloader.hasJob(id: candidate.id) else {
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        }
         guard let source = fileURL(forStoredPath: candidate.path) else {
             update(candidate.id) { $0.meta["remux"] = "missing" }
             migrateOldDownloads(playingPath: playingPath, excluding: processed)
@@ -1695,8 +1754,10 @@ final class MediaDownloader: NSObject {
         let outputName = stem + ".mp4"
         let output = directory.appendingPathComponent(outputName)
         remuxMigrationRunning = true
+        NSLog("[RemuxMigration] start id=%@ file=%@", candidate.id, source.lastPathComponent)
         HLSRemuxer.remux(input: source, output: output) { success in
             remuxMigrationRunning = false
+            NSLog("[RemuxMigration] id=%@ remux=%@", candidate.id, success ? "done" : "fallback")
             if success {
                 /* 先留新文件，再删旧的：删旧失败也只是多占一点空间，记录指向新文件即可。 */
                 if output.path != source.path {

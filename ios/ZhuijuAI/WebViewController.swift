@@ -54,6 +54,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         case playerFullscreen
         /// 设置面板最上方「我的下载」：打开原生离线片库（不加载网页也能用）。
         case myDownloads
+        /// 网页点某一集：原生先查这部剧这一集有没有已完成且存在的本地文件，有就离线播。
+        case playEpisode
+        /// 网页要「已使用」空间：返回下载目录普通文件大小之和与剩余空间。
+        case downloadStorage
     }
 
     /// 系统分享面板里的链接项：声明成标准 URL（`public.url`）并带上链接元数据，
@@ -121,6 +125,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
                 target?.deleteLocalFile(path: body["path"] as? String)
             case PlayerAction.myDownloads.rawValue:
                 target?.presentDownloadLibrary()
+            case PlayerAction.playEpisode.rawValue:
+                target?.beginPlayEpisode(body)
+            case PlayerAction.downloadStorage.rawValue:
+                target?.sendStorageInfo()
             case PlayerAction.playerFullscreen.rawValue:
                 target?.setPlayerFullscreen(body["on"] as? Bool ?? false)
             default:
@@ -547,7 +555,53 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
                 self.sendDownloadEvent(event)
             }
             self.sendDownloadSnapshot()
+            self.sendStorageInfo()
         }
+    }
+
+    /// 「已使用」= 下载目录里所有已下载文件大小之和；剩余空间取系统真实可用容量。
+    /// 网页的 navigator.storage.estimate() 在 WKWebView 里恒为 0，不能拿来显示。
+    fileprivate func sendStorageInfo() {
+        let used = MediaDownloader.downloadedBytesOnDisk()
+        let free = DownloadLibraryViewController.freeDiskBytes()
+        let payload: [String: Any] = [
+            "used": NSNumber(value: used),
+            "free": free.map { NSNumber(value: $0) } ?? NSNull(),
+        ]
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8) else { return }
+        let script = "window.__zhuijuStorage && window.__zhuijuStorage(" + text + ");"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    /// 网页点某一集：只认已完成、文件真的存在、App 内能播的本地文件；
+    /// 有就打开离线播放器（播放列表=这部剧所有已下载集，从这一集开始，带在线进度续播）；
+    /// 没有（未下载/下载中/失败/文件被删）就回网页走在线播放。
+    fileprivate func beginPlayEpisode(_ body: [String: Any]) {
+        let showId = (body["showId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let epKey = (body["epKey"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let resumeAt = (body["resumeAt"] as? NSNumber)?.doubleValue ?? 0
+        if let (playlist, start) = MediaDownloader.offlinePlaybackTarget(showId: showId, epKey: epKey) {
+            NSLog("[OfflineEntry] showId=%@ ep=%@ -> offline index=%d/%d", showId, epKey, start, playlist.episodes.count)
+            presentOfflinePlayer(playlist, startIndex: start, resumeAt: resumeAt)
+            return
+        }
+        NSLog("[OfflineEntry] showId=%@ ep=%@ -> online fallback", showId, epKey)
+        let showLiteral = Self.javaScriptString(showId)
+        let epLiteral = Self.javaScriptString(epKey)
+        let script = "window.__zhuijuPlayOnline && window.__zhuijuPlayOnline(\(showLiteral), \(epLiteral));"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    private static func javaScriptString(_ value: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [value])) ?? Data("[]".utf8)
+        let text = String(data: data, encoding: .utf8) ?? "[]"
+        return String(text.dropFirst().dropLast())
     }
 
     /// 队列快照：网页侧用它算整剧进度、恢复暂停/排队状态。
@@ -560,6 +614,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         DispatchQueue.main.async { [weak self] in
             self?.webView.evaluateJavaScript(script, completionHandler: nil)
         }
+        sendStorageInfo()
     }
 
     /// 把下载好的本地文件交给系统：文件类型（public.movie / public.mpeg-4）是
@@ -686,13 +741,17 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
     /// 真正的离线播放：片源是本机已下载完成的文件，控件和在线播放同一套。
     /// 方向只在这里统一切，其他页面（网页、片库）始终只竖屏。
-    fileprivate func presentOfflinePlayer(_ playlist: OfflinePlaylist, startIndex: Int) {
+    fileprivate func presentOfflinePlayer(_ playlist: OfflinePlaylist, startIndex: Int, resumeAt: Double = 0) {
         guard !playlist.episodes.isEmpty else {
             notifyPlayerNotice("这一部剧还没有下载完成的集")
             return
         }
-        let player = OfflinePlayerViewController(playlist: playlist, startIndex: startIndex)
+        let player = OfflinePlayerViewController(playlist: playlist, startIndex: startIndex, resumeAt: resumeAt)
         player.owner = self
+        /* 离线播的进度同步回在线那份（localStorage kj-progress + 登录时服务端），下次在线续播不从头。 */
+        player.onProgress = { [weak self] showId, epKey, position, duration in
+            self?.syncOfflineProgress(showId: showId, epKey: epKey, position: position, duration: duration)
+        }
         Self.offlinePlayerActive = true
         Self.offlineFullscreen = false
         Self.offlineRotationLocked = false
@@ -707,6 +766,23 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         }
         offlinePlayerController = player
         (presentedViewController ?? self).present(player, animated: true)
+    }
+
+    /// 离线播放进度写回网页：在线播放下次打开同一集从同一位置续播。
+    private func syncOfflineProgress(showId: String, epKey: String, position: Double, duration: Double) {
+        guard !showId.isEmpty, !epKey.isEmpty, position.isFinite, position >= 0 else { return }
+        let payload: [String: Any] = [
+            "showId": showId, "epKey": epKey,
+            "position": NSNumber(value: position),
+            "duration": NSNumber(value: duration.isFinite ? duration : 0),
+        ]
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8) else { return }
+        let script = "window.__zhuijuOfflineProgress && window.__zhuijuOfflineProgress(" + text + ");"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript(script, completionHandler: nil)
+        }
     }
 
     /// 离线播放器收回：方向状态全部复位，回到只竖屏。
@@ -1043,6 +1119,7 @@ extension WebViewController: WKNavigationDelegate {
         errorContainer.isHidden = true
         progressView.isHidden = true
         captureMediaUserAgent(from: webView)
+        sendStorageInfo()
     }
 
     /// 把网页真实的 `navigator.userAgent` 交给原生下载器。

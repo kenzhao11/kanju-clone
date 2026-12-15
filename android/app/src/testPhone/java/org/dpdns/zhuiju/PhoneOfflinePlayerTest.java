@@ -233,6 +233,6 @@ public class PhoneOfflinePlayerTest {
             c.get().onDeviceAngle(0);c.get().onDeviceAngle(90);assertEquals("auto-enter on physical rotation to landscape must still work",View.GONE,tagged(c.get(),"offline-list").getVisibility());
         }finally{c.pause().stop().destroy();}
     }
-    private SeekBar.OnSeekBarChangeListener seekListener(SeekBar bar)throws Exception{java.lang.reflect.Field f=android.widget.AbsSeekBar.class.getDeclaredField("mOnSeekBarChangeListener");f.setAccessible(true);return (SeekBar.OnSeekBarChangeListener)f.get(bar);}
+    private SeekBar.OnSeekBarChangeListener seekListener(SeekBar bar)throws Exception{Class<?> c=bar.getClass();while(c!=null){for(java.lang.reflect.Field f:c.getDeclaredFields())if(SeekBar.OnSeekBarChangeListener.class.isAssignableFrom(f.getType())){f.setAccessible(true);return (SeekBar.OnSeekBarChangeListener)f.get(bar);}c=c.getSuperclass();}throw new NoSuchFieldException("seek listener");}
     private ListView findList(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView found=findList(((ViewGroup)v).getChildAt(i));if(found!=null)return found;}return null;}
 }

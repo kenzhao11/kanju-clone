@@ -136,7 +136,7 @@ public class PhoneOfflineRealFilesTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
                 android.widget.SeekBar bar=(android.widget.SeekBar)views[1];
                 bar.setProgress(600);
-                try{java.lang.reflect.Field f=android.widget.AbsSeekBar.class.getDeclaredField("mOnSeekBarChangeListener");f.setAccessible(true);android.widget.SeekBar.OnSeekBarChangeListener listener=(android.widget.SeekBar.OnSeekBarChangeListener)f.get(bar);listener.onStartTrackingTouch(bar);listener.onStopTrackingTouch(bar);}
+                try{android.widget.SeekBar.OnSeekBarChangeListener listener=null;Class<?> c=bar.getClass();while(c!=null&&listener==null){for(java.lang.reflect.Field f:c.getDeclaredFields())if(android.widget.SeekBar.OnSeekBarChangeListener.class.isAssignableFrom(f.getType())){f.setAccessible(true);listener=(android.widget.SeekBar.OnSeekBarChangeListener)f.get(bar);break;}c=c.getSuperclass();}assertNotNull(listener);listener.onStartTrackingTouch(bar);listener.onStopTrackingTouch(bar);}
                 catch(Exception e){throw new AssertionError(e);}
             });
             assertEquals("dragging progress to 60% must seek the engine",72000,fake.seekTo);

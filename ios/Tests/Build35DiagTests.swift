@@ -70,6 +70,48 @@ final class Build35DiagTests: XCTestCase {
         try playlist.write(to: playlistURL, atomically: true, encoding: .utf8)
         probe("local-hls-playlist", playlistURL)
 
+
+        // 6) 本地 m3u8（绝对 file:// 分片地址）+ 多键状态分别打印 + 轮询 tracks
+        let playlistAbs = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-TARGETDURATION:8
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXTINF:7.680000,
+        \(seg0.absoluteString)
+        #EXTINF:5.000000,
+        \(seg1.absoluteString)
+        #EXT-X-ENDLIST
+        """
+        let playlistAbsURL = directory.appendingPathComponent("index-abs.m3u8")
+        try playlistAbs.write(to: playlistAbsURL, atomically: true, encoding: .utf8)
+        probe("local-hls-abs", playlistAbsURL)
+
+        let assetAbs = AVURLAsset(url: playlistAbsURL)
+        var errTracks: NSError?
+        var errDuration: NSError?
+        let sem2 = DispatchSemaphore(value: 0)
+        assetAbs.loadValuesAsynchronously(forKeys: ["tracks", "duration", "playable"]) {
+            _ = assetAbs.statusOfValue(forKey: "tracks", error: &errTracks)
+            _ = assetAbs.statusOfValue(forKey: "duration", error: &errDuration)
+            sem2.signal()
+        }
+        _ = sem2.wait(timeout: .now() + 20)
+        print("DIAG variant=hls-abs-detail tracksErr=\(HLSRemuxer.describeError(errTracks)) durationErr=\(HLSRemuxer.describeError(errDuration)) duration=\(assetAbs.duration.seconds) tracksNow=\(assetAbs.tracks.count)")
+        for attempt in 0..<10 {
+            let n = assetAbs.tracks(withMediaType: .video).count + assetAbs.tracks(withMediaType: .audio).count
+            print("DIAG variant=hls-abs-poll attempt=\(attempt) tracks=\(n) duration=\(assetAbs.duration.seconds)")
+            if n > 0 { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        if let reader = try? AVAssetReader(asset: assetAbs) {
+            print("DIAG variant=hls-reader created tracks=\(assetAbs.tracks.count)")
+            _ = reader
+        } else {
+            print("DIAG variant=hls-reader created=false")
+        }
+
         // 5) AVAssetReader 直接读 .ts（不经 loadValues 的 tracks 查询）
         if let reader = try? AVAssetReader(asset: AVURLAsset(url: asTS)) {
             print("DIAG variant=reader-ts canRead=true")

@@ -100,6 +100,7 @@ enum TSRemuxer {
     private static func parsePAT(payload: [UInt8]) -> UInt16? {
         guard payload.count >= 12 else { return nil }
         let pointer = Int(payload[0])
+        guard 1 + pointer <= payload.count else { return nil }
         let section = Array(payload[(1 + pointer)...])
         guard section.count >= 12, section[0] == 0x00 else { return nil }
         let sectionLength = Int(section[1] & 0x0F) << 8 | Int(section[2])
@@ -118,6 +119,7 @@ enum TSRemuxer {
     private static func parsePMT(payload: [UInt8]) -> [(type: UInt8, pid: UInt16)] {
         guard payload.count >= 12 else { return [] }
         let pointer = Int(payload[0])
+        guard 1 + pointer <= payload.count else { return [] }
         let section = Array(payload[(1 + pointer)...])
         guard section.count >= 12, section[0] == 0x02 else { return [] }
         let sectionLength = Int(section[1] & 0x0F) << 8 | Int(section[2])
@@ -498,9 +500,14 @@ enum TSRemuxer {
             if info.sps != nil, info.firstAudioPTS != nil, info.audioSampleRate > 0 { break }
         }
         guard info.videoPID != nil, info.videoCodec != nil, info.firstVideoPTS != nil else {
-            NSLog("[TSRemuxer] fail reason=scan-no-video")
+            NSLog("[TSRemuxer] fail reason=scan-no-video pid=%@ codec=%@", String(describing: info.videoPID), String(describing: info.videoCodec))
             return nil
         }
+        guard info.sps != nil else {
+            NSLog("[TSRemuxer] fail reason=scan-no-sps")
+            return nil
+        }
+        NSLog("[TSRemuxer] scan ok videoPid=%d codec=%@ audioPid=%d firstV=%.3f firstA=%.3f rate=%.0f ch=%d", info.videoPID!, info.videoCodec == .hevc ? "hevc" : "h264", info.audioPID ?? 0, info.firstVideoPTS!, info.firstAudioPTS ?? -1, info.audioSampleRate, info.audioChannels)
         return info
     }
 
@@ -539,6 +546,7 @@ enum TSRemuxer {
             return (false, "start-writing")
         }
         writer.startSession(atSourceTime: CMTime.zero)
+        NSLog("[TSRemuxer] writer started origin=%.3f shift=%.3f audio=%@", origin, sessionShift, audioInput != nil ? "yes" : "no")
 
         guard let reader = try? TSReader(url: input) else { return (false, "reader-open") }
         defer { reader.close() }
@@ -572,7 +580,15 @@ enum TSRemuxer {
                 return false
             }
             _ = timing
-            while !videoInput.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            var spun = 0
+            while !videoInput.isReadyForMoreMediaData {
+                Thread.sleep(forTimeInterval: 0.002)
+                spun += 1
+                if spun > 2500 {
+                    NSLog("[TSRemuxer] fail reason=video-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
+                    return false
+                }
+            }
             if !videoInput.append(sample) {
                 NSLog("[TSRemuxer] fail reason=append-video pts=%.3f dts=%.3f writerError=%@", header.pts, header.dts, HLSRemuxer.describeError(writer.error))
                 return false
@@ -598,7 +614,15 @@ enum TSRemuxer {
                     NSLog("[TSRemuxer] fail reason=make-audio-sample pts=%.3f", pts)
                     return false
                 }
-                while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+                var spunA = 0
+                while !input.isReadyForMoreMediaData {
+                    Thread.sleep(forTimeInterval: 0.002)
+                    spunA += 1
+                    if spunA > 2500 {
+                        NSLog("[TSRemuxer] fail reason=audio-not-ready writerError=%@", HLSRemuxer.describeError(writer.error))
+                        return false
+                    }
+                }
                 if !input.append(sample) {
                     NSLog("[TSRemuxer] fail reason=append-audio pts=%.3f writerError=%@", pts, HLSRemuxer.describeError(writer.error))
                     return false

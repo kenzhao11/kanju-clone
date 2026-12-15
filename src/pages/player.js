@@ -1384,6 +1384,7 @@ async function runQueuedEpisode(task, { signal, source, onProgress }) {
     onStatus: (text) => showToast(text),
   })
   if (result?.delegated) throw new Error('已交给 App 下载')
+  if (result?.format === 'ts') showToast(`已存为 .ts 文件：${result.fileName}`)
   return result
 }
 

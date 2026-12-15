@@ -461,3 +461,61 @@ test('播放页批量面板：选集默认勾当前集、上限设置、beforeun
   assert.match(playerSrc, /EpisodeDownloadQueue|episode-download/)
   assert.match(playerSrc, /kj-web-dl-concurrency|下载并发|同时下载/)
 })
+
+test('BYTERANGE 分片带 Range 头拉取并按序拼接', async () => {
+  const mod = await import('../src/episode-download.js')
+  const media = [
+    '#EXTM3U',
+    '#EXTINF:7.68,',
+    '#EXT-X-BYTERANGE:4@2',
+    'https://p.example/a.png',
+    '#EXTINF:5,',
+    '#EXT-X-BYTERANGE:3@10',
+    'https://p.example/a.png',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+  const seenRanges = []
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://p.example/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input, init) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        seenRanges.push(init?.headers?.Range || init?.headers?.range || '')
+        const range = seenRanges.at(-1)
+        const [s, e] = range.replace('bytes=', '').split('-').map(Number)
+        return new Response(new Uint8Array([s, e]))
+      },
+      transmuxFactory: null,
+      sinkFactory: async () => ({ write: async (c) => written.push(...c), finish: async () => {} }),
+    },
+  )
+  assert.equal(result.format, 'ts')
+  assert.deepEqual(seenRanges, ['bytes=2-5', 'bytes=10-12'])
+  assert.deepEqual(written, [2, 5, 10, 12])
+})
+
+test('无转封装器时 TS 分片原样落盘（字节不丢）', async () => {
+  const mod = await import('../src/episode-download.js')
+  const { readFileSync: rf } = await import('node:fs')
+  const ts = rf(new URL('./fixtures/avc-720.ts', import.meta.url))
+  const media = '#EXTM3U\n#EXTINF:4,\ns0.ts\n#EXT-X-ENDLIST\n'
+  const written = []
+  const result = await mod.downloadEpisode(
+    { url: 'https://x.example/index.m3u8' },
+    {
+      title: '某剧', episodeLabel: '第1集', host: 'browser',
+      fetchFn: async (input) => {
+        const url = String(input.url ?? input)
+        if (url.endsWith('index.m3u8')) return new Response(media)
+        return new Response(ts)
+      },
+      transmuxFactory: null,
+      sinkFactory: async () => ({ write: async (c) => written.push(...new Uint8Array(c)), finish: async () => {} }),
+    },
+  )
+  assert.equal(result.format, 'ts')
+  assert.deepEqual(written, [...ts])
+})

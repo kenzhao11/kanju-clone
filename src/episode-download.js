@@ -87,6 +87,8 @@ export function parseHlsPlaylist(text, baseUrl = '') {
   let sequence = 0
   let pendingVariant = null
   let pendingDuration = 0
+  let pendingByteRange = null
+  const lastRangeEndByUrl = new Map()
   for (const raw of lines) {
     const line = raw.trim()
     if (!line) continue
@@ -124,6 +126,12 @@ export function parseHlsPlaylist(text, baseUrl = '') {
       pendingDuration = Number(line.slice(8).split(',')[0]) || 0
       continue
     }
+    if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      const body = line.slice(line.indexOf(':') + 1)
+      const [lenRaw, offRaw] = body.split('@')
+      pendingByteRange = { length: Number(lenRaw) || 0, offset: offRaw == null ? null : Number(offRaw) || 0 }
+      continue
+    }
     if (line.startsWith('#')) continue
     const url = resolveUrl(line, baseUrl)
     if (pendingVariant) {
@@ -131,7 +139,14 @@ export function parseHlsPlaylist(text, baseUrl = '') {
       variants.push(pendingVariant)
       pendingVariant = null
     } else {
-      segments.push({ url, duration: pendingDuration, key, sequence: sequence++ })
+      const segment = { url, duration: pendingDuration, key, sequence: sequence++ }
+      if (pendingByteRange) {
+        const offset = pendingByteRange.offset ?? (lastRangeEndByUrl.get(url) || 0)
+        segment.byteRange = { offset, length: pendingByteRange.length }
+        lastRangeEndByUrl.set(url, offset + pendingByteRange.length)
+        pendingByteRange = null
+      }
+      segments.push(segment)
       pendingDuration = 0
     }
   }
@@ -283,29 +298,9 @@ async function createServiceWorkerSink(fileName) {
 let defaultTransmuxFactory = null
 export function setTransmuxFactory(factory) { defaultTransmuxFactory = factory }
 async function loadTransmuxFactory() {
-  if (defaultTransmuxFactory) return defaultTransmuxFactory
-  try {
-    // mux.js 按需加载：只有下 HLS 的那一刻才拉这份转封装代码。
-    const mod = await import('mux.js')
-    const Mux = mod.default || mod
-    return () => {
-      const transmuxer = new Mux.mp2t.Transmuxer({ remux: true, keepOriginalTimestamps: true })
-      const pending = []
-      transmuxer.on('data', (seg) => { if (seg.data?.length) pending.push(seg.data) })
-      return {
-        push(ts) {
-          pending.length = 0
-          transmuxer.push(new Uint8Array(ts))
-          transmuxer.flush()
-          const out = pending.splice(0)
-          return out.length ? concatBytes(out) : new Uint8Array(0)
-        },
-        flush() { return new Uint8Array(0) },
-      }
-    }
-  } catch {
-    return null
-  }
+  // 现行 mux.js（4/5/6）已不再带 TS→MP4 转封装器，hls.js 的转封装器也不对外导出；
+  // 没有注入工厂时返回 null，HLS 下载原样存 .ts（并在上层提示），不假装转出 MP4。
+  return defaultTransmuxFactory
 }
 
 function concatBytes(parts) {
@@ -316,14 +311,14 @@ function concatBytes(parts) {
   return out
 }
 
-async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment' }) {
+async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment', headers = null }) {
   const attempts = [url]
   const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode, url })
   if (proxyUrl && proxyUrl !== url) attempts.push(proxyUrl)
   let lastError = null
   for (const target of attempts) {
     try {
-      const res = await fetchFn(target, { signal })
+      const res = await fetchFn(target, headers ? { signal, headers } : { signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return new Uint8Array(await res.arrayBuffer())
     } catch (error) {
@@ -442,13 +437,15 @@ async function downloadFromSource(source, opts) {
       await opened.sink.write(out)
       received += out.length
     }
-    onProgress?.({ received, total: 0, percent: 0, segmentsDone: undefined })
   }
 
   const keyCache = new Map()
   const segmentLimiter = opts.segmentLimiter || null
   const loadSegmentOnce = async (segment) => {
-    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token })
+    const headers = segment.byteRange
+      ? { Range: `bytes=${segment.byteRange.offset}-${segment.byteRange.offset + segment.byteRange.length - 1}` }
+      : null
+    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token, headers })
     let bytes = segmentLimiter ? await segmentLimiter.run(doFetch) : await doFetch()
     if (segment.key?.method === 'AES-128') {
       if (!keyCache.has(segment.key.uri)) {
@@ -473,6 +470,7 @@ async function downloadFromSource(source, opts) {
       if (!replacement) throw error
       segment.url = replacement.url
       if (replacement.key) segment.key = replacement.key
+      if (replacement.byteRange) segment.byteRange = replacement.byteRange
       keyCache.clear()
       return loadSegmentOnce(segment)
     }

@@ -1757,3 +1757,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证边界**：Node 单测与转发接口集成测试在本机全过；真实片源（MP4/普通 HLS/AES HLS 各一集完整下载、
   mpv 打开核时长与声音、取消重下、内存上限）需在 staging 用桌面 Chrome 实测记录后才算验收，
   本机无站点登录态与真实选集时不冒充已实测。SAMPLE-AES/DRM 线路按设计提示换线、自动试其他线路。
+  - 2026-12-16 staging 实测更新：MP4 线路《今天是太阳雨》第1集经 `/api/download` 转发完整下载
+    970,104,587 字节，ffprobe：h264 1920x1080 + AAC，时长 2780.8s；Range 断点续传返回 206 与
+    正确的 Content-Range/Content-Disposition。HLS 线路《云初令》第1集为 EXT-X-BYTERANGE 分片
+    （545 片、共 1176MB）：首轮实测发现旧实现不处理 BYTERANGE（整文件拉取会错位）、且给 fetch 传
+    `headers: null` 在真实 fetch 下报错，两处已修（BYTERANGE 按 Range 拉取、headers 缺省不传）并补单测；
+    修复后 Range 拉取首片返回 206 且长度精确、TS 同步字节正确，部分文件（334MB）可解码
+    （hevc+aac，701.8s，顺序正确），但本机代理下约 0.36MB/s，全集需约 55 分钟未下完，不冒充全集通过。
+    mux.js 现行 4/5/6 版已无 TS→MP4 转封装器、hls.js 的转封装器不对外导出，故默认退回存 `.ts`
+    并提示（已注入工厂时可转 MP4，单测覆盖）；`mux.js` 依赖已撤销。

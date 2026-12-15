@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config;
 public class PhoneOfflinePlayerTest {
     private Context context;
     private PhoneDownloadQueue queue;
-    @Before public void setup(){context=RuntimeEnvironment.getApplication();context.deleteDatabase("phone-downloads.db");queue=new PhoneDownloadQueue(context,false);}
+    @Before public void setup()throws Exception{java.lang.reflect.Field cache=androidx.core.content.FileProvider.class.getDeclaredField("sCache");cache.setAccessible(true);((java.util.Map<?,?>)cache.get(null)).clear();context=RuntimeEnvironment.getApplication();context.deleteDatabase("phone-downloads.db");queue=new PhoneDownloadQueue(context,false);}
     @After public void close(){PhoneOfflinePlayerActivity.setEngineFactoryForTests(null);PhoneDownloadWorker.setTestSymlinkChecker(null);queue.close();}
     private JSONObject done(String show,String ep,String suffix)throws Exception{
         JSONObject item=queue.enqueue(new JSONObject().put("showId",show).put("epKey",ep).put("title","离线测试剧").put("epLabel","第"+ep+"集").put("url","https://media.example/a.mp4").put("kind","mp4").put("verified",true));

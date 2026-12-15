@@ -1,0 +1,137 @@
+# ffprobe evidence REG-043 云初令 2160P fixture (2026-12-15, ffprobe 8.0.1 Windows 本机对仓库内 fixture 复跑)
+
+===== yunchuling2160.ts
+Input #0, mpegts, from 'ios/Tests/yunchuling2160.ts':
+  Duration: 00:00:12.68, start: 1.560000, bitrate: 914 kb/s
+  Program 1 
+    Metadata:
+      service_name    : Service01
+      service_provider: FFmpeg
+  Stream #0:0[0x100]: Video: hevc (Main) (HEVC / 0x43564548), yuv420p(tv), 3840x1608, 25 fps, 25 tbr, 90k tbn, start 1.560000
+  Stream #0:1[0x101](und): Audio: aac (LC) ([15][0][0][0] / 0x000F), 44100 Hz, stereo, fltp, 202 kb/s, start 1.560000
+codec_name=hevc
+profile=Main
+codec_type=video
+codec_tag_string=HEVC
+width=3840
+height=1608
+coded_width=3840
+coded_height=1608
+has_b_frames=5
+level=150
+r_frame_rate=25/1
+start_time=1.560000
+duration_ts=1141200
+duration=12.680000
+codec_name=aac
+profile=LC
+codec_type=audio
+codec_tag_string=[15][0][0][0]
+sample_rate=44100
+channels=2
+r_frame_rate=0/0
+start_time=1.560000
+duration_ts=1126375
+duration=12.515278
+
+===== yunchuling2160-seg0.ts
+Input #0, mpegts, from 'ios/Tests/yunchuling2160-seg0.ts':
+  Duration: 00:00:07.68, start: 1.560000, bitrate: 1176 kb/s
+  Program 1 
+    Metadata:
+      service_name    : Service01
+      service_provider: FFmpeg
+  Stream #0:0[0x100]: Video: hevc (Main) (HEVC / 0x43564548), yuv420p(tv), 3840x1608, 25 fps, 25 tbr, 90k tbn, start 1.560000
+  Stream #0:1[0x101](und): Audio: aac (LC) ([15][0][0][0] / 0x000F), 44100 Hz, stereo, fltp, 202 kb/s, start 1.560000
+codec_name=hevc
+profile=Main
+codec_type=video
+codec_tag_string=HEVC
+width=3840
+height=1608
+coded_width=3840
+coded_height=1608
+has_b_frames=5
+level=150
+r_frame_rate=25/1
+start_time=1.560000
+duration_ts=691200
+duration=7.680000
+codec_name=aac
+profile=LC
+codec_type=audio
+codec_tag_string=[15][0][0][0]
+sample_rate=44100
+channels=2
+r_frame_rate=0/0
+start_time=1.560000
+duration_ts=649926
+duration=7.221400
+
+===== yunchuling2160-seg1.ts
+Input #0, mpegts, from 'ios/Tests/yunchuling2160-seg1.ts':
+  Duration: 00:00:05.16, start: 9.083267, bitrate: 497 kb/s
+  Program 1 
+    Metadata:
+      service_name    : Service01
+      service_provider: FFmpeg
+  Stream #0:0[0x100]: Video: hevc (Main) (HEVC / 0x43564548), yuv420p(tv), 3840x1608, 25 fps, 25 tbr, 90k tbn, start 9.240000
+  Stream #0:1[0x101](und): Audio: aac (LC) ([15][0][0][0] / 0x000F), 44100 Hz, stereo, fltp, 201 kb/s, start 9.083267
+codec_name=hevc
+profile=Main
+codec_type=video
+codec_tag_string=HEVC
+width=3840
+height=1608
+coded_width=3840
+coded_height=1608
+has_b_frames=5
+level=150
+r_frame_rate=25/1
+start_time=9.240000
+duration_ts=450000
+duration=5.000000
+codec_name=aac
+profile=LC
+codec_type=audio
+codec_tag_string=[15][0][0][0]
+sample_rate=44100
+channels=2
+r_frame_rate=0/0
+start_time=9.083267
+duration_ts=449281
+duration=4.992011
+
+===== video packets first 12 (decode order)
+video,0,140400,1.560000,126000,1.400000,3600,0.040000,3269,564,K__,MPEGTS Stream ID,224
+video,0,198000,2.200000,129600,1.440000,3600,0.040000,62352,3948,___,MPEGTS Stream ID,224
+video,0,169200,1.880000,133200,1.480000,3600,0.040000,18759,67868,___,MPEGTS Stream ID,224
+video,0,154800,1.720000,136800,1.520000,3600,0.040000,4509,87232,___,MPEGTS Stream ID,224
+video,0,147600,1.640000,140400,1.560000,3600,0.040000,2058,91932,___,MPEGTS Stream ID,224
+video,0,144000,1.600000,144000,1.600000,3600,0.040000,203,94188,___,MPEGTS Stream ID,224
+video,0,151200,1.680000,147600,1.640000,3600,0.040000,783,94564,___,MPEGTS Stream ID,224
+video,0,162000,1.800000,151200,1.680000,3600,0.040000,2932,97948,___,MPEGTS Stream ID,224
+video,0,158400,1.760000,154800,1.720000,3600,0.040000,1674,101144,___,MPEGTS Stream ID,224
+video,0,165600,1.840000,158400,1.760000,3600,0.040000,1292,103024,___,MPEGTS Stream ID,224
+video,0,183600,2.040000,162000,1.800000,3600,0.040000,24984,107348,___,MPEGTS Stream ID,224
+video,0,176400,1.960000,165600,1.840000,3600,0.040000,6371,132916,___,MPEGTS Stream ID,224
+
+===== seg0 last 3 video packets / seg1 first 3 video packets
+video,0,820800,9.120000,806400,8.960000,3600,0.040000,159,1128376,___,MPEGTS Stream ID,224
+video,0,817200,9.080000,810000,9.000000,3600,0.040000,103,1128752,___,MPEGTS Stream ID,224
+video,0,824400,9.160000,813600,9.040000,3600,0.040000,104,1128940,___
+video,0,831600,9.240000,817200,9.080000,3600,0.040000,11261,564,K__,MPEGTS Stream ID,224
+video,0,889200,9.880000,820800,9.120000,3600,0.040000,2194,12220,___,MPEGTS Stream ID,224
+video,0,860400,9.560000,824400,9.160000,3600,0.040000,234,14664,___,MPEGTS Stream ID,224
+
+===== audio packets first 4
+audio,1,140400,1.560000,140400,1.560000,2089,0.023211,24,95504,K__,MPEGTS Stream ID,192
+audio,1,142490,1.583222,142490,1.583222,2089,0.023211,28,N/A,K__
+audio,1,144580,1.606444,144580,1.606444,2089,0.023211,818,N/A,K__
+audio,1,146670,1.629667,146670,1.629667,2089,0.023211,674,N/A,K__
+
+===== packet continuity summary (python over ffprobe csv)
+video: packets=317 DTS单调递增=True 首DTS=1.400s 末DTS=14.040s PTS-DTS最大=0.760s
+audio: packets=540 DTS单调递增=True 首DTS=1.560s 末DTS=14.075s PTS-DTS最大=0.000s
+seam: seg0末DTS=9.040s seg1首DTS=9.080s 差=0.040s (25fps一帧=0.04s, 分片间DTS连续)
+结论: 容器=mpegts(裸TS, 无PMT加密信息, 无EXT-X-DISCONTINUITY见播放清单); 视频=HEVC Main@L5.0(150) 3840x1608 25fps has_b_frames=5 codec_tag=0x43564548(HEVC); 音频=AAC LC 44100Hz stereo (ADTS, tag 0x000F); 起始PTS1.56s/DTS1.40s需rebase; 分片DTS连续, PTS在解码序内回退(B帧重排, 最大PTS-DTS见上)。

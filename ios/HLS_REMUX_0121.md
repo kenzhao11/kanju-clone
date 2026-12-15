@@ -90,3 +90,48 @@ Windows 环境没有 iOS 真机/模拟器通道，站点片源又需要登录态
   新增 `HLSOutputValidator`（isPlayable=true、duration>0，12s 超时）与 `HLSFinalizePolicy`，
   remux=done 与 fallback 都必须验证通过才标「已下载」，否则标失败并写原因；
   离线播放器监听 item failed，显示「本集文件无法播放」并停在本集（详情页进入提示可改在线播）。
+
+## build35 补充（REG-043：4K HLS 离线下载全灭——TS 主路 remux）
+
+- **真实现象（build34 真机验收）**：云初令（默认 2160P HLS）第 4/5/6 集下完后全部
+  「合成后的文件无法播放（AVFoundation 打不开）」，系统日志 `AVFoundationErrorDomain -11828`。
+  build34 的验证闸门正确地没有把坏文件标「已下载」，但等于 4K HLS 一集都下不了。
+- **ffprobe 证据**（`ios/build35-evidence/ffprobe-yunchuling2160.txt`，对仓库 fixture
+  `ios/Tests/yunchuling2160.ts` 前 2 分片复跑）：容器裸 MPEG-TS（Program 1 / Service01 FFmpeg），
+  视频 HEVC Main@L150、3840×1608、25fps、`has_b_frames=5`、codec_tag `0x43564548`，
+  首 PTS 1.56s / DTS 1.40s，317 个视频包 DTS 全程单调递增、PTS−DTS 最大 0.76s（B 帧重排），
+  seg0 末 DTS 9.04s → seg1 首 DTS 9.08s（差一帧，分片间连续）；音频 AAC LC、44100Hz 双声道
+  （ADTS，tag `0x000F`），540 包 DTS/PTS 均为 1.56s 起。分片由 `EXT-X-BYTERANGE` 从
+  `.png` 伪装文件切出（前 68 字节头之后），无加密、无 `#EXT-X-DISCONTINUITY`。
+  `ffmpeg -c copy` 能转 MP4（电脑侧），问题只在 iOS AVFoundation 读不了本地 TS。
+- **模拟器证据**（run 49494988045，commit `c197f8b`，`Build35DiagTests` 通过、
+  `Build35RemuxTests` 红）：`AVURLAsset` 对裸 .ts 报 -11828、对本地 m3u8 tracks 为空——
+  iOS 只在流式 HLS 里解 TS，不读本地 TS 文件（REG-042 只靠代码推断、未附此证据）。
+  自写解复用后又实测：把完整 MP4 `esds` 当 magic cookie 喂给
+  `CMAudioFormatDescriptionCreate` 会打 `MP4AudioESDS::Deserialize: the ES_Descriptor tag
+  is incorrect`，writer 随后不再消费视频（`video-not-ready`）。
+- **主路修复（build35）**：`TSRemuxer.swift` 进程内解 MPEG-TS → PES 组样本 →
+  视频 Annex B 转 AVCC（HEVC 参数集走 `CMVideoFormatDescriptionCreateFromHEVCParameterSets`，
+  输出 sample entry 由系统写 `hvc1`；H.264 同理走 `...FromH264ParameterSets`）→
+  音频 ADTS 去头、magic cookie 只给 AudioSpecificConfig 本体（2 字节，MP4 的 `esds`
+  由 AVAssetWriter 生成）→ 双轨按全局 DTS 合并追加（避免单轨直追加时 writer 等另一轨
+  饿死）、每轨独立 DTS 归一化器、会话位移 0.5s 余量；失败打完整 NSError
+  （`[TSRemuxer] fail reason=... writerError=domain code=... underlying=...`）与首个失败样本时间戳。
+  fMP4/MP4 输入仍走 AVAssetReader 老路，不回退 build32–34 已过的行为。
+- **备用路不能是 .ts（本版不做，等 Ken 拍板）**：remux 失败时保留裸 .ts 在 iOS 上播不了
+  （AVFoundation 不支持本地 TS 文件，验证闸门会标失败、不冒充已下载），所以 .ts 只能留作
+  诊断/重转素材，不能当离线播放备用。三个候选：
+  1. **本地分片 + 本地播放清单**（推荐，若再出现新线路转不动）：finalize 不拼文件，
+     改为写一份本地 `.m3u8` 指向已落盘分片，离线播放时用本机回环 HTTP 小服务
+     （或 `AVAssetResourceLoaderDelegate`）供给分片与清单。代价：新增一个只服务
+     `127.0.0.1` 的静态服务组件（生命周期、端口、ATS 本地网络豁免），回环端口在后台
+     播放时要保活；好处：不用二次拷贝（省一份临时空间）、分片本就在盘上、队列逻辑
+     几乎不动、AVPlayer 走系统 HLS 时间线（拖进度/倍速原生行为）。
+  2. **`AVAssetDownloadURLSession` 官方 HLS 离线**：系统托管下载与存储。代价最大：
+     要替换现有自研下载队列（进度/续传/删除/迁移语义全变），存储位置不透明，
+     与现有「我的下载」记录体系整合成本高。**不推荐**。
+  3. **只在外部播放器打开 .ts**：零开发，但 App 内离线播放器播不了、体验割裂。否决。
+- **面板与「我的下载」同源（REG-043 附带）**：原生快照层把「记录 done 但文件不存在」
+  降级为 failed 且清空 path（`MediaDownloader.snapshotEffectiveStatus`），前端对账只在
+  failed/cancelled 或 done-无-path 时清片库条目；活跃状态不误删（迟到快照会把刚完成的
+  集打回「解析中」，REG-008 的 `bootstrap.test.mjs` 用例守着）。

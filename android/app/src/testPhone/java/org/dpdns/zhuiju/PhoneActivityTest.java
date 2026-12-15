@@ -287,6 +287,40 @@ public class PhoneActivityTest {
         assertTrue("free 要带真实可用容量: " + js, js.contains("\"free\":"));
     }
 
+    @Test public void progressEventsDoNotRescanStorageButDoneAndDeleteResultDo() throws Exception {
+        /* 审核阻断：sendStorageInfo 会递归扫整个 Downloads 目录，不能跟着下载进度事件
+           （每 500ms / 1MB 一次）重算。存储数字只在页面打开（onPageFinished/downloadSync）、
+           下载完成（done）、删除结果（deleteResult）这类低频时机刷新；进度快照只推任务列表。 */
+        org.robolectric.android.controller.ActivityController<PhoneActivity> controller = Robolectric.buildActivity(PhoneActivity.class).create().start().resume().visible();
+        activity = controller.get();
+        webView = (WebView) field("webView");
+        java.io.File downloads = new java.io.File(activity.getFilesDir(), "Downloads");
+        assertTrue(downloads.mkdirs());
+        java.nio.file.Files.write(new java.io.File(downloads, "ep1.mp4").toPath(), new byte[100]);
+        webView.loadUrl("https://zhuiju.dpdns.org/");
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        android.content.BroadcastReceiver receiver = (android.content.BroadcastReceiver) field("downloadEventsReceiver");
+        java.util.function.Consumer<String> deliver = event -> {
+            android.content.Intent intent = new android.content.Intent("org.dpdns.zhuiju.DOWNLOAD_EVENT");
+            intent.putExtra("event", event);
+            intent.putExtra("task", "{\"id\":\"ep1\",\"status\":\"running\",\"received\":50,\"total\":100}");
+            receiver.onReceive(activity, intent);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        };
+        deliver.accept("progress");
+        String js = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
+        assertNotNull("progress 后应推快照: " + js, js);
+        assertTrue("progress 快照应照常推送任务列表: " + js, js.contains("__zhuijuDownloads('snapshot'"));
+        assertFalse("progress 是热路径快照，不得顺带重扫 Downloads 推存储数字: " + js, js.contains("__zhuijuStorage"));
+        deliver.accept("done");
+        js = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
+        assertTrue("done（下载完成）要刷新存储数字，页脚才从 — 变成实际占用: " + js, js.contains("__zhuijuStorage"));
+        assertTrue("done 后 used 应为 Downloads 内文件字节和: " + js, js.contains("\"used\":100"));
+        deliver.accept("deleteResult");
+        js = Shadows.shadowOf(webView).getLastEvaluatedJavascript();
+        assertTrue("deleteResult 后要刷新存储数字，页脚反映已释放空间: " + js, js.contains("__zhuijuStorage"));
+    }
+
     @Test public void destroyClosesFullscreenAndRestoresCallback() {
         AtomicInteger hidden = new AtomicInteger();
         chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);

@@ -215,7 +215,8 @@ public final class PhoneActivity extends Activity {
             android.content.SharedPreferences prefs=getSharedPreferences("phone-offline-player",MODE_PRIVATE);
             if(!prefs.contains("kj-speed")&&payload.opt("speed") instanceof Number){double rate=payload.optDouble("speed",1);for(float candidate:PhoneOfflinePlayerActivity.SPEEDS)if(candidate==rate)prefs.edit().putFloat("kj-speed",candidate).apply();}
             if(prefs.contains("kj-speed"))sendToPage("window.__zhuijuOfflineSpeed && window.__zhuijuOfflineSpeed("+prefs.getFloat("kj-speed",1f)+");");
-            sendDownloadSnapshot(); return;
+            /* downloadSync 是页面打开后 800ms / 回前台时 JS 主动问一次的低频同步，顺带刷新存储数字。 */
+            sendDownloadSnapshot(true); return;
         }
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
         if ("playLocal".equals(action)) { openLocalPlayback(payload.optString("path", "")); return; }
@@ -373,16 +374,22 @@ public final class PhoneActivity extends Activity {
         JSONObject event=new JSONObject();try{event.put("event","deleteResult");event.put("ok",ok);event.put("showId",showId);event.put("epKey",epKey);event.put("path",path);event.put("reason",reason);}catch(Exception ignored){return;}sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('deleteResult',JSON.parse("+JSONObject.quote(event.toString())+"))");
     }
 
-    private void sendDownloadSnapshot() {
+    private void sendDownloadSnapshot() { sendDownloadSnapshot(false); }
+
+    /* refreshStorage 只在低频时机传 true：页面打开（onPageFinished / downloadSync）、
+       下载完成（done）、删除结果（deleteResult）。sendStorageInfo 要递归扫整个 Downloads
+       目录算 used，绝不能跟着进度快照走——进度事件每 500ms / 1MB 一次，批量入队也是逐集
+       快照，顺带重算就是把整棵下载目录重扫一遍烧磁盘 I/O。 */
+    private void sendDownloadSnapshot(boolean refreshStorage) {
         JSONArray rows = downloadQueue == null ? new JSONArray() : downloadQueue.snapshot();
         JSONObject event = new JSONObject();
         try { event.put("kind", "snapshot"); event.put("tasks", rows); } catch (Exception ignored) { return; }
         sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('snapshot',JSON.parse(" + JSONObject.quote(rows.toString()) + "))");
-        sendStorageInfo();
+        if (refreshStorage) sendStorageInfo();
     }
 
     /* 「已使用」= 下载目录里所有已下载文件大小之和（含旧 HLS 包内分片）；剩余空间取系统真实可用容量。
-       与 iOS sendStorageInfo 同序：每次快照后推一次，页面加载完成、downloadSync 时也经快照推到。 */
+       只由低频时机触发（见 sendDownloadSnapshot(boolean)）：页面打开/downloadSync、下载完成、删除后。 */
     static long downloadedBytesOnDisk(java.io.File root) {
         if (root == null || !root.isDirectory()) return 0;
         long total = 0;
@@ -540,7 +547,7 @@ public final class PhoneActivity extends Activity {
                 /* 页面可交互后重推一遍当前快照+存储：加载期间完成的下载事件若在 bootstrap
                    定义 __zhuijuDownloads 之前 eval 会被守卫吞掉而永久丢失，格子停在旧状态；
                    快照是全量当前状态，重推即可自愈（与 iOS didFinish 的 sendDownloadSnapshot 同理）。 */
-                if (url != null && isSite(Uri.parse(url))) sendDownloadSnapshot();
+                if (url != null && isSite(Uri.parse(url))) sendDownloadSnapshot(true);
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {
@@ -632,7 +639,7 @@ public final class PhoneActivity extends Activity {
                 synchronized (downloadLifecycleLock) { if (destroyed) return; }
                 String event=intent.getStringExtra("event"), raw=intent.getStringExtra("task");
                 if (event==null||raw==null) return;
-                try { JSONObject task=new JSONObject(raw); if ("snapshot".equals(event)) sendDownloadSnapshot(); else if ("deleteResult".equals(event)) { sendDeleteResult(task.optBoolean("ok"),task.optString("showId"),task.optString("epKey"),task.optString("path"),task.optString("reason"));sendDownloadSnapshot(); } else { task.put("event",event); sendDownloadPayload(task); sendDownloadSnapshot(); } }
+                try { JSONObject task=new JSONObject(raw); if ("snapshot".equals(event)) sendDownloadSnapshot(); else if ("deleteResult".equals(event)) { sendDeleteResult(task.optBoolean("ok"),task.optString("showId"),task.optString("epKey"),task.optString("path"),task.optString("reason"));sendDownloadSnapshot(true); } else { task.put("event",event); sendDownloadPayload(task); sendDownloadSnapshot("done".equals(event)); } }
                 catch (Exception invalid) { android.util.Log.w("PhoneDownloadService","Invalid task event",invalid); }
             }
         };

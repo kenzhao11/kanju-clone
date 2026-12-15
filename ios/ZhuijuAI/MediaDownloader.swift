@@ -220,6 +220,56 @@ final class MediaDownloader: NSObject {
         }
     }
 
+    /// 真正开下这一集之前，要不要先请网页重新解析一次直链（0.1.21，REG-039）。
+    /// 直链在被点下那一刻解析、排队超过 10 分钟后很可能已过期；重新解析只许一次。
+    enum LaunchRefreshDecision: Equatable {
+        case proceed
+        case needsRefresh
+    }
+
+    static func launchRefreshDecision(resolvedAt: Double?, now: Double, refreshAttempted: Bool) -> LaunchRefreshDecision {
+        guard !refreshAttempted, let resolvedAt = resolvedAt, resolvedAt > 0 else { return .proceed }
+        return now - resolvedAt > 600 ? .needsRefresh : .proceed
+    }
+
+    /// 哪些 HTTP 状态说明「这条直链已经过期/被拒，该重新解析」：401/403/404/410。
+    /// 402/429/5xx 是解析层退避重试的事，不借换链循环。
+    static func httpStatusNeedsRefresh(_ code: Int) -> Bool {
+        code == 401 || code == 403 || code == 404 || code == 410
+    }
+
+    /// HLS 失败原因里带 HTTP 状态码的，透传成 .http 让上面的判定能触发换链。
+    static func failure(fromHlsReason reason: String) -> Failure {
+        if let range = reason.range(of: "返回 "), range.upperBound < reason.endIndex {
+            var digits = ""
+            for ch in reason[range.upperBound...] {
+                if ch.isNumber { digits.append(ch) } else { break }
+            }
+            if let code = Int(digits), (100...599).contains(code) {
+                return .http(code)
+            }
+        }
+        return .network(reason)
+    }
+
+    /// 旧下载迁移的下一个候选（纯筛选）：已完成、还没转封装/没标过终局、不是正在播的那个文件。
+    /// `remux` 标记在记录 meta 里：done=已是标准 MP4，fallback=转封装失败保留拼接文件（可再试），
+    /// missing=文件不在了。排队/下载中的记录不在这里处理。
+    static func nextRemuxCandidate(records: [Record], playingPath: String?, excluding: Set<String> = []) -> Record? {
+        let playingName = playingPath.map { ($0 as NSString).lastPathComponent }
+        for record in records where record.status == "done" && !record.path.isEmpty {
+            if excluding.contains(record.id) { continue }
+            /* 还有 HLS job（包括正在 finalize）的记录绝不碰：旧迁移只处理真正下完的历史文件。 */
+            if HLSDownloader.hasJob(id: record.id) { continue }
+            let mark = record.meta["remux"] ?? ""
+            if mark == "done" || mark == "missing" { continue }
+            let name = (record.path as NSString).lastPathComponent
+            if let playingName = playingName, name == playingName { continue }
+            return record
+        }
+        return nil
+    }
+
     /// 一部剧的总体进度：总集数未知时 `knownTotal=false`，界面不许造百分比。
     struct Summary {
         var total = 0
@@ -916,6 +966,11 @@ final class MediaDownloader: NSObject {
             )
             record.showId = showId
             record.epKey = epKey
+            /* 解析时刻：网页入队时带 resolvedAt；没带就以入队时刻为准（两者只差一次桥接往返）。
+               开下前判过期用它，超过 10 分钟还没轮到的集要先换链再下。 */
+            if record.meta["resolvedAt"] == nil {
+                record.meta["resolvedAt"] = String(Date().timeIntervalSince1970)
+            }
             records.append(record)
             accepted.append(request.id)
             progressHandlers[request.id] = progress[request.id]
@@ -951,6 +1006,20 @@ final class MediaDownloader: NSObject {
     }
 
     private static func launch(_ record: Record) {
+        /* 开下前先看直链是不是在排队期间过期了：是就别启动，先请网页同线路重解析一次。
+           标 failed + needsRefresh 元标记后走统一失败路径（会发 needsRefresh 事件），不循环。 */
+        let decision = launchRefreshDecision(
+            resolvedAt: record.meta["resolvedAt"].flatMap { Double($0) },
+            now: Date().timeIntervalSince1970,
+            refreshAttempted: record.meta["refreshAttempted"] == "1"
+        )
+        if decision == .needsRefresh {
+            update(record.id) { current in
+                current.meta["needsRefresh"] = "1"
+            }
+            fail(id: record.id, failure: .network("下载链接已过期，正在重新获取"))
+            return
+        }
         /* HLS 走分片下载器：一条记录内部并发下分片，全部到齐后合成一个文件。 */
         if HLSDownloader.isHLSSource(url: record.url, kind: record.meta["kind"]) {
             update(record.id) { current in
@@ -1224,6 +1293,17 @@ final class MediaDownloader: NSObject {
             case "failed":
                 events.append(["event": "failed", "id": record.id, "reason": record.reason,
                                "showId": record.showId ?? "", "epKey": record.epKey ?? ""])
+                /* 直链过期被拒的那条失败：网页回前台补事件时一并请它换链（事件可能在后台发丢过）。
+                   delivered 只在一个进程里生效，页面重载还会重发一次——网页侧按集去重。 */
+                if record.meta["needsRefresh"] == "1", record.meta["refreshAttempted"] != "1" {
+                    events.append([
+                        "event": "needsRefresh", "id": record.id,
+                        "showId": record.showId ?? "", "epKey": record.epKey ?? "",
+                        "epLabel": record.ep, "title": record.title,
+                        "kind": record.meta["kind"] ?? "", "line": record.meta["line"] ?? "",
+                        "reason": record.reason,
+                    ])
+                }
             default:
                 continue
             }
@@ -1262,6 +1342,59 @@ final class MediaDownloader: NSObject {
                 "showTotal": record.meta["total"] ?? "",
             ]
         }
+    }
+
+    /// 下载目录里所有普通文件的大小之和（「已使用」与原生片库底部共用这一个口径）。
+    static func downloadedBytesOnDisk() -> Int64 {
+        guard let directory = directory() else { return 0 }
+        let manager = FileManager.default
+        guard let files = try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for file in files {
+            let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true, let size = values?.fileSize else { continue }
+            total += Int64(size)
+        }
+        return total
+    }
+
+    /// 网页点某一集时原生先查这里：只认已完成、文件真的存在、App 内能播的集；
+    /// 播放列表=这部剧所有满足条件的集（按集号排），从点的那一集开始。
+    /// 找不到（未下载 / 下载中 / 失败 / 文件被删）返回 nil，调用方回退在线播放。
+    static func offlinePlaybackTarget(showId: String, epKey: String) -> (OfflinePlaylist, Int)? {
+        let wantedShow = showId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wantedEp = epKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wantedShow.isEmpty, !wantedEp.isEmpty else { return nil }
+        let playable: Set<String> = ["mp4", "m4v", "mov"]
+        let items = snapshot().compactMap { DownloadLibraryItem($0) }
+        let mine = items.filter { $0.isDone && $0.showId == wantedShow && !$0.path.isEmpty }
+        guard !mine.isEmpty else { return nil }
+        let ordered = mine.sorted { left, right in
+            let l = Int(left.epKey) ?? Int.max
+            let r = Int(right.epKey) ?? Int.max
+            if l != r { return l < r }
+            return left.episodeTitle.localizedStandardCompare(right.episodeTitle) == .orderedAscending
+        }
+        var episodes: [OfflineEpisode] = []
+        var start = -1
+        var title = ""
+        for item in ordered {
+            let ext = item.storedExtension
+            guard playable.contains(ext), let url = fileURL(forStoredPath: item.path),
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
+            if item.showTitle != "未命名剧集" { title = item.showTitle }
+            if item.epKey == wantedEp {
+                start = episodes.count
+            }
+            episodes.append(OfflineEpisode(showId: item.showId, epKey: item.epKey,
+                                            epLabel: item.episodeTitle, fileURL: url))
+        }
+        guard start >= 0, !episodes.isEmpty else { return nil }
+        return (OfflinePlaylist(showTitle: title.isEmpty ? wantedShow : title, episodes: episodes), start)
     }
 
     /// 把内存里的状态推给界面（界面再转发给网页）。
@@ -1528,21 +1661,138 @@ final class MediaDownloader: NSObject {
     }
 
     /// HLS 合成完成：和整文件下载走同一条完成路径（记录、通知、网页事件完全一致）。
-    static func hlsComplete(id: String, path: String, size: Int64, name: String) {
+    /// `optimized` = 已转成标准 MP4（false 时是保留的拼接备用文件，记录上标「未优化」）。
+    static func hlsComplete(id: String, path: String, size: Int64, name: String, optimized: Bool = true) {
+        update(id) { record in
+            record.meta["remux"] = optimized ? "done" : "fallback"
+        }
         complete(id: id, payload: ["path": path, "size": size, "name": name])
     }
 
     static func hlsFail(id: String, reason: String) {
-        fail(id: id, failure: .network(reason))
+        fail(id: id, failure: failure(fromHlsReason: reason))
+    }
+
+    /// 本进程已为哪条记录发过 needsRefresh：失效的直链只请网页换一次链，防同一条记录反复触发。
+    private static var refreshEmitted: Set<String> = []
+
+    /// 请网页同线路重新解析这一集（事件只带身份与线路，不带旧直链：旧链已不可用）。
+    private static func emitNeedsRefresh(for record: Record, reason: String) {
+        guard let sink = eventSink else { return }
+        let key = record.id + "|" + (record.showId ?? "") + "|" + (record.epKey ?? "")
+        guard refreshEmitted.insert(key).inserted else { return }
+        sink([[
+            "event": "needsRefresh", "id": record.id,
+            "showId": record.showId ?? "", "epKey": record.epKey ?? "",
+            "epLabel": record.ep, "title": record.title,
+            "kind": record.meta["kind"] ?? "", "line": record.meta["line"] ?? "",
+            "reason": reason,
+        ]])
+    }
+
+    /// 这条失败是不是该请网页换链：HTTP 401/403/404/410，或开下前判定的过期链；
+    /// 已经换过一次链的不再触发（第二次失败就如实失败）。
+    private static func refreshCode(for failure: Failure, meta: [String: String]) -> Int? {
+        if meta["refreshAttempted"] == "1" { return nil }
+        if case .http(let code) = failure, httpStatusNeedsRefresh(code) { return code }
+        if meta["needsRefresh"] == "1" { return 410 }
+        return nil
+    }
+
+    // MARK: - 旧下载迁移（0.1.21）：App 在前台时逐个把旧拼接文件转成标准 MP4
+
+    /// 调用方（WebViewController 回前台时）触发；正在播的那一集跳过，一次只转一个。
+    func migrateOldDownloads(playingPath: String?) {
+        Self.migrateOldDownloads(playingPath: playingPath)
+    }
+
+    private static var remuxMigrationRunning = false
+
+    private static func migrateOldDownloads(playingPath: String?, excluding: Set<String> = []) {
+        guard !remuxMigrationRunning else { return }
+        records = loadRecords()
+        guard let candidate = nextRemuxCandidate(records: records, playingPath: playingPath, excluding: excluding) else { return }
+        var processed = excluding
+        processed.insert(candidate.id)
+        guard !HLSDownloader.hasJob(id: candidate.id) else {
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        }
+        guard let source = fileURL(forStoredPath: candidate.path) else {
+            update(candidate.id) { $0.meta["remux"] = "missing" }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        }
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            update(candidate.id) { $0.meta["remux"] = "missing" }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        }
+        switch RemuxPolicy.classify(fileAt: source) {
+        case .standardMP4:
+            update(candidate.id) { $0.meta["remux"] = "done" }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        case .unknown:
+            update(candidate.id) { $0.meta["remux"] = "fallback" }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        case .mpegTS, .fragmentedMP4:
+            break
+        }
+        guard let directory = directory() else { return }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: source.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        let freeBytes: Int64 = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+        guard RemuxPolicy.shouldRemux(fileSize: size, freeBytes: freeBytes) else {
+            // 空间不够：跳过不删原文件，下次前台再试。
+            update(candidate.id) { $0.meta["remux"] = "fallback" }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+            return
+        }
+        /* 输出文件名只换扩展名：记录名、片库里的「剧名 第X集」保持不变。 */
+        let stem = (source.lastPathComponent as NSString).deletingPathExtension
+        let outputName = stem + ".mp4"
+        let output = directory.appendingPathComponent(outputName)
+        remuxMigrationRunning = true
+        NSLog("[RemuxMigration] start id=%@ file=%@", candidate.id, source.lastPathComponent)
+        HLSRemuxer.remux(input: source, output: output) { success in
+            remuxMigrationRunning = false
+            NSLog("[RemuxMigration] id=%@ remux=%@", candidate.id, success ? "done" : "fallback")
+            if success {
+                /* 先留新文件，再删旧的：删旧失败也只是多占一点空间，记录指向新文件即可。 */
+                if output.path != source.path {
+                    try? FileManager.default.removeItem(at: source)
+                }
+                let newSize = ((try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.int64Value) ?? size
+                update(candidate.id) { record in
+                    record.path = relativePath(for: output.path)
+                    record.name = outputName
+                    record.size = newSize
+                    record.received = newSize
+                    record.meta["remux"] = "done"
+                }
+                emitStateEvents()
+                NotificationCenter.default.post(name: .downloadLibraryDidChange, object: nil)
+            } else {
+                update(candidate.id) { $0.meta["remux"] = "fallback" }
+            }
+            migrateOldDownloads(playingPath: playingPath, excluding: processed)
+        }
     }
 
     private static func fail(id: String, failure: Failure) {
         if let current = record(id), Self.isDeleted(current) { return }
+        let before = record(id)
+        let codeToRefresh = before.flatMap { refreshCode(for: failure, meta: $0.meta) }
         update(id) { record in
             record.status = failure.isCancellation ? "cancelled" : "failed"
             record.reason = failure.message
             record.delivered = false
             record.resumeData = nil
+            if let codeToRefresh = codeToRefresh {
+                record.meta["needsRefresh"] = "1"
+                record.meta["refreshHttp"] = String(codeToRefresh)
+            }
         }
         tasks.removeValue(forKey: id)
         /* 失败/取消的 HLS 任务不留分片缓存：这一集的记录已经是终态，没人会再接手那些分片，
@@ -1552,6 +1802,9 @@ final class MediaDownloader: NSObject {
         let handler = finishHandlers.removeValue(forKey: id)
         progressHandlers.removeValue(forKey: id)
         emitStateEvents()
+        if codeToRefresh != nil, let after = record(id) {
+            emitNeedsRefresh(for: after, reason: failure.message)
+        }
         handler?(.failure(failure))
         pump()
     }

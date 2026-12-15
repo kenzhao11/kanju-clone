@@ -64,7 +64,9 @@
   }
   function validResult(data, url) {
     var index = Number(url.searchParams.get('ep'));
-    if (data.showId !== url.searchParams.get('show') || data.idx !== index || data.verified !== true) return false;
+    /* 后端现在「先回答、后校验」：冷启动常先给 verified:false 的默认线。不再把没校验过当成拦下的理由——
+       防串集只认 showId/idx/集号/kind/https/无用户名密码这些身份字段（verified 为真为假都放行）。 */
+    if (data.showId !== url.searchParams.get('show') || data.idx !== index) return false;
     if (data.kind !== 'hls' && data.kind !== 'mp4') return false;
     var media;
     try { media = new URL(data.url); } catch (error) { return false; }
@@ -191,6 +193,25 @@
     if (!event.target) return;
     var target = event.target.closest ? event.target : event.target.parentElement;
     if (!target) return;
+    /* 详情页/播放页点某一集：先交给原生查这部剧这一集有没有已完成且存在的本地文件，
+       有就走离线播放器（进度共用在线那份），没有由原生回调 __zhuijuPlayOnline 走在线。
+       回退时 offlineBypassKey 放行这一次合成 click，避免又落回这里死循环。 */
+    var epTap = target.closest ? target.closest('.ep') : null;
+    if (epTap && epTap.dataset && epTap.dataset.ep !== undefined && epTap.dataset.ep !== null
+        && !(target.closest && target.closest('.ios-page'))) {
+      var tapShow = dlShowId();
+      var tapKey = String(epTap.dataset.ep);
+      var bypass = offlineBypassKey && offlineBypassKey === tapShow + '|' + tapKey;
+      if (!bypass && tapKey !== '') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var episodePayload = { action: 'playEpisode', showId: tapShow, epKey: tapKey };
+        var resumeAt = offlineResumeFromWeb(tapShow, tapKey);
+        if (resumeAt > 0) episodePayload.resumeAt = resumeAt;
+        postNative(episodePayload);
+        return;
+      }
+    }
     /* 站点自己的下载入口有两处：新版播放页的 [data-pw-act="dl"]，
        以及站点控制栏里那个「下载本集」菜单行 #ppDownload。
        网页版在浏览器里只能「抓整段再存盘」，App 里统一改走原生队列（能后台、能离线播）。 */
@@ -1365,8 +1386,8 @@
 
   /* 下载中的一集：剧名 + 第几集 + 进度条 + 百分比。 */
   /* 失败的那一集也留在列表里：不占队列名额，但用户要能看到原因、收拾掉。 */
-  var QUEUE_RANK = { running: 0, queued: 1, paused: 2, failed: 3 };
-  var QUEUE_TEXT = { running: '下载中', queued: '排队中', paused: '已暂停', failed: '失败' };
+  var QUEUE_RANK = { running: 0, resolving: 1, queued: 2, paused: 3, failed: 4 };
+  var QUEUE_TEXT = { running: '下载中', resolving: '解析中', queued: '排队中', paused: '已暂停', failed: '失败' };
 
   function batchShowOf(showId) {
     var list = readBatchShows();
@@ -1412,7 +1433,7 @@
       var task = queueTasks[i];
       if (!task || !task.id) continue;
       var status = String(task.status || '');
-      if (status !== 'running' && status !== 'queued' && status !== 'failed') continue;
+      if (status !== 'running' && status !== 'resolving' && status !== 'queued' && status !== 'failed') continue;
       seen[String(task.id)] = true;
       rows.push(task);
     }
@@ -1553,27 +1574,104 @@
     return match ? '.' + match[1].toLowerCase() : '.mp4';
   }
 
-  /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号/verified；
-     播放页 URL、HLS 清单、不匹配的集一律不下载，只给出原因。 */
-  function resolveEpisodeUrl(showIdValue, key, line) {
-    var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
-      + (line ? '&line=' + encodeURIComponent(line) : '');
-    batchResolving += 1;
-    return window.fetch(query).then(function (response) {
-      if (!response || !response.ok) return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
-      return response.json();
-    }).then(function (data) {
-      if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
-      if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key) || data.verified !== true) {
-        return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
+  /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号；
+     播放页 URL、HLS 清单、不匹配的集一律不下载，只给出原因。
+     verified:false 的片源（后端冷启动先给的默认线）不再整批拦下：先探针确认链接能取到，
+     明确被拒（402/403/404，或 HLS 清单取不到）才带 strict=1 重新请求该集一次；
+     探针本身不确定（网络/CORS 抛错、其他状态码）时按原地址入队，交给原生下载判定，不替它判死。 */
+  function probeTentativeUrl(result) {
+    var headers = result.kind === 'hls' ? {} : { Range: 'bytes=0-0' };
+    return originalFetch.call(window, result.url, { headers: headers, credentials: 'omit' }).then(function (response) {
+      if (!response) return null;
+      if (response.status === 402 || response.status === 403 || response.status === 404) return false;
+      if (result.kind === 'hls') {
+        if (!response.ok) return false;
+        return response.text().then(function (text) {
+          return String(text || '').indexOf('#EXTM3U') >= 0;
+        }).catch(function () { return null; });
       }
-      if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
-      var media;
-      try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
-      if (!allowedMediaOrigin(media) || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
-      /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
-      var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
-      return { url: media.href, kind: isHls ? 'hls' : 'mp4', reason: '' };
+      return (response.status === 200 || response.status === 206) ? true : null;
+    }).catch(function () { return null; });
+  }
+  /* 批量解析的并发上限：同一时刻最多 3 个 /api/play 在飞。冷启动一集要 6–15 秒，
+     无上限并发会把后端打到 CPU 超限（1102）和上游额度（402），界面上看着像「排队中」其实在解析。 */
+  var resolveActiveCount = 0;
+  var resolveWaiters = [];
+  function runResolvesLimited(task) {
+    return new Promise(function (done) {
+      function pump() {
+        var next = resolveWaiters.shift();
+        if (next) next();
+      }
+      function start() {
+        resolveActiveCount += 1;
+        task().then(function (value) {
+          resolveActiveCount -= 1;
+          done(value);
+          pump();
+        }, function () {
+          resolveActiveCount -= 1;
+          done({ reason: '解析失败' });
+          pump();
+        });
+      }
+      if (resolveActiveCount < 3) start();
+      else resolveWaiters.push(start);
+    });
+  }
+  function resolveEpisodeUrl(showIdValue, key, line) {
+    return runResolvesLimited(function () { return resolveEpisodeUrlUnlimited(showIdValue, key, line); });
+  }
+  function resolveEpisodeUrlUnlimited(showIdValue, key, line) {
+    /* /api/play 退避重试：402/429/500/502/503 或网络错误时，最多再试 2 次（5 秒、15 秒），
+       还失败才标失败。延时可被测试夹具覆盖（window.__zhuijuResolveRetryDelaysMs），生产默认 5s/15s。 */
+    function retryDelay(retriesLeft) {
+      var delays = window.__zhuijuResolveRetryDelaysMs || [5000, 15000];
+      var index = Math.min(delays.length - 1, Math.max(0, 2 - retriesLeft));
+      return new Promise(function (resolve) { setTimeout(resolve, delays[index]); });
+    }
+    function attempt(strict, retriesLeft) {
+      var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
+        + (line ? '&line=' + encodeURIComponent(line) : '') + (strict ? '&strict=1' : '');
+      function validate(data) {
+        if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
+        if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key)) {
+          return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
+        }
+        if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
+        var media;
+        try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
+        if (!allowedMediaOrigin(media) || media.username || media.password || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
+        /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
+        var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
+        return { url: media.href, kind: isHls ? 'hls' : 'mp4', verified: data.verified === true, reason: '' };
+      }
+      return window.fetch(query).then(function (response) {
+        if (!response || !response.ok) {
+          var code = response ? response.status : 0;
+          if (retriesLeft > 0 && (code === 402 || code === 429 || code === 500 || code === 502 || code === 503)) {
+            return retryDelay(retriesLeft).then(function () { return attempt(strict, retriesLeft - 1); });
+          }
+          return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
+        }
+        return response.json().then(validate);
+      }).catch(function () {
+        /* fetch/读 JSON 失败（超时、断网）：退避后重试，还失败才标失败。
+           自己造出的 {reason} 对象是正常返回、不是抛错，不会走进这里。 */
+        if (retriesLeft > 0) return retryDelay(retriesLeft).then(function () { return attempt(strict, retriesLeft - 1); });
+        return { reason: '第' + key + '集解析失败' };
+      });
+    }
+    batchResolving += 1;
+    return attempt(false, 2).then(function (result) {
+      if (!result.url || result.verified) return result;
+      return probeTentativeUrl(result).then(function (alive) {
+        if (alive !== false) return result;
+        return attempt(true, 2).then(function (strictResult) {
+          /* strict 只重试一次：它若也拿不到可用片源，就按失败原因跳过这一集，不循环。 */
+          return strictResult.url ? strictResult : { reason: strictResult.reason || result.reason || ('第' + key + '集解析失败') };
+        });
+      });
     }).catch(function () { return { reason: '第' + key + '集解析失败' }; }).then(function (result) {
       batchResolving = Math.max(0, batchResolving - 1);
       return result;
@@ -1613,7 +1711,7 @@
       optimistic.epLabel = epLabelOf(nodes[p]) || ('第' + pendingKey + '集');
       optimistic.title = String(meta.title || '');
       optimistic.name = safeName(String(meta.title || '未命名') + ' ' + (epLabelOf(nodes[p]) || ('第' + pendingKey + '集'))) + '.mp4';
-      optimistic.status = 'queued';
+      optimistic.status = 'resolving';
       optimistic.received = 0;
       optimistic.total = 0;
       optimistic.path = '';
@@ -1624,49 +1722,152 @@
     renderDownloadLibrary();
     syncDownloadPage();
     announce('正在解析 ' + nodes.length + ' 集的片源…');
-    var jobs = [];
-    for (var i = 0; i < nodes.length; i++) {
-      (function (node) {
-        var key = epKeyOf(node);
-        if (isDeletedEpisode(id, key)) clearDeletedEpisode(id, key);
-        jobs.push(resolveEpisodeUrl(id, key, line).then(function (result) {
-          if (!result.url) return { reason: result.reason, key: key };
-          return { url: result.url, kind: result.kind || 'mp4', key: key, label: epLabelOf(node) || ('第' + key + '集') };
-        }));
-      }(nodes[i]));
-    }
-    return Promise.all(jobs).then(function (results) {
-      var items = [];
-      var skipped = [];
-      for (var r = 0; r < results.length; r++) {
-        if (!results[r].url) { skipped.push(results[r].reason); continue; }
-        var key = results[r].key;
-        var label = results[r].label;
-        items.push({
-          id: 'dl-' + (id || 'ep') + '-' + key + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-          showId: id,
-          epKey: key,
-          epLabel: label,
-          title: meta.title || '',
-          url: results[r].url,
-          kind: results[r].kind,
-          referer: window.location.origin,
-          name: safeName(String(meta.title || '未命名') + ' ' + label) + (results[r].kind === 'hls' ? '.mp4' : extensionOf(results[r].url))
-        });
+    /* 每集解析成功就立刻单独入原生队列，不等整批解析完（旧的 Promise.all 会让先解析好的集
+       干等最后一集，冷启动慢时整批看起来都在「排队」）。解析并发由 runResolvesLimited 限 3。 */
+    var enqueued = 0;
+    var skipped = [];
+    var settledCount = 0;
+    return new Promise(function (resolveAll) {
+      function finishOne() {
+        settledCount += 1;
+        if (settledCount < nodes.length) return;
+        if (!enqueued) announce(skipped[0] || '这些集都没有可下载的片源');
+        else {
+          announce('已加入下载队列：' + enqueued + ' 集'
+            + (skipped.length ? '，跳过 ' + skipped.length + ' 集（' + skipped[0] + '）' : '')
+            + '；同时最多下 2 集');
+        }
+        resolveAll(enqueued);
       }
-      if (!items.length) { announce(skipped[0] || '这些集都没有可下载的片源'); return 0; }
-      /* 新站没有 App 登录态，队列请求不再带 signedIn；原生侧也不再拿它当门槛 */
-      postNative({
-        action: 'downloadBatch',
-        show: { id: id, title: meta.title || '', cover: meta.cover || '', total: total },
-        items: items
-      });
-      announce('已加入下载队列：' + items.length + ' 集'
-        + (skipped.length ? '，跳过 ' + skipped.length + ' 集（' + skipped[0] + '）' : '')
-        + '；同时最多下 2 集');
-      return items.length;
+      function markFailed(key, reason) {
+        for (var t = 0; t < queueTasks.length; t++) {
+          if (queueTasks[t] && String(queueTasks[t].showId || '') === String(id)
+              && String(queueTasks[t].epKey || '') === String(key)) {
+            queueTasks[t].status = 'failed';
+            queueTasks[t].reason = reason || '';
+            break;
+          }
+        }
+        saveQueue();
+        renderDownloadLibrary();
+        syncDownloadPage();
+      }
+      for (var i = 0; i < nodes.length; i++) {
+        (function (node) {
+          var key = epKeyOf(node);
+          if (isDeletedEpisode(id, key)) clearDeletedEpisode(id, key);
+          resolveEpisodeUrl(id, key, line).then(function (result) {
+            if (!result.url) {
+              skipped.push(result.reason);
+              markFailed(key, result.reason);
+              finishOne();
+              return;
+            }
+            var label = epLabelOf(node) || ('第' + key + '集');
+            var item = {
+              id: 'dl-' + (id || 'ep') + '-' + key + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+              showId: id,
+              epKey: key,
+              epLabel: label,
+              title: meta.title || '',
+              url: result.url,
+              kind: result.kind || 'mp4',
+              referer: window.location.origin,
+              line: line || '',
+              resolvedAt: String(Math.round(Date.now() / 1000)),
+              name: safeName(String(meta.title || '未命名') + ' ' + label) + (result.kind === 'hls' ? '.mp4' : extensionOf(result.url))
+            };
+            /* 新站没有 App 登录态，队列请求不再带 signedIn；原生侧也不再拿它当门槛 */
+            postNative({
+              action: 'downloadBatch',
+              show: { id: id, title: meta.title || '', cover: meta.cover || '', total: total },
+              items: [item]
+            });
+            enqueued += 1;
+            finishOne();
+          });
+        }(nodes[i]));
+      }
     });
   }
+
+  /* ===== 过期直链换链（0.1.21）：原生在真正开下时发现链接超时/被拒（401/403/404/410），
+     或排队超过 10 分钟，回 needsRefresh；网页同线路重新解析一次并入队，只一次。
+     App 在后台时先攒着，回前台再做（后台没有 JS 执行环境，重新解析也会失败）。 */
+  var refreshPending = {};
+  var refreshDeferred = [];
+  function refreshEpisode(payload) {
+    var showId = String(payload.showId || '');
+    var key = String(payload.epKey);
+    var dedupeKey = showId + '|' + key;
+    if (!showId || !key || refreshPending[dedupeKey]) return;
+    refreshPending[dedupeKey] = true;
+    var meta = showMeta();
+    var label = String(payload.epLabel || payload.ep || ('第' + key + '集'));
+    var task = null;
+    for (var t = 0; t < queueTasks.length; t++) {
+      if (queueTasks[t] && String(queueTasks[t].showId || '') === showId
+          && String(queueTasks[t].epKey || '') === key) { task = queueTasks[t]; break; }
+    }
+    if (task) { task.status = 'resolving'; task.reason = ''; }
+    saveQueue();
+    renderDownloadLibrary();
+    syncDownloadPage();
+    announce('下载链接已过期，正在重新获取第' + key + '集…');
+    resolveEpisodeUrl(showId, key, String(payload.line || '')).then(function (result) {
+      delete refreshPending[dedupeKey];
+      if (!result.url) {
+        if (task) { task.status = 'failed'; task.reason = result.reason || '重新解析失败'; }
+        saveQueue();
+        renderDownloadLibrary();
+        syncDownloadPage();
+        announce(result.reason || ('第' + key + '集重新解析失败'));
+        return;
+      }
+      postNative({
+        action: 'downloadBatch',
+        show: {
+          id: showId,
+          title: String(payload.title || meta.title || ''),
+          cover: meta.cover || '',
+          total: epNodes().length || Number(meta.total) || 0
+        },
+        items: [{
+          id: 'dl-' + (showId || 'ep') + '-' + key + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+          showId: showId,
+          epKey: key,
+          epLabel: label,
+          title: String(payload.title || meta.title || ''),
+          url: result.url,
+          kind: result.kind || payload.kind || 'mp4',
+          referer: window.location.origin,
+          line: String(payload.line || ''),
+          resolvedAt: String(Math.round(Date.now() / 1000)),
+          /* 换过一次链的记录原生不再重复触发换链：第二次失败就如实失败，不循环。 */
+          refreshAttempted: '1',
+          name: safeName(String(payload.title || meta.title || '未命名') + ' ' + label) + (result.kind === 'hls' ? '.mp4' : extensionOf(result.url))
+        }]
+      });
+    });
+  }
+  function handleNeedsRefresh(payload) {
+    if (!payload || !payload.showId || payload.epKey === undefined || payload.epKey === null || String(payload.epKey) === '') return;
+    var dedupeKey = String(payload.showId) + '|' + String(payload.epKey);
+    if (document.visibilityState === 'hidden') {
+      for (var d = 0; d < refreshDeferred.length; d++) {
+        if (String(refreshDeferred[d].showId) + '|' + String(refreshDeferred[d].epKey) === dedupeKey) return;
+      }
+      refreshDeferred.push(payload);
+      return;
+    }
+    refreshEpisode(payload);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden' || !refreshDeferred.length) return;
+    var waiting = refreshDeferred;
+    refreshDeferred = [];
+    for (var d = 0; d < waiting.length; d++) refreshEpisode(waiting[d]);
+  });
 
   /* 原生 done 事件自带 showId / 集号 / 剧名；旧版事件没有剧名时，
      从「一键全集」记住的剧信息和最近一次队列快照里补齐，绝不靠当前页面猜。 */
@@ -1711,6 +1912,8 @@
     var eventShowId = String(payload.showId || '');
     var eventKey = payload.epKey === undefined || payload.epKey === null ? '' : String(payload.epKey);
     if (eventShowId && eventKey && isDeletedEpisode(eventShowId, eventKey) && payload.event !== 'done') return;
+    /* 原生说这条直链过期/被拒：同线路重新解析一次（只一次，后台则等前台）。 */
+    if (payload.event === 'needsRefresh') { handleNeedsRefresh(payload); return; }
     var event = payload.event;
     /* 批量任务的 id 和「当前单集」不是同一个：完成事件仍要写进片库。
        只认带真实落盘路径的 done，按 showId + 集号去重且幂等。 */
@@ -1871,6 +2074,7 @@
       return total > 0 ? '下载中 ' + Math.min(100, Math.round(received / total * 100)) + '%' : '下载中';
     }
     if (status === 'queued') return '排队中';
+    if (status === 'resolving') return dlDownloaded(showId, key) ? '已下载' : '解析中';
     if (status === 'paused') return '已暂停';
     if (status === 'failed') return '失败 · 点一下重试';
     if (status === 'cancelled') return '已取消';
@@ -1895,7 +2099,7 @@
         postNative({ action: 'playLocal', path: saved.path });
         return true;
       }
-      if (existing && (existing.status === 'queued' || existing.status === 'running')) return true;
+      if (existing && (existing.status === 'queued' || existing.status === 'running' || existing.status === 'resolving')) return true;
       startBatch([nodes[i]]);
       return true;
     }
@@ -1917,25 +2121,84 @@
 
   /* ==================== 下载页 / 我的下载 ==================== */
 
-  /* ---- 剩余空间：真实取一次设备容量（拿不到就如实写「未知」，不编数字） ---- */
-  function storageText() {
-    var quota = navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null;
-    if (!quota || typeof quota.then !== 'function') return { used: '', free: '剩余空间未知' };
-    var box = { used: '', free: '剩余空间未知' };
-    quota.then(function (info) {
-      var usage = Number(info && info.usage) || 0;
-      var total = Number(info && info.quota) || 0;
-      if (total > 0) {
-        box.used = '已使用 ' + megabyte(usage);
-        box.free = '剩余 ' + megabyte(Math.max(0, total - usage)) + ' 可用';
-      }
-      var footer = document.getElementById('iosDlFree');
-      if (footer) footer.textContent = box.free;
-      var footer2 = document.getElementById('iosMineUsage');
-      if (footer2) footer2.textContent = (box.used ? box.used + ' · ' : '') + box.free;
-    }).catch(function () { /* 保底文案已经写着「未知」 */ });
-    return box;
+  /* ---- 已使用/剩余空间：问原生要真实数字（WKWebView 的 navigator.storage.estimate 恒为 0）。
+     原生按 Documents/Downloads 里普通文件大小求和，即「已下载文件大小之和」。 ---- */
+  var nativeStorage = { used: null, free: null };
+  function applyStorageFooters() {
+    var usedText = nativeStorage.used === null ? '已使用 —' : '已使用 ' + megabyte(nativeStorage.used);
+    var freeText = nativeStorage.free === null ? '剩余空间未知' : '剩余 ' + megabyte(Math.max(0, nativeStorage.free)) + ' 可用';
+    var footer = document.getElementById('iosDlFree');
+    if (footer) footer.textContent = usedText + ' · ' + freeText;
+    var footer2 = document.getElementById('iosMineUsage');
+    if (footer2) footer2.textContent = usedText + ' · ' + freeText;
+    return { used: usedText, free: freeText };
   }
+  function storageText() {
+    /* 原生在页面加载/快照/进度变化时主动推 window.__zhuijuStorage，这里只渲染缓存值。 */
+    return applyStorageFooters();
+  }
+  window.__zhuijuStorage = function (info) {
+    if (!info || typeof info !== 'object') return;
+    nativeStorage.used = Number(info.used) || 0;
+    nativeStorage.free = info.free === null || info.free === undefined ? null : (Number(info.free) || 0);
+    applyStorageFooters();
+  };
+
+  /* 网页点集：原生先查本地是否有已完成且存在的文件；有走离线播放器，没有回调这里走在线。
+     离线续播位置与在线共用 localStorage 的 kj-progress，登录时同步服务端进度。 */
+  var offlineBypassKey = '';
+  function offlineResumeFromWeb(showId, epKey) {
+    try {
+      var all = JSON.parse(readStore('kj-progress') || '{}');
+      var entry = all && all[showId];
+      if (!entry || String(entry.idx) !== String(epKey)) return 0;
+      var position = Number(entry.position) || 0;
+      return position > 5 ? position : 0;
+    } catch (error) { return 0; }
+  }
+  window.__zhuijuPlayOnline = function (showId, epKey) {
+    var nodes = document.querySelectorAll ? document.querySelectorAll('.ep') : [];
+    for (var i = 0; i < nodes.length; i++) {
+      var nodeKey = nodes[i].dataset ? nodes[i].dataset.ep : undefined;
+      if (nodeKey === undefined || nodeKey === null || String(nodeKey) !== String(epKey)) continue;
+      offlineBypassKey = String(showId || '') + '|' + String(epKey);
+      try { nodes[i].click(); } catch (error) { /* 站点自己没绑 click 时忽略 */ }
+      finally { offlineBypassKey = ''; }
+      return true;
+    }
+    return false;
+  };
+  window.__zhuijuOfflineProgress = function (payload) {
+    if (!payload || typeof payload !== 'object') return;
+    var showId = String(payload.showId || '');
+    var epKey = payload.epKey === undefined || payload.epKey === null ? '' : String(payload.epKey);
+    var position = Number(payload.position);
+    if (!showId || !epKey || !isFinite(position) || position < 0) return;
+    var duration = Number(payload.duration);
+    var idx = Number(epKey);
+    if (!isFinite(idx)) idx = 0;
+    var entry = dlDownloadedEntry(showId, epKey);
+    var label = (entry && entry.label) ? entry.label : ('第' + (idx + 1) + '集');
+    try {
+      var all = JSON.parse(readStore('kj-progress') || '{}');
+      if (!all || typeof all !== 'object') all = {};
+      all[showId] = { idx: idx, label: label, position: position,
+        duration: isFinite(duration) && duration > 0 ? duration : null, updated: Date.now() };
+      writeStore('kj-progress', JSON.stringify(all));
+    } catch (error) { /* 隐私模式 */ }
+    var token = '';
+    try { token = localStorage.getItem('kj-auth-token') || ''; } catch (error) { token = ''; }
+    if (token && typeof window.fetch === 'function') {
+      try {
+        window.fetch('/api/user/progress', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+          body: JSON.stringify({ showId: showId, idx: idx, position: position,
+            duration: isFinite(duration) && duration > 0 ? duration : null })
+        }).catch(function () {});
+      } catch (error) { /* 离线/未登录时只留本机 */ }
+    }
+  };
 
   /* ---- ② 下载页（整页推入） ---- */
   function ensureDownloadPage() {
@@ -2028,7 +2291,7 @@
       }
       cell.className = 'ip-cell'
         + (state === '已下载' ? ' done' : '')
-        + (state.indexOf('下载中') === 0 || state === '排队中' ? ' busy' : '');
+        + (state.indexOf('下载中') === 0 || state === '排队中' || state === '解析中' ? ' busy' : '');
       cell.setAttribute('aria-label', label + ' ' + state);
     }
   }
@@ -2168,6 +2431,8 @@
       body.appendChild(block);
     }
     bindMineSwipe(body);
+    /* 下载完成/删除后重算底部「已使用」，数字不会停在打开页面那一刻。 */
+    storageText();
   }
 
   var mineSwipe = null;

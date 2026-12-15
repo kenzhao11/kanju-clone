@@ -384,20 +384,7 @@ final class DownloadLibraryViewController: UITableViewController {
     }
 
     static func downloadedBytesOnDisk() -> Int64 {
-        guard let directory = MediaDownloader.directory() else { return 0 }
-        let manager = FileManager.default
-        guard let files = try? manager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-        var total: Int64 = 0
-        for file in files {
-            let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values?.isRegularFile == true, let size = values?.fileSize else { continue }
-            total += Int64(size)
-        }
-        return total
+        MediaDownloader.downloadedBytesOnDisk()
     }
 
     static func freeDiskBytes() -> Int64? {

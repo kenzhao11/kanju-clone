@@ -74,7 +74,7 @@ test('HLS 合成：解密用 CommonCrypto，按分片顺序写进下载目录', 
   assert.ok(body.includes('for (index, segment) in job.segments.enumerated()'));
   assert.ok(body.includes('MediaDownloader.directory()'));
   assert.ok(body.includes('MediaDownloader.hlsComplete(id: id'));
-  assert.ok(body.includes('removeItem(at: directoryOfSegments)'), '合成完要清掉分片缓存');
+  assert.ok(body.includes('removeSegmentDirectory(id: id, reason:'), '合成完要清掉本集自己的分片缓存（走带归属校验/日志的唯一入口）');
 });
 
 test('HLS 边界：DRM 线路明确拒绝，暂停/删除/重启都不从头再下', () => {
@@ -106,9 +106,9 @@ test('网页侧把 HLS 线路交给原生，并带上 Referer', () => {
   assert.ok(!resolve.includes('HLS 分片线路，不能整集下载'));
   assert.ok(resolve.includes("data.kind !== 'mp4' && data.kind !== 'hls'"));
   assert.ok(resolve.includes("kind: isHls ? 'hls' : 'mp4'"));
-  assert.ok(bootstrap.includes('kind: results[r].kind'));
+  assert.ok(bootstrap.includes('kind: result.kind'));
   assert.ok(bootstrap.includes('referer: window.location.origin'));
-  assert.ok(bootstrap.includes("results[r].kind === 'hls' ? '.mp4'"));
+  assert.ok(bootstrap.includes("result.kind === 'hls' ? '.mp4'"));
 });
 
 test('AppDelegate 接住 HLS 那条后台会话', () => {

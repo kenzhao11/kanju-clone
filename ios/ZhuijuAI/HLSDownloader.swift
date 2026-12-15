@@ -11,6 +11,35 @@ import CommonCrypto
 ///
 /// 明确不做的：SAMPLE-AES / DRM（解析到这种线路直接如实失败）、
 /// 锁屏期间完成解密合成（系统只允许后台传文件，不允许后台干活）。
+///
+/// 0.1.21 build33：剧集 id 形如 `dl-av_<100+ 字符>-<集>-<时间>-<随机>`，旧分片目录只取
+/// sanitize 后前 80 字符，同一部剧每一集都撞进同一个目录 —— 两集并发下载互相覆盖、
+/// 一集合成完又把另一集的分片目录删掉（finalize 报 seg-N.part 不存在）。
+/// 现在目录名 = 短前缀 + 完整 id 的 FNV-1a 摘要；finalize 前逐片核对存在性，缺片只重下缺的片；
+/// finalize 进行中 resume/begin 不改阶段、不换代、不删目录。
+enum HLSLifecycle {
+    enum ResumeAction: Equatable {
+        case plan
+        case pumpSegments
+        case finalize
+        case none
+    }
+
+    /// 同一 id 的 begin 在旧任务 finalize 期间必须被忽略：不能换代、不能清目录。
+    static func shouldIgnoreBegin(existingPhase: String?, finalizing: Bool) -> Bool {
+        finalizing || existingPhase == "finalize"
+    }
+
+    /// resume 只决定该做什么，绝不允许把 finalize 阶段改回 segments。
+    static func resumeAction(phase: String, finalizing: Bool) -> ResumeAction {
+        switch phase {
+        case "segments": return .pumpSegments
+        case "finalize": return finalizing ? .none : .finalize
+        default: return .plan
+        }
+    }
+}
+
 final class HLSDownloader: NSObject {
     enum Container: String {
         case mp4
@@ -116,13 +145,13 @@ final class HLSDownloader: NSObject {
     /// 暂停中的 job 不是僵尸：分片缓存要留着续传，只把可能残留的分片任务停掉、保持暂停态。
     static func discardZombies(isLive: (String) -> Bool, isPaused: (String) -> Bool) {
         ensureLoaded()
-        let dead = jobs.keys.filter { !isLive($0) }
+        let dead = jobs.keys.filter { !isLive($0) && !finalizing.contains($0) }
         for id in dead {
             paused.remove(id)
             cancelTasks(id: id)
             jobs.removeValue(forKey: id)
             bumpGeneration(id: id)
-            try? FileManager.default.removeItem(at: segmentDirectory(id: id))
+            removeSegmentDirectory(id: id, reason: "zombie")
         }
         /* paused 是内存态，进程重启后是空的：从记录同步回来，防止对账把暂停任务重新调度。 */
         for id in jobs.keys where isPaused(id) {
@@ -161,23 +190,25 @@ final class HLSDownloader: NSObject {
         cancelTasks(id: id)
         jobs.removeValue(forKey: id)
         persist()
-        try? FileManager.default.removeItem(at: segmentDirectory(id: id))
+        finalizing.remove(id)
+        removeSegmentDirectory(id: id, reason: "discard")
     }
 
     /// App 重启后对账：清单还没解析的继续解析，分片没下完的接着下，合成没做完的重新合成。
     static func resume(id: String) {
         ensureLoaded()
         guard let job = jobs[id] else { return }
-        switch job.phase {
-        case "segments":
+        switch HLSLifecycle.resumeAction(phase: job.phase, finalizing: finalizing.contains(id)) {
+        case .pumpSegments:
             /* 先按磁盘补齐已经落盘、但进程死在落库前的分片，再接着下。 */
             reconcileDisk(id: id)
             pump(id: id)
-        case "finalize":
-            jobs[id]?.phase = "segments"
+        case .finalize:
             finalize(id: id)
-        default:
+        case .plan:
             plan(id: id)
+        case .none:
+            NSLog("[HLSResume] skip finalizing id=%@ thread=%@", id, Thread.isMainThread ? "main" : "other")
         }
     }
 
@@ -369,6 +400,13 @@ final class HLSDownloader: NSObject {
 
     private static func begin(_ record: MediaDownloader.Record) {
         ensureLoaded()
+        /* finalize 进行中同一 id 再来 begin（needsRefresh/重新入队/对账重放）：
+           绝不能换代或删分片目录，否则旧任务的 finalize 回调立刻失效、分片被清掉。 */
+        if HLSLifecycle.shouldIgnoreBegin(existingPhase: jobs[record.id]?.phase,
+                                          finalizing: finalizing.contains(record.id)) {
+            NSLog("[HLSBegin] ignored while finalizing id=%@ phase=%@", record.id, jobs[record.id]?.phase ?? "none")
+            return
+        }
         /* 每开始一次就换一代：上一次的清单/密钥回调即使晚到，也写不进这一次的 job。 */
         bumpGeneration(id: record.id)
         paused.remove(record.id)
@@ -393,7 +431,7 @@ final class HLSDownloader: NSObject {
         if jobs[record.id] != nil {
             cancelTasks(id: record.id)
             jobs.removeValue(forKey: record.id)
-            try? FileManager.default.removeItem(at: segmentDirectory(id: record.id))
+            removeSegmentDirectory(id: record.id, reason: "begin-replace")
         }
         let job = Job(
             id: record.id,
@@ -690,7 +728,7 @@ final class HLSDownloader: NSObject {
         }
         inFlight.remove(key)
         retryScheduled.removeValue(forKey: key)
-        guard let job = jobs[id], index < job.segments.count else { return }
+        guard let job = jobs[id], job.phase == "segments", index < job.segments.count else { return }
         /* 删掉的任务、暂停的任务、已经下完的片：晚到的回调直接丢弃，
            不能复活任务，也不能再写缓存/进度。 */
         guard !paused.contains(id), !job.segments[index].done else { return }
@@ -767,12 +805,38 @@ final class HLSDownloader: NSObject {
     private static func finalize(id: String) {
         ensureLoaded()
         let gen = generation(for: id)
-        guard isCurrent(id: id, gen: gen), var job = jobs[id], job.phase == "segments" else { return }
+        guard isCurrent(id: id, gen: gen), var job = jobs[id],
+              job.phase == "segments" || job.phase == "finalize" else { return }
         guard !finalizing.contains(id) else { return }
         finalizing.insert(id)
-        job.phase = "finalize"
-        jobs[id] = job
-        persist()
+        if job.phase != "finalize" {
+            job.phase = "finalize"
+            jobs[id] = job
+            persist()
+        }
+
+        let directoryOfSegments = segmentDirectory(id: id)
+        let missing = missingSegmentIndices(directory: directoryOfSegments, segments: job.segments)
+        NSLog("[HLSFinalize] id=%@ phase=%@ segments=%ld missing=%ld dir=%@ gen=%d finalizing=%@ thread=%@",
+              id, job.phase, job.segments.count, missing.count, directoryOfSegments.lastPathComponent, gen,
+              finalizing.contains(id) ? "yes" : "no", Thread.isMainThread ? "main" : "other")
+        if !missing.isEmpty {
+            /* 分片文件在 finalize 前已经没了（目录被别的集删/被覆盖/系统清缓存）：
+               不丢数据，也不直接失败；只把缺失的片标回未完成，重下后再合成。 */
+            NSLog("[HLSFinalize] id=%@ missing segments=%@ dir=%@ — 重下缺失分片", id, missing.map { String($0) }.joined(separator: ","), directoryOfSegments.path)
+            finalizing.remove(id)
+            update(id) { current in
+                guard current.phase == "finalize" || current.phase == "segments" else { return }
+                current.phase = "segments"
+                for index in missing where index < current.segments.count {
+                    current.segments[index].done = false
+                    current.segments[index].bytes = 0
+                    current.segments[index].attempts = 0
+                }
+            }
+            pump(id: id)
+            return
+        }
 
         guard let directory = MediaDownloader.directory() else {
             finalizing.remove(id)
@@ -786,17 +850,25 @@ final class HLSDownloader: NSObject {
             fail(id: id, reason: "下载目录建不出来：" + error.localizedDescription)
             return
         }
-        let target = directory.appendingPathComponent(job.name)
+        /* 先拼成临时拼接文件，再转封装为标准 MP4（0.1.21，REG-040）：
+           裸 TS/ fMP4 拼接文件没有完整索引、接缝时间戳会跳，2.5/3 倍速下会顿。
+           转封装失败不丢数据：拼接文件直接当备用（记录标未优化），照常能播。 */
+        let targetName = renamed(job.name, container: Container.mp4.rawValue)
+        let target = directory.appendingPathComponent(targetName)
+        let concatURL = directory.appendingPathComponent(targetName + ".concat-part")
+        let startedAt = Date()
+        if FileManager.default.fileExists(atPath: concatURL.path) {
+            try? FileManager.default.removeItem(at: concatURL)
+        }
         if FileManager.default.fileExists(atPath: target.path) {
             try? FileManager.default.removeItem(at: target)
         }
-        guard FileManager.default.createFile(atPath: target.path, contents: nil),
-              let handle = FileHandle(forWritingAtPath: target.path) else {
+        guard FileManager.default.createFile(atPath: concatURL.path, contents: nil),
+              let handle = FileHandle(forWritingAtPath: concatURL.path) else {
             finalizing.remove(id)
             fail(id: id, reason: "这个文件写不进去")
             return
         }
-        let directoryOfSegments = segmentDirectory(id: id)
         for (index, segment) in job.segments.enumerated() {
             let source = directoryOfSegments.appendingPathComponent("seg-" + String(index) + ".part")
             do {
@@ -807,7 +879,7 @@ final class HLSDownloader: NSObject {
                           let iv = Data(base64Encoded: segment.keyIV),
                           let plain = decrypt(data: data, key: key, iv: iv) else {
                         try? handle.close()
-                        try? FileManager.default.removeItem(at: target)
+                        try? FileManager.default.removeItem(at: concatURL)
                         finalizing.remove(id)
                         fail(id: id, reason: "分片解密失败（密钥或 IV 不对）")
                         return
@@ -816,8 +888,9 @@ final class HLSDownloader: NSObject {
                 }
                 try handle.write(contentsOf: data)
             } catch {
+                NSLog("[HLSFinalize] id=%@ concat failed at seg-%ld dir=%@ error=%@", id, index, directoryOfSegments.path, error.localizedDescription)
                 try? handle.close()
-                try? FileManager.default.removeItem(at: target)
+                try? FileManager.default.removeItem(at: concatURL)
                 finalizing.remove(id)
                 fail(id: id, reason: "合成这一集失败：" + error.localizedDescription)
                 return
@@ -830,23 +903,80 @@ final class HLSDownloader: NSObject {
             fail(id: id, reason: "文件收尾失败：" + error.localizedDescription)
             return
         }
-        var size: Int64 = 0
-        if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
-           let number = attributes[.size] as? NSNumber {
-            size = number.int64Value
-        }
         /* 合成期间用户删了这一集：文件已经写出来了也不能通完成事件把记录复活。 */
         guard isCurrent(id: id, gen: gen) else {
-            try? FileManager.default.removeItem(at: target)
+            try? FileManager.default.removeItem(at: concatURL)
             finalizing.remove(id)
             return
         }
-        try? FileManager.default.removeItem(at: directoryOfSegments)
-        jobs.removeValue(forKey: id)
-        bumpGeneration(id: id)
-        persist()
-        finalizing.remove(id)
-        MediaDownloader.hlsComplete(id: id, path: target.path, size: size, name: job.name)
+        func finish(optimized: Bool) {
+            var size: Int64 = 0
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
+               let number = attributes[.size] as? NSNumber {
+                size = number.int64Value
+            }
+            let elapsed = Date().timeIntervalSince(startedAt)
+            NSLog("[HLSFinalize] id=%@ remux=%@ elapsed=%.2fs size=%lld segments=%ld thread=%@",
+                  id, optimized ? "done" : "fallback", elapsed, size, job.segments.count,
+                  Thread.isMainThread ? "main" : "other")
+            /* 只删本 job 自己的目录（目录名已含完整 id 摘要，不会撞到另一集）。 */
+            if directoryOfSegments == segmentDirectory(id: id) {
+                removeSegmentDirectory(id: id, reason: "finish-\(optimized ? "done" : "fallback")")
+            }
+            jobs.removeValue(forKey: id)
+            bumpGeneration(id: id)
+            persist()
+            finalizing.remove(id)
+            MediaDownloader.hlsComplete(id: id, path: target.path, size: size, name: targetName, optimized: optimized)
+        }
+        func keepConcatAsFallback() -> Bool {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try? FileManager.default.removeItem(at: target)
+            }
+            do {
+                try FileManager.default.moveItem(at: concatURL, to: target)
+                return true
+            } catch {
+                return false
+            }
+        }
+        let concatSize = ((try? FileManager.default.attributesOfItem(atPath: concatURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        let freeBytes: Int64 = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+        guard RemuxPolicy.shouldRemux(fileSize: concatSize, freeBytes: freeBytes) else {
+            /* 空间不够就保留拼接文件当备用，不硬转。 */
+            NSLog("[HLSFinalize] id=%@ remux=fallback reason=space concatSize=%lld free=%lld", id, concatSize, freeBytes)
+            if keepConcatAsFallback() {
+                finish(optimized: false)
+            } else {
+                finalizing.remove(id)
+                fail(id: id, reason: "转封装跳过且备用文件保存失败")
+            }
+            return
+        }
+        NSLog("[HLSFinalize] id=%@ remux=start concatSize=%lld thread=%@", id, concatSize, Thread.isMainThread ? "main" : "other")
+        HLSRemuxer.remux(input: concatURL, output: target) { success in
+            /* HLSRemuxer 固定回调主队列；这里再兜一层，任何状态改动都在主线程串行。 */
+            let deliver = {
+                guard Self.isCurrent(id: id, gen: gen) else {
+                    try? FileManager.default.removeItem(at: concatURL)
+                    try? FileManager.default.removeItem(at: target)
+                    Self.finalizing.remove(id)
+                    NSLog("[HLSFinalize] id=%@ stale callback gen=%d dropped", id, gen)
+                    return
+                }
+                if success {
+                    try? FileManager.default.removeItem(at: concatURL)
+                    finish(optimized: true)
+                } else if keepConcatAsFallback() {
+                    NSLog("[HLSFinalize] id=%@ remux=fallback reason=remux-failed", id)
+                    finish(optimized: false)
+                } else {
+                    Self.finalizing.remove(id)
+                    Self.fail(id: id, reason: "转封装失败且备用文件保存失败")
+                }
+            }
+            if Thread.isMainThread { deliver() } else { DispatchQueue.main.async(execute: deliver) }
+        }
     }
 
     private static func decrypt(data: Data, key: Data, iv: Data) -> Data? {
@@ -882,11 +1012,13 @@ final class HLSDownloader: NSObject {
 
     private static func fail(id: String, reason: String) {
         ensureLoaded()
+        NSLog("[HLSFail] id=%@ reason=%@ thread=%@", id, reason, Thread.isMainThread ? "main" : "other")
         cancelTasks(id: id)
         jobs.removeValue(forKey: id)
         bumpGeneration(id: id)
         persist()
-        try? FileManager.default.removeItem(at: segmentDirectory(id: id))
+        finalizing.remove(id)
+        removeSegmentDirectory(id: id, reason: "fail")
         MediaDownloader.hlsFail(id: id, reason: reason)
     }
 
@@ -920,12 +1052,24 @@ final class HLSDownloader: NSObject {
         if base.isEmpty { base = "video" }
         let suffix = "." + container
         let allowed = max(1, 120 - suffix.count)
-        return String(base.prefix(allowed)) + suffix
+        if base.count <= allowed { return base + suffix }
+        /* 剧名很长时不能直接截断：集号在末尾，截掉会让同一部剧各集撞成同一个文件名。 */
+        let digest = String(stableHash(base), radix: 16).prefix(8)
+        let keep = max(1, allowed - digest.count - 1)
+        return String(base.prefix(keep)) + "-" + digest + suffix
     }
 
-    private static func segmentDirectory(id: String) -> URL {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+    /// 完整 id 的稳定 64 位 FNV-1a 摘要（Swift 的 Hasher 每次启动随机，不能用来命名目录）。
+    static func stableHash(_ text: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        return hash
+    }
+
+    /// 分片目录名：短可读前缀 + 完整 id 摘要。同一部长 showId 的不同集不会再撞目录。
+    static func segmentDirectoryName(id: String) -> String {
         var safe = ""
         for character in id {
             if character.isLetter || character.isNumber || character == "-" || character == "_" {
@@ -934,9 +1078,38 @@ final class HLSDownloader: NSObject {
                 safe.append("_")
             }
         }
+        return String(safe.prefix(40)) + "-" + String(stableHash(id), radix: 16)
+    }
+
+    static func segmentDirectory(id: String) -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return base
             .appendingPathComponent("hls", isDirectory: true)
-            .appendingPathComponent(String(safe.prefix(80)), isDirectory: true)
+            .appendingPathComponent(segmentDirectoryName(id: id), isDirectory: true)
+    }
+
+    /// 删除分片目录的唯一入口：带归属日志，方便真机抓日志证明是谁删的。
+    private static func removeSegmentDirectory(id: String, reason: String) {
+        let directory = segmentDirectory(id: id)
+        NSLog("[HLSDir] remove id=%@ reason=%@ dir=%@ thread=%@", id, reason, directory.lastPathComponent,
+              Thread.isMainThread ? "main" : "other")
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// finalize 拼文件前逐片核对：存在且非空才算可读；返回缺失的下标（纯文件检查，可单测）。
+    static func missingSegmentIndices(directory: URL, segmentCount: Int) -> [Int] {
+        var missing: [Int] = []
+        for index in 0..<max(0, segmentCount) {
+            let path = directory.appendingPathComponent("seg-" + String(index) + ".part")
+            let size = (try? FileManager.default.attributesOfItem(atPath: path.path)[.size] as? NSNumber)?.int64Value ?? 0
+            if size <= 0 { missing.append(index) }
+        }
+        return missing
+    }
+
+    static func missingSegmentIndices(directory: URL, segments: [Segment]) -> [Int] {
+        missingSegmentIndices(directory: directory, segmentCount: segments.count)
     }
 }
 

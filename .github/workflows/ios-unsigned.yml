@@ -34,9 +34,12 @@ jobs:
           echo "Node: $(node -v)"
           echo "npm: $(npm -v)"
           echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          echo "TMPDIR=${TMPDIR:-<unset>}"
           sw_vers
 
       - name: Run bootstrap regression
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: node --test ios/Tests/*.test.mjs Tests/*.test.mjs
 
       - name: Generate Xcode project

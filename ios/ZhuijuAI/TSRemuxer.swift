@@ -672,7 +672,8 @@ enum TSRemuxer {
         }
 
         func appendAudio(payload: [UInt8], header: PESHeader) -> Bool {
-            audioInProgressRawDTS = nil
+            // 不在这里清 audioInProgressRawDTS：调用方 flush 前须先登记下一 PES 的 DTS，
+            // 否则视频会越过尚未入队的 AAC，AVAssetWriter 将 videoInput 永久置为 not-ready。
             guard audioInput != nil else { return true }
             let frames = splitADTS(payload)
             guard !frames.isEmpty else { return true }
@@ -710,13 +711,15 @@ enum TSRemuxer {
                 }
             } else if packet.pid == info.audioPID {
                 if packet.pusi {
+                    // 登记新 AAC PES 的 DTS 再 flush 前一个 PES，防止视频越过它。
+                    let nextAudioHeader = parsePESHeader(payload: packet.payload)
+                    audioInProgressRawDTS = nextAudioHeader?.dts
                     if let header = audioHeader, !audioBuffer.isEmpty {
                         ok = appendAudio(payload: [UInt8](audioBuffer), header: header)
                         if !ok { failedReason = "append-audio"; break }
                     }
                     audioBuffer.removeAll()
-                    audioHeader = parsePESHeader(payload: packet.payload)
-                    if let h = audioHeader { audioInProgressRawDTS = h.dts }
+                    audioHeader = nextAudioHeader
                     if let header = audioHeader {
                         audioBuffer.append(contentsOf: packet.payload[header.headerLength...])
                     }
@@ -730,6 +733,7 @@ enum TSRemuxer {
             if !ok { failedReason = "append-video-tail" }
         }
         if ok, let header = audioHeader, !audioBuffer.isEmpty {
+            audioInProgressRawDTS = nil // EOF：没有后续 AAC PES
             ok = appendAudio(payload: [UInt8](audioBuffer), header: header)
             if !ok { failedReason = "append-audio-tail" }
         }

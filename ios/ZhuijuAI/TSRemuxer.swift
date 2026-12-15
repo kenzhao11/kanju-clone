@@ -327,39 +327,21 @@ enum TSRemuxer {
         return result
     }
 
-    /// esds magic cookie：给 MP4 里的 AAC（objectType 0x40）。
+    /// AudioSpecificConfig magic cookie：给 CMAudioFormatDescription 的 AAC 输入。
+    ///
+    /// `CMAudioFormatDescriptionCreate` 的 magicCookie 参数不是完整的 MP4 `esds`
+    /// atom，而是 MPEG-4 AudioSpecificConfig 本体。此前把 `[version/flags] +
+    /// ES_Descriptor` 塞进这里，系统在创建 writer 音频轨时打印
+    /// `MP4AudioESDS::Deserialize: the ES_Descriptor tag is incorrect`，随后 writer
+    /// 在追加约 90 帧音频后永久不再消费视频。MP4 容器的 `esds` 由 AVAssetWriter
+    /// 根据这个 cookie 自动生成。
     private static func makeAudioMagicCookie(profile: UInt8, samplingIndex: UInt8, channels: UInt8) -> Data {
         // AudioSpecificConfig: audioObjectType(5) samplingFrequencyIndex(4) channelConfiguration(4)
         let objectType = profile + 1
-        let asc: [UInt8] = [
+        return Data([
             UInt8(objectType << 3) | UInt8(samplingIndex >> 1),
             UInt8((samplingIndex & 0x1) << 7) | UInt8(channels << 3),
-        ]
-        func descriptor(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
-            var out: [UInt8] = [tag]
-            if body.count < 128 {
-                out.append(UInt8(body.count))
-            } else {
-                out.append(0x80 | UInt8((body.count >> 8) & 0x7F))
-                out.append(UInt8(body.count & 0xFF))
-            }
-            out.append(contentsOf: body)
-            return out
-        }
-        let decSpecific = descriptor(0x05, asc)
-        var decConfigBody: [UInt8] = [0x40, 0x15, 0, 0, 0]
-        decConfigBody += [0, 0, 0, 0] // maxBitrate
-        decConfigBody += [0, 0, 0, 0] // avgBitrate
-        decConfigBody += decSpecific
-        let decConfig = descriptor(0x04, decConfigBody)
-        let slConfig = descriptor(0x06, [0x02])
-        var esBody: [UInt8] = [0, 0, 0x00]
-        esBody += decConfig
-        esBody += slConfig
-        let esDescriptor = descriptor(0x03, esBody)
-        var esds: [UInt8] = [0, 0, 0, 0] // version/flags
-        esds += esDescriptor
-        return Data(esds)
+        ])
     }
 
     private static func makeAudioFormatDescription(info: StreamInfo) -> CMFormatDescription? {

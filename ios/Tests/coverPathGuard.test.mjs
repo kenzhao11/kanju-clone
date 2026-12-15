@@ -50,9 +50,15 @@ function coverURLOld(dir, raw) {
   const name = path.basename(text);
   if (!name || name === '.' || name === '..') return null;
   const root = resolveReal(dir);
-  const target = resolveReal(path.join(dir, name));
-  if (!insideCoverDirectory(root, target)) return null;
-  if (!fileExistsFollowing(target)) return { path: target, exists: false };
+  const rawTarget = path.normalize(path.join(dir, name));
+  const target = resolveReal(rawTarget);
+  /* A dangling link cannot realpath on macOS. For the old unsafe behavior, compare a
+     parent-canonicalized candidate for containment but preserve the old lexical path
+     returned when no target exists. This keeps the regression's expected behavior while
+     making /var -> /private/var normalization consistent across platforms. */
+  const containmentTarget = path.join(resolveReal(path.dirname(rawTarget)), path.basename(rawTarget));
+  if (!insideCoverDirectory(root, containmentTarget)) return null;
+  if (!fileExistsFollowing(rawTarget)) return { path: rawTarget, exists: false };
   if (attributesType(target) !== 'file') return null;
   return { path: target, exists: true };
 }

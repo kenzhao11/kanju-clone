@@ -195,4 +195,50 @@ public class CastHttpServerTest {
             internal.close();
         }
     }
+
+    @Test public void publicAddressCheckAcceptsPublicAndRejectsEveryNonPublicRange() throws Exception {
+        String[] rejected = {
+                "127.0.0.1", "127.0.0.2", "10.1.2.3", "172.16.5.5", "172.31.255.1", "192.168.0.1",
+                "169.254.169.254", "169.254.1.1", "100.64.0.1", "100.127.0.1", "0.0.0.0",
+                "198.18.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1",
+                "::1", "::", "fe80::1", "fd00::1", "fc00::1", "ff02::1", "2001:db8::1",
+                "::ffff:127.0.0.1", "::ffff:192.168.1.1", "2002:7f00:1::",
+        };
+        for (String literal : rejected) {
+            assertFalse("非公网地址必须拒绝: " + literal,
+                    CastHttpServer.isPublicAddress(java.net.InetAddress.getByName(literal)));
+        }
+        String[] accepted = {
+                "93.184.216.34", "8.8.8.8", "100.63.0.1", "172.15.0.1", "172.32.0.1",
+                "198.17.0.1", "198.20.0.1", "192.169.0.1", "[2606:2800:220:1:248:1893:25c8:1946]",
+        };
+        for (String literal : accepted) {
+            assertTrue("公网地址必须放行: " + literal,
+                    CastHttpServer.isPublicAddress(java.net.InetAddress.getByName(literal)));
+        }
+        assertTrue(CastHttpServer.isPublicAddress(java.net.InetAddress.getByName("::ffff:93.184.216.34")));
+        assertFalse(CastHttpServer.isPublicAddress(null));
+    }
+
+    @Test public void redirectTargetsAreResolvedAndCheckedPerHop() throws Exception {
+        java.net.URL current = new java.net.URL("http://93.184.216.34/v/index.m3u8");
+        assertEquals("http://93.184.216.34/seg.ts",
+                CastHttpServer.resolveCheckedRedirect(current, "/seg.ts").toString());
+        assertEquals("http://93.184.216.34/v/seg.ts",
+                CastHttpServer.resolveCheckedRedirect(current, "seg.ts").toString());
+        String[] blocked = {
+                "http://127.0.0.1/admin",
+                "http://192.168.1.1/admin",
+                "//169.254.169.254/latest/meta-data/",
+                "https://user:" + "secret" + "@93.184.216.34/seg.ts",
+                "file:///etc/passwd",
+                "ftp://93.184.216.34/seg.ts",
+        };
+        for (String location : blocked) {
+            try {
+                CastHttpServer.resolveCheckedRedirect(current, location);
+                fail("重定向到非公网目标必须在连接前拒绝: " + location);
+            } catch (CastHttpServer.BlockedTargetException expected) { /* 每跳校验拦下 */ }
+        }
+    }
 }

@@ -9,12 +9,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.LinkedHashMap;
@@ -30,6 +32,10 @@ import java.util.regex.Pattern;
  *   播放同款请求头（UA/Referer），电视不用处理签名与 Referer；
  * - 在线 mp4：同样经本机转发并透传 Range。
  * 退出投屏即 stop()，端口随之关闭，不留服务。
+ * SSRF 防护：在线清单里的分片/密钥地址、初始片源地址与每次重定向目标在连接前
+ * 逐跳校验——只允许 http(s) 公网地址（域名解析出的每个地址都必须为公网），
+ * 回环/内网/链路本地（含云元数据 169.254.169.254）/组播/保留与文档段一律拒绝，
+ * 重定向改为手动跟随并对每一跳重新校验，不再自动跟随、不设单跳上限之外放行。
  */
 final class CastHttpServer {
     private enum Mode { LOCAL_FILE, LOCAL_PACKAGE, REMOTE_PLAYLIST, REMOTE_FILE }
@@ -290,7 +296,13 @@ final class CastHttpServer {
     }
 
     private void serveRemotePlaylist(String method, String host, OutputStream out) throws IOException {
-        HttpURLConnection connection = openRemote(remoteUrl, null);
+        HttpURLConnection connection;
+        try {
+            connection = openRemote(remoteUrl, null);
+        } catch (BlockedTargetException blocked) {
+            writeStatus(new SocketHolder(out), 403, "Forbidden");
+            return;
+        }
         int status = connection.getResponseCode();
         if (status < 200 || status >= 300) {
             connection.disconnect();
@@ -318,7 +330,14 @@ final class CastHttpServer {
 
     private void proxyRemote(String target, String method, String range, OutputStream out, boolean isProxySegment)
             throws IOException {
-        HttpURLConnection connection = openRemote(target, range);
+        HttpURLConnection connection;
+        try {
+            connection = openRemote(target, range);
+        } catch (BlockedTargetException blocked) {
+            // 分片/片源指向内网或不可验证为公网时在连接前拒绝，电视只看到 403 分片失败。
+            writeStatus(new SocketHolder(out), 403, "Forbidden");
+            return;
+        }
         int status = connection.getResponseCode();
         InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
         String contentType = connection.getHeaderField("Content-Type");
@@ -337,16 +356,124 @@ final class CastHttpServer {
         connection.disconnect();
     }
 
+    /** 上游目标被 SSRF 防护拒绝（非公网/不可验证/重定向跳数超限）：在连接前抛出，绝不真的发起请求。 */
+    static final class BlockedTargetException extends IOException {
+        BlockedTargetException(String message) { super(message); }
+    }
+
     private HttpURLConnection openRemote(String target, String range) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(target).openConnection();
-        connection.setConnectTimeout(8000);
-        connection.setReadTimeout(30000);
-        connection.setInstanceFollowRedirects(true);
-        for (Map.Entry<String, String> header : headers.entrySet()) {
-            connection.setRequestProperty(header.getKey(), header.getValue());
+        // 逐跳手动跟随重定向：每一跳在连接前重新解析并校验公网地址，任何一跳落到内网即在连接前拒绝。
+        URL current = validatePublicHttpUrl(new URL(target));
+        for (int hop = 0; hop <= 5; hop++) {
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(false);
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                connection.setRequestProperty(header.getKey(), header.getValue());
+            }
+            if (range != null && !range.isEmpty()) connection.setRequestProperty("Range", range);
+            int status = connection.getResponseCode();
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new IOException("redirect without Location");
+                }
+                if (hop == 5) throw new BlockedTargetException("too many redirects");
+                current = resolveCheckedRedirect(current, location);
+                continue;
+            }
+            return connection;
         }
-        if (range != null && !range.isEmpty()) connection.setRequestProperty("Range", range);
-        return connection;
+        throw new BlockedTargetException("too many redirects");
+    }
+
+    /** 按当前 URL 解析重定向目标（相对地址同样按当前跳解析）并在返回前完成公网校验。 */
+    static URL resolveCheckedRedirect(URL current, String location) throws IOException {
+        if (location == null || location.trim().isEmpty()) {
+            throw new BlockedTargetException("empty redirect location");
+        }
+        return validatePublicHttpUrl(new URL(current, location.trim()));
+    }
+
+    /**
+     * 校验一个上游目标可被手机代理访问：必须是 http/https、无 userInfo、host 非空，
+     * 且 host 解析出的每一个地址都是公网地址；DNS 解析失败也拒绝（无法验证即不放行）。
+     */
+    static URL validatePublicHttpUrl(URL url) throws IOException {
+        if (url == null) throw new BlockedTargetException("null url");
+        String protocol = url.getProtocol();
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+            throw new BlockedTargetException("non-http target");
+        }
+        if (url.getUserInfo() != null && !url.getUserInfo().isEmpty()) {
+            throw new BlockedTargetException("userinfo in target");
+        }
+        String host = url.getHost();
+        if (host == null || host.isEmpty()) throw new BlockedTargetException("empty host");
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(host);
+        } catch (UnknownHostException unresolvable) {
+            throw new BlockedTargetException("unresolvable host: " + host);
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw new BlockedTargetException("unresolvable host: " + host);
+        }
+        for (InetAddress address : addresses) {
+            if (!isPublicAddress(address)) {
+                throw new BlockedTargetException("non-public target: " + host + " -> " + address.getHostAddress());
+            }
+        }
+        return url;
+    }
+
+    /** 一个地址是否可视为公网单播：回环/链路本地/站点本地（内网）/组播/未指定及各保留段一律不算。 */
+    static boolean isPublicAddress(InetAddress address) {
+        if (address == null) return false;
+        if (address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                || address.isMulticastAddress() || address.isAnyLocalAddress()) {
+            return false;
+        }
+        byte[] bytes = address.getAddress();
+        if (bytes.length == 4) return isPublicInet4(bytes, 0);
+        if (bytes.length == 16) {
+            int b0 = bytes[0] & 0xff;
+            int b1 = bytes[1] & 0xff;
+            if ((b0 & 0xfe) == 0xfc) return false;          // fc00::/7 唯一本地
+            if (b0 == 0xfe && (b1 & 0xc0) == 0x80) return false; // fe80::/10 链路本地
+            if (b0 == 0x20 && b1 == 0x01 && (bytes[2] & 0xff) == 0x0d && (bytes[3] & 0xff) == 0xb8) {
+                return false;                                // 2001:db8::/32 文档段
+            }
+            boolean ipv4Mapped = true;
+            for (int i = 0; i < 10; i++) if (bytes[i] != 0) ipv4Mapped = false;
+            ipv4Mapped = ipv4Mapped && (bytes[10] & 0xff) == 0xff && (bytes[11] & 0xff) == 0xff;
+            if (ipv4Mapped) return isPublicInet4(bytes, 12); // ::ffff:a.b.c.d 按内嵌 IPv4 判定
+            if (b0 == 0x20 && b1 == 0x02) return isPublicInet4(bytes, 2); // 2002::/16 6to4 按内嵌 IPv4 判定
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isPublicInet4(byte[] bytes, int offset) {
+        int b0 = bytes[offset] & 0xff;
+        int b1 = bytes[offset + 1] & 0xff;
+        int b2 = bytes[offset + 2] & 0xff;
+        if (b0 == 0) return false;                                  // 0.0.0.0/8 当前网络
+        if (b0 == 10) return false;                                 // 10/8 私网
+        if (b0 == 100 && (b1 & 0xc0) == 0x40) return false;         // 100.64/10 CGNAT
+        if (b0 == 127) return false;                                // 127/8 回环
+        if (b0 == 169 && b1 == 254) return false;                   // 169.254/16 链路本地（含云元数据）
+        if (b0 == 172 && (b1 & 0xf0) == 0x10) return false;         // 172.16/12 私网
+        if (b0 == 192 && b1 == 0 && b2 == 0) return false;          // 192.0.0.0/24 保留
+        if (b0 == 192 && b1 == 0 && b2 == 2) return false;          // 192.0.2.0/24 文档段
+        if (b0 == 192 && b1 == 168) return false;                   // 192.168/16 私网
+        if (b0 == 198 && (b1 & 0xfe) == 18) return false;           // 198.18/15 基准测试
+        if (b0 == 198 && b1 == 51 && b2 == 100) return false;       // 198.51.100.0/24 文档段
+        if (b0 == 203 && b1 == 0 && b2 == 113) return false;        // 203.0.113.0/24 文档段
+        if (b0 >= 224) return false;                                // 组播与 240/4 保留
+        return true;
     }
 
     private void serveLocalFile(File target, String method, String range, OutputStream out) throws IOException {

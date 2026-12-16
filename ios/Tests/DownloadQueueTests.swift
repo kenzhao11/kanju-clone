@@ -151,8 +151,8 @@ final class DownloadQueueTests: XCTestCase {
         }
         XCTAssertNil(reason("https://media.example/19.mp4"))
         XCTAssertNil(reason("https://media.example/19.m4v"))
-        XCTAssertNotNil(reason("https://media.example/19.m3u8"), "HLS 分片不能整集下载")
-        XCTAssertTrue(reason("https://media.example/19.m3u8")!.contains("HLS"))
+        XCTAssertNil(reason("https://media.example/19.m3u8"), "HLS 清单交给 HLSDownloader 分片下载并 remux，不再整集拒绝")
+        XCTAssertNil(reason("https://media.example/19.m3u"), "旧 .m3u 清单同样走 HLS 下载器")
         XCTAssertNotNil(reason("https://zhuiju.dpdns.org/player/?id=show&ep=1"), "播放页不是视频")
         XCTAssertNotNil(reason("https://media.example/19.html"))
         XCTAssertNotNil(reason("http://media.example/19.mp4"), "明文 http 不在支持范围")

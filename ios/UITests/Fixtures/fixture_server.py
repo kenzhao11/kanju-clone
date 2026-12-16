@@ -41,6 +41,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - 基类命名
         parsed = urlparse(self.path)
+        sys.stderr.write("FIXTURE_REQUEST method=GET path=%s headers=%s\n" % (self.path, json.dumps({"range": self.headers.get("Range"), "user-agent": self.headers.get("User-Agent")}, ensure_ascii=False)))
+        sys.stderr.flush()
         route = parsed.path
 
         if route == "/api/play":
@@ -92,6 +94,22 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
         self.wfile.write(("not found: %s\n" % route).encode("utf-8"))
+
+    def do_POST(self):  # noqa: N802 - 基类命名
+        parsed = urlparse(self.path)
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(min(length, 4096))
+        if parsed.path == "/__diag/video":
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except Exception:
+                payload = {"raw": raw.decode("utf-8", errors="replace")}
+            sys.stderr.write("VIDEO_DIAG %s\n" % json.dumps(payload, ensure_ascii=False, sort_keys=True))
+            sys.stderr.flush()
+            return self._json({"ok": True})
+        sys.stderr.write("FIXTURE_REQUEST method=POST path=%s body=%s\n" % (self.path, raw.decode("utf-8", errors="replace")))
+        sys.stderr.flush()
+        return self._json({"error": "not found"}, status=404)
 
     def _serve_file(self, full):
         size = os.path.getsize(full)

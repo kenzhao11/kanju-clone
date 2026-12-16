@@ -93,6 +93,11 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     private final class PlayerBridge: NSObject, WKScriptMessageHandler {
         weak var target: WebViewController?
 
+        private static func diagnosticValue(_ value: Any?) -> String {
+            guard let value = value else { return "<nil>" }
+            return String(describing: value)
+        }
+
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
@@ -105,6 +110,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             case PlayerAction.download.rawValue:
                 target?.beginDownload(body)
             case PlayerAction.downloadBatch.rawValue:
+                let items = body["items"] as? [[String: Any]] ?? []
+                NSLog("BATCH_DIAG stage=bridge-received itemCount=%d show=%@ items=%@", items.count,
+                      Self.diagnosticValue(body["show"]), items.map { "id=\(Self.diagnosticValue($0["id"])) showId=\(Self.diagnosticValue($0["showId"])) epKey=\(Self.diagnosticValue($0["epKey"])) epLabel=\(Self.diagnosticValue($0["epLabel"])) url=\(Self.diagnosticValue($0["url"]))" }.joined(separator: ";"))
                 target?.beginBatchDownload(body)
             case PlayerAction.downloadPause.rawValue:
                 target?.pauseDownloads(showId: body["showId"] as? String)
@@ -773,16 +781,22 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     /// 批量入队：一条消息带整批选集，原生层负责去重、并发上限和持久化。
     /// 不看登录态（新站没有 App 登录态）；某条缺 id 就按剧号+集号补，绝不整条丢掉。
     fileprivate func beginBatchDownload(_ body: [String: Any]) {
-        guard let items = body["items"] as? [[String: Any]], !items.isEmpty else { return }
+        guard let items = body["items"] as? [[String: Any]], !items.isEmpty else {
+            NSLog("BATCH_DIAG stage=reject-empty-items bodyKeys=%@", Array(body.keys).sorted().joined(separator: ","))
+            return
+        }
+        NSLog("BATCH_DIAG stage=begin-validation itemCount=%d", items.count)
         let bodyShow = Self.showIdentifier(body)
         var requests: [MediaDownloader.Request] = []
         for item in items {
             let itemName = item["name"] as? String ?? "video.mp4"
             let itemShow = (item["showId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? bodyShow
             let itemEpKey = item["epKey"] as? String ?? ""
+            NSLog("BATCH_DIAG stage=validate-item id=%@ showId=%@ epKey=%@ url=%@", item["id"] as? String ?? "<nil>", itemShow, itemEpKey, item["url"] as? String ?? "<nil>")
             let id = Self.downloadIdentifier(explicit: item["id"] as? String,
                                              showId: itemShow, epKey: itemEpKey, name: itemName)
             guard let link = Self.shareableURL(item["url"] as? String) else {
+                NSLog("BATCH_DIAG stage=validation-rejected id=%@ epKey=%@", id, itemEpKey)
                 sendDownloadEvent(["event": "failed", "id": id, "reason": "这条线路的地址不能下载"])
                 continue
             }
@@ -806,9 +820,13 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             }
             meta["userAgent"] = MediaDownloader.mediaUserAgent
             requests.append(MediaDownloader.Request(id: id, url: link, name: name, meta: meta))
+            NSLog("BATCH_DIAG stage=validated id=%@ showId=%@ epKey=%@ kind=%@", id, itemShow, itemEpKey, meta["kind"] ?? "<nil>")
         }
-        if !requests.isEmpty { downloader.enqueue(requests) }
+        NSLog("BATCH_DIAG stage=enqueue-request requests=%d", requests.count)
+        let accepted = requests.isEmpty ? [] : downloader.enqueue(requests)
+        NSLog("BATCH_DIAG stage=enqueued accepted=%@", accepted.joined(separator: ","))
         sendDownloadSnapshot()
+        NSLog("BATCH_DIAG stage=snapshot-sent")
     }
 
     fileprivate func pauseDownloads(showId: String?) {

@@ -90,6 +90,22 @@
     var started = video.play();
     if (started && started.catch) started.catch(function () {});
   });
+  /* Diagnostic-only probe: preserve media state every second for correlation with XCTest AX snapshots. */
+  (function () {
+    var video = document.getElementById('video');
+    function report(eventName) {
+      var sample = { source: 'video', event: eventName, currentTime: video.currentTime,
+        duration: video.duration, paused: video.paused, readyState: video.readyState,
+        networkState: video.networkState, error: video.error ? video.error.code : null,
+        wallTime: new Date().toISOString() };
+      try { fetch('/__diag/video', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sample), keepalive: true }).catch(function () {}); } catch (error) {}
+    }
+    ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'waiting', 'stalled', 'ended', 'error'].forEach(function (name) {
+      video.addEventListener(name, function () { report(name); });
+    });
+    setInterval(function () { report('sample'); }, 1000);
+  }());
 </script>
 </body>
 </html>

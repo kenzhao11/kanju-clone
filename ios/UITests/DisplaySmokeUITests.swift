@@ -103,12 +103,24 @@ final class DisplaySmokeUITests: XCTestCase {
         return texts
     }
 
+    private func logPlaybackProbe(_ app: XCUIApplication, context: String) {
+        let sample = labelTexts(app).filter { $0.contains("0:") || $0.localizedCaseInsensitiveContains("time") }
+        NSLog("AX_VIDEO_DIAG context=%@ timestamp=%@ labels=%@", context, ISO8601DateFormatter().string(from: Date()), sample.joined(separator: " || "))
+    }
+
     private func waitForLabel(_ app: XCUIApplication, timeout: TimeInterval,
                               _ accept: (String) -> Bool) -> String? {
         guard app.webViews.firstMatch.waitForExistence(timeout: timeout) else { return nil }
         let deadline = Date().addingTimeInterval(timeout)
+        var nextProbe = Date.distantPast
         while Date() < deadline {
-            for text in labelTexts(app) where accept(text) { return text }
+            let labels = labelTexts(app)
+            for text in labels where accept(text) { return text }
+            if Date() >= nextProbe {
+                let sample = labels.filter { $0.contains("0:") || $0.localizedCaseInsensitiveContains("time") }
+                NSLog("AX_VIDEO_DIAG context=waitForLabel timestamp=%@ labels=%@", ISO8601DateFormatter().string(from: Date()), sample.joined(separator: " || "))
+                nextProbe = Date().addingTimeInterval(1)
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
         return nil

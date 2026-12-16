@@ -973,6 +973,7 @@ final class MediaDownloader: NSObject {
             }
             records.append(record)
             accepted.append(request.id)
+            NSLog("BATCH_DIAG stage=record-built id=%@ showId=%@ epKey=%@ status=%@ name=%@", record.id, record.showId ?? "", record.epKey ?? "", record.status, record.name)
             progressHandlers[request.id] = progress[request.id]
             finishHandlers[request.id] = finish[request.id]
         }
@@ -990,6 +991,7 @@ final class MediaDownloader: NSObject {
         }
         if !requests.isEmpty { requestNotificationPermissionOnce() }
         persist(force: true)
+        NSLog("BATCH_DIAG stage=records-persisted accepted=%@ recordCount=%d", accepted.joined(separator: ","), records.count)
         pump()
         emitStateEvents()
         /* 开始下载就把封面存下来：之后飞行模式打开片库也能看到同一张图，

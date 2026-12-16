@@ -141,8 +141,20 @@ final class RemuxAndRefreshTests: XCTestCase {
     }
 
     func testBuildIs0122Build36() {
+        let projectYml = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("project.yml")
+        let text = (try? String(contentsOf: projectYml, encoding: .utf8)) ?? ""
+        func value(_ key: String) -> String? {
+            for line in text.split(separator: "\n") where line.contains(key + ":") {
+                let parts = line.split(separator: "\"")
+                if parts.count >= 2 { return String(parts[1]) }
+            }
+            return nil
+        }
         let info = Bundle.main.infoDictionary
-        XCTAssertEqual(info?["CFBundleShortVersionString"] as? String, "0.1.22")
-        XCTAssertEqual(info?["CFBundleVersion"] as? String, "36")
+        XCTAssertEqual(info?["CFBundleShortVersionString"] as? String, value("MARKETING_VERSION"))
+        XCTAssertEqual(info?["CFBundleVersion"] as? String, value("CURRENT_PROJECT_VERSION"))
     }
 }

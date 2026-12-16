@@ -32,7 +32,7 @@ final class MineCastTests: XCTestCase {
     }
 
     func testSsdpRejectsNonLanLocationsAndManualAddressRejectsPublicHosts() {
-        let outside = "HTTP/1.1 200 OK\\r\\nLOCATION: http://example.com/desc.xml\\r\\n\\r\\n"
+        let outside = "HTTP/1.1 200 OK\r\nLOCATION: http://example.com/desc.xml\r\n\r\n"
         XCTAssertNil(DLNAProtocol.parseSSDP(outside, address: "203.0.113.4"))
         XCTAssertNil(DLNAProtocol.manualDevice(host: "8.8.8.8", port: 80, name: "public"))
         XCTAssertNil(DLNAProtocol.manualDevice(host: "192.168.1.2", port: 70000, name: "bad-port"))
@@ -41,13 +41,13 @@ final class MineCastTests: XCTestCase {
     func testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6() {
         // 公网 / 全局单播、文档段、组播一律拒绝（SSDP LOCATION 与手动探测共用同一校验）。
         for host in ["2606:4700:4700::1111", "2001:db8::1", "ff02::1", "2001:4860:4860::8888"] {
-            let ssdp = "HTTP/1.1 200 OK\\r\\nLOCATION: http://[\(host)]:49152/desc.xml\\r\\n\\r\\n"
+            let ssdp = "HTTP/1.1 200 OK\r\nLOCATION: http://[\(host)]:49152/desc.xml\r\n\r\n"
             XCTAssertNil(DLNAProtocol.parseSSDP(ssdp, address: host), "SSDP should reject \(host)")
             XCTAssertNil(DLNAProtocol.manualDevice(host: "[\(host)]", port: 80, name: host), "manual should reject \(host)")
         }
         // 回环（含展开写法与 IPv4-mapped 回环）、未指定地址拒绝。
         for host in ["::1", "0:0:0:0:0:0:0:1", "::", "::ffff:127.0.0.1", "::ffff:7f00:1"] {
-            let ssdp = "HTTP/1.1 200 OK\\r\\nLOCATION: http://[\(host)]:49152/desc.xml\\r\\n\\r\\n"
+            let ssdp = "HTTP/1.1 200 OK\r\nLOCATION: http://[\(host)]:49152/desc.xml\r\n\r\n"
             XCTAssertNil(DLNAProtocol.parseSSDP(ssdp, address: host), "SSDP should reject loopback/unspecified \(host)")
             XCTAssertNil(DLNAProtocol.manualDevice(host: "[\(host)]", port: 80, name: host), "manual should reject loopback/unspecified \(host)")
         }
@@ -59,7 +59,7 @@ final class MineCastTests: XCTestCase {
         XCTAssertNil(DLNAProtocol.manualDevice(host: "127.0.0.2", port: 80, name: "loopback-range"))
         // 仅允许明确的本地地址：ULA fc00::/7 与链路本地 fe80::/10。
         for host in ["fd00::1", "fc12:3456::1", "fe80::1"] {
-            let ssdp = "HTTP/1.1 200 OK\\r\\nLOCATION: http://[\(host)]:49152/desc.xml\\r\\n\\r\\n"
+            let ssdp = "HTTP/1.1 200 OK\r\nLOCATION: http://[\(host)]:49152/desc.xml\r\n\r\n"
             XCTAssertNotNil(DLNAProtocol.parseSSDP(ssdp, address: host), "SSDP should allow local \(host)")
             XCTAssertNotNil(DLNAProtocol.manualDevice(host: "[\(host)]", port: 12211, name: host), "manual should allow local \(host)")
         }

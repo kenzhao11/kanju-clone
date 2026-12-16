@@ -230,8 +230,9 @@ enum DLNAProtocol {
         return String(format: "%02d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
     }
     static func tag(_ xml: String, _ name: String) -> String? {
-        guard let start = xml.range(of: "<\\(name)(?:\\s[^>]*)?>", options: .regularExpression),
-              let end = xml.range(of: "</\\(name)>", options: .regularExpression, range: start.upperBound..<xml.endIndex) else { return nil }
+        let escaped = NSRegularExpression.escapedPattern(for: name)
+        guard let start = xml.range(of: "<\(escaped)(?:\\s[^>]*)?>", options: .regularExpression),
+              let end = xml.range(of: "</\(escaped)>", options: .regularExpression, range: start.upperBound..<xml.endIndex) else { return nil }
         return String(xml[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     static func timeMilliseconds(_ value: String?) -> Int64 {

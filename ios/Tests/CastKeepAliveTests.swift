@@ -55,7 +55,7 @@ final class CastKeepAliveTests: XCTestCase {
     // MARK: - 保活开关（禁锁屏 + 与图层断开 + 停止恢复）
 
     func testCastKeepAliveDisablesIdleTimerDetachesPlayerLayerAndRestoresOnStop() throws {
-        let player = makePlayer()
+        let player = try makePlayer()
         defer { player.endCastKeepAlive() }
         player.loadViewIfNeeded()
         XCTAssertFalse(player.castKeepAliveActive)
@@ -73,7 +73,7 @@ final class CastKeepAliveTests: XCTestCase {
     }
 
     func testViewDidDisappearKeepsCastKeepAliveRunning() throws {
-        let player = makePlayer()
+        let player = try makePlayer()
         defer { player.endCastKeepAlive() }
         player.loadViewIfNeeded()
         player.beginCastKeepAlive()

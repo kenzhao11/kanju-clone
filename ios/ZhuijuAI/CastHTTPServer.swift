@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 
 /// 投屏时只暴露当前这一集。默认绑定随机端口，URL 带不可预测 token；本地文件支持 Range。
 final class CastHTTPServer {
@@ -14,6 +15,13 @@ final class CastHTTPServer {
     private let fileURL: URL
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "org.dpdns.zhuiju.cast-http")
+    private let countLock = NSLock()
+    private var servedCount = 0
+    /// 已服务的合法 Range/整文件请求数（锁屏保活的真机日志证据：锁屏后这个数继续涨 = 服务器没被挂起）。
+    private(set) var servedRequestCount: Int {
+        get { countLock.lock(); defer { countLock.unlock() }; return servedCount }
+        set { countLock.lock(); servedCount = newValue; countLock.unlock() }
+    }
     private(set) var port: UInt16 = 0
     var onReady: (() -> Void)?
 
@@ -61,6 +69,7 @@ final class CastHTTPServer {
     func response(path requestedPath: String, range: String?) -> Response {
         guard requestedPath == path else { return Response(statusCode: 403, headers: [:], body: Data()) }
         guard let data = try? Data(contentsOf: fileURL) else { return Response(statusCode: 404, headers: [:], body: Data()) }
+        servedRequestCount += 1
         return rangedResponse(data: data, range: range)
     }
 
@@ -131,6 +140,8 @@ final class CastHTTPServer {
         let start = bounds?.lowerBound ?? 0
         let end = bounds?.upperBound ?? max(0, total - 1)
         let count = total == 0 ? 0 : end - start + 1
+        servedRequestCount += 1
+        NSLog("[CastHTTPServer] %@ %@ range=%ld-%ld total=%lld served=%d fg=%@", parts[0], requested, start, end, total, servedRequestCount, UIApplication.shared.applicationState == .active ? "active" : "background")
         var headers = ["Accept-Ranges": "bytes", "Content-Type": mimeType, "Content-Length": String(count)]
         if let bounds { headers["Content-Range"] = "bytes \(bounds.lowerBound)-\(bounds.upperBound)/\(total)" }
         let status = bounds == nil ? 200 : 206

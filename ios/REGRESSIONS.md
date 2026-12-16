@@ -1863,3 +1863,18 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **测试名**：`OfflineCastTests`（单播包格式、/24 与 /30 子网枚举、非法掩码、宽掩码收窄、列表边搜边显示与底部手动 IP、离线播放器投屏按钮）；Node `offline-cast-contract.test.mjs` 4 条。未删测试、未改断言。
 - **修复版本**：0.1.22（build37）
 - **验证边界**：本机 Windows 无法跑 XCTest / 真机单播证明；单播对 Macast 的实际响应、Macast 拉本地文件的画面与拖进度，须 Ken 装 build37 后真机验收（日志认 `[CastDiscovery]`/`[OfflineCast]`）。CI 模拟器结果以 run 为准，不冒充全绿（基线红项见 REG-039）。
+
+## REG-046 iOS 离线 DLNA 投屏锁屏后断流（build38，0.1.22/build38）
+
+- **现象**（Ken 真机 build37）：DLNA 投到电脑 Macast，手动锁屏后播到一半断了（断流分钟数 Ken 未填，按"锁屏后一段时间内"处理）。
+- **根因**（`ios/ZhuijuAI/OfflinePlayerViewController.swift` build37）：进后台只靠 `beginBackgroundTask`（系统只给约 30 秒）+ 本地播放器挂在 `playerLayer` 上静音续播；视频图层会让播放器进后台被暂停，没有活跃音频时 App 很快被挂起，`CastHTTPServer` 不再响应电视的 Range 请求。另：`viewDidDisappear` 无条件 `stopCastingServices()`，离开播放器页就掐投屏。
+- **复现测试**：先红提交 `a7f6b66`（`CastKeepAliveTests` 引用尚不存在的 `transportState`/`CastKeepAliveAudio`/`servedRequestCount`/`beginCastKeepAlive`，Node 契约 6 条同红）。
+- **修复**：
+  - 连接成功（`onConnected`）即 `beginCastKeepAlive()`：`isIdleTimerDisabled = true`；本地播放器与图层断开（`playerLayer.player = nil`）继续静音走进度保住同步/续播点；一段自生成的无声 WAV（`CastKeepAliveAudio`，本地视频没音轨也有音频占会话）循环播放 + `UIBackgroundModes audio`（build37 已有）保活；每 60 秒打一条 `[OfflineCast] keepalive heartbeat` 日志（port/served/前后台/rate），`CastHTTPServer` 每笔服务请求打 `[CastHTTPServer]` 行并计数（`servedRequestCount`），真机 grep 即可证明锁屏数分钟后服务器仍响应 Range。
+  - 停止投屏（用户点停、切集）统一走 `stopCastingServices` → `endCastKeepAlive()`：恢复自动锁屏、播放器挂回图层、停保活音频与心跳定时器（验收项：停投屏后屏幕恢复自动锁屏）。
+  - `viewDidDisappear` 在保活进行中不掐投屏：静态数组留住播放器页直到收尾，不停服务、不暂停本地播放器、不还音频会话。
+  - 电视端停播收尾：`DLNACastController` 轮询 `GetTransportInfo`，连满 3 轮（约 6 秒）`STOPPED` 才经 `onRemoteStopped` 关会话（防点播过渡态误判）。
+  - Item 4 核查结论：服务器无空闲超时（NWListener/NWConnection 默认无、每笔响应 `Connection: close`），暂停多久电视再发新 Range 请求都能服务；拖进度是新的 Range 请求，`parseRange` 任意起点stateless。风险只在 App 被挂起，已由保活解决。
+- **测试名**：`CastKeepAliveTests`（状态解析、静音 WAV 头、Range 计数、保活开关与图层断开/恢复、离开页面不掐保活）；Node `cast-keepalive-contract.test.mjs` 6 条。未删测试、未改断言。
+- **修复版本**：0.1.22（build38）
+- **验证边界**：本机 Windows 无法跑 XCTest / 真机锁屏证明；锁屏连播 20 分钟、暂停 5 分钟再播、拖进度、停投屏恢复自动锁屏须 Ken 装 build38 真机验收（日志认 `[OfflineCast] keepalive` 与 `[CastHTTPServer] served=`）。

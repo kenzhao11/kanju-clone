@@ -81,17 +81,25 @@ class BitReader {
 function parseAvcSps(nal) {
   const r = new BitReader(removeEmulationPrevention(nal.slice(1)))
   const profile = r.u(8); r.u(8); const level = r.u(8); r.ue()
-  const chroma = r.ue()
-  if (chroma === 3) r.u(1)
-  r.ue(); r.ue(); r.u(1)
-  if (r.u(1)) {
-    const count = chroma !== 3 ? 8 : 12
-    const sizes = [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 64, 64]
-    for (let i = 0; i < count; i++) {
-      if (!r.u(1)) continue
-      let next = 8
-      for (let j = 0; j < sizes[i]; j++) {
-        if (r.u(1)) { const delta = r.se(); next = (next + delta + 256) % 256 }
+  // chroma_format_idc 等字段只在高档 profile（100/110/122/244/44/83/86/118/128/138/139/134）
+  // 的 SPS 里才有；Baseline/Main 等没有这段，旧解析无条件读它会把后面字段全读错位
+  //（320x180 Baseline 读出 16x16）。非高档按规范 chroma_format_idc=1（4:2:0）。
+  let chroma = 1
+  let separateColourPlane = false
+  const highProfiles = new Set([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134])
+  if (highProfiles.has(profile)) {
+    chroma = r.ue()
+    if (chroma === 3) separateColourPlane = !!r.u(1)
+    r.ue(); r.ue(); r.u(1)
+    if (r.u(1)) {
+      const count = chroma !== 3 ? 8 : 12
+      const sizes = [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 64, 64]
+      for (let i = 0; i < count; i++) {
+        if (!r.u(1)) continue
+        let next = 8
+        for (let j = 0; j < sizes[i]; j++) {
+          if (r.u(1)) { const delta = r.se(); next = (next + delta + 256) % 256 }
+        }
       }
     }
   }
@@ -103,7 +111,20 @@ function parseAvcSps(nal) {
   const widthMbs = r.ue() + 1
   const heightMap = r.ue() + 1
   const frameMbsOnly = r.u(1)
-  return { profile, level, width: widthMbs * 16, height: (2 - frameMbsOnly) * heightMap * 16 }
+  if (!frameMbsOnly) r.u(1) // mb_adaptive_frame_field_flag
+  r.u(1) // direct_8x8_inference_flag
+  let cropLeft = 0; let cropRight = 0; let cropTop = 0; let cropBottom = 0
+  if (r.u(1)) { cropLeft = r.ue(); cropRight = r.ue(); cropTop = r.ue(); cropBottom = r.ue() }
+  // 裁剪单位（H.264 规范）：SubWidthC/SubHeightC 按 chroma_format_idc 取
+  // 4:2:0=2,2、4:2:2=2,1、4:4:4/单色=1,1；cropUnitY 还要乘 (2-frame_mbs_only)。
+  // 不处理裁剪：320x180（192 高的 map 单位裁掉 12）会被写成 320x192。
+  const subW = chroma === 1 || chroma === 2 ? 2 : 1
+  const subH = chroma === 1 ? 2 : 1
+  const cropUnitX = chroma === 0 ? 1 : subW
+  const cropUnitY = (chroma === 0 || separateColourPlane ? 1 : subH) * (2 - frameMbsOnly)
+  const width = widthMbs * 16 - (cropLeft + cropRight) * cropUnitX
+  const height = (2 - frameMbsOnly) * heightMap * 16 - (cropTop + cropBottom) * cropUnitY
+  return { profile, level, width, height }
 }
 
 function readHevcProfileTierLevel(r, maxSub) {
@@ -198,18 +219,30 @@ function videoSampleEntry(kind, parsed, codecConfig) {
   return box(kind === 'avc' ? 'avc1' : 'hvc1', entry, box(kind === 'avc' ? 'avcC' : 'hvcC', codecConfig))
 }
 
+// MPEG-4 描述符：tag + 变长长度（每字节高位为续接位，标准写成 0x80 0x80 0x80 len）+ payload。
+// 长度必须按 payload 实际字节数算；旧写法 u8v(0x80, 0x80, 0x80, len) 因 u8v 只取第一个参数
+// 把长度字节全丢了，解析器读到的长度和内容对不上（所有声道都受影响）。
+function mp4Descriptor(tag, payload) {
+  return concatParts([u8v(tag), u8v(0x80), u8v(0x80), u8v(0x80), u8v(payload.length), payload])
+}
+
 function audioSampleEntry({ sampleRate, channels, asc }) {
-  const esdsInner = concatParts([
-    u8v(0x03), u8v(0x80, 0x80, 0x80, 22), u16be(0), u8v(0x00),
-    u8v(0x04), u8v(0x80, 0x80, 0x80, 14), u8v(0x40), u8v(0x15),
-    new Uint8Array([0, 0, 0]), u32be(0), u32be(0), u32be(0),
-    u8v(0x05), u8v(0x80, 0x80, 0x80, asc.length), asc,
-    u8v(0x06), u8v(0x80, 0x80, 0x80, 1), u8v(0x02),
-  ])
+  const decSpecific = mp4Descriptor(0x05, asc)
+  const decoderConfig = mp4Descriptor(0x04, concatParts([
+    u8v(0x40), u8v(0x15),
+    new Uint8Array([0, 0, 0]), u32be(0), u32be(0),
+    decSpecific,
+  ]))
+  const slConfig = mp4Descriptor(0x06, u8v(0x02))
+  const esdsInner = mp4Descriptor(0x03, concatParts([
+    u16be(0), u8v(0x00),
+    decoderConfig,
+    slConfig,
+  ]))
   const entry = concatParts([
     new Uint8Array(6), u16be(1),
     new Uint8Array(8),
-    u16be(2), u16be(2), u16be(0), u16be(0),
+    u16be(Math.max(1, channels || 2)), u16be(16), u16be(0), u16be(0),
     u32be(sampleRate << 16),
     fullBox('esds', 0, 0, esdsInner),
   ])

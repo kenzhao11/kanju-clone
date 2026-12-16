@@ -629,8 +629,13 @@ export async function downloadEpisode(source, options = {}) {
       const next = options.nextSource ? await resolveLimiter.run(() => options.nextSource(new Set(tried))).catch(() => null) : null
       if (!next?.url || tried.has(next.label || '')) {
         if (error?.code === 'unsupported-encryption') {
-          throw new EpisodeDownloadError('这条线路加密，换一条', 'unsupported-encryption')
+          const err = new EpisodeDownloadError('这条线路加密，换一条', 'unsupported-encryption')
+          // 挂上最后试过的线路：上层队列在失败时据此把任务标成实际用过的线，而不是旧线。
+          err.sourceLabel = label
+          err.attempts = attempts
+          throw err
         }
+        if (error && typeof error === 'object') { error.sourceLabel = label; error.attempts = attempts }
         throw error
       }
       options.onStatus?.(error?.code === 'unsupported-encryption'
@@ -638,6 +643,9 @@ export async function downloadEpisode(source, options = {}) {
         : error?.code === 'direct-download-unsupported'
           ? `这条线路不支持网页下载，请换线路或用 App 下载（正在试：${next.label || '其他线路'}）`
           : `正在换线路：${next.label || '其他线路'}`)
+      // 自动换线后实际线路已变：立刻通知上层同步任务的 lineLabel（下载中列表显示新线），
+      // 不能只靠结束时 sourceLabel 补——第二条线下载中/失败时列表还标着旧线（审核复核项）。
+      if (next.label) options.onSourceLabel?.(next.label)
       current = next
     }
   }
@@ -843,6 +851,13 @@ export class EpisodeDownloadQueue {
           signal: controller.signal,
           source,
           resolveLimiter: this.resolveLimiter,
+          // 自动换线时 downloadEpisode 回调这里：立刻把任务标成新线路并刷新列表，
+          // 下载中和最终失败行都显示实际在用的那条，不停在初次解析的旧线上。
+          onSourceLabel: (label) => {
+            if (!label) return
+            task.lineLabel = label
+            this.emit()
+          },
           onProgress: (p = {}) => {
             const now = Date.now()
             const received = Number(p.received) || 0
@@ -885,6 +900,8 @@ export class EpisodeDownloadQueue {
           else if (source?.label) task.lineLabel = source.label
         }
       } catch (error) {
+        // downloadEpisode 换线后失败时会在 error.sourceLabel 上带最后试过的线路，据此同步任务行。
+        if (error?.sourceLabel) task.lineLabel = error.sourceLabel
         if (error?.code === 'aborted' || error?.name === 'AbortError' || controller.signal.aborted) {
           task.status = 'cancelled'
         } else {

@@ -1813,3 +1813,10 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
     一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
     均 9/9。产品代码 `MediaDownloader.coverURL` 未动。
+
+## REG-045 网页下载经 Cloudflare 转发视频流量：改为浏览器直连片源、/api/download 下线 410（2026-12-16）
+
+- **根因**：REG-044 的网页下载把 MP4 与 HLS 分片都经 kanju-api `/api/download` 转发（download grant 签名后 Worker 流式透传），视频大流量走 Cloudflare，违反 Ken「下载只走本地直连、不经 Cloudflare 中转」的规矩。
+- **复现测试**：新增 `Tests/web-download-direct.test.mjs`（7 条）：MP4 只直连不请求 `/api/download`、MP4 跨域失败改浏览器原生下载、HLS 跨域失败报 `direct-download-unsupported` 明确提示、HLS 跨域后自动换下一条线路、Worker 端点回 410 且不触碰上游、grant/转发引用清零、批量上限 3 集/分片闸 8 的守卫。旧代码上 6 红 1 过（守卫条）。
+- **修复版本**：fix/web-download-direct（自 73d7d84 开分支；先推测试等 CI 红，再推修复）。仅部署 staging，审核通过 + Ken 同意后才合 main 上正式。
+- **修复要点**（随修复提交补记）：前端删除转发尝试与 downloadToken，MP4 拉不到（跨域 TypeError）时交给浏览器原生下载直链，HLS 拉不到时抛明确错误并由既有 nextSource 换线；Worker `/api/download` 回 410，`/api/play` 不再签发 download grant；App 内仍走原生桥不变。

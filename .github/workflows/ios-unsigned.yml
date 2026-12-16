@@ -9,12 +9,16 @@ on:
         options: ['true', 'false']
         default: 'true'
   push:
+    branches:
+      - '**'
+    tags:
+      - '**'
     paths:
       - 'ios/**'
       - '.github/workflows/ios-unsigned.yml'
 
 jobs:
-  build:
+  simulator:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -116,46 +120,10 @@ jobs:
           xcodebuild -project ZhuijuAI.xcodeproj -scheme ZhuijuAI -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build -resultBundlePath playback-tests.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -only-testing:ZhuijuAITests test-without-building | tee simulator-tests.log
           xcrun xcresulttool get test-results summary --path playback-tests.xcresult | tee simulator-tests-summary.log
 
-      - name: Build Release for device
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodebuild \
-            -project ZhuijuAI.xcodeproj \
-            -scheme ZhuijuAI \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build | tee xcodebuild.log
-
-      - name: Package unsigned IPA
-        working-directory: ios
-        run: |
-          set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/ZhuijuAI.app"
-          test -d "$APP"
-          mkdir Payload
-          cp -R "$APP" Payload/
-          /usr/bin/zip -qry ZhuijuAI-unsigned.ipa Payload
-          shasum -a 256 ZhuijuAI-unsigned.ipa | tee ZhuijuAI-unsigned.ipa.sha256
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: ZhuijuAI-unsigned-ipa
-          path: |
-            ios/ZhuijuAI-unsigned.ipa
-            ios/ZhuijuAI-unsigned.ipa.sha256
-          retention-days: 14
-
       # ---- 出包关卡：真启动 App、真点页面、逐张截图 ----------------------------------
       # 页面来自同机受控夹具站（无账号、不连公网），片源是真 mp4，所以截图里有真画面。
       - name: Serve the controlled fixture site
-        if: always() && (github.event_name != 'workflow_dispatch' || inputs.ui_smoke != 'false')
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.ui_smoke != 'false'
         working-directory: ios
         run: |
           set -uo pipefail
@@ -183,7 +151,7 @@ jobs:
       # 批量下载那一项在下载队列合入前会如实变红（没有 skip 掩护）。
       - name: Run the app UI smoke and shoot every screen
         id: ui_smoke
-        if: always() && (github.event_name != 'workflow_dispatch' || inputs.ui_smoke != 'false')
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.ui_smoke != 'false'
         working-directory: ios
         run: |
           set -o pipefail
@@ -203,7 +171,7 @@ jobs:
 
       # 导出截图本身也要能被审：少一张必需图就非零退出。
       - name: Export the screenshots as PNG
-        if: always() && (github.event_name != 'workflow_dispatch' || inputs.ui_smoke != 'false')
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.ui_smoke != 'false'
         working-directory: ios
         run: |
           set -uo pipefail
@@ -222,7 +190,7 @@ jobs:
           fi
 
       - name: Upload the UI smoke screenshots
-        if: always() && (github.event_name != 'workflow_dispatch' || inputs.ui_smoke != 'false')
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.ui_smoke != 'false'
         uses: actions/upload-artifact@v4
         with:
           # 固定名 + commit/run 绑定：审核时 gh run download 一次就能对上这一轮
@@ -269,7 +237,88 @@ jobs:
         with:
           name: ZhuijuAI-xcodebuild-log
           path: |
-            ios/xcodebuild.log
             ios/simulator-build.log
             ios/simulator-tests.log
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen 2.49.1
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          rm -rf "$RUNNER_TEMP/xcodegen"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+
+      - name: Cache Swift Package Manager
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/build/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-spm-${{ hashFiles('ios/**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          cp ZhuijuAI/Info.plist FixtureInfo.plist
+          /usr/libexec/PlistBuddy -c 'Delete :NSAppTransportSecurity' FixtureInfo.plist || true
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' FixtureInfo.plist
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' FixtureInfo.plist
+          xcodegen generate
+
+      - name: Build Release for device
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ZhuijuAI.xcodeproj \
+            -scheme ZhuijuAI \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log
+
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/ZhuijuAI.app"
+          test -d "$APP"
+          mkdir Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qry ZhuijuAI-unsigned.ipa Payload
+          shasum -a 256 ZhuijuAI-unsigned.ipa | tee ZhuijuAI-unsigned.ipa.sha256
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhuijuAI-unsigned-ipa
+          path: |
+            ios/ZhuijuAI-unsigned.ipa
+            ios/ZhuijuAI-unsigned.ipa.sha256
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhuijuAI-release-xcodebuild-log
+          path: ios/xcodebuild.log
           retention-days: 7

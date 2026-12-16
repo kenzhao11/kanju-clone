@@ -70,12 +70,13 @@ test('episode-freshness: 集数同步超过 6 小时视为过期', () => {
 })
 
 // ---------- 集成夹具 ----------
-function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefault = false, slowOfficialMs = 0 } = {}) {
+function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefault = false, slowOfficialMs = 0, relayDelayMs = 0 } = {}) {
   const fetchLog = []
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
   const env = {
     KJ_SECRET: 'test-only',
+    ...(relayDelayMs ? { CN_RELAY_URL: 'https://relay.example/fc-invoke', CN_RELAY_KEY: 'test-relay-key' } : {}),
     DB: {
       prepare(sql) {
         return {
@@ -101,7 +102,7 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
   let resolveLineCalls = 0
   let officialResolveCalls = 0
   const exhaustedCookies = new Set()
-  t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
+  const upstreamFetch = async (input, options = {}) => {
     const url = new URL(input)
     fetchLog.push(`${options.method || 'GET'} ${url.pathname}`)
     if (url.pathname === '/v1/users/anonymous') {
@@ -156,6 +157,23 @@ function fixture(t, { exhaustedFirstGuest = false, originDefault = null, dupDefa
     }
     if (url.pathname.includes('/episodes')) return new Response('{}', { status: 404 })
     return new Response('{}', { status: 404 })
+  }
+  t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
+    const url = new URL(String(input))
+    if (url.hostname === 'relay.example') {
+      // CN relay (Aliyun FC)：每趟往返固定 relayDelayMs，模拟美国 Worker <-> 深圳 FC 的额外网络时间。
+      const packet = JSON.parse(options.body || '{}')
+      await new Promise((resolveSleep, rejectSleep) => {
+        const timer = setTimeout(resolveSleep, relayDelayMs)
+        options.signal?.addEventListener?.('abort', () => { clearTimeout(timer); rejectSleep(new Error('The operation was aborted')) })
+      })
+      const up = await upstreamFetch(packet.url, { method: packet.method || 'GET', headers: packet.headers || {}, body: packet.body ?? undefined, signal: options.signal })
+      const status = up.status
+      const text = typeof up.text === 'function' ? await up.text() : String(up.body || '')
+      const cookies = up.headers?.getSetCookie?.() || []
+      return Response.json({ status, text, cookies })
+    }
+    return upstreamFetch(input, options)
   })
   const waits = []
   const ctx = { waitUntil(p) { waits.push(Promise.resolve(p).catch(() => {})) } }
@@ -221,6 +239,25 @@ test('慢默认线只探一次且总耗时不叠加（第二阶段不重探已�
   assert.ok(play.url, JSON.stringify(play))
   assert.ok(elapsed < 5000, `慢默认线总耗时必须 <5s（冷启动上限 6s 留余量）：实测 ${elapsed}ms`)
   assert.equal(counts().officialResolveCalls, 1, `已超时的默认线不得在下一阶段重探：实测 ${counts().officialResolveCalls} 次`)
+})
+
+test('CN relay 开启时快路径预算按 relay 往返放宽：默认官方线慢解析仍成功（正式 11/30 复现）', async (t) => {
+  // 正式版经阿里云 FC 转发后每趟 signedFetch 多一趟美<->深往返（staging 冷测 resolveEpisode 约 1.3s、
+  // 每条 resolveTicket 0.5~1.3s），而快路径总预算仍是直连时代的 4800ms 且默认线界按剩余预算收缩，
+  // 结果默认线在拿到地址前就被界限 abort、提前返回块 deadline 也耗尽，回 502「线路探测超时」。
+  // relayDelayMs=2600 模拟每趟 FC 往返：建访客(2.6s)+resolve(2.6s)+resolveTicket(2.6s) 已超旧总预算，
+  // 旧逻辑必失败/换线；放宽后默认官方线应成功返回（总耗时 <12s），且不重探。
+  const { seed, request, counts } = fixture(t, { originDefault: { provider: 'official', label: '1080P-官方D' }, relayDelayMs: 2600 })
+  seed('relay-budget')
+  const startedAt = Date.now()
+  const res = await request('/api/play?show=relay-budget&ep=0')
+  const elapsed = Date.now() - startedAt
+  const play = await res.json()
+  assert.equal(res.status, 200, JSON.stringify(play))
+  assert.equal(play.provider, 'official', `relay 慢往返下默认官方线不应被 4.8s 旧预算误杀换线：${JSON.stringify(play)}`)
+  assert.ok(play.url, JSON.stringify(play))
+  assert.ok(elapsed < 12000, `relay 放宽后总耗时应 <12s：实测 ${elapsed}ms`)
+  assert.equal(counts().officialResolveCalls, 1, `默认线只探一次：实测 ${counts().officialResolveCalls} 次`)
 })
 
 test('已验证直链已过签名过期时间时不复用，回到完整解析', async (t) => {

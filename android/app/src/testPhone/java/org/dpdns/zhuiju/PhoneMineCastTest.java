@@ -46,8 +46,8 @@ public class PhoneMineCastTest {
     @Test public void versionIsCode41() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
-        assertEquals("0.1.30", info.versionName);
-        assertEquals(41, info.versionCode);
+        assertEquals("0.1.32", info.versionName);
+        assertEquals(43, info.versionCode);
     }
 
     @Test public void androidBootstrapTurnsPlaylistsTabIntoMineAndRemovesDanmakuForCast() throws Exception {

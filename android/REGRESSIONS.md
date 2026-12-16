@@ -1,5 +1,10 @@
 # Android 回归记录
 
+## 0.1.31/code42 投屏保活（REG-046，已作废，见下方 REG-047）
+- 现象：系统镜像投屏播到中途断（0.1.29/code40）。根因：离线播放器无 FLAG_KEEP_SCREEN_ON 且 onStop 暂停，在线内联播放无常亮、visibilitychange/onPause 无条件暂停，手机自动锁屏即断投屏。
+- 修复：新增 PhoneCastDisplay（DisplayManager 非默认/Presentation 显示即投屏中）；离线播放同步常亮、投屏进后台不暂停并持 PARTIAL_WAKE_LOCK；在线经 playbackActive 桥同步常亮/WakeLock 与 __zhuijuMirroring、投屏时 hidden/onPause 不暂停。详见 ios/REGRESSIONS.md REG-046。
+- 测试：新增 PhoneCastKeepAwakeTest 7 条先红（433db98）后全量 Phone 210/210、lint、Phone/TV assemble 通过；bootstrap node 81/81。真机 15 分钟三项验收 NOT RUN（adb 无设备），待 Ken 装 outputs/ApuVideo-Phone-0.1.31-code42-cast-keepawake-test.apk 复验。版本断言仅数值迁移 0.1.29/40→0.1.31/42（code41 被并行 mine-cast 分支占用）。
+
 ## build32 S20下载故障修复（2026-12-05，0.1.21/code32）
 - 真机反馈：Clash fake-ip下，合法HTTPS域名DNS解析到198.18.0.0/15被误判内网；`validateResolution`拒绝分支无原因码；Web预解析失败未进入SQLite，失败集仍显示未下载且无法点格重试；“我的下载”标题取入年份/地区的字幕。
 - 先行红测提交`785b3de`：fake-ip范围、拒绝边界、六种解析校验原因、0基idx、过大响应、502文案及真实bootstrap函数UI子测。审核开发二确认仅迁移`PhoneCdnDownloadTest.reservedDnsCidrsRejectTheirFirstAndLastAddresses`中的`198.18.0.0`与`198.19.255.255`两项旧拒绝断言与新需求冲突；其余8项保留，直接fake-ip URL及其他危险地址拒绝仍保留。审核认可记录：`evidence/build32-assertion-review.md`；红测日志`evidence/build31-G32-red-valid.log`及`evidence/G32-red-results/`。

@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 投屏播放保活：WakeLock 让锁屏后继续解码/供流。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- DLNA 投屏：SSDP 组播搜索要组播锁与 Wi-Fi 状态；Android 13+ 附近设备权限在搜索前弹窗说明用途后申请。 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />

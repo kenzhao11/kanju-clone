@@ -139,12 +139,15 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
         let result = try await awaitValue("""
         (async function(){
           var rejected=0;
-          var invalid=[{idx:1,episodeNumber:2},{verified:false},{showId:'other'},{episodeNumber:2},{url:'http://example.com/video.mp4'},{kind:'html'}];
+          var invalid=[{idx:1,episodeNumber:2},{showId:'other'},{episodeNumber:2},{url:'http://example.com/video.mp4'},{kind:'html'}];
           for(var patch of invalid){
             replies.push({data:Object.assign({showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',url:'https://example.com/video.mp4'},patch)});
             try{await fetch('https://zhuiju.dpdns.org/api/play?show=fixture&ep=18')}catch(error){rejected++}
           }
-          return rejected===invalid.length;
+          var unverifiedAccepted=false;
+          replies.push({data:Object.assign({showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',url:'https://example.com/video.mp4'},{verified:false})});
+          try{await fetch('https://zhuiju.dpdns.org/api/play?show=fixture&ep=18');unverifiedAccepted=true}catch(error){}
+          return rejected===invalid.length && unverifiedAccepted;
         })()
         """)
         XCTAssertTrue(result)

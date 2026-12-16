@@ -87,7 +87,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             id: "bg-real",
             url: sourceURL,
             name: "bg-real.mp4",
-            meta: ["title": "百日谎言", "epLabel": "第19集", "total": "12", "epKey": "18"],
+            meta: ["showId": "fixture", "title": "百日谎言", "epLabel": "第19集", "total": "12", "epKey": "18"],
             onProgress: { _, _ in },
             onFinish: { result in
                 outcome = result
@@ -112,7 +112,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         XCTAssertEqual(record["status"] as? String, "done")
         XCTAssertEqual(record["title"] as? String, "百日谎言", "媒体元数据要跟着任务一起留下")
         XCTAssertEqual(record["ep"] as? String, "第19集")
-        XCTAssertEqual(record["path"] as? String, path)
+        XCTAssertEqual(record["path"] as? String, "Downloads/bg-real.mp4", "记录只存相对路径")
         XCTAssertEqual((record["size"] as? NSNumber)?.int64Value, Int64(expected.data.count))
         let identifier = try XCTUnwrap(record["taskIdentifier"] as? Int)
         XCTAssertGreaterThan(identifier, 0, "任务 id 必须是系统真实分配的那个")
@@ -130,7 +130,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         let events = reconnected.eventsForPage().filter { ($0["id"] as? String) == "bg-real" }
         XCTAssertEqual(events.count, 1, "完成事件要交给网页，而且只交一次：\(events)")
         XCTAssertEqual(events.first?["event"] as? String, "done")
-        XCTAssertEqual(events.first?["path"] as? String, path)
+        XCTAssertEqual(events.first?["path"] as? String, "Downloads/bg-real.mp4", "事件里也只带相对路径")
         XCTAssertTrue(reconnected.eventsForPage().isEmpty, "同一条终态不能反复重放")
     }
 
@@ -149,6 +149,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             id: "bg-progress",
             url: sourceURL,
             name: "bg-progress.mp4",
+            meta: ["showId": "fixture", "epKey": "21", "title": "测试剧", "epLabel": "第22集"],
             onProgress: { received, _ in
                 seenBytes = max(seenBytes, received)
                 if !sawProgress {

@@ -1813,3 +1813,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
     一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
     均 9/9。产品代码 `MediaDownloader.coverURL` 未动。
+
+## WEB-REG-009 CN relay 开启后「线路探测超时」大面积出现：快路径 4.8s 预算未按 relay 往返放宽（fix/relay-probe-budget）
+
+- **现象**：正式版 e70a23b0（来自 `fix/kenzhao-cn-relay` 73d7d84）开 CN_RELAY 后，Hark 2026-12-16 12:45 对正式 kanju-api 跑 t2 热门 30 部第 1 集：一次成功只有 11/30，其余 19 部约 4.9 秒返回 502「线路探测超时」，只有命中缓存的约 0.2 秒成功。
+- **根因**：relay 开启后每趟 `signedFetch` 多一趟美国 Worker ↔ 阿里云 FC（深圳）往返，但快路径总预算仍是直连时代的 `FAST_PLAY_TOTAL_MS=4800`，默认线界按剩余预算收缩、第二线门槛与提前返回块 deadline 都从它算，预算先用完。
+- **staging 实测分步耗时**（kanju-api-staging，73d7d84 基线，临时计时日志冷测《欢迎来龙餐馆》第1集）：集数 DB 查询 61ms；`resolveEpisode`（线路列表，冷）约 1273ms；探测前并行 D1 读取约 46ms；每条 `resolveTicket` 经 FC 0.47~1.28s；`inspectSource` 好线 384ms、慢线可达约 6s（fetch_failed）。对照：`GET /api/show` 外部约 0.8s，`strict=1` 全量路径 7.7~13.8s（不走快路径预算所以能成），命中直链缓存约 0.5~1.1s。
+- **修复**：从 73d7d84 开 `fix/relay-probe-budget`。首选「整套解析在 FC 内一趟做完」需改 FC 侧代码（通用转发代理不在本仓），做不到，退而按任务口径放宽预算：`probe-budget.js` 新增 `fastPlayBudgets(relayOn)`——relay 开时总额度 12000ms、默认线上限 7500ms（预留 1800ms）、第二线门槛 8000ms/上限 4000ms、提前返回单线超时 10000ms、resolveTicket 单趟超时 10000ms；关 relay 全部保持原值（4800/3400/3400/1800/7000/7000），WEB-REG-007 直连语义不变。线路探测仍是既有 4 并发，子请求仍由 44 上限管住，不增加请求数、不触发 1102；下载直连规则未动，视频不经 FC。
+- **复现测试**（`Tests/web-play-fast.test.mjs`「CN relay 开启时快路径预算按 relay 往返放宽…」，14c962e 先红）：relay 每趟固定 2600ms（建访客+resolve+resolveTicket 三趟已超旧总额度），旧逻辑默认官方线失败/换线；修复后官方线成功返回且只解析 1 次。直连「慢默认线只探一次 <5s」用例仍过（关 relay 预算不变）。
+- **结果**：全套 `node --test Tests/*.test.mjs` **186 通过 / 0 失败**。staging（84ca8800）验收：热门 30 部第 1 集、不重试、清 sources 第1集缓存后一次成功 **30/30**，官方线 30/30，1102=0，裸 500=0；中位 4968ms、最慢 9129ms（放宽后慢线由可重试错误变为慢成功，前端自动重试语义不变）；抽样直链 Range 复核 200/206。
+- **状态**：只上 staging，交审核开发复审；通过后等 Ken 点头再上正式，本班未部署正式。

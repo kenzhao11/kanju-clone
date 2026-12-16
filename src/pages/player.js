@@ -6,7 +6,7 @@ import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
-import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory } from '../episode-download.js'
+import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode } from '../episode-download.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
@@ -1405,11 +1405,12 @@ function renderDownloadList(tasks) {
   downloadListEl.hidden = false
   const speedText = (bps) => (bps > 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.round((bps || 0) / 1024)} KB/s`)
   const statusText = (t) => {
-    if (t.status === 'queued') return '排队中'
-    if (t.status === 'running') return `${t.percent}% · ${speedText(t.speedBps)}`
-    if (t.status === 'done') return `已完成${t.lineLabel ? ` · ${t.lineLabel}` : ''}`
-    if (t.status === 'handed-off') return '直链待下载（片源不允许网页直拉，点直链才开始）'
-    if (t.status === 'failed') return `失败：${t.error || '稍后再试'}`
+    const line = t.lineLabel ? ` · ${t.lineLabel}` : ''
+    if (t.status === 'queued') return `排队中${line}`
+    if (t.status === 'running') return `${t.percent}% · ${speedText(t.speedBps)}${line}`
+    if (t.status === 'done') return `已完成${line}`
+    if (t.status === 'handed-off') return `直链待下载（片源不允许网页直拉，点直链才开始）${line}`
+    if (t.status === 'failed') return `失败：${t.error || '稍后再试'}${line}`
     if (t.status === 'cancelled') return '已取消'
     return t.status
   }
@@ -1489,7 +1490,7 @@ async function openEpisodeDownloadPanel() {
           <option value="3"${concurrency === 3 ? ' selected' : ''}>3 集</option>
         </select>
       </label>
-      <div class="web-dl-eps">${eps.map(row).join('')}</div>
+      <div class="web-dl-eps">${eps.filter(isDownloadableEpisode).map(row).join('')}</div>
       <div class="web-dl-foot">
         <span data-dl-count></span>
         <button type="button" data-dl-start class="web-dl-start"></button>
@@ -1515,14 +1516,18 @@ async function openEpisodeDownloadPanel() {
     const concSelect = panel.querySelector('[data-dl-concurrency]')
     let concurrencyWanted = concSelect?.value === '2' ? 2 : 3
     downloadDirHandle = null
-    if (selected.length > 1 && typeof window.showDirectoryPicker === 'function') {
+    // 写权限必须在点击「开始下载」当下拿：浏览器保存/目录选择器只认用户手势，
+    // 队列异步跑起来后（解析要等网络）再弹必失败。单集也先选目录——选中的
+    // 目录句柄全程复用，每集在该目录里写文件；用户取消选目录就什么都不排队。
+    if (typeof window.showDirectoryPicker === 'function') {
       try {
         downloadDirHandle = await pickDownloadDirectory(window)
       } catch (error) {
         if (error?.name === 'AbortError') return
         downloadDirHandle = null
       }
-    } else if (selected.length > 1) {
+    }
+    if (selected.length > 1 && !downloadDirHandle) {
       concurrencyWanted = 1
       showToast('这个浏览器只能一集一集下')
     }

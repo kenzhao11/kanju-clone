@@ -4,11 +4,19 @@
  * 分工：
  * - App 内（iOS iosPlayer 桥 / 安卓 WebView 注入标记）不走这里，按优先级交给原生；
  * - 普通浏览器里才真下载：浏览器直接拉 /api/play 返回的片源地址（MP4 直链、
- *   HLS 前端拉分片），视频流量不经任何服务器转发；片源不允许跨域时 MP4
+ *   HLS 前端拉分片并转封成 MP4），视频流量不经任何服务器转发；片源不允许跨域时 MP4
  *   只备好直链等用户点（needsUserClick，绝不冒充下载完成），HLS 明确提示并换线路；
  *   AES-128 用 WebCrypto 解密、转封装失败退回 .ts；
  * - 取源只认 /api/play 解析出的真实地址，永不拿 video.currentSrc 的 blob: 地址。
  */
+
+import { createTsToMp4TransmuxFactory } from './ts-to-mp4.js'
+
+/** 下载选集面板只列真集数：上游目录尾巴上的「陪看」是节目附带项（可播但不是集数），
+ *  出现在下载面板里会被误勾选下载，排除掉（播放页选集网格不动，那里能播）。 */
+export function isDownloadableEpisode(ep) {
+  return String(ep?.label || '').trim() !== '陪看'
+}
 
 export class EpisodeDownloadError extends Error {
   constructor(message, code) {
@@ -283,23 +291,28 @@ async function abortSink(sink) {
 
 async function createBrowserSink(fileName, mime) {
   // Chrome/Edge 桌面：File System Access 边下边写，不进内存。
+  // 保存选择器必须在用户手势（点击「开始下载」）当下调用——批量面板在点击时
+  // 已先选好目录走 createDirectorySinkFactory，这里是单集直调的兜底入口：
+  // 有 FS API 就必须拿到句柄，拿不到明确失败。绝不再静默落到流式兜底：
+  // 2026-12-16 Chrome 实测 SW 流式路把两个文件都中断成 0 字节、页面还报完成。
   if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+    let handle
     try {
-      const handle = await window.showSaveFilePicker({ suggestedName: fileName })
-      const writable = await handle.createWritable()
-      return {
-        _handle: handle,
-        async write(c) { await writable.write(c) },
-        async finish() { await writable.close(); return handle },
-        async abort() { try { await writable.abort() } catch {} },
-      }
+      handle = await window.showSaveFilePicker({ suggestedName: fileName })
     } catch (error) {
       if (error?.name === 'AbortError') throw error
-      // 其余失败落回 SW 流式路径，再不行才用 Blob。
+      throw new EpisodeDownloadError('拿不到保存位置的写入权限（浏览器要求在点击下载的当下授权），这集本次没有下载，请重新点下载重试。', 'save-picker-failed')
+    }
+    const writable = await handle.createWritable()
+    return {
+      _handle: handle,
+      async write(c) { await writable.write(c) },
+      async finish() { await writable.close(); return handle },
+      async abort() { try { await writable.abort() } catch {} },
     }
   }
-  const swSink = await createServiceWorkerSink(fileName).catch(() => null)
-  if (swSink) return swSink
+  // 无 File System Access 的浏览器（Firefox/Safari）：整集进内存走 Blob 下载。
+  // 这条路在下载完成（finish 触发浏览器保存动作）前不算成功，上层以写入字节为准。
   const blob = createBlobSink(mime)
   return {
     _blobSink: blob,
@@ -321,43 +334,12 @@ async function createBrowserSink(fileName, mime) {
   }
 }
 
-async function createServiceWorkerSink(fileName) {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) return null
-  const base = `${window.location.origin}${import.meta.env?.BASE_URL || '/'}`.replace(/\/+$/, '/')
-  const registration = await navigator.serviceWorker.register(`${base}download-sw.js`)
-  await navigator.serviceWorker.ready
-  const worker = registration.active || registration.installing || registration.waiting
-  if (!worker) return null
-  const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  let controllerRef = null
-  const stream = new ReadableStream({
-    start(controller) { controllerRef = controller },
-  })
-  worker.postMessage({ type: 'episode-download-stream', id, stream }, [stream])
-  const anchor = document.createElement('a')
-  anchor.href = `${base}__episode_download__?id=${encodeURIComponent(id)}&name=${encodeURIComponent(fileName)}`
-  anchor.download = fileName
-  document.body?.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  let closed = false
-  return {
-    async write(chunk) { if (!closed && controllerRef) controllerRef.enqueue(new Uint8Array(chunk)) },
-    async finish() { if (!closed) { closed = true; try { controllerRef?.close() } catch {} } return null },
-    async abort() {
-      if (closed) return
-      closed = true
-      try { controllerRef?.error(new EpisodeDownloadError('已取消下载', 'aborted')) } catch {}
-    },
-  }
-}
-
 let defaultTransmuxFactory = null
 export function setTransmuxFactory(factory) { defaultTransmuxFactory = factory }
 async function loadTransmuxFactory() {
-  // 现行 mux.js（4/5/6）已不再带 TS→MP4 转封装器，hls.js 的转封装器也不对外导出；
-  // 没有注入工厂时返回 null，HLS 下载原样存 .ts（并在上层提示），不假装转出 MP4。
-  return defaultTransmuxFactory
+  // 默认内置 TS→MP4 转封装（H.264/HEVC + AAC，输出 fMP4）；编码不支持时
+  // 它在第一片就抛错、上层退回 .ts 原样存。注入工厂优先（测试/未来替换）。
+  return defaultTransmuxFactory || createTsToMp4TransmuxFactory()
 }
 
 function concatBytes(parts) {
@@ -464,6 +446,7 @@ async function downloadFromSource(source, opts) {
         const { received } = await readStreamToSink(res, sink, (n, total) => {
           onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
         }, signal)
+        if (received === 0) throw new EpisodeDownloadError('下载写入 0 字节，这集没有真正存下来，请重试。', 'empty-write')
         await sink.finish()
         return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
       } catch (error) {
@@ -599,6 +582,7 @@ async function downloadFromSource(source, opts) {
       if (tail?.length && opened) await opened.sink.write(tail)
     }
     if (!opened) opened = await openSink(format)
+    if (received === 0) throw new EpisodeDownloadError('下载写入 0 字节，这集没有真正存下来，请重试。', 'empty-write')
     await opened.sink.finish()
   } catch (error) {
     // 失败/取消必须释放已创建的写入器，不能把半成品句柄留给同名重试。
@@ -850,6 +834,9 @@ export class EpisodeDownloadQueue {
         let source = null
         if (this.resolveSource) {
           source = await this.resolveLimiter.run(() => this.resolveSource(task))
+          // 实际用的线路立刻记到任务上：下载中/失败/交接直链的列表行都要显示是哪条线下的
+          //（非当前集会按默认规则换线，不能只靠完成时的 sourceLabel 补）。
+          if (source?.label) { task.lineLabel = source.label; this.emit() }
         }
         if (controller.signal.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
         const result = await this.downloadOne(task, {
@@ -881,6 +868,13 @@ export class EpisodeDownloadQueue {
           task.nativeUrl = result.directUrl || result.url || ''
           task.directUrl = task.nativeUrl
           task.fileName = result.fileName || ''
+          if (result?.sourceLabel) task.lineLabel = result.sourceLabel
+          else if (source?.label) task.lineLabel = source.label
+        } else if (result && result.size === 0) {
+          // 以文件真正写完为准：写了 0 字节就不能报完成（2026-12-16 实测教训）。
+          task.status = 'failed'
+          task.error = '下载写入 0 字节，这集没有真正存下来，请重试。'
+          task.result = result || null
           if (result?.sourceLabel) task.lineLabel = result.sourceLabel
           else if (source?.label) task.lineLabel = source.label
         } else {

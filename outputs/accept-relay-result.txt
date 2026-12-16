@@ -1,0 +1,67 @@
+hot 30
+sources ep0 cleared for 30 shows
+curl: (23) client returned ERROR on write of 37 bytes
+tv 云初令: 3949ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 此刻的生活: 3663ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 疾风劲草: 2138ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 两京十五日: 6273ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 谷雨: 9054ms url=true range=ERR bytevod-lv2/1080P-官方Z err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 古乐风华录: 4949ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 第二个信号: 2848ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 我的有罪之人: 8145ms url=true range=ERR official-v/1080P-官方V err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 嫁金钗: 4843ms url=true range=ERR official-v/1080P-官方V err=
+curl: (23) client returned ERROR on write of 37 bytes
+tv 今天是太阳雨: 4253ms url=true range=ERR official-v/1080P-官方V err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 欢迎来龙餐馆: 3529ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C · 普通话 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 泥面人: 5965ms url=true range=ERR official-v/1080P-官方V · 英语 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 复仇者联盟: 5564ms url=true range=ERR bytevod-lv2/1080P-官方Z · 英语 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 以他人之名: 7386ms url=true range=ERR bytevod-lv3/1080P-官方S · 西班牙语 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 八仙: 4862ms url=true range=ERR official-v/1080P-官方V · 普通话 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 什么意思夫妇: 4966ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 蜘蛛侠:崭新之日: 6426ms url=true range=ERR bytevod-lv3/1080P-官方S · 英语 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 斗破苍穹剧场版 双帝之战: 5583ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C · 普通话 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 奥德赛: 3671ms url=true range=ERR official-v/1080P-官方V · 英语 err=
+curl: (23) client returned ERROR on write of 37 bytes
+movie 给阿嬷的情书(潮汕语): 4529ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 仙逆: 4968ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 凡人修仙传: 5207ms url=true range=ERR bytedance/高清-官方B err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 吞噬星空: 7453ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 遮天: 8066ms url=true range=ERR bytevod-lv3/1080P-官方S err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 牧神记: 5518ms url=true range=ERR bytedance/高清-官方B err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 一斩苍穹: 2653ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 光阴之外: 9129ms url=true range=ERR bytevod-lv2/1080P-官方Z err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 沧元图: 4385ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 一念永恒 完结季 第4季: 4997ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+curl: (23) client returned ERROR on write of 37 bytes
+anime 火旺: 2999ms url=true range=ERR bytevod-cloudflare-4k/4K海外-官方C err=
+SUMMARY total 30 gotUrl 30 rangeOk 0 err1102 0
+timesMs sorted [2138,2653,2848,2999,3529,3663,3671,3949,4253,4385,4529,4843,4862,4949,4966,4968,4997,5207,5518,5564,5583,5965,6273,6426,7386,7453,8066,8145,9054,9129]
+median 4968 max 9129
+official 30
+failed []

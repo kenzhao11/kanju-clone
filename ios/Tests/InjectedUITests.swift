@@ -69,6 +69,7 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
       <div class="pp-toolbar" id="playTools">
         <button class="pp-tool" id="settingsBtn" type="button">显示设置</button>
         <button class="pp-tool on" id="dmBtn" type="button">弹幕 开</button>
+        <button class="pp-tool" id="ppDownload" type="button" data-pw-act="dl">下载</button>
         <button class="pp-tool" id="pipBtn" type="button">画中画</button>
         <button class="pp-tool" id="nextEpBtn" type="button">下一集</button>
       </div>
@@ -98,6 +99,28 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
         loaded = expectation(description: "fixture loaded")
         webView.loadHTMLString(Self.fixtureHTML, baseURL: URL(string: "https://zhuiju.dpdns.org/player/?id=fixture"))
         await fulfillment(of: [loaded!], timeout: 60)
+
+        /* 站点 /api/play 的受控应答：单集解析要看到与点击集一致的 idx。 */
+        _ = try await javaScript("""
+        (function () {
+          window.fetch = function (input) {
+            var address = typeof input === 'string' ? input : (input && input.url) || '';
+            var query = address.indexOf('?') >= 0 ? address.slice(address.indexOf('?') + 1) : '';
+            var params = {};
+            query.split('&').forEach(function (pair) {
+              var parts = pair.split('=');
+              if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
+            });
+            var idx = Number(params.ep);
+            var body = { showId: 'fixture', idx: idx, episodeNumber: idx + 1, verified: true,
+              kind: 'mp4', url: 'https://media.example/' + idx + '.mp4' };
+            return Promise.resolve(new Response(JSON.stringify(body), {
+              status: 200, headers: { 'content-type': 'application/json' }
+            }));
+          };
+          return 'ok';
+        })();
+        """)
 
         /* 注入层把下载状态和「播放方式」放在 localStorage 里：先确认夹具页面真的能用它，
            否则这些用例会在一个假前提下变绿。 */
@@ -214,7 +237,7 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
             obsoleteProgress: !!document.getElementById('iosDownloadStatus')
           };
           window.__zhuijuDownload({ id: 'dl1', event: 'progress', received: 55, total: 100 });
-          window.__zhuijuDownload({ id: 'dl1', event: 'done', path: '/tmp/x.mp4', name: '追剧AI_第3集.mp4', size: 10485760 });
+          window.__zhuijuDownload({ id: 'dl1', event: 'done', path: 'Downloads/x.mp4', name: '追剧AI_第3集.mp4', size: 10485760 });
           result.storedState = JSON.parse(localStorage.getItem('kj-ios-download') || '{}').state || '';
           return JSON.stringify(result);
         })();

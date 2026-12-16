@@ -1736,3 +1736,17 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**：`MineCastTests.testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6`（先红提交 `63c2de7`，后绿随本次修复）。
 - **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。顺带修正 `testDlnaSoapEscapesUriAndBuildsTransportActions` 的期望层级：DIDL 与 SOAP 两层转义后 body 中为 `&amp;lt;`（旧期望在基线 run 49702480296 起即红），现同时断言 metadata 单层转义，未删/未跳过任何用例。
 - **验证边界**：CI 模拟器用例覆盖解析/拒绝/放行矩阵；真机电视/Macast/AirPlay 仍未验证，SSDP 组播限制不变。
+
+## REG-042 iOS 离线投屏没有入口且搜索靠组播（build37，0.1.22/build37）
+
+- **现象**（Ken 真机 build36-main）：已下载视频在离线播放器里没有投屏按钮，也没有搜索附近电视/电脑的列表；build36 的 DLNA 发现靠 SSDP 组播（239.255.255.250），侧载包拿不到 `com.apple.developer.networking.multicast` 授权，实际搜不到设备，只能手动输 IP。
+- **复现测试**：先红提交 `fced6fc`（`OfflineCastTests` 引用尚不存在的 `unicastSearchRequest/subnetAddresses/OfflineCastSheetViewController/offlineCastButton`，Node 契约 4 条同红）。
+- **修复**：
+  - 发现主路改为单播：取 Wi-Fi IPv4 与掩码（`LANAddress`，优先 en0），`DLNAProtocol.subnetAddresses` 枚举同网段（/24 以下收窄到本机 /24、排除网络/广播/本机），BSD UDP 对每个 IP:1900 发两包 M-SEARCH（`MediaRenderer:1` 与 `ssdp:all`，`unicastSearchRequest` 的 HOST 写目的地址），3 秒收响应窗口，LOCATION 拉描述取 `friendlyName` 与 AVTransport 控制地址；全程 `[CastDiscovery]` NSLog（local/targets/sent/每条响应 LOCATION/设备名），真机 grep 这一行即证明单播是否收到响应。
+  - Bonjour 补充：NWBrowser 浏览 `_airplay._tcp`/`_raop._tcp` 上报设备名，点选走系统 AirPlay；Info.plist 的 NSBonjourServices 补 `_raop._tcp`。列表顶部固定系统 `AVRoutePickerView`。
+  - 离线播放器顶栏加投屏按钮（`offlineCastButton`，与全屏/模式同一套顶栏控件，竖屏与横屏全屏都有），点开 `OfflineCastSheetViewController`：边搜边显示设备、状态行中文提示、手动 IP 固定底部备用。
+  - DLNA 投本地文件复用 build36 的 `CastHTTPServer`（随机 token 路径、Range、正确 MIME），`SetAVTransportURI` 发 `http://手机IP:端口/...`；投屏后手机端播控面板可播放/暂停、拖进度（Seek）、退出投屏（Stop+关服务并从投屏位置续播）；本地播放器静音续播保活并在进后台时起后台任务。AirPlay 走 `AVPlayer(fileURL)` + `AVPlayerViewController` 播本地文件，退出从 AirPlay 位置续播。
+  - 权限：首次投屏前中文说明；搜索失败/为空/服务拉起超时均给中文提示并指向「设置 > 阿噗影视 > 本地网络」，不静默。在线投屏不改。
+- **测试名**：`OfflineCastTests`（单播包格式、/24 与 /30 子网枚举、非法掩码、宽掩码收窄、列表边搜边显示与底部手动 IP、离线播放器投屏按钮）；Node `offline-cast-contract.test.mjs` 4 条。未删测试、未改断言。
+- **修复版本**：0.1.22（build37）
+- **验证边界**：本机 Windows 无法跑 XCTest / 真机单播证明；单播对 Macast 的实际响应、Macast 拉本地文件的画面与拖进度，须 Ken 装 build37 后真机验收（日志认 `[CastDiscovery]`/`[OfflineCast]`）。CI 模拟器结果以 run 为准，不冒充全绿（基线红项见 REG-039）。

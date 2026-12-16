@@ -27,6 +27,67 @@ enum DLNAProtocol {
         return Data(value.utf8)
     }
 
+    /// 单播 M-SEARCH（build37）：侧载包拿不到组播 entitlement，不靠 239.255.255.250，
+    /// 逐个对同网段 IP 的 1900 端口发，HOST 头写目的地址。只需本地网络权限。
+    static func unicastSearchRequest(searchTarget: String, destinationHost: String) -> String {
+        "M-SEARCH * HTTP/1.1\r\nHOST: \(destinationHost):1900\r\nMAN: \"ssdp:discover\"\r\nMX: 3\r\nST: \(searchTarget)\r\n\r\n"
+    }
+
+    /// 同网段待扫地址：按本机 IP 与掩码算网络，排除网络/广播/本机自己。
+    /// /24 以下（掩码小于 24）逐个扫太慢，收窄到本机所在 /24；掩码必须连续、IP 必须合法，
+    /// 否则返回空（调用方据此给中文提示，不瞎扫）。
+    static func subnetAddresses(localIP: String, netmask: String) -> [String] {
+        guard let ip = parseIPv4(localIP), let mask = parseIPv4(netmask), let prefix = netmaskPrefix(mask) else { return [] }
+        let effectivePrefix = max(prefix, 24)
+        var network = [Int](repeating: 0, count: 4)
+        for i in 0..<4 {
+            let shift = i * 8
+            let maskOctet = effectivePrefix > shift ? (effectivePrefix >= shift + 8 ? 0xff : (0xff << (8 - (effectivePrefix - shift))) & 0xff) : 0
+            network[i] = ip[i] & maskOctet
+        }
+        guard effectivePrefix <= 30 else { return [] }
+        let hostBits = 32 - effectivePrefix
+        let count = 1 << hostBits
+        var result: [String] = []
+        result.reserveCapacity(count - 2)
+        let base = network.map { UInt32($0) }
+        let networkValue = (base[0] << 24) | (base[1] << 16) | (base[2] << 8) | base[3]
+        let selfValue = (UInt32(ip[0]) << 24) | (UInt32(ip[1]) << 16) | (UInt32(ip[2]) << 8) | UInt32(ip[3])
+        for offset in 1..<(count - 1) {
+            let value = networkValue + UInt32(offset)
+            if value == selfValue { continue }
+            result.append("\((value >> 24) & 0xff).\((value >> 16) & 0xff).\((value >> 8) & 0xff).\(value & 0xff)")
+        }
+        return result
+    }
+
+    static func parseIPv4(_ text: String) -> [Int]? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var octets: [Int] = []
+        for part in parts {
+            guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isNumber }), let value = Int(part), (0...255).contains(value) else { return nil }
+            if part.count > 1 && part.hasPrefix("0") { return nil }
+            octets.append(value)
+        }
+        return octets.count == 4 ? octets : nil
+    }
+
+    /// 掩码前缀长度；掩码必须形如 111...1100...00，不连续返回 nil。
+    static func netmaskPrefix(_ mask: [Int]) -> Int? {
+        var seenZero = false
+        var prefix = 0
+        for octet in mask {
+            for bit in (0..<8).reversed() {
+                if (octet >> bit) & 1 == 1 {
+                    if seenZero { return nil }
+                    prefix += 1
+                } else { seenZero = true }
+            }
+        }
+        return prefix
+    }
+
     static func parseSSDP(_ raw: String, address: String) -> DLNASSDPResponse? {
         let lines = raw.components(separatedBy: .newlines)
         guard let first = lines.first, first.range(of: " 200 ") != nil else { return nil }

@@ -28,6 +28,7 @@
 	<array>
 		<string>_dlna._tcp</string>
 		<string>_airplay._tcp</string>
+		<string>_raop._tcp</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

@@ -132,9 +132,8 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
               var parts = pair.split('=');
               if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
             });
-            var episodeNumber = Number(params.ep);
-            var idx = episodeNumber - 1;
-            var body = { showId: 'fixture', idx: idx, episodeNumber: episodeNumber, verified: true,
+            var idx = Number(params.ep);
+            var body = { showId: 'fixture', idx: idx, episodeNumber: idx + 1, verified: true,
               kind: 'mp4', url: 'https://media.example/' + idx + '.mp4' };
             return Promise.resolve(new Response(JSON.stringify(body), {
               status: 200, headers: { 'content-type': 'application/json' }

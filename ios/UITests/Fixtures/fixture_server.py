@@ -50,6 +50,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
             line = (query.get("line", ["1"])[0] or "1").strip()
             base = "http://%s:%d" % (self.headers.get("Host", "127.0.0.1").split(":")[0], self.server.server_port)
             media = base + MEDIA_ROUTE
+            # 夹具页 data-ep 是 1-based（第19集 data-ep=19），注入层要求 idx 和 episodeNumber 都与它一致。
+            episode = max(0, int(re.sub(r"\D", "", ep) or 0))
             # 站点 /api/play 的形状在不同版本里叫法不一样：把常见别名都给出去，
             # 注入层只要认得其中一个就能解析到真实地址（不猜、不伪造其它字段）。
             return self._json({
@@ -60,18 +62,18 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 "show": show,
                 "showId": show,
                 "ep": ep,
-                "idx": max(0, int(re.sub(r"\D", "", ep) or 0)),
+                "idx": episode,
                 "line": line,
                 "verified": True,
                 "kind": "mp4",
-                "episodeNumber": int(re.sub(r"\D", "", ep) or 0) + 1,
+                "episodeNumber": episode,
                 "type": "mp4",
                 "data": {
                     "url": media, "media": media, "src": media,
                     "show": show, "showId": show, "ep": ep,
-                    "idx": max(0, int(re.sub(r"\D", "", ep) or 0)), "line": line,
+                    "idx": episode, "line": line,
                     "verified": True, "kind": "mp4",
-                    "episodeNumber": int(re.sub(r"\D", "", ep) or 0) + 1, "type": "mp4",
+                    "episodeNumber": episode, "type": "mp4",
                 },
             })
 

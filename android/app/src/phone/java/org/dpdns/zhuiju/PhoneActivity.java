@@ -3,9 +3,13 @@ package org.dpdns.zhuiju;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -51,6 +55,9 @@ public final class PhoneActivity extends Activity {
     private boolean originAwareBridgeUnsupported;
     private androidx.webkit.ScriptHandler bridgeScriptHandler;
     private boolean playerFullscreenReported;
+    private boolean webMediaPlaying;
+    private PowerManager.WakeLock castWakeLock;
+    private DisplayManager.DisplayListener castDisplayListener;
     private boolean backDispatchPending;
     private long navigationGeneration;
     private PhoneDownloadQueue downloadQueue;
@@ -77,7 +84,7 @@ public final class PhoneActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==3019&&pendingDownloadServiceStart){pendingDownloadServiceStart=false;startDownloadService();}}
 
-    private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action); }
+    private static boolean isSupportedNativeAction(String action) { return "playerFullscreen".equals(action) || "playbackActive".equals(action); }
     private static boolean isSupportedDownloadAction(String action) {
         return "downloadBatch".equals(action) || "downloadSync".equals(action)
                 || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action)
@@ -103,6 +110,7 @@ public final class PhoneActivity extends Activity {
         String action=payload.optString("action", "");
         if (!isSupportedNativeAction(action) && !isSupportedDownloadAction(action)) return "unsupported-action";
         if ("playerFullscreen".equals(action) && (!payload.has("on") || !(payload.opt("on") instanceof Boolean))) return "invalid-fullscreen-payload";
+        if ("playbackActive".equals(action) && (!payload.has("playing") || !(payload.opt("playing") instanceof Boolean))) return "invalid-playback-payload";
         if ("offlineSpeed".equals(action)) {
             if (!(payload.opt("speed") instanceof Number)) return "invalid-speed";
             double rate=payload.optDouble("speed",Double.NaN);boolean valid=false;
@@ -156,6 +164,7 @@ public final class PhoneActivity extends Activity {
                             if (!nativeBridgeEnabled || generation != navigationGeneration || current == null
                                     || !isSite(Uri.parse(current))) return;
                             if ("playerFullscreen".equals(action)) { playerFullscreenReported = payload.optBoolean("on"); return; }
+                            if ("playbackActive".equals(action)) { webMediaPlaying = payload.optBoolean("playing"); syncWebPlaybackKeepAwake(); pushMirroringFlagToPage(); return; }
                             handleDownloadMessage(payload);
                         });
                     });
@@ -440,7 +449,7 @@ public final class PhoneActivity extends Activity {
         fullscreenView = null;
         fullscreenCallback = null;
         webView.setVisibility(View.VISIBLE);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        syncWebPlaybackKeepAwake();
         getWindow().getDecorView().setSystemUiVisibility(previousSystemUi);
         setRequestedOrientation(previousOrientation);
         container.requestApplyInsets();
@@ -455,7 +464,7 @@ public final class PhoneActivity extends Activity {
 
     private String bootstrapInjection() {
         String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
-                ? "{playerFullscreen:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true}" : "{}";
+                ? "{playerFullscreen:true,playbackActive:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true}" : "{}";
         return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
                 + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
     }
@@ -646,6 +655,7 @@ public final class PhoneActivity extends Activity {
         android.content.IntentFilter filter=new android.content.IntentFilter("org.dpdns.zhuiju.DOWNLOAD_EVENT");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadEventsReceiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED); else registerReceiver(downloadEventsReceiver,filter);
         installOriginAwareBridge();
+        registerCastDisplayListener();
         container.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -702,10 +712,50 @@ public final class PhoneActivity extends Activity {
 
     @Override public void onBackPressed() { handleBack(); }
 
+    // REG-046：在线播放保活与离线同一套口径。JS 用 playbackActive 桥消息报告主视频是否在播；
+    // 播放中（或原生全屏中）加 FLAG_KEEP_SCREEN_ON 防 30 秒自动锁屏，暂停/播完去掉让屏幕按系统时间熄灭；
+    // 投屏中额外持 PARTIAL_WAKE_LOCK，且 onPause 不暂停媒体、不 pauseTimers（见 onPause）。
+    private void syncWebPlaybackKeepAwake() {
+        boolean keep = webMediaPlaying || fullscreenView != null;
+        if (keep) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        boolean casting = webMediaPlaying && PhoneCastDisplay.hasMirroringOrExternalDisplay(this);
+        if (casting) acquireCastWakeLock(); else releaseCastWakeLock();
+    }
+    private void pushMirroringFlagToPage() {
+        sendToPage("window.__zhuijuMirroring=" + PhoneCastDisplay.hasMirroringOrExternalDisplay(this) + ";");
+    }
+    private void acquireCastWakeLock() {
+        if (castWakeLock == null) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE); if (pm == null) return;
+            castWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zhuiju:cast-web-playback");
+            castWakeLock.setReferenceCounted(false);
+        }
+        if (!castWakeLock.isHeld()) castWakeLock.acquire();
+    }
+    private void releaseCastWakeLock() { if (castWakeLock != null && castWakeLock.isHeld()) castWakeLock.release(); }
+    private void registerCastDisplayListener() {
+        if (castDisplayListener != null) return;
+        DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE); if (dm == null) return;
+        castDisplayListener = new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int id) { syncWebPlaybackKeepAwake(); pushMirroringFlagToPage(); }
+            @Override public void onDisplayRemoved(int id) { syncWebPlaybackKeepAwake(); pushMirroringFlagToPage(); }
+            @Override public void onDisplayChanged(int id) { syncWebPlaybackKeepAwake(); pushMirroringFlagToPage(); }
+        };
+        dm.registerDisplayListener(castDisplayListener, new Handler(Looper.getMainLooper()));
+    }
+    private void unregisterCastDisplayListener() {
+        if (castDisplayListener == null) return;
+        DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (dm != null) try { dm.unregisterDisplayListener(castDisplayListener); } catch (RuntimeException ignored) { }
+        castDisplayListener = null;
+    }
+
     @Override protected void onPause() {
-        webView.evaluateJavascript("Array.prototype.forEach.call(document.querySelectorAll('video,audio'),function(media){media.pause();});", null);
+        boolean casting = webMediaPlaying && PhoneCastDisplay.hasMirroringOrExternalDisplay(this);
+        if (!casting) webView.evaluateJavascript("Array.prototype.forEach.call(document.querySelectorAll('video,audio'),function(media){media.pause();});", null);
         CookieManager.getInstance().flush();
-        webView.onPause();
+        if (!casting) webView.onPause();
         super.onPause();
     }
 
@@ -732,6 +782,8 @@ public final class PhoneActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        unregisterCastDisplayListener();
+        releaseCastWakeLock();
         synchronized (downloadLifecycleLock) { destroyed = true; }
         if (downloadEventsReceiver != null) { try { unregisterReceiver(downloadEventsReceiver); } catch (IllegalArgumentException ignored) { } downloadEventsReceiver=null; }
         downloadExecutor.shutdownNow();

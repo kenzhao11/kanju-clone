@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadWorkerTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T06:20:11" hostname="KEN的ROG幻14" time="5.209">
+  <properties/>
+  <testcase name="hlsDownloadThrottlesProgressEventsButCompletes" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.572"/>
+  <testcase name="pausingWhileHlsConnectionsRemoveThemselvesDoesNotThrowConcurrentModification" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.049"/>
+  <testcase name="cancellingDirectTransferDisconnectsActiveNetworkAndMarksCancelled" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.057"/>
+  <testcase name="pausingHlsTransferDisconnectsActiveSegmentConnection" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.052"/>
+  <testcase name="workerSendsRangeAndCommitsOnlyValidatedPartialResponse" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.072"/>
+  <testcase name="hlsWorkerStopsAfterThreeTransientRetriesAndRecordsFailure" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.065"/>
+  <testcase name="directTransferHasOnlyThreeRetriesAfterInitialAttempt" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="3.597"/>
+  <testcase name="closingWhileHlsConnectionsRemoveThemselvesDoesNotThrowConcurrentModification" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.044"/>
+  <testcase name="workerNeverResumesPartialWithoutMatchingSourceMetadata" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.064"/>
+  <testcase name="cachedHlsSegmentsAreCountedWhenRecoveringMissingManifest" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.094"/>
+  <testcase name="directDownloadThrottlesProgressEventsButCompletesExactBytes" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.092"/>
+  <testcase name="hlsWorkerDecryptsAes128SegmentsIntoLocallyPlayablePlaylist" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.097"/>
+  <testcase name="pauseResumeWaitsForOldHlsResponseAndRejectsItsLateBytes" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.093"/>
+  <testcase name="hlsQueueItemMustBeProcessedInsteadOfRejectedAsNotImplemented" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.093"/>
+  <testcase name="directTransferResumesFromExistingPartialOnlyAfterValid206Range" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.033"/>
+  <testcase name="hlsDownloadSynthesizesSingleMp4File" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.084"/>
+  <testcase name="pausingDirectTransferDisconnectsActiveNetworkAndKeepsQueuePaused" classname="org.dpdns.zhuiju.PhoneDownloadWorkerTest" time="0.049"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

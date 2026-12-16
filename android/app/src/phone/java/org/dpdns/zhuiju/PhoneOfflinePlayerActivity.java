@@ -3,6 +3,7 @@ package org.dpdns.zhuiju;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
+import android.hardware.display.DisplayManager;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -32,6 +33,8 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private static EngineFactory testFactory;
     static void setEngineFactoryForTests(EngineFactory factory) { testFactory = factory; }
     private Engine engine;
+    private PowerManager.WakeLock castWakeLock;
+    private DisplayManager.DisplayListener castDisplayListener;
     private PlayerView video;
     private JSONArray episodes = new JSONArray();
     private int index = -1, mode;
@@ -48,7 +51,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private SeekBar progress;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideControls = new Runnable() { public void run() { if (engine != null && engine.playing() && !released) controls.setVisibility(View.GONE); } };
-    private final Runnable ticker = new Runnable() { public void run() { if (released) return; updateProgress(); saveProgress(); handler.postDelayed(this,1000); } };
+    private final Runnable ticker = new Runnable() { public void run() { if (released) return; updateProgress(); saveProgress(); syncKeepScreenOn(); handler.postDelayed(this,1000); } };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -56,6 +59,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         rotationBlocked=state!=null&&state.getBoolean("rotationBlocked",false);
         manualFullscreen=state!=null&&state.getBoolean("manualFullscreen",false);
         orientationListener=new OrientationEventListener(this){@Override public void onOrientationChanged(int angle){onDeviceAngle(angle);}};
+        registerCastDisplayListener();
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         try (PhoneDownloadQueue queue = new PhoneDownloadQueue(this,false)) {
             String wanted = getIntent().getStringExtra("id");
@@ -71,6 +75,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
             mode = state == null ? 0 : state.getInt("mode",0);
             loadCurrent();
             if(state != null && !state.getBoolean("playing",true)) engine.pause();
+            syncKeepScreenOn();
             setFullscreen(state != null ? state.getBoolean("fullscreen",false) : getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE,false);
         } catch (Exception failure) { Log.w("ZhuijuOffline","open failed reason="+failure);showError("无法离线播放："+(failure.getMessage()!=null?failure.getMessage():"未知原因")); }
     }
@@ -103,6 +108,32 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     private void setControlsVisible(boolean visible){if(controls==null)return;controls.setVisibility(visible?View.VISIBLE:View.GONE);handler.removeCallbacks(hideControls);if(visible&&engine!=null&&engine.playing())handler.postDelayed(hideControls,4000);}
     private void toggleControls(){setControlsVisible(controls.getVisibility()!=View.VISIBLE);}
     private void syncPlayGlyph(){if(playButton!=null)playButton.setText(engine!=null&&engine.playing()?"❚❚":"▶");}
+    // REG-046：播放中保持屏幕常亮（30 秒自动锁屏不得熄屏暂停/断系统镜像投屏），暂停/播完/退出去掉；
+    // 投屏中进后台/锁屏额外持 PARTIAL_WAKE_LOCK 让解码在熄屏下继续（见 onStop 的 shouldPauseOnStop）。
+    private void syncKeepScreenOn(){
+        boolean playing=engine!=null&&engine.playing()&&!released;
+        boolean casting=playing&&PhoneCastDisplay.hasMirroringOrExternalDisplay(this);
+        if(playing){getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(video!=null)video.setKeepScreenOn(true);}
+        else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(video!=null)video.setKeepScreenOn(false);}
+        if(casting)acquireCastWakeLock();else releaseCastWakeLock();
+    }
+    private void acquireCastWakeLock(){
+        if(castWakeLock==null){PowerManager pm=(PowerManager)getSystemService(Context.POWER_SERVICE);if(pm==null)return;castWakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"zhuiju:cast-playback");castWakeLock.setReferenceCounted(false);}
+        if(!castWakeLock.isHeld())castWakeLock.acquire();
+    }
+    private void releaseCastWakeLock(){if(castWakeLock!=null&&castWakeLock.isHeld())castWakeLock.release();}
+    private void registerCastDisplayListener(){
+        if(castDisplayListener!=null)return;
+        DisplayManager dm=(DisplayManager)getSystemService(Context.DISPLAY_SERVICE);if(dm==null)return;
+        castDisplayListener=new DisplayManager.DisplayListener(){public void onDisplayAdded(int id){syncKeepScreenOn();}public void onDisplayRemoved(int id){syncKeepScreenOn();}public void onDisplayChanged(int id){syncKeepScreenOn();}};
+        dm.registerDisplayListener(castDisplayListener,handler);
+    }
+    private void unregisterCastDisplayListener(){
+        if(castDisplayListener==null)return;
+        DisplayManager dm=(DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
+        if(dm!=null)try{dm.unregisterDisplayListener(castDisplayListener);}catch(RuntimeException ignored){}
+        castDisplayListener=null;
+    }
     private void buildLayout() {
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(android.graphics.Color.BLACK);
         stage=new FrameLayout(this);stage.setTag("offline-stage");stage.setOnClickListener(v->toggleControls());video=new PlayerView(this);video.setUseController(false);stage.addView(video,new FrameLayout.LayoutParams(-1,-1));root.addView(stage);
@@ -120,7 +151,7 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setBackgroundColor(android.graphics.Color.argb(128,0,0,0));controls.addView(bottom,new LinearLayout.LayoutParams(-1,dp(96)));
         LinearLayout rowTop=new LinearLayout(this);rowTop.setOrientation(LinearLayout.HORIZONTAL);bottom.addView(rowTop,new LinearLayout.LayoutParams(-1,dp(48)));
         LinearLayout rowMain=new LinearLayout(this);rowMain.setOrientation(LinearLayout.HORIZONTAL);rowMain.setGravity(Gravity.CENTER_VERTICAL);bottom.addView(rowMain,new LinearLayout.LayoutParams(-1,dp(48)));
-        playButton=ctl("▶","offline-play",rowMain,()->{if(engine==null)return;if(engine.playing()){engine.pause();saveProgress();syncPlayGlyph();}else{completed=false;engine.play();syncPlayGlyph();}setControlsVisible(true);},20,false);playButton.setContentDescription("播放/暂停");
+        playButton=ctl("▶","offline-play",rowMain,()->{if(engine==null)return;if(engine.playing()){engine.pause();saveProgress();syncPlayGlyph();}else{completed=false;engine.play();syncPlayGlyph();}syncKeepScreenOn();setControlsVisible(true);},20,false);playButton.setContentDescription("播放/暂停");
         progress=new SeekBar(this);progress.setTag("offline-progress");progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(22,199,90)));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));rowMain.addView(progress,new LinearLayout.LayoutParams(0,dp(44),1));
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){scrubbing=true;handler.removeCallbacks(hideControls);}public void onProgressChanged(SeekBar b,int p,boolean user){}public void onStopTrackingTouch(SeekBar b){if(engine!=null&&engine.duration()>0){completed=false;engine.seek(engine.duration()*b.getProgress()/1000);saveProgress();}scrubbing=false;setControlsVisible(true);}});
         clock=new TextView(this);clock.setTag("offline-clock");clock.setTextColor(-1);clock.setTextSize(12);clock.setTypeface(android.graphics.Typeface.MONOSPACE);clock.setSingleLine(true);clock.setText("0:00 / --:--");clock.setPadding(dp(4),0,dp(10),0);
@@ -145,11 +176,11 @@ public final class PhoneOfflinePlayerActivity extends Activity {
         engine.speed(speed);engine.play();
         title.setText(item.optString("title")+" · "+item.optString("epLabel"));speedButton.setText(speed+"x");applyMode();
         previous.setEnabled(index>0);previous.setAlpha(index>0?1f:0.35f);next.setEnabled(index+1<episodes.length());next.setAlpha(index+1<episodes.length()?1f:0.35f);
-        syncPlayGlyph();setControlsVisible(true);
+        syncPlayGlyph();setControlsVisible(true);syncKeepScreenOn();
         list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,episodeLabels()));
     }
     private String[] episodeLabels(){String[] labels=new String[episodes.length()];for(int i=0;i<labels.length;i++)labels[i]=(i==index?"▶ ":"")+episodes.optJSONObject(i).optString("epLabel");return labels;}
-    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();syncPlayGlyph();showError("离线文件不可用（"+(e.getMessage()!=null?e.getMessage():"未知原因")+"），请返回片库检查");}}
+    private void select(int selected){if(selected<0||selected>=episodes.length()||selected==index)return;saveProgress();try{loadAt(selected);}catch(Exception e){if(engine!=null)engine.pause();syncPlayGlyph();syncKeepScreenOn();showError("离线文件不可用（"+(e.getMessage()!=null?e.getMessage():"未知原因")+"），请返回片库检查");}}
     private void chooseEpisode(){new AlertDialog.Builder(this).setTitle("选集（仅本地已完成）").setItems(episodeLabels(),(d,p)->select(p)).setNegativeButton("取消",null).show();}
     private void chooseSpeed(){String[] labels=new String[SPEEDS.length];for(int i=0;i<labels.length;i++)labels[i]=SPEEDS[i]+"x";new AlertDialog.Builder(this).setTitle("播放倍速").setItems(labels,(d,p)->{speed=SPEEDS[p];preferences().edit().putFloat("kj-speed",speed).apply();if(engine!=null)engine.speed(speed);speedButton.setText(labels[p]);}).setNegativeButton("取消",null).show();}
     private void applyMode(){int[] modes={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};mode=Math.max(0,Math.min(2,mode));video.setResizeMode(modes[mode]);modeButton.setText(new String[]{"默认","拉伸","平铺"}[mode]);}
@@ -158,17 +189,17 @@ public final class PhoneOfflinePlayerActivity extends Activity {
     static String timeLabel(long positionMs,long durationMs){if(durationMs<=0)return timeComponent(positionMs,false)+" / --:--";boolean hours=durationMs>=3600000L;return timeComponent(positionMs,hours)+" / "+timeComponent(durationMs,hours);}
     private static String timeComponent(long ms,boolean forceHours){if(ms<0)return "--:--";long s=ms/1000,h=s/3600,m=(s%3600)/60,sec=s%60;if(forceHours||h>0)return String.format(Locale.ROOT,"%d:%02d:%02d",h,m,sec);return String.format(Locale.ROOT,"%d:%02d",m,sec);}
     private void saveProgress(){JSONObject item=current();if(engine==null||item==null||released)return;preferences().edit().putLong(progressKey(item),completed?0:Math.max(0,engine.position())).apply();}
-    void playbackEnded(){if(engine==null||released)return;completed=true;saveProgress();if(index+1<episodes.length())select(index+1);else{engine.pause();engine.seek(0);updateProgress();}}
+    void playbackEnded(){if(engine==null||released)return;completed=true;saveProgress();if(index+1<episodes.length())select(index+1);else{engine.pause();engine.seek(0);updateProgress();}syncKeepScreenOn();}
     private void showError(String message){error.setText(message);error.setVisibility(View.VISIBLE);if(controls!=null)controls.setVisibility(View.VISIBLE);handler.removeCallbacks(hideControls);}
 
     private void setFullscreen(boolean on,boolean explicit){if(!on)manualFullscreen=false;fullscreen=on;fullscreenButton.setText(on?"✕":"⛶");fullscreenButton.setContentDescription(on?"退出全屏":"全屏");list.setVisibility(on?View.GONE:View.VISIBLE);if(on)getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(explicit){rotationBlocked=!on;setRequestedOrientation(on?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}applyStageSize();setControlsVisible(true);}
     private void applyStageSize(){if(stage==null)return;root.removeView(stage);root.addView(stage,0,new LinearLayout.LayoutParams(-1,fullscreen?0:Math.round(getResources().getDisplayMetrics().widthPixels*9f/16f),fullscreen?1:0));}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(!rotationBlocked&&!manualFullscreen)setFullscreen(config.orientation==Configuration.ORIENTATION_LANDSCAPE,false);applyStageSize();}
     @Override public void onBackPressed(){if(fullscreen){setFullscreen(false,true);return;}saveProgress();finish();}
-    @Override protected void onStart(){super.onStart();released=false;if(orientationListener!=null&&orientationListener.canDetectOrientation())orientationListener.enable();if(engine!=null)handler.post(ticker);}
-    @Override protected void onStop(){if(orientationListener!=null)orientationListener.disable();handler.removeCallbacks(ticker);saveProgress();if(engine!=null)engine.pause();super.onStop();}
+    @Override protected void onStart(){super.onStart();released=false;if(orientationListener!=null&&orientationListener.canDetectOrientation())orientationListener.enable();if(engine!=null)handler.post(ticker);syncKeepScreenOn();}
+    @Override protected void onStop(){if(orientationListener!=null)orientationListener.disable();handler.removeCallbacks(ticker);saveProgress();if(engine!=null&&PhoneCastDisplay.shouldPauseOnStop(engine.playing(),PhoneCastDisplay.hasMirroringOrExternalDisplay(this)))engine.pause();syncKeepScreenOn();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle state){saveProgress();JSONObject item=current();if(item!=null)state.putString("id",item.optString("id"));state.putBoolean("fullscreen",fullscreen);state.putBoolean("rotationBlocked",rotationBlocked);state.putBoolean("manualFullscreen",manualFullscreen);state.putBoolean("playing",engine!=null&&engine.playing());state.putInt("mode",mode);super.onSaveInstanceState(state);}
-    @Override protected void onDestroy(){handler.removeCallbacks(ticker);handler.removeCallbacks(hideControls);saveProgress();released=true;if(engine!=null)engine.release();video.setPlayer(null);super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(ticker);handler.removeCallbacks(hideControls);unregisterCastDisplayListener();releaseCastWakeLock();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);saveProgress();released=true;if(engine!=null)engine.release();video.setPlayer(null);super.onDestroy();}
 
     /** Only explicitly validated local files can be opened, including all HLS subresources. */
     static DataSource.Factory localSource(Context context,Set<String> allowed){return ()->new DataSource(){

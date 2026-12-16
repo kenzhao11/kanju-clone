@@ -1716,3 +1716,40 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
 - **下载页三项小修（随安卓 0.1.23/code34，2026-12-15）**：`AppBootstrap.js` 共用正本的三处改动（安卓经同步脚本生成副本，iOS 行为面只有这三项）：① 已下载行 `.ip-epbody` 补不透明背景，红色删除键不再没左滑就透出来；② 左滑行在触摸新行时复位其他行、竖滑中止时复位当前行；③「已使用」改为网页存储用量 + 片库已下载字节之和（此前只算 navigator.storage.estimate，安卓显示 0.0 MB）；④ 原生快照合并保留 5 分钟内的 pending 乐观行（`mergeSnapshotTasks`），防连点时刚点的集被提前到达的快照整表替换掉。iOS 侧验证：`node --test ios/Tests/bootstrap.test.mjs` 80/80 全过；WKWebView 模拟器/真机未跑，随 Ken 装包确认。（③「已使用」口径后由 build33 原生推送数字取代，见上方 REG-039）
+
+## REG-046 Android 投屏（系统镜像）播到中途断：离线/在线播放无屏幕常亮、无投屏检测（0.1.31/code42，测试包）
+
+- **现象**：已下载视频用手机系统投屏（镜像）投到电视/电脑，播到一半突然断，经常出现（包 0.1.29/code40）。
+- **根因**：App 无 DLNA/投屏代码，投屏全靠系统镜像，手机播放一停电视就停。`PhoneOfflinePlayerActivity`
+  全屏只加 `FLAG_FULLSCREEN`，没有 `FLAG_KEEP_SCREEN_ON`/`setKeepScreenOn`，且 `onStop()` 无条件
+  `engine.pause()`；在线 WebView 只有原生全屏（custom view）加常亮，内联播放没有，
+  `app-bootstrap.js` 的 `visibilitychange` hidden 时非全屏/画中画就 `video.pause()`，
+  `PhoneActivity.onPause()` 也无条件暂停全部媒体。结果：手机到自动锁屏时间熄屏 →
+  Activity onStop/onPause → 暂停 → 投屏断。
+- **修复**（新分支 `fix/android-cast-keepawake-dev2`，基于 code40 分支，未合 main、未发正式包）：
+  - 新增 `PhoneCastDisplay`：`DisplayManager` 存在非默认显示（无线/外接）或 Presentation 显示即判定投屏中；
+    纯逻辑 `hasMirroringDisplay(ids, presentationCount)`、`shouldPauseOnStop(playing, casting)` 可单测。
+  - 离线：播放中 `FLAG_KEEP_SCREEN_ON` + `PlayerView.setKeepScreenOn(true)` 同步（ticker/播放暂停按钮/
+    loadAt/播完/切集失败/onStart/onStop/onDestroy 统一走 `syncKeepScreenOn()`），暂停/播完/退出去掉；
+    `onStop` 投屏中不暂停；投屏+播放时持 `PARTIAL_WAKE_LOCK`（熄屏下继续解码），DisplayListener 感知投屏变化。
+  - 在线：bootstrap 在 `play/pause/ended` 时（仅 Android 宿主）以新桥动作 `playbackActive` 报告主视频状态，
+    原生校验布尔后同步常亮/WakeLock 并回推 `window.__zhuijuMirroring`；
+    `visibilitychange` hidden 时投屏中不暂停；`PhoneActivity.onPause()` 投屏播放中不暂停媒体、不调用 `webView.onPause()`。
+    不投屏保持旧行为。manifest 增加 `WAKE_LOCK` 权限。
+  - 版本：Phone 0.1.29/code40 → 0.1.31/code42（code41 已被并行分支 `fix/android-code41-mine-cast` 占用，故跳号保唯一）。
+    唯一改动的现有测试是 `PhoneDownloadIntegrationTest` 版本号两行数值迁移（0.1.29/40→0.1.31/42），其余断言未动。
+- **测试名**（新增 `PhoneCastKeepAwakeTest` 7 条，旧代码 7/7 红：`433db98` / `evidence/cast-keepawake-red-results/`）：
+  `mirroringDetectionFlagsNonDefaultAndPresentationDisplaysOnly`、
+  `backgroundPausesOnlyWhenPlayingAndNotCasting`、
+  `offlinePlayingKeepsScreenOnAndPauseReleasesIt`、
+  `offlineEndedAtLastEpisodeReleasesKeepScreenOn`、
+  `offlineBackgroundWhileCastingKeepsPlayingAndHoldsWakeLock`、
+  `playbackActiveBridgeAcceptedOnlyFromTrustedMainFrameWithBoolean`、
+  `onlinePauseWhileCastingDoesNotPauseWebMedia`。
+  修复后 Phone 全量 210/210（fail/error/skip 0）、`lintPhoneDebug`、`assemblePhoneDebug`/`assembleTvDebug` 通过；
+  `node --test ios/Tests/bootstrap.test.mjs` 81/81；iOS 侧仅共用 JS 增加 Android 宿主守卫分支，
+  模拟器 XCTest 未跑（本机 Windows）。
+- **验证边界**：本开发机 `adb devices` 无连接设备，三项真机验收（锁屏 30 秒离线连播 15 分钟不熄屏不暂停、
+  投屏到电视/电脑连播 15 分钟不断、在线同样测一次、暂停后屏幕按系统时间熄灭）均为 **NOT RUN**，
+  待 Ken 装测试包 `outputs/ApuVideo-Phone-0.1.31-code42-cast-keepawake-test.apk` 真机复验后再定发不发。
+  工程内进度保存、全屏、横竖屏、拔耳机暂停（Media3 `setHandleAudioBecomingNoisy(true)`）逻辑未改。

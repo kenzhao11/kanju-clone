@@ -23,7 +23,10 @@ test('discovery is unicast SSDP over the subnet plus Bonjour supplement, not mul
   assert.match(controller, /_airplay\._tcp/);
   assert.match(controller, /_raop\._tcp/);
   assert.match(controller, /\[CastDiscovery\]/, 'real-device log line proving unicast responses');
-  assert.doesNotMatch(controller, /NWMulticastGroup/, 'side-loaded builds cannot rely on multicast entitlement');
+  assert.doesNotMatch(offline, /controller\.discover\(\)/, 'offline sheet must use the offline-only entry, not the online discover()');
+  assert.match(offline, /discoverOffline\(\)/, 'offline sheet starts unicast discovery via discoverOffline()');
+  assert.match(controller, /func discoverOffline\(\)/, 'unicast+Bonjour discovery is scoped to offline casting');
+  assert.match(controller, /NWMulticastGroup/, 'online discover() retains its original multicast behavior (build36)');
 });
 
 test('offline cast sheet lists AirPlay picker, discovered names and manual IP at the bottom', () => {

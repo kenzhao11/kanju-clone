@@ -1746,7 +1746,7 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   - Bonjour 补充：NWBrowser 浏览 `_airplay._tcp`/`_raop._tcp` 上报设备名，点选走系统 AirPlay；Info.plist 的 NSBonjourServices 补 `_raop._tcp`。列表顶部固定系统 `AVRoutePickerView`。
   - 离线播放器顶栏加投屏按钮（`offlineCastButton`，与全屏/模式同一套顶栏控件，竖屏与横屏全屏都有），点开 `OfflineCastSheetViewController`：边搜边显示设备、状态行中文提示、手动 IP 固定底部备用。
   - DLNA 投本地文件复用 build36 的 `CastHTTPServer`（随机 token 路径、Range、正确 MIME），`SetAVTransportURI` 发 `http://手机IP:端口/...`；投屏后手机端播控面板可播放/暂停、拖进度（Seek）、退出投屏（Stop+关服务并从投屏位置续播）；本地播放器静音续播保活并在进后台时起后台任务。AirPlay 走 `AVPlayer(fileURL)` + `AVPlayerViewController` 播本地文件，退出从 AirPlay 位置续播。
-  - 权限：首次投屏前中文说明；搜索失败/为空/服务拉起超时均给中文提示并指向「设置 > 阿噗影视 > 本地网络」，不静默。在线投屏不改。
+  - 权限：首次投屏前中文说明；搜索失败/为空/服务拉起超时均给中文提示并指向「设置 > 阿噗影视 > 本地网络」，不静默。在线投屏不改：`discover()` 已恢复 build36 的组播原样（WebViewController 在线与本地文件投屏两处调用不变），单播+Bonjour 只由离线 sheet 的新入口 `discoverOffline()` 触发。
 - **测试名**：`OfflineCastTests`（单播包格式、/24 与 /30 子网枚举、非法掩码、宽掩码收窄、列表边搜边显示与底部手动 IP、离线播放器投屏按钮）；Node `offline-cast-contract.test.mjs` 4 条。未删测试、未改断言。
 - **修复版本**：0.1.22（build37）
 - **验证边界**：本机 Windows 无法跑 XCTest / 真机单播证明；单播对 Macast 的实际响应、Macast 拉本地文件的画面与拖进度，须 Ken 装 build37 后真机验收（日志认 `[CastDiscovery]`/`[OfflineCast]`）。CI 模拟器结果以 run 为准，不冒充全绿（基线红项见 REG-039）。

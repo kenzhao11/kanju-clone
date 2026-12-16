@@ -1031,7 +1031,7 @@ final class OfflinePlayerViewController: UIViewController {
             self?.castServer?.stop(); self?.castServer = nil
             self?.castController?.stop()
         }
-        present(sheet, animated: true) { controller.discover() }
+        present(sheet, animated: true) { controller.discoverOffline() }
     }
 
     private static func castMimeType(for fileURL: URL) -> String {

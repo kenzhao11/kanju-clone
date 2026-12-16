@@ -36,6 +36,7 @@ enum LANAddress {
 final class DLNACastController {
     private let queue = DispatchQueue(label: "org.dpdns.zhuiju.dlna")
     private var browsers: [NWBrowser] = []
+    private var multicastGroup: NWConnectionGroup?
     private var udpSocket: Int32 = -1
     private var discoveryGeneration = 0
     private var session: URLSession?
@@ -56,10 +57,48 @@ final class DLNACastController {
     private var devices: [DLNADevice] = []
     private var discoveryDeadline: DispatchWorkItem?
 
-    /// 发现主路：本机 Wi-Fi IP/掩码 → 同网段逐个 IP UDP 1900 单播 M-SEARCH（两个 ST 各一包）。
-    /// 不用组播（侧载包没有 multicast entitlement）；Bonjour 只补 AirPlay 名字。
-    /// 每步都写 `[CastDiscovery]` 日志：真机上 grep 这一行就能证明单播收到了谁的响应。
+    /// 在线投屏发现（build36 原行为，不动）：SSDP 组播 239.255.255.250，5 秒窗口、每 3 秒重发，
+    /// 描述拉到就回调 `onDevices`。WebViewController 两处在线/本地文件投屏仍走这条。
     func discover() {
+        stopDiscovery()
+        devices = []
+        let deadline = DispatchWorkItem { [weak self] in
+            self?.multicastGroup?.cancel()
+            self?.multicastGroup = nil
+            self?.finishDiscoveryOnline()
+        }
+        discoveryDeadline = deadline
+        queue.asyncAfter(deadline: .now() + 5, execute: deadline)
+        let content = DLNAProtocol.searchRequest()
+        guard let port = NWEndpoint.Port(rawValue: 1900),
+              let group = try? NWMulticastGroup(for: [.hostPort(host: NWEndpoint.Host("239.255.255.250"), port: port)]),
+              let connection = try? NWConnectionGroup(with: group, using: .udp) else { finishDiscoveryOnline(); return }
+        multicastGroup = connection
+        connection.setReceiveHandler(maximumMessageSize: 65535, rejectOversizedMessages: true) { [weak self] _, content, _ in
+            guard let self, let content, let raw = String(data: content, encoding: .utf8),
+                  let response = DLNAProtocol.parseSSDP(raw, address: "") else { return }
+            self.fetchDescription(response.location)
+        }
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            if case .ready = state { self.sendSearch(connection, content: content) }
+            if case .failed = state { self.finishDiscoveryOnline() }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func sendSearch(_ connection: NWConnectionGroup, content: Data) {
+        connection.send(content: content, to: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.asyncAfter(deadline: .now() + 3) { self.sendSearch(connection, content: content) }
+        }
+    }
+
+    private func finishDiscoveryOnline() { DispatchQueue.main.async { [weak self] in self?.onDevices?(self?.devices ?? []) } }
+
+    /// 离线投屏发现（build37 新增，只供离线播放器）：主路单播扫同网段，Bonjour 补 AirPlay 名字。
+    /// 不用组播（侧载包没有 multicast entitlement）；每步写 `[CastDiscovery]` 日志。
+    func discoverOffline() {
         stopDiscovery()
         devices = []
         discoveryGeneration += 1
@@ -71,6 +110,7 @@ final class DLNACastController {
     private func stopDiscovery() {
         discoveryGeneration += 1 // 让在途的扫网循环与描述拉取作废
         discoveryDeadline?.cancel(); discoveryDeadline = nil
+        multicastGroup?.cancel(); multicastGroup = nil
         for browser in browsers { browser.cancel() }
         browsers = []
         if udpSocket >= 0 { close(udpSocket); udpSocket = -1 }
@@ -255,6 +295,17 @@ final class DLNACastController {
             }
             self?.probe(host: host, base: base, paths: Array(paths.dropFirst()), completion: completion)
         }.resume()
+    }
+
+    private func fetchDescription(_ location: URL) {
+        var request = URLRequest(url: location); request.timeoutInterval = 3
+        let task = URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] data, _, _ in
+            guard let self, let data, let xml = String(data: data, encoding: .utf8), let info = DLNAProtocol.parseDescription(xml, location: location) else { return }
+            self.queue.async {
+                if !self.devices.contains(where: { $0.location == info.location }) { self.devices.append(info); DispatchQueue.main.async { self.onDevices?(self.devices) } }
+            }
+        }
+        task.resume()
     }
 
     private func fetchDescription(_ location: URL, generation: Int) {

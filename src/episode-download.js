@@ -5,7 +5,7 @@
  * - App 内（iOS iosPlayer 桥 / 安卓 WebView 注入标记）不走这里，按优先级交给原生；
  * - 普通浏览器里才真下载：浏览器直接拉 /api/play 返回的片源地址（MP4 直链、
  *   HLS 前端拉分片），视频流量不经任何服务器转发；片源不允许跨域时 MP4
- *   交给浏览器原生下载打开直链，HLS 明确提示并换线路；
+ *   只备好直链等用户点（needsUserClick，绝不冒充下载完成），HLS 明确提示并换线路；
  *   AES-128 用 WebCrypto 解密、转封装失败退回 .ts；
  * - 取源只认 /api/play 解析出的真实地址，永不拿 video.currentSrc 的 blob: 地址。
  */
@@ -217,17 +217,26 @@ export function directDownloadUnsupportedError(cause) {
   return error
 }
 
-/** 浏览器原生下载：跨域拉不到时用 a 标签打开直链交给浏览器自己下/存，不经任何转发。 */
-export async function defaultNativeDownload(url, fileName) {
-  if (typeof document === 'undefined') throw new Error('当前环境不支持浏览器原生下载')
-  const a = document.createElement('a')
+/** 造一个用户可点的直链入口：只创建、不自动点击、不挂 DOM（挂哪由上层 UI 决定）。
+ *  跨域拉不到之后再自动 click 既会被浏览器拦（非用户手势），跨域资源也未必遵循
+ *  download 属性只会打开播放页——点了没有、成没成都不算下载完成，必须等用户点。 */
+export function createNativeDownloadLink(url, fileName, doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc) throw new Error('当前环境不支持浏览器原生下载')
+  const a = doc.createElement('a')
   a.href = url
   a.download = fileName || ''
   a.target = '_blank'
   a.rel = 'noopener'
-  document.body?.appendChild(a)
-  a.click()
-  a.remove()
+  a.className = 'native-direct-link'
+  a.textContent = '点击直链下载'
+  return a
+}
+
+/** 兼容旧注入钩子：把可点直链挂到页面上但绝不自动点击，等用户自己点。返回值不代表下载完成。 */
+export async function defaultNativeDownload(url, fileName, doc = typeof document !== 'undefined' ? document : null) {
+  const a = createNativeDownloadLink(url, fileName, doc)
+  doc.body?.appendChild(a)
+  return a
 }
 
 async function readStreamToSink(response, sink, onChunk, signal) {
@@ -435,12 +444,14 @@ async function downloadFromSource(source, opts) {
         } catch (error) {
           if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
           if (error?.name === 'TypeError') {
-            // 片源不允许跨域：先释放已建的写入器，再交给浏览器原生下载直链（a 标签打开），绝不走任何转发。
+            // 片源不允许跨域：先释放已建的写入器。备好直链等用户自己点（异步自动点击会被拦、
+            // 跨域 download 未必遵循），返回 needsUserClick 让上层渲染可点的直链入口——
+            // 这不是下载完成，队列不得置 done/100%，播放页不得标「已下过」。
+            // 注入的 nativeDownload 只是上层呈现入口的旧钩子，其执行不代表下载成功。
             await abortSink(sink)
             sink = null
-            const nativeDownload = opts.nativeDownload || defaultNativeDownload
-            await nativeDownload(sourceUrl, fileName)
-            return { fileName, size: 0, format: 'file', nativeDownload: true, sourceLabel: source.label || '' }
+            if (opts.nativeDownload) await opts.nativeDownload(sourceUrl, fileName)
+            return { fileName, size: 0, format: 'file', nativeDownload: true, needsUserClick: true, completed: false, directUrl: sourceUrl, url: sourceUrl, sourceLabel: source.label || '' }
           }
           throw error
         }
@@ -748,6 +759,9 @@ export class EpisodeDownloadQueue {
         speedBps: 0,
         error: '',
         lineLabel: item.lineLabel || '',
+        nativeUrl: '',
+        directUrl: '',
+        fileName: '',
         result: null,
         controller: null,
       }
@@ -773,10 +787,12 @@ export class EpisodeDownloadQueue {
 
   retry(id) {
     const task = this.snapshot().find((t) => t.id === id)
-    if (!task || !['failed', 'cancelled'].includes(task.status)) return
+    if (!task || !['failed', 'cancelled', 'handed-off'].includes(task.status)) return
     task.status = 'queued'
     task.percent = 0
     task.error = ''
+    task.nativeUrl = ''
+    task.directUrl = ''
     task.result = null
     this.emit()
     this.pump()
@@ -856,11 +872,24 @@ export class EpisodeDownloadQueue {
             this.emit()
           },
         })
-        task.status = 'done'
-        task.percent = 100
-        task.result = result || null
-        if (result?.sourceLabel) task.lineLabel = result.sourceLabel
-        else if (source?.label) task.lineLabel = source.label
+        if (result?.needsUserClick || result?.nativeDownload) {
+          // 只备好了直链、用户还没点：落 handed-off，绝不置 done/100%（实际写入 0 字节）。
+          // 该状态不进去重名单，同一集可再排队/重试（enqueue 覆盖、retry 拉起）。
+          task.status = 'handed-off'
+          task.percent = 0
+          task.result = result || null
+          task.nativeUrl = result.directUrl || result.url || ''
+          task.directUrl = task.nativeUrl
+          task.fileName = result.fileName || ''
+          if (result?.sourceLabel) task.lineLabel = result.sourceLabel
+          else if (source?.label) task.lineLabel = source.label
+        } else {
+          task.status = 'done'
+          task.percent = 100
+          task.result = result || null
+          if (result?.sourceLabel) task.lineLabel = result.sourceLabel
+          else if (source?.label) task.lineLabel = source.label
+        }
       } catch (error) {
         if (error?.code === 'aborted' || error?.name === 'AbortError' || controller.signal.aborted) {
           task.status = 'cancelled'

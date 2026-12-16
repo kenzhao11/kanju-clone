@@ -11,7 +11,7 @@
 
 const RATE_ORDER = [1, 1.5, 2, 2.5, 3]
 
-import { downloadEpisode, detectDownloadHost } from './episode-download.js'
+import { downloadEpisode, detectDownloadHost, createNativeDownloadLink } from './episode-download.js'
 
 function clockText(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0))
@@ -228,6 +228,7 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     if (note) note.textContent = text
   }
   let downloading = null
+  let nativeDirectPending = false
 
   const setBusyLabel = (text) => {
     castButton.textContent = text || '外放'
@@ -240,6 +241,7 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
       return downloading.percent ? `${downloading.percent}%` : '准备中'
     }
     if (!signedIn()) return '需登录'
+    if (nativeDirectPending) return '点直链下载'
     if (onDownload || getDownloadSource) return '开始下载'
     const state = mediaState()
     if (!state.url) return state.reason === 'opaque' ? '线路不可下载' : '还没拿到直链'
@@ -301,6 +303,8 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     if (host !== 'browser') { closeCastMenu(); return }
     const controller = new AbortController()
     downloading = { controller, percent: 0 }
+    nativeDirectPending = false
+    document.getElementById('ppDirectLink')?.remove()
     closeCastMenu()
     setBusyLabel('下载 0%')
     setNote('ppDownload', '0%')
@@ -331,8 +335,19 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
         )
       }
       if (result?.delegated) return
-      if (result?.fileName) say(`已下载 ${result.fileName}（${((result.size || 0) / 1048576).toFixed(1)} MB）`)
-      setNote('ppDownload', '已下载')
+      if (result?.needsUserClick) {
+        // 只备好了直链、用户还没点：不得报「已下载」。把可点的直链挂进外放菜单，等用户点。
+        nativeDirectPending = true
+        const link = createNativeDownloadLink(result.directUrl || result.url, result.fileName)
+        link.id = 'ppDirectLink'
+        document.getElementById('ppDirectLink')?.remove()
+        downloadRow.after(link)
+        say('片源不允许网页直接拉取，已备好直链，点菜单里的「点击直链下载」')
+        setNote('ppDownload', '点直链下载')
+      } else {
+        if (result?.fileName) say(`已下载 ${result.fileName}（${((result.size || 0) / 1048576).toFixed(1)} MB）`)
+        setNote('ppDownload', '已下载')
+      }
     } catch (error) {
       if (error?.name === 'AbortError' || error?.code === 'aborted') say('已取消下载')
       else if (/Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || error))) {

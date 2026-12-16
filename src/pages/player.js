@@ -1335,7 +1335,7 @@ function webDownloadConcurrency() {
 function dlTaskState(epIdx) {
   const key = `${show.id}:${Number(epIdx)}`
   const task = downloadQueue?.snapshot().find((t) => t.key === key)
-  if (task && ['queued', 'running', 'done'].includes(task.status)) return task.status
+  if (task && ['queued', 'running', 'done', 'handed-off'].includes(task.status)) return task.status
   if (completedDownloadKeys.has(key)) return 'done'
   return ''
 }
@@ -1383,7 +1383,8 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
     onStatus: (text) => showToast(text),
   })
   if (result?.delegated) throw new Error('已交给 App 下载')
-  if (result?.format === 'ts') showToast(`已存为 .ts 文件：${result.fileName}`)
+  if (result?.needsUserClick) showToast('片源不允许网页直接拉取，直链已备好，请在下载列表点「点击直链下载」')
+  else if (result?.format === 'ts') showToast(`已存为 .ts 文件：${result.fileName}`)
   return result
 }
 
@@ -1407,6 +1408,7 @@ function renderDownloadList(tasks) {
     if (t.status === 'queued') return '排队中'
     if (t.status === 'running') return `${t.percent}% · ${speedText(t.speedBps)}`
     if (t.status === 'done') return `已完成${t.lineLabel ? ` · ${t.lineLabel}` : ''}`
+    if (t.status === 'handed-off') return '直链待下载（片源不允许网页直拉，点直链才开始）'
     if (t.status === 'failed') return `失败：${t.error || '稍后再试'}`
     if (t.status === 'cancelled') return '已取消'
     return t.status
@@ -1420,7 +1422,8 @@ function renderDownloadList(tasks) {
       <span class="web-dl-row-label">${esc(t.label)}${t.status === 'running' ? ` <i>${t.percent}%</i>` : ''}</span>
       <span class="web-dl-row-status">${esc(statusText(t))}</span>
       ${['queued', 'running'].includes(t.status) ? `<button type="button" data-dl-cancel="${esc(t.id)}">取消</button>` : ''}
-      ${['failed', 'cancelled'].includes(t.status) ? `<button type="button" data-dl-retry="${esc(t.id)}">重试</button>` : ''}
+      ${t.status === 'handed-off' && t.nativeUrl ? `<a class="web-dl-direct" href="${esc(t.nativeUrl)}"${t.fileName ? ` download="${esc(t.fileName)}"` : ''} target="_blank" rel="noopener">点击直链下载</a>` : ''}
+      ${['failed', 'cancelled', 'handed-off'].includes(t.status) ? `<button type="button" data-dl-retry="${esc(t.id)}">重试</button>` : ''}
     </div>`).join('')}`
   for (const t of tasks) if (t.status === 'done') completedDownloadKeys.add(t.key)
   if (downloadQueue && !downloadQueue.busy && tasks.length) {
@@ -1429,6 +1432,8 @@ function renderDownloadList(tasks) {
       downloadIdleNotifiedFor = signature
       const done = tasks.filter((t) => t.status === 'done').length
       if (done) showToast(`下载完成 ${done} 集`)
+      const handed = tasks.filter((t) => t.status === 'handed-off').length
+      if (handed) showToast(`已备好直链 ${handed} 集，点下载列表里的直链下载（还没开始下载）`)
     }
   }
 }
@@ -1470,14 +1475,14 @@ async function openEpisodeDownloadPanel() {
   const concurrency = webDownloadConcurrency()
   const row = (e) => {
     const state = dlTaskState(e.idx)
-    const mark = state === 'done' ? '已下过' : state === 'running' || state === 'queued' ? '正在下' : ''
-    const disabled = state ? ' disabled' : ''
+    const mark = state === 'done' ? '已下过' : state === 'running' || state === 'queued' ? '正在下' : state === 'handed-off' ? '直链待下载' : ''
+    const disabled = state && state !== 'handed-off' ? ' disabled' : ''
     return `<label class="web-dl-ep"><input type="checkbox" value="${e.idx}"${Number(e.idx) === Number(currentIdx) && !state ? ' checked' : ''}${disabled}> ${esc(e.label)}${mark ? ` <em>${mark}</em>` : ''}</label>`
   }
   panel.innerHTML = `
     <div class="web-dl-card" role="dialog" aria-label="下载选集">
       <div class="web-dl-head"><b>下载</b><button type="button" data-dl-panel-close aria-label="关闭">×</button></div>
-      <p class="web-dl-note">当前集默认勾选，可多选；已下过或正在下的集不会重复排队。</p>
+      <p class="web-dl-note">当前集默认勾选，可多选；已下过或正在下的集不会重复排队，「直链待下载」的集可重新排队或点直链。</p>
       <label class="web-dl-conc">同时下载
         <select data-dl-concurrency>
           <option value="2"${concurrency === 2 ? ' selected' : ''}>2 集</option>

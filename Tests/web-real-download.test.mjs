@@ -244,35 +244,27 @@ test('控制栏「下载本集」不再拒绝 m3u8、不整段读进内存、文
   assert.match(ctrlSrc, /episode-download|onDownload/)
 })
 
-test('转发接口流式透传并带下载头与 Range', async () => {
+test('转发接口已下线：/api/download 回 410 且不再请求上游（REG-045 直连片源）', async () => {
   const worker = (await import('../worker/api/src/index.js')).default
-  const proxy = await import('../worker/api/src/download-proxy.js')
-  const secret = 'test-secret-2'
-  const upstreamUrl = 'https://media.example/show/ep1.mp4'
-  const token = await proxy.issueDownloadGrant(secret, upstreamUrl, Date.now())
-  const seen = []
-  globalThis.fetch = async (input, init) => {
-    seen.push([String(input.url ?? input), init?.headers?.range || ''])
-    return new Response(new Uint8Array([1, 2, 3, 4]), { status: 206, headers: { 'content-length': '4', 'content-range': 'bytes 0-3/100', 'content-type': 'video/mp4' } })
-  }
+  let upstreamCalled = false
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async () => { upstreamCalled = true; throw new Error('不应请求上游') }
   try {
-    const res = await worker.fetch(
-      new Request(`https://api.example/api/download?token=${encodeURIComponent(token)}&mode=file&name=${encodeURIComponent('阿噗影视_某剧_第1集.mp4')}`, { headers: { range: 'bytes=0-3' } }),
-      { KJ_SECRET: secret },
-      { waitUntil: () => {} },
-    )
-    assert.equal(res.status, 206)
-    assert.match(res.headers.get('content-disposition') || '', /attachment/)
-    assert.match(res.headers.get('content-disposition') || '', /filename\*?=/)
-    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array([1, 2, 3, 4]))
-    assert.equal(seen[0][1], 'bytes=0-3')
-
-    const bad = await worker.fetch(new Request('https://api.example/api/download?token=nope&mode=file'), { KJ_SECRET: secret }, { waitUntil: () => {} })
-    assert.equal(bad.status, 403)
+    for (const mode of ['file', 'segment']) {
+      const res = await worker.fetch(
+        new Request(`https://api.example/api/download?token=nope&mode=${mode}`),
+        { KJ_SECRET: 's' },
+        { waitUntil: () => {} },
+      )
+      assert.equal(res.status, 410)
+      assert.match(await res.text(), /网页下载不再经服务器转发/)
+    }
+    assert.equal(upstreamCalled, false)
   } finally {
-    globalThis.fetch = undefined
+    globalThis.fetch = prevFetch
   }
 })
+
 
 // ---- 批量下载（REG-044 补充）：队列 / 并发 / 去重 / 过期重解析 / 目录写盘 ----
 

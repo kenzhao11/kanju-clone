@@ -1296,7 +1296,7 @@ function currentEpIdx() {
 
 // 当前这一集真正解析出的源地址（/api/play 返回、attach 用的那个）。
 // hls.js 播放时 video.currentSrc 是 blob: 地址，下载绝不能用它。
-let currentSource = { url: '', downloadToken: '', kind: '', label: '' }
+let currentSource = { url: '', kind: '', label: '' }
 
 function mediaUrl() {
   if (isUsableMediaUrl(currentSource.url)) return currentSource.url
@@ -1347,7 +1347,7 @@ async function nextSourceForEpisode(epIdx, triedLabels) {
   for (const candidate of options) {
     const resolved = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
     if (resolved?.url && !resolved.error) {
-      return { url: resolved.url, downloadToken: resolved.downloadToken || '', kind: resolved.kind || '', label: candidate.label }
+      return { url: resolved.url, kind: resolved.kind || '', label: candidate.label }
     }
   }
   return null
@@ -1360,7 +1360,6 @@ async function resolveEpisodeSource(task) {
   const option = lineOptions(task.epIdx).find((o) => o.provider === resolved.provider)
   return {
     url: resolved.url,
-    downloadToken: resolved.downloadToken || '',
     kind: resolved.kind || '',
     label: option?.label || resolved.provider || task.lineLabel || '',
   }
@@ -1371,7 +1370,6 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
     title: show.title,
     episodeLabel: task.label,
     signal,
-    proxyBase: PROXY,
     segmentLimiter: webSegmentLimiter,
     resolveLimiter,
     sinkFactory: downloadDirHandle ? createDirectorySinkFactory(downloadDirHandle) : undefined,
@@ -1379,7 +1377,7 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
     nextSource: (tried) => nextSourceForEpisode(task.epIdx, tried),
     reResolve: async () => {
       const resolved = await resolvePlay(show.id, task.epIdx, task.preferredLine || '', task.preferredLine ? { strict: true } : {}).catch(() => null)
-      return resolved?.url ? { url: resolved.url, downloadToken: resolved.downloadToken || '', kind: resolved.kind || '', label: task.lineLabel } : null
+      return resolved?.url ? { url: resolved.url, kind: resolved.kind || '', label: task.lineLabel } : null
     },
     onProgress,
     onStatus: (text) => showToast(text),
@@ -1699,7 +1697,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       }
       currentProvider = candidate.provider
       currentLineKey = candidate.key || lineKeyOf(candidate)
-      currentSource = { url: result.url, downloadToken: result.downloadToken || '', kind: result.kind || '', label: candidate.label || '' }
+      currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
       const switched = await new Promise((resolve) => {
         let metadataReady = false
         let started = false
@@ -1805,7 +1803,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   switchingAutomatically = false
   switchingGeneration = null
   attach('')
-  if (!sameEpisode) currentSource = { url: '', downloadToken: '', kind: '', label: '' }
+  if (!sameEpisode) currentSource = { url: '', kind: '', label: '' }
   playbackWanted = autoplay
   activeEpisode = null
   mediaStarted = false
@@ -1872,7 +1870,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   }
   activeEpisode = Number(ep.idx)
   if (fresh?.provider) currentProvider = fresh.provider
-  currentSource = { url, downloadToken: fresh.downloadToken || '', kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
+  currentSource = { url, kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
   currentLineKey = fresh?.line != null ? `${fresh.provider}|${fresh.line}` : ''
   activeAttemptId = fresh.attemptId || ''
   actualQuality = Number(fresh.quality || 0)

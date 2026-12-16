@@ -12,7 +12,6 @@ import { lineKey, matchesLineKey } from './line-key.js'
 import { createThrottle } from './throttle.js'
 import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGuest, markGuestExhausted, isGuestExhaustedText, effectiveHealthVerdict } from './guest-pool.js'
 import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
-import { issueDownloadGrant, verifyDownloadGrant, authorizeDownloadUrl, contentDispositionAttachment } from './download-proxy.js'
 import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
@@ -1809,24 +1808,8 @@ export default {
       }
 
       if (u.pathname === '/api/download') {
-        // 只转发 /api/play 刚签发地址的下载：签名+过期校验后流式透传，不缓冲整文件。
-        if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: '只支持 GET' }, 405)
-        const grant = await verifyDownloadGrant(env.KJ_SECRET, u.searchParams.get('token') || '')
-        if (!grant) return json({ error: 'download grant invalid or expired' }, 403)
-        const mode = u.searchParams.get('mode') === 'segment' ? 'segment' : 'file'
-        const target = authorizeDownloadUrl(grant.url, u.searchParams.get('u') || grant.url, mode)
-        if (!target) return json({ error: 'download target not authorized' }, 403)
-        const upstreamHeaders = { 'user-agent': UA }
-        const range = request.headers.get('range')
-        if (range) upstreamHeaders.range = range
-        const upstream = await fetch(target, { headers: upstreamHeaders, redirect: 'follow' })
-        const headers = { ...CORS, 'cache-control': 'no-store' }
-        for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
-          const value = upstream.headers.get(key)
-          if (value) headers[key] = value
-        }
-        if (mode === 'file') headers['content-disposition'] = contentDispositionAttachment(u.searchParams.get('name') || '')
-        return new Response(request.method === 'HEAD' ? null : upstream.body, { status: upstream.status, headers })
+        // 网页下载已改为浏览器直连片源（下载流量不经 Cloudflare 转发）：端点下线。
+        return json({ error: '网页下载不再经服务器转发，请直接打开片源地址下载，或使用 App 下载' }, 410)
       }
 
       if (u.pathname === '/api/play') {
@@ -1840,8 +1823,7 @@ export default {
         const user = await authenticate(request, env)
         const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
-        const downloadToken = out?.url ? await issueDownloadGrant(env.KJ_SECRET, out.url).catch(() => null) : null
-        return json({ object: 'play', ...out, attemptId, downloadToken })
+        return json({ object: 'play', ...out, attemptId })
       }
 
       if (u.pathname === '/api/progress') {

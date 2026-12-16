@@ -28,7 +28,7 @@ function clockText(seconds) {
  * @param {(on: boolean) => void} [options.onFullscreen] 全屏回调（App 端锁方向用）
  * @param {number[]} [options.speeds]
  * @param {Function} [options.onDownload] 播放页注入的整集下载（公共模块 episode-download）
- * @param {Function} [options.getDownloadSource] 返回 {url, downloadToken, kind, label}
+ * @param {Function} [options.getDownloadSource] 返回 {url, kind, label}
  * @param {string} [options.downloadTitle]
  * @param {string} [options.proxyBase]
  */

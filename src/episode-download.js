@@ -3,7 +3,9 @@
  *
  * 分工：
  * - App 内（iOS iosPlayer 桥 / 安卓 WebView 注入标记）不走这里，按优先级交给原生；
- * - 普通浏览器里才真下载：MP4 走签名转发接口流式存盘，HLS 前端拉分片、
+ * - 普通浏览器里才真下载：浏览器直接拉 /api/play 返回的片源地址（MP4 直链、
+ *   HLS 前端拉分片），视频流量不经任何服务器转发；片源不允许跨域时 MP4
+ *   交给浏览器原生下载打开直链，HLS 明确提示并换线路；
  *   AES-128 用 WebCrypto 解密、转封装失败退回 .ts；
  * - 取源只认 /api/play 解析出的真实地址，永不拿 video.currentSrc 的 blob: 地址。
  */
@@ -205,12 +207,27 @@ export async function decryptAes128Segment(data, keyBytes, ivHexOrSequence) {
   return new Uint8Array(plain)
 }
 
-export function buildDownloadProxyUrl({ proxyBase = '', token = '', mode = 'file', name = '', url = '' } = {}) {
-  if (!proxyBase || !token) return ''
-  const params = new URLSearchParams({ token, mode })
-  if (name) params.set('name', name)
-  if (mode === 'segment' && url) params.set('u', url)
-  return `${String(proxyBase).replace(/\/+$/, '')}/api/download?${params}`
+/** 跨域/直连拉不到片源时的统一错误：浏览器 fetch 以 TypeError 拒绝，
+ *  上层据此提示换线路或用 App 下载（downloadEpisode 会自动试下一条线路）。 */
+export const DIRECT_DOWNLOAD_UNSUPPORTED_MESSAGE = '这条线路不支持网页下载，请换线路或用 App 下载'
+
+export function directDownloadUnsupportedError(cause) {
+  const error = new EpisodeDownloadError(DIRECT_DOWNLOAD_UNSUPPORTED_MESSAGE, 'direct-download-unsupported')
+  if (cause) error.cause = cause
+  return error
+}
+
+/** 浏览器原生下载：跨域拉不到时用 a 标签打开直链交给浏览器自己下/存，不经任何转发。 */
+export async function defaultNativeDownload(url, fileName) {
+  if (typeof document === 'undefined') throw new Error('当前环境不支持浏览器原生下载')
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName || ''
+  a.target = '_blank'
+  a.rel = 'noopener'
+  document.body?.appendChild(a)
+  a.click()
+  a.remove()
 }
 
 async function readStreamToSink(response, sink, onChunk, signal) {
@@ -365,46 +382,41 @@ export function createResolveLimiter(max = 2) {
   return createSegmentLimiter(max)
 }
 
-async function fetchBytes(url, { fetchFn, signal, proxyBase, token, mode = 'segment', headers = null, expectedRange = null }) {
-  const attempts = [url]
-  const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode, url })
-  if (proxyUrl && proxyUrl !== url) attempts.push(proxyUrl)
-  let lastError = null
-  for (const target of attempts) {
-    try {
-      const res = await fetchFn(target, headers ? { signal, headers } : { signal })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      if (expectedRange) {
-        // BYTERANGE 必须拿到 206 + 精确Content-Range + 精确长度；
-        // 上游忽略 Range 回 200 整文件时直接判失败（可改走转发），不能把整文件拼进分片流。
-        const { offset, length } = expectedRange
-        if (res.status !== 206) throw new Error(`Range 被忽略（HTTP ${res.status}），期望字节 ${offset}-${offset + length - 1}`)
-        const cr = /bytes\s+(\d+)-(\d+)\//i.exec(res.headers?.get?.('content-range') || res.headers?.get?.('Content-Range') || '')
-        if (cr && (Number(cr[1]) !== offset || Number(cr[2]) !== offset + length - 1)) {
-          throw new Error(`Content-Range 不符：${cr[0]}，期望 bytes ${offset}-${offset + length - 1}`)
-        }
-        if (bytes.length !== length) throw new Error(`BYTERANGE 长度不符：拿到 ${bytes.length} 字节，期望 ${length}`)
+async function fetchBytes(url, { fetchFn, signal, headers = null, expectedRange = null }) {
+  // 只直连片源地址：不再尝试任何服务器转发（下载流量不经中转）。
+  try {
+    const res = await fetchFn(url, headers ? { signal, headers } : { signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    if (expectedRange) {
+      // BYTERANGE 必须拿到 206 + 精确Content-Range + 精确长度；
+      // 上游忽略 Range 回 200 整文件时直接判失败，不能把整文件拼进分片流。
+      const { offset, length } = expectedRange
+      if (res.status !== 206) throw new Error(`Range 被忽略（HTTP ${res.status}），期望字节 ${offset}-${offset + length - 1}`)
+      const cr = /bytes\s+(\d+)-(\d+)\//i.exec(res.headers?.get?.('content-range') || res.headers?.get?.('Content-Range') || '')
+      if (cr && (Number(cr[1]) !== offset || Number(cr[2]) !== offset + length - 1)) {
+        throw new Error(`Content-Range 不符：${cr[0]}，期望 bytes ${offset}-${offset + length - 1}`)
       }
-      return bytes
-    } catch (error) {
-      if (error?.name === 'AbortError' || signal?.aborted) throw error
-      lastError = error
+      if (bytes.length !== length) throw new Error(`BYTERANGE 长度不符：拿到 ${bytes.length} 字节，期望 ${length}`)
     }
+    return bytes
+  } catch (error) {
+    if (error?.name === 'AbortError' || signal?.aborted) throw error
+    // 浏览器跨域被拒时 fetch 以 TypeError 拒绝且没有状态码——归一成明确提示，上层换线路。
+    if (error?.name === 'TypeError') throw directDownloadUnsupportedError(error)
+    throw error
   }
-  throw lastError || new Error('下载分片失败')
 }
 
 async function downloadFromSource(source, opts) {
   const {
-    title, episodeLabel, episodeNumber, fetchFn, proxyBase = '', onProgress, signal,
+    title, episodeLabel, episodeNumber, fetchFn, onProgress, signal,
     sinkFactory, transmuxFactory, concurrency = 5,
   } = opts
   const url = String(source?.url || '')
   if (!isUsableMediaUrl(url)) {
     throw new EpisodeDownloadError('还没拿到这一集的真实地址，先播放这一集再试。', 'no-source')
   }
-  let token = source.downloadToken || ''
   let sourceUrl = url
   const gatedReResolve = createGatedReResolve(opts)
   const hls = source.kind === 'hls' || isHlsUrl(url)
@@ -413,37 +425,47 @@ async function downloadFromSource(source, opts) {
     const fileName = episodeDownloadName({ title, episodeLabel, episodeNumber, ext: extOf(url, '.mp4') })
     let lastError = null
     for (let attempt = 0; attempt < 2; attempt++) {
-      const proxyUrl = buildDownloadProxyUrl({ proxyBase, token, mode: 'file', name: fileName })
-      const targets = proxyUrl ? [proxyUrl, sourceUrl] : [sourceUrl]
       let failed = null
       let sink = null
-      for (const target of targets) {
+      try {
+        sink = await sinkFactory(fileName, 'video/mp4')
+        let res
         try {
-          sink = await sinkFactory(fileName, 'video/mp4')
-          const res = await fetchFn(target, { signal })
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          const declared = Number(res.headers?.get('content-length')) || 0
-          if (declared > 500_000_000 && typeof opts.confirmLargeDownload === 'function') {
-            const ok = await opts.confirmLargeDownload(declared)
-            if (!ok) throw new EpisodeDownloadError('已取消下载', 'aborted')
-          }
-          const { received } = await readStreamToSink(res, sink, (n, total) => {
-            onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
-          }, signal)
-          await sink.finish()
-          return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
+          res = await fetchFn(sourceUrl, { signal })
         } catch (error) {
-          await abortSink(sink)
-          sink = null
-          if (error?.name === 'AbortError' || error?.code === 'aborted' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
-          failed = error
+          if (error?.name === 'AbortError' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+          if (error?.name === 'TypeError') {
+            // 片源不允许跨域：先释放已建的写入器，再交给浏览器原生下载直链（a 标签打开），绝不走任何转发。
+            await abortSink(sink)
+            sink = null
+            const nativeDownload = opts.nativeDownload || defaultNativeDownload
+            await nativeDownload(sourceUrl, fileName)
+            return { fileName, size: 0, format: 'file', nativeDownload: true, sourceLabel: source.label || '' }
+          }
+          throw error
         }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const declared = Number(res.headers?.get('content-length')) || 0
+        if (declared > 500_000_000 && typeof opts.confirmLargeDownload === 'function') {
+          const ok = await opts.confirmLargeDownload(declared)
+          if (!ok) throw new EpisodeDownloadError('已取消下载', 'aborted')
+        }
+        const { received } = await readStreamToSink(res, sink, (n, total) => {
+          onProgress?.({ received: n, total, percent: total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0 })
+        }, signal)
+        await sink.finish()
+        return { fileName, size: received, format: 'file', sourceLabel: source.label || '' }
+      } catch (error) {
+        await abortSink(sink)
+        sink = null
+        if (error?.name === 'AbortError' || error?.code === 'aborted' || signal?.aborted) throw new EpisodeDownloadError('已取消下载', 'aborted')
+        failed = error
       }
       lastError = failed
       // 直链过期（401/403/410）：重新解析同一线路拿新地址再试一次（走并发闸）。
       if (attempt === 0 && gatedReResolve && /HTTP (401|403|410)\b/.test(String(failed?.message || ''))) {
         const fresh = await gatedReResolve().catch(() => null)
-        if (fresh?.url) { sourceUrl = fresh.url; token = fresh.downloadToken || token; continue }
+        if (fresh?.url) { sourceUrl = fresh.url; continue }
       }
       break
     }
@@ -451,7 +473,7 @@ async function downloadFromSource(source, opts) {
   }
 
   // ---- HLS ----
-  const fetchText = async (targetUrl) => new TextDecoder().decode(await fetchBytes(targetUrl, { fetchFn, signal, proxyBase, token }))
+  const fetchText = async (targetUrl) => new TextDecoder().decode(await fetchBytes(targetUrl, { fetchFn, signal }))
   const fetchMediaPlaylist = async (fromUrl) => {
     let pUrl = fromUrl
     let p = parseHlsPlaylist(await fetchText(pUrl), pUrl)
@@ -516,11 +538,11 @@ async function downloadFromSource(source, opts) {
     const headers = segment.byteRange
       ? { Range: `bytes=${segment.byteRange.offset}-${segment.byteRange.offset + segment.byteRange.length - 1}` }
       : null
-    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, proxyBase, token, headers, expectedRange: segment.byteRange || null })
+    const doFetch = () => fetchBytes(segment.url, { fetchFn, signal, headers, expectedRange: segment.byteRange || null })
     let bytes = segmentLimiter ? await segmentLimiter.run(doFetch) : await doFetch()
     if (segment.key?.method === 'AES-128') {
       if (!keyCache.has(segment.key.uri)) {
-        keyCache.set(segment.key.uri, await fetchBytes(segment.key.uri, { fetchFn, signal, proxyBase, token }))
+        keyCache.set(segment.key.uri, await fetchBytes(segment.key.uri, { fetchFn, signal }))
       }
       const iv = segment.key.ivHex ? segment.key.ivHex : segment.sequence
       bytes = await decryptAes128Segment(bytes, keyCache.get(segment.key.uri), iv)
@@ -535,7 +557,6 @@ async function downloadFromSource(source, opts) {
       if (!gatedReResolve || !/HTTP (401|403|410)\b/.test(String(error?.message || '')) || signal?.aborted) throw error
       const fresh = await gatedReResolve().catch(() => null)
       if (!fresh?.url) throw error
-      token = fresh.downloadToken || token
       const reparsed = await fetchMediaPlaylist(fresh.url).catch(() => null)
       const replacement = reparsed?.segments?.[index]
       if (!replacement) throw error
@@ -619,7 +640,9 @@ export async function downloadEpisode(source, options = {}) {
       }
       options.onStatus?.(error?.code === 'unsupported-encryption'
         ? `这条线路加密，换一条：${next.label || '其他线路'}`
-        : `正在换线路：${next.label || '其他线路'}`)
+        : error?.code === 'direct-download-unsupported'
+          ? `这条线路不支持网页下载，请换线路或用 App 下载（正在试：${next.label || '其他线路'}）`
+          : `正在换线路：${next.label || '其他线路'}`)
       current = next
     }
   }

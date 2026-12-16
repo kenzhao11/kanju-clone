@@ -1365,7 +1365,7 @@ async function resolveEpisodeSource(task) {
   }
 }
 
-async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter }) {
+async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter, onSourceLabel }) {
   const result = await downloadEpisode(source, {
     title: show.title,
     episodeLabel: task.label,
@@ -1380,6 +1380,7 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
       return resolved?.url ? { url: resolved.url, kind: resolved.kind || '', label: task.lineLabel } : null
     },
     onProgress,
+    onSourceLabel,
     onStatus: (text) => showToast(text),
   })
   if (result?.delegated) throw new Error('已交给 App 下载')

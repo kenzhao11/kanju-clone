@@ -98,9 +98,9 @@ function audioInfo(buf) {
     }
     return v
   }
-  const ascChannels = bits(9, 0, 4)
+  const ascChannels = bits(0, 9, 4)
   const objectType = bits(0, 0, 5)
-  const sfIndex = bits(5, 0, 4)
+  const sfIndex = bits(0, 5, 4)
   return { channels, sampleSize, ascChannels, objectType, sfIndex }
 }
 

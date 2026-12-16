@@ -72,13 +72,77 @@ enum DLNAProtocol {
     }
 
     private static func isPrivateLANAddress(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        if lower == "localhost" || lower == "127.0.0.1" || lower == "::1" { return false }
-        let parts = lower.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4 else { return lower.contains(":") && !lower.hasPrefix("fe80") }
-        if parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) { return true }
-        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
-        return parts[0] == 169 && parts[1] == 254
+        var lower = host.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if lower.hasPrefix("[") && lower.hasSuffix("]") { lower = String(lower.dropFirst().dropLast()) }
+        if lower == "localhost" { return false }
+        // Strip an IPv6 zone identifier (fe80::1%en0); validity is judged on the address itself.
+        if let zone = lower.firstIndex(of: "%") { lower = String(lower[..<zone]) }
+        if lower.contains(":") { return isLocalIPv6(lower) }
+        return isPrivateIPv4(lower)
+    }
+
+    private static func isPrivateIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        var octets: [Int] = []
+        for part in parts {
+            guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isNumber }), let value = Int(part), (0...255).contains(value) else { return false }
+            if part.count > 1 && part.hasPrefix("0") { return false } // reject octal-looking forms
+            octets.append(value)
+        }
+        if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) || (octets[0] == 169 && octets[1] == 254) { return true }
+        return octets[0] == 172 && (16...31).contains(octets[1])
+    }
+
+    private static func isLocalIPv6(_ host: String) -> Bool {
+        guard let groups = parseIPv6Groups(host) else { return false }
+        if groups.allSatisfy({ $0 == 0 }) { return false } // :: unspecified
+        if groups[0..<7].allSatisfy({ $0 == 0 }) && groups[7] == 1 { return false } // ::1 loopback (any spelling)
+        // IPv4-mapped ::ffff:a.b.c.d and deprecated IPv4-compatible ::a.b.c.d: judge by the embedded IPv4.
+        let mapped = groups[0..<5].allSatisfy({ $0 == 0 }) && groups[5] == 0xffff
+        let compatible = groups[0..<6].allSatisfy({ $0 == 0 })
+        if mapped || compatible {
+            return isPrivateIPv4("\(groups[6] >> 8).\(groups[6] & 0xff).\(groups[7] >> 8).\(groups[7] & 0xff)")
+        }
+        // Allowlist only: ULA fc00::/7 and link-local fe80::/10. Global unicast,
+        // documentation, multicast and every other range are rejected.
+        if (groups[0] & 0xfe00) == 0xfc00 { return true }
+        return (groups[0] & 0xffc0) == 0xfe80
+    }
+
+    private static func parseIPv6Groups(_ host: String) -> [Int]? {
+        var text = host
+        if text.contains(".") {
+            // Embedded IPv4 tail, e.g. ::ffff:192.168.1.20 -> ::ffff:c0a8:0114
+            guard let lastColon = text.lastIndex(of: ":") else { return nil }
+            let tail = text[text.index(after: lastColon)...]
+            let parts = tail.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 4 else { return nil }
+            var octets: [Int] = []
+            for part in parts {
+                guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isNumber }), let value = Int(part), (0...255).contains(value) else { return nil }
+                octets.append(value)
+            }
+            text = String(text[..<lastColon]) + ":" + String(octets[0] * 256 + octets[1], radix: 16) + ":" + String(octets[2] * 256 + octets[3], radix: 16)
+        }
+        let groupTexts: [String]
+        if text.contains("::") {
+            let halves = text.components(separatedBy: "::")
+            guard halves.count == 2 else { return nil }
+            let head = halves[0].isEmpty ? [String]() : halves[0].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            let tail = halves[1].isEmpty ? [String]() : halves[1].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            guard head.count + tail.count < 8 else { return nil }
+            groupTexts = head + Array(repeating: "0", count: 8 - head.count - tail.count) + tail
+        } else {
+            groupTexts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            guard groupTexts.count == 8 else { return nil }
+        }
+        var groups: [Int] = []
+        for group in groupTexts {
+            guard !group.isEmpty, group.count <= 4, group.allSatisfy({ $0.isHexDigit }), let value = Int(group, radix: 16), (0...0xffff).contains(value) else { return nil }
+            groups.append(value)
+        }
+        return groups.count == 8 ? groups : nil
     }
 
     static func soapAction(_ service: String, _ action: String) -> String { "\"\(service)#\(action)\"" }

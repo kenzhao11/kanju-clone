@@ -17,6 +17,10 @@ on:
       - 'ios/**'
       - '.github/workflows/ios-unsigned.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   simulator:
     runs-on: macos-15

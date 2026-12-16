@@ -154,7 +154,7 @@ final class OfflineCastSheetViewController: UIViewController {
             manualButton.leadingAnchor.constraint(equalTo: manualField.trailingAnchor, constant: 10),
             manualButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             manualButton.centerYAnchor.constraint(equalTo: manualField.centerYAnchor),
-            manualButton.widthAnchor.constraint(greaterThanOrEqualTo: 56),
+            manualButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 56),
         ])
     }
 

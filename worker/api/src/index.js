@@ -4,7 +4,7 @@ import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
-import { createProbeBudget } from './probe-budget.js'
+import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
 import { orderLines, qualityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
@@ -314,7 +314,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
   let last
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw new Error('probe_aborted')
-    const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: 7000, signal, budget })
+    const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY)).resolveTicketTimeoutMs, signal, budget })
     if (r.status >= 200 && r.status < 300) return JSON.parse(r.text)?.line?.url || ''
     const code = (() => { try { return JSON.parse(r.text)?.code || '' } catch { return '' } })()
     last = { status: r.status, body: r.text, code }
@@ -967,7 +967,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
   // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
   // 已试过的线记入 attemptedFastLines，提前返回块直接跳过、由其他线接力，总耗时不叠加。
-  const FAST_PLAY_TOTAL_MS = 4800
+  // CN relay 开启时每趟 signedFetch 多一趟美<->深往返（staging 冷测 resolve 约 1.3s/ticket 0.5~1.3s），
+  // 快路径总预算与各段上限整套放宽到 12s；关 relay 保持直连原值（WEB-REG-007/009）。
+  const fastBudgets = fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY))
+  const FAST_PLAY_TOTAL_MS = fastBudgets.totalMs
   const fastElapsed = () => Date.now() - playStartedAt
   const attemptedFastLines = new Set()
   const probeOneBounded = async (line, ms) => {
@@ -987,7 +990,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const fastStartedAt = Date.now()
       attemptedFastLines.add(defLine)
       // 默认线探测上限 3.4s，并给后续接力线预留至少 0.9s：整体快取路径此前已耗时时按剩余预算收缩。
-      const defBoundMs = Math.max(800, Math.min(3400, FAST_PLAY_TOTAL_MS - fastElapsed() - 900))
+      const defBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
       const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
@@ -1012,9 +1015,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       const second = candidates.find((l) => l !== defLine)
-      if (second && fastElapsed() < 3400) {
+      if (second && fastElapsed() < fastBudgets.secondGateMs) {
         attemptedFastLines.add(second)
-        const item = await probeOneBounded(second, Math.max(600, Math.min(1800, FAST_PLAY_TOTAL_MS - fastElapsed() - 800))).catch(() => null)
+        const item = await probeOneBounded(second, Math.max(600, Math.min(fastBudgets.secondMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.secondReserveMs))).catch(() => null)
         if (item?.ok) {
           const { skip: localSkip } = await localSkipSettings(env, showId, idx)
           const url2 = item.mediaUrl || item.url
@@ -1115,11 +1118,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
     const probeWithTimeout = async (line) => {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 7000)
+      const timer = setTimeout(() => controller.abort(), fastBudgets.earlyProbeTimeoutMs)
       try {
         return await Promise.race([
           probeOne(line, controller.signal).catch(() => null),
-          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), 7000)),
+          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), fastBudgets.earlyProbeTimeoutMs)),
         ])
       } finally { clearTimeout(timer) }
     }

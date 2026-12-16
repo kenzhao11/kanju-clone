@@ -1873,7 +1873,7 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   - 连接成功（`onConnected`）即 `beginCastKeepAlive()`：`isIdleTimerDisabled = true`；本地播放器与图层断开（`playerLayer.player = nil`）继续静音走进度保住同步/续播点；一段自生成的无声 WAV（`CastKeepAliveAudio`，本地视频没音轨也有音频占会话）循环播放 + `UIBackgroundModes audio`（build37 已有）保活；每 60 秒打一条 `[OfflineCast] keepalive heartbeat` 日志（port/served/前后台/rate），`CastHTTPServer` 每笔服务请求打 `[CastHTTPServer]` 行并计数（`servedRequestCount`），真机 grep 即可证明锁屏数分钟后服务器仍响应 Range。
   - 停止投屏（用户点停、切集）统一走 `stopCastingServices` → `endCastKeepAlive()`：恢复自动锁屏、播放器挂回图层、停保活音频与心跳定时器（验收项：停投屏后屏幕恢复自动锁屏）。
   - `viewDidDisappear` 在保活进行中不掐投屏：静态数组留住播放器页直到收尾，不停服务、不暂停本地播放器、不还音频会话。
-  - 电视端停播收尾：`DLNACastController` 轮询 `GetTransportInfo`，连满 3 轮（约 6 秒）`STOPPED` 才经 `onRemoteStopped` 关会话（防点播过渡态误判）。
+  - 电视端停播收尾：`DLNACastController` 轮询 `GetTransportInfo`，连满 3 轮（约 6 秒）`STOPPED` 才经 `onRemoteStopped` 关会话（防点播过渡态误判）。**审核返工**：该检测原本对共用控制器的在线投屏会话也生效（可能自停），已限定为离线专用开关 `monitorsRemoteStop`（默认 false，仅 `OfflinePlayerViewController.startOfflineDLNA` 传 true，在线 `WebViewController` 零改动且不传）；新增 Node 契约断言与 `CastKeepAliveTests.testRemoteStopMonitoringDefaultsOffSoOnlineCastIsUnaffected` 钉住。
   - Item 4 核查结论：服务器无空闲超时（NWListener/NWConnection 默认无、每笔响应 `Connection: close`），暂停多久电视再发新 Range 请求都能服务；拖进度是新的 Range 请求，`parseRange` 任意起点stateless。风险只在 App 被挂起，已由保活解决。
 - **测试名**：`CastKeepAliveTests`（状态解析、静音 WAV 头、Range 计数、保活开关与图层断开/恢复、离开页面不掐保活）；Node `cast-keepalive-contract.test.mjs` 6 条。未删测试、未改断言。
 - **修复版本**：0.1.22（build38）

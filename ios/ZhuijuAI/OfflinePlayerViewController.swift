@@ -1147,7 +1147,7 @@ final class OfflinePlayerViewController: UIViewController {
             self.showCastPanel(title: title)
         }
         NSLog("[OfflineCast] SetAVTransportURI device=%@ url=%@ mime=%@", device.name, url.absoluteString, Self.castMimeType(for: fileURL))
-        controller.cast(device: device, url: url, title: title, position: positionMs, mime: Self.castMimeType(for: fileURL))
+        controller.cast(device: device, url: url, title: title, position: positionMs, mime: Self.castMimeType(for: fileURL), monitorsRemoteStop: true)
     }
 
     private func toggleCastPlayback() {

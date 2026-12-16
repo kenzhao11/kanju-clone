@@ -57,6 +57,9 @@ final class DLNACastController {
     /// 电视端自己停播（连着几轮轮询都是 STOPPED）时通知播放器收尾关保活。
     var onRemoteStopped: (() -> Void)?
     private var positionTimer: DispatchSourceTimer?
+    /// 电视端停播检测只服务离线投屏保活收尾（build38 REG-046 审核返工）：默认关闭，
+    /// 在线投屏共用本控制器和位置轮询，不开这个开关就不查 GetTransportInfo、绝不自停。
+    private(set) var monitorsRemoteStop = false
     private var remoteStoppedPolls = 0
     private var remoteStopHandled = false
     private var devices: [DLNADevice] = []
@@ -226,10 +229,12 @@ final class DLNACastController {
         stopDiscovery()
         session?.invalidateAndCancel(); session = nil
         device = nil; currentURL = nil
+        monitorsRemoteStop = false; remoteStoppedPolls = 0; remoteStopHandled = false
     }
 
-    func cast(device: DLNADevice, url: URL, title: String, position: Int64 = 0, mime: String = "video/mp4") {
+    func cast(device: DLNADevice, url: URL, title: String, position: Int64 = 0, mime: String = "video/mp4", monitorsRemoteStop: Bool = false) {
         self.device = device; self.currentURL = url; self.title = title
+        self.monitorsRemoteStop = monitorsRemoteStop
         remoteStoppedPolls = 0; remoteStopHandled = false
         post(device.avTransportURL, service: device.avTransportServiceType.isEmpty ? DLNAProtocol.avTransport : device.avTransportServiceType, action: "SetAVTransportURI", body: DLNAProtocol.setAVTransportURI(uri: url.absoluteString, metadata: DLNAProtocol.videoMetadata(title: title, mime: mime, uri: url.absoluteString))) { [weak self] error in
             if let error { self?.onMessage?("设备不接受这一集的地址，请换线路试试") ; return }
@@ -257,6 +262,8 @@ final class DLNACastController {
 
     private func pollPosition() {
         getPosition { [weak self] position, duration in self?.onPosition?(position, duration) }
+        // 仅离线投屏会话查电视端状态并自动收尾；在线投屏保持原行为（只报位置，不自停）。
+        guard monitorsRemoteStop else { return }
         getTransportInfo { [weak self] state in
             guard let self else { return }
             // 刚点播时接收端可能先回一两轮 STOPPED（过渡态），连满 3 轮（约 6 秒）才算电视端真停。

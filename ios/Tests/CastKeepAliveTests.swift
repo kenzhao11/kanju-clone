@@ -18,6 +18,12 @@ final class CastKeepAliveTests: XCTestCase {
         XCTAssertNil(DLNAProtocol.transportState("<something>else</something>"))
     }
 
+    func testRemoteStopMonitoringDefaultsOffSoOnlineCastIsUnaffected() {
+        // 审核返工（REG-046）：电视端停播检测是离线保活收尾专用，在线投屏共用同一控制器，
+        // 默认必须关、绝不能因连轮 STOPPED 自我 stop()。
+        XCTAssertFalse(DLNACastController().monitorsRemoteStop)
+    }
+
     // MARK: - 静音保活音频文件
 
     func testSilentLoopFileIsARealWAVFile() throws {

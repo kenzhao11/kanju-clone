@@ -9,6 +9,7 @@ const server = await readFile(new URL('../ZhuijuAI/CastHTTPServer.swift', import
 const info = await readFile(new URL('../ZhuijuAI/Info.plist', import.meta.url), 'utf8');
 const projectYml = await readFile(new URL('../project.yml', import.meta.url), 'utf8');
 const workflow = await readFile(new URL('../../.github/workflows/ios-ipa-only.yml', import.meta.url), 'utf8');
+const webview = await readFile(new URL('../ZhuijuAI/WebViewController.swift', import.meta.url), 'utf8');
 
 test('DLNA cast keepalive disables the idle timer while casting and restores it on stop', () => {
   assert.match(offline, /isIdleTimerDisabled\s*=\s*true/, 'casting must disable idle timer');
@@ -36,6 +37,13 @@ test('receiver-side stop closes the cast session after debounced STOPPED polls',
   assert.match(protocol, /func transportState\(/, 'protocol must parse CurrentTransportState');
   assert.match(controller, /onRemoteStopped/, 'controller must report receiver stop');
   assert.match(offline, /onRemoteStopped/, 'player must end keepalive when the receiver stops');
+});
+
+test('receiver-side stop monitoring is scoped to offline cast sessions only', () => {
+  assert.match(controller, /monitorsRemoteStop/, 'controller must gate remote-stop polling behind a flag');
+  assert.match(controller, /guard monitorsRemoteStop/, 'pollPosition must not poll transport state for online sessions');
+  assert.match(offline, /monitorsRemoteStop:\s*true/, 'offline cast must opt in to remote-stop monitoring');
+  assert.doesNotMatch(webview, /monitorsRemoteStop/, 'online cast must not opt in to remote-stop monitoring');
 });
 
 test('version is 0.1.22 build38 in project and package workflow', () => {

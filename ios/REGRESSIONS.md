@@ -1717,7 +1717,7 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
 - **下载页三项小修（随安卓 0.1.23/code34，2026-12-15）**：`AppBootstrap.js` 共用正本的三处改动（安卓经同步脚本生成副本，iOS 行为面只有这三项）：① 已下载行 `.ip-epbody` 补不透明背景，红色删除键不再没左滑就透出来；② 左滑行在触摸新行时复位其他行、竖滑中止时复位当前行；③「已使用」改为网页存储用量 + 片库已下载字节之和（此前只算 navigator.storage.estimate，安卓显示 0.0 MB）；④ 原生快照合并保留 5 分钟内的 pending 乐观行（`mergeSnapshotTasks`），防连点时刚点的集被提前到达的快照整表替换掉。iOS 侧验证：`node --test ios/Tests/bootstrap.test.mjs` 80/80 全过；WKWebView 模拟器/真机未跑，随 Ken 装包确认。（③「已使用」口径后由 build33 原生推送数字取代，见上方 REG-039）
 
-## REG-046 Android 投屏（系统镜像）播到中途断：离线/在线播放无屏幕常亮、无投屏检测（0.1.31/code42，测试包）
+## REG-046 Android 投屏（系统镜像）播到中途断：离线/在线播放无屏幕常亮、无投屏检测（0.1.31/code42）
 
 - **现象**：已下载视频用手机系统投屏（镜像）投到电视/电脑，播到一半突然断，经常出现（包 0.1.29/code40）。
 - **根因**：App 无 DLNA/投屏代码，投屏全靠系统镜像，手机播放一停电视就停。`PhoneOfflinePlayerActivity`
@@ -1726,7 +1726,7 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   `app-bootstrap.js` 的 `visibilitychange` hidden 时非全屏/画中画就 `video.pause()`，
   `PhoneActivity.onPause()` 也无条件暂停全部媒体。结果：手机到自动锁屏时间熄屏 →
   Activity onStop/onPause → 暂停 → 投屏断。
-- **修复**（新分支 `fix/android-cast-keepawake-dev2`，基于 code40 分支，未合 main、未发正式包）：
+- **修复**（新分支 `fix/android-cast-keepawake-dev2`，基于 code40 分支）：
   - 新增 `PhoneCastDisplay`：`DisplayManager` 存在非默认显示（无线/外接）或 Presentation 显示即判定投屏中；
     纯逻辑 `hasMirroringDisplay(ids, presentationCount)`、`shouldPauseOnStop(playing, casting)` 可单测。
   - 离线：播放中 `FLAG_KEEP_SCREEN_ON` + `PlayerView.setKeepScreenOn(true)` 同步（ticker/播放暂停按钮/
@@ -1750,6 +1750,10 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   `node --test ios/Tests/bootstrap.test.mjs` 81/81；iOS 侧仅共用 JS 增加 Android 宿主守卫分支，
   模拟器 XCTest 未跑（本机 Windows）。
 - **验证边界**：本开发机 `adb devices` 无连接设备，三项真机验收（锁屏 30 秒离线连播 15 分钟不熄屏不暂停、
-  投屏到电视/电脑连播 15 分钟不断、在线同样测一次、暂停后屏幕按系统时间熄灭）均为 **NOT RUN**，
-  待 Ken 装测试包 `outputs/ApuVideo-Phone-0.1.31-code42-cast-keepawake-test.apk` 真机复验后再定发不发。
+  投屏到电视/电脑连播 15 分钟不断、在线同样测一次、暂停后屏幕按系统时间熄灭）均为 **NOT RUN**。
   工程内进度保存、全屏、横竖屏、拔耳机暂停（Media3 `setHandleAudioBecomingNoisy(true)`）逻辑未改。
+- **正式发布**（2026-12-16）：审核开发二通过（HEAD `b49983b1`）后经 Ken 确认上正式包、由 Ken 自行真机测。
+  非 debuggable release 签名包 `outputs/ApuVideo-Phone-0.1.31-code42.apk`
+  （SHA256 `b77708dc5d4def07199723a0dbab0ba70bca7d533e932244a5a464139ed11f5c`；证书 SHA-256
+  `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`，与既往分发证书一致，可覆盖 code40 安装）。
+  本分支基于 code40、不含并行 code41 mine-cast 功能；安卓目录不在 main、沿安卓分支链发布，未合 main。

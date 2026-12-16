@@ -1,9 +1,10 @@
 # Android 回归记录
 
-## 0.1.31/code42 投屏保活（REG-046，测试包，未合 main）
+## 0.1.31/code42 投屏保活（REG-046）
 - 现象：系统镜像投屏播到中途断（0.1.29/code40）。根因：离线播放器无 FLAG_KEEP_SCREEN_ON 且 onStop 暂停，在线内联播放无常亮、visibilitychange/onPause 无条件暂停，手机自动锁屏即断投屏。
 - 修复：新增 PhoneCastDisplay（DisplayManager 非默认/Presentation 显示即投屏中）；离线播放同步常亮、投屏进后台不暂停并持 PARTIAL_WAKE_LOCK；在线经 playbackActive 桥同步常亮/WakeLock 与 __zhuijuMirroring、投屏时 hidden/onPause 不暂停。详见 ios/REGRESSIONS.md REG-046。
-- 测试：新增 PhoneCastKeepAwakeTest 7 条先红（433db98）后全量 Phone 210/210、lint、Phone/TV assemble 通过；bootstrap node 81/81。真机 15 分钟三项验收 NOT RUN（adb 无设备），待 Ken 装 outputs/ApuVideo-Phone-0.1.31-code42-cast-keepawake-test.apk 复验。版本断言仅数值迁移 0.1.29/40→0.1.31/42（code41 被并行 mine-cast 分支占用）。
+- 测试：新增 PhoneCastKeepAwakeTest 7 条先红（433db98）后全量 Phone 210/210、lint、Phone/TV assemble 通过；bootstrap node 81/81。版本断言仅数值迁移 0.1.29/40→0.1.31/42（code41 被并行 mine-cast 分支占用）。
+- 正式发布（2026-12-16）：审核开发二通过（HEAD b49983b1）后经 Ken 确认上正式包、由 Ken 自行真机测；非 debuggable release 签名包 `outputs/ApuVideo-Phone-0.1.31-code42.apk`（SHA256 b77708dc5d4def07199723a0dbab0ba70bca7d533e932244a5a464139ed11f5c，证书 SHA-256 ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386，与既往分发证书一致，可覆盖 code40 安装）。本分支基于 code40，不含并行 code41 mine-cast 功能；安卓目录不在 main、沿安卓分支链发布，未合 main。真机 15 分钟三项验收仍为 NOT RUN（本机无设备），由 Ken 装正式包后自测。
 
 ## build32 S20下载故障修复（2026-12-05，0.1.21/code32）
 - 真机反馈：Clash fake-ip下，合法HTTPS域名DNS解析到198.18.0.0/15被误判内网；`validateResolution`拒绝分支无原因码；Web预解析失败未进入SQLite，失败集仍显示未下载且无法点格重试；“我的下载”标题取入年份/地区的字幕。

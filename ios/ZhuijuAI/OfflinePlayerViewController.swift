@@ -1301,7 +1301,7 @@ extension OfflinePlayerViewController: AVPlayerViewControllerDelegate {
         guard let airPlayer = airPlayPlayer else { return }
         let resumeSeconds = airPlayer.currentTime().seconds
         airPlayPlayer = nil
-        coordinator.animate(alongsideTransition: nil) { [weak self] in
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
             guard let self else { return }
             if resumeSeconds.isFinite, resumeSeconds > 0 { self.seek(to: resumeSeconds) }
             self.player.volume = 1

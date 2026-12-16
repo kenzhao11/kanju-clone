@@ -82,8 +82,8 @@ final class DLNACastController {
             let browser = NWBrowser(for: .bonjour(type: type, domain: nil), using: NWParameters.tcp)
             browser.browseResultsChangedHandler = { [weak self] results, _ in
                 guard let self, generation == self.discoveryGeneration else { return }
-                let names = results.compactMap { endpoint -> String? in
-                    if case .service(let name, _, _, _) = endpoint { return name }
+                let names = results.compactMap { result -> String? in
+                    if case .service(let name, _, _, _) = result.endpoint { return name }
                     return nil
                 }.sorted()
                 for name in names {
@@ -134,7 +134,7 @@ final class DLNACastController {
                     let result = bytes.withUnsafeBufferPointer { buf in
                         sendto(fd, UnsafeRawPointer(buf.baseAddress), buf.count, 0, UnsafeRawPointer(&addr).assumingMemoryBound(to: sockaddr.self), socklen_t(MemoryLayout<sockaddr_in>.size))
                     }
-                    if let result, result >= 0 { sent += 1 } else { lastError = errno }
+                    if result >= 0 { sent += 1 } else { lastError = errno }
                 }
             }
         }

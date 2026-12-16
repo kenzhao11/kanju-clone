@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import UIKit
 
 /// 离线播放的一集：文件已经解析过，一定是下载目录里的普通文件。
@@ -97,6 +98,18 @@ final class OfflinePlayerViewController: UIViewController {
     private let prevButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
     private let episodesButton = UIButton(type: .system)
+    let castButton = UIButton(type: .system)
+    private var castController: DLNACastController?
+    private var castServer: CastHTTPServer?
+    private var castSheet: OfflineCastSheetViewController?
+    private var castPanelView: UIView?
+    private var castSeekSlider: UISlider?
+    private var castPlayPauseButton: UIButton?
+    private var isDLNACasting = false
+    private var castPositionSeconds: Double = 0
+    private var castIsPlaying = false
+    private var airPlayPlayer: AVPlayer?
+    private var castBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     private let listHeader = UILabel()
     private let listTable = UITableView(frame: .zero, style: .plain)
 
@@ -168,6 +181,12 @@ final class OfflinePlayerViewController: UIViewController {
         )
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(deviceOrientationChanged),
             name: UIDevice.orientationDidChangeNotification,
             object: nil
@@ -177,6 +196,7 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     override func viewDidDisappear(_ animated: Bool) {
+        stopCastingServices()
         logPlaybackStats(context: "disappear")
         super.viewDidDisappear(animated)
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
@@ -188,6 +208,24 @@ final class OfflinePlayerViewController: UIViewController {
 
     @objc private func appDidEnterBackground() {
         saveProgress()
+        // DLNA 投屏时电视直接拉本机文件服务：本地播放器静音续播 + 后台任务保活，
+        // 免得 App 进后台就被挂起、电视拉不到分片。
+        guard isDLNACasting, castServer != nil else { return }
+        if castBackgroundTask == .invalid {
+            castBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "offline-cast") { [weak self] in
+                guard let self, self.castBackgroundTask != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(self.castBackgroundTask)
+                self.castBackgroundTask = .invalid
+            }
+        }
+        NSLog("[OfflineCast] app entered background while DLNA casting, background task begun")
+    }
+
+    @objc private func appWillEnterForeground() {
+        if castBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(castBackgroundTask)
+            castBackgroundTask = .invalid
+        }
     }
 
     /// 设备姿态（不是界面方向）。全屏时界面被锁在横屏，系统不会替我们转回来，
@@ -307,9 +345,13 @@ final class OfflinePlayerViewController: UIViewController {
         modeButton.addTarget(self, action: #selector(modeTapped), for: .touchUpInside)
         modeButton.translatesAutoresizingMaskIntoConstraints = false
         configureIconButton(fullscreenButton, symbol: "arrow.up.left.and.arrow.down.right", action: #selector(fullscreenTapped))
+        configureIconButton(castButton, symbol: "airplayvideo", action: #selector(castTapped))
+        castButton.accessibilityIdentifier = "offlineCastButton"
+        castButton.accessibilityLabel = "投屏到电视或电脑"
 
         topBar.addSubview(backButton)
         topBar.addSubview(titleLabel)
+        topBar.addSubview(castButton)
         topBar.addSubview(modeButton)
         topBar.addSubview(fullscreenButton)
 
@@ -372,7 +414,12 @@ final class OfflinePlayerViewController: UIViewController {
             modeButton.trailingAnchor.constraint(equalTo: fullscreenButton.leadingAnchor, constant: -4),
             modeButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
             modeButton.widthAnchor.constraint(equalToConstant: 44),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: modeButton.leadingAnchor, constant: -6),
+
+            castButton.trailingAnchor.constraint(equalTo: modeButton.leadingAnchor, constant: -4),
+            castButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            castButton.widthAnchor.constraint(equalToConstant: 40),
+            castButton.heightAnchor.constraint(equalToConstant: 40),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: castButton.leadingAnchor, constant: -6),
 
             bottomBar.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
             bottomBar.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
@@ -514,6 +561,7 @@ final class OfflinePlayerViewController: UIViewController {
 
     private func loadCurrentEpisode(autoplay: Bool) {
         guard let episode = current else { return }
+        if isDLNACasting || castServer != nil { stopCastingServices() }
         didSeekForResume = false
         let item = AVPlayerItem(url: episode.fileURL)
         /* 倍速时保持音高：显式用 timeDomain，避免高倍速下变调/算法回退默认档。
@@ -612,6 +660,7 @@ final class OfflinePlayerViewController: UIViewController {
     private func syncEpisodeChrome() {
         guard let episode = current else { return }
         titleLabel.text = playlist.showTitle + " · " + episode.epLabel
+        if !isDLNACasting { castButton.tintColor = .white }
         modeButton.setTitle(videoMode.title, for: .normal)
         prevButton.isEnabled = index > 0
         nextButton.isEnabled = index + 1 < playlist.episodes.count
@@ -710,6 +759,10 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     @objc private func playTapped() {
+        if isDLNACasting {
+            toggleCastPlayback()
+            return
+        }
         if player.timeControlStatus == .playing {
             player.pause()
             saveProgress()
@@ -731,6 +784,12 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     @objc private func sliderTouchUp() {
+        if isDLNACasting {
+            castSeek(toSeconds: Double(progressSlider.value))
+            isScrubbing = false
+            startTimers()
+            return
+        }
         seek(to: Double(progressSlider.value))
         isScrubbing = false
         startTimers()
@@ -873,10 +932,323 @@ final class OfflinePlayerViewController: UIViewController {
         return String(format: "%.2fx", speed)
     }
 
+
+    // MARK: - 离线投屏（build37）
+
+    /// 投屏按钮：竖屏顶栏与横屏全屏是同一套控件，两种布局都看得见。
+    /// 已在 DLNA 投屏时再点：把播控面板重新叫出来，不重开搜索。
+    @objc private func castTapped() {
+        if isDLNACasting {
+            castPanelView?.isHidden = false
+            setControlsHidden(false)
+            return
+        }
+        guard UserDefaults.standard.bool(forKey: "kj-offline-cast-explained") == false else {
+            beginOfflineCast()
+            return
+        }
+        let explain = UIAlertController(title: "投屏需要本地网络", message: "阿噗影视需要搜索同一 Wi‑Fi 内的电视、盒子或电脑 Macast，然后把这集已下载文件发过去播放。继续后系统会询问是否允许访问本地网络；若被关，请到设置 > 阿噗影视 > 本地网络 打开。", preferredStyle: .alert)
+        explain.addAction(UIAlertAction(title: "暂不", style: .cancel))
+        explain.addAction(UIAlertAction(title: "继续搜索", style: .default) { _ in
+            UserDefaults.standard.set(true, forKey: "kj-offline-cast-explained")
+            self.beginOfflineCast()
+        })
+        presentSheet(explain)
+    }
+
+    private func beginOfflineCast() {
+        guard let episode = current else { return }
+        guard FileManager.default.fileExists(atPath: episode.fileURL.path) else {
+            showCastMessage("本地视频文件不存在，无法投屏。这一集可能已被删除，请回下载库确认。")
+            return
+        }
+        setControlsHidden(false)
+        let server: CastHTTPServer
+        do { server = try CastHTTPServer(fileURL: episode.fileURL) }
+        catch { showCastMessage("本地视频文件不可读取，无法投屏。"); return }
+        castServer?.stop()
+        castServer = server
+        server.onReady = { [weak self] in self?.beginOfflineCastSearch(server: server) }
+        do { try server.start() }
+        catch {
+            castServer = nil
+            showCastMessage("本地投屏服务启动失败。若本地网络被关，请到设置 > 阿噗影视 > 本地网络 打开后重试。")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak server] in
+            guard let self, let server, server.port == 0, self.castServer === server else { return }
+            self.showCastMessage("本地网络权限未开启，无法投屏。请到设置 > 阿噗影视 > 本地网络 打开后重试。")
+        }
+    }
+
+    private func beginOfflineCastSearch(server: CastHTTPServer) {
+        guard let episode = current else { return }
+        guard let host = LANAddress.localIPv4WithNetmask()?.ip, let url = server.playbackURL(host: host) else {
+            server.stop(); castServer = nil
+            showCastMessage("无法获取 Wi‑Fi 地址，请确认手机已连接与电视同一个 Wi-Fi 后重试。若本地网络被关，请到设置 > 阿噗影视 > 本地网络 打开。")
+            return
+        }
+        NSLog("[OfflineCast] local file server url=%@ ep=%@", url.absoluteString, episode.epLabel)
+        let controller = DLNACastController()
+        castController = controller
+        let sheet = OfflineCastSheetViewController()
+        castSheet = sheet
+        controller.onDeviceFound = { [weak sheet] device in sheet?.addDevice(device) }
+        controller.onAirPlayName = { [weak sheet] name in sheet?.addAirPlayName(name) }
+        controller.onDiscoveryFinished = { [weak sheet] _, hint in sheet?.finishSearch(hint: hint) }
+        controller.onMessage = { [weak self] message in self?.showCastMessage(message) }
+        sheet.onSelectDevice = { [weak self, weak sheet] device in
+            guard let self else { return }
+            sheet?.dismiss(animated: true)
+            self.startOfflineDLNA(device: device, url: url, fileURL: episode.fileURL)
+        }
+        sheet.onManualIP = { [weak self, weak sheet] text in
+            guard let self else { return }
+            let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+            let port = parts.count > 1 ? Int(parts[1]) ?? 80 : 80
+            guard let fallback = DLNAProtocol.manualDevice(host: parts[0], port: port) else {
+                self.showCastMessage("请输入同一 Wi‑Fi 内的局域网 IP，例如 192.168.1.20:12211。")
+                return
+            }
+            sheet?.dismiss(animated: true)
+            controller.probePorts(host: fallback.location.host ?? parts[0], ports: [port, 12211, 49152, 80, 1400]) { [weak self] device in
+                guard let self else { return }
+                guard let device else {
+                    self.showCastMessage("没有读到设备描述，投屏未开始。请确认 Macast 或电视已开机并在同一 Wi-Fi、端口没输错；也可以点列表里的 AirPlay 试试。若本地网络被关，请到设置 > 阿噗影视 > 本地网络 打开。")
+                    return
+                }
+                self.startOfflineDLNA(device: device, url: url, fileURL: episode.fileURL)
+            }
+        }
+        sheet.onAirPlay = { [weak self, weak sheet] in
+            guard let self else { return }
+            sheet?.dismiss(animated: true)
+            self.castServer?.stop(); self.castServer = nil
+            self.castController?.stop()
+            self.presentAirPlayLocalFile()
+        }
+        sheet.onCancel = { [weak self] in
+            self?.castServer?.stop(); self?.castServer = nil
+            self?.castController?.stop()
+        }
+        present(sheet, animated: true) { controller.discoverOffline() }
+    }
+
+    private static func castMimeType(for fileURL: URL) -> String {
+        switch fileURL.pathExtension.lowercased() {
+        case "m3u8": return "application/vnd.apple.mpegurl"
+        case "mkv": return "video/x-matroska"
+        case "mov": return "video/quicktime"
+        case "m4v": return "video/x-m4v"
+        case "ts": return "video/mp2t"
+        case "webm": return "video/webm"
+        default: return "video/mp4"
+        }
+    }
+
+    private func startOfflineDLNA(device: DLNADevice, url: URL, fileURL: URL) {
+        guard let episode = current else { return }
+        let controller = castController ?? DLNACastController()
+        castController = controller
+        let title = playlist.showTitle + " · " + episode.epLabel
+        let positionMs = Int64(player.currentTime().seconds * 1000)
+        castPositionSeconds = player.currentTime().seconds
+        // 本地播放器静音续播：电视在播自己的副本，手机保持进度同步且进后台不被挂起。
+        player.volume = 0
+        controller.onMessage = { [weak self] message in self?.showCastMessage(message) }
+        controller.onPosition = { [weak self] position, total in
+            guard let self else { return }
+            self.castPositionSeconds = Double(position) / 1000
+            DispatchQueue.main.async {
+                guard let slider = self.castSeekSlider else { return }
+                if total > 0 { slider.maximumValue = Float(max(1, total) / 1000) }
+                if !slider.isTracking { slider.value = Float(position / 1000) }
+                self.progressSlider.value = Float(min(self.castPositionSeconds, Double(max(1, slider.maximumValue))))
+            }
+        }
+        controller.onConnected = { [weak self] in
+            guard let self else { return }
+            self.isDLNACasting = true
+            self.castIsPlaying = true
+            self.castButton.tintColor = .systemGreen
+            self.playWithRate()
+            self.updatePlayButton()
+            self.showCastPanel(title: title)
+        }
+        NSLog("[OfflineCast] SetAVTransportURI device=%@ url=%@ mime=%@", device.name, url.absoluteString, Self.castMimeType(for: fileURL))
+        controller.cast(device: device, url: url, title: title, position: positionMs, mime: Self.castMimeType(for: fileURL))
+    }
+
+    private func toggleCastPlayback() {
+        guard isDLNACasting else { return }
+        if castIsPlaying {
+            castController?.pause()
+            player.pause()
+            castIsPlaying = false
+        } else {
+            castController?.play()
+            playWithRate()
+            castIsPlaying = true
+        }
+        castPlayPauseButton?.setTitle(castIsPlaying ? "暂停" : "播放", for: .normal)
+        updatePlayButton()
+    }
+
+    private func castSeek(toSeconds seconds: Double) {
+        guard isDLNACasting else { return }
+        castPositionSeconds = seconds
+        castController?.seek(milliseconds: Int64(seconds * 1000))
+        seek(to: seconds)
+    }
+
+    private func showCastPanel(title: String) {
+        castPanelView?.removeFromSuperview()
+        let panel = UIView()
+        panel.backgroundColor = UIColor(white: 0.08, alpha: 0.97)
+        panel.layer.cornerRadius = 14
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        let label = UILabel()
+        label.text = "正在投屏 · " + title
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.numberOfLines = 1
+        let slider = UISlider()
+        let duration = player.currentItem?.duration.seconds ?? 0
+        slider.minimumValue = 0
+        slider.maximumValue = Float(max(1, duration.isFinite ? duration : 1))
+        slider.value = Float(min(max(0, castPositionSeconds), Double(slider.maximumValue)))
+        slider.accessibilityLabel = "投屏进度"
+        slider.addTarget(self, action: #selector(castSliderTouchUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        castSeekSlider = slider
+        let playPause = UIButton(type: .system)
+        playPause.setTitle(castIsPlaying ? "暂停" : "播放", for: .normal)
+        playPause.addTarget(self, action: #selector(castPanelPlayPause), for: .touchUpInside)
+        castPlayPauseButton = playPause
+        let exit = UIButton(type: .system)
+        exit.setTitle("退出投屏", for: .normal)
+        exit.tintColor = .systemRed
+        exit.addTarget(self, action: #selector(castPanelExit), for: .touchUpInside)
+        let row = UIStackView(arrangedSubviews: [playPause, exit])
+        row.axis = .horizontal
+        row.distribution = .fillEqually
+        row.spacing = 12
+        let stack = UIStackView(arrangedSubviews: [label, slider, row])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(stack)
+        view.addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            panel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: panel.topAnchor, constant: 14),
+            stack.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -14),
+            stack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16),
+        ])
+        castPanelView = panel
+        setControlsHidden(false)
+    }
+
+    @objc private func castSliderTouchUp(_ slider: UISlider) {
+        castSeek(toSeconds: Double(slider.value))
+    }
+
+    @objc private func castPanelPlayPause() { toggleCastPlayback() }
+
+    @objc private func castPanelExit() { stopCastingServices(resumeLocal: true) }
+
+    /// 统一收尾：停 DLNA 与本地文件服务、关面板、恢复本机音量。resumeLocal 时从投屏位置续播。
+    private func stopCastingServices(resumeLocal: Bool = false) {
+        let wasCasting = isDLNACasting
+        if wasCasting {
+            castController?.onMessage = nil
+            castController?.stopPlayback()
+        } else {
+            castController?.stop()
+        }
+        castController = nil
+        castServer?.stop(); castServer = nil
+        castSheet = nil
+        castPanelView?.removeFromSuperview(); castPanelView = nil
+        castSeekSlider = nil; castPlayPauseButton = nil
+        isDLNACasting = false
+        castIsPlaying = false
+        castButton.tintColor = .white
+        if castBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(castBackgroundTask)
+            castBackgroundTask = .invalid
+        }
+        player.volume = 1
+        if resumeLocal, wasCasting {
+            if castPositionSeconds > 0 { seek(to: castPositionSeconds) }
+            playWithRate()
+            updatePlayButton()
+        }
+    }
+
+    private func presentAirPlayLocalFile() {
+        guard let episode = current else { return }
+        saveProgress()
+        let startSeconds = player.currentTime().seconds
+        let airPlayer = AVPlayer(url: episode.fileURL)
+        airPlayPlayer = airPlayer
+        if startSeconds > 0 { airPlayer.seek(to: CMTime(seconds: startSeconds, preferredTimescale: 600)) }
+        let controller = AVPlayerViewController()
+        controller.player = airPlayer
+        controller.delegate = self
+        controller.modalPresentationStyle = .fullScreen
+        let picker = AVRoutePickerView(frame: .zero)
+        picker.tintColor = .white
+        picker.activeTintColor = .systemGreen
+        picker.prioritizesVideoDevices = true
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        let shell = UIView()
+        shell.backgroundColor = UIColor(white: 0.08, alpha: 0.84)
+        shell.layer.cornerRadius = 12
+        shell.translatesAutoresizingMaskIntoConstraints = false
+        let label = UILabel()
+        label.text = "选择 AirPlay 设备"
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        shell.addSubview(label)
+        shell.addSubview(picker)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: shell.leadingAnchor, constant: 10),
+            label.centerYAnchor.constraint(equalTo: shell.centerYAnchor),
+            picker.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+            picker.trailingAnchor.constraint(equalTo: shell.trailingAnchor, constant: -4),
+            picker.centerYAnchor.constraint(equalTo: shell.centerYAnchor),
+            picker.widthAnchor.constraint(equalToConstant: 44),
+            picker.heightAnchor.constraint(equalToConstant: 44),
+            shell.widthAnchor.constraint(equalToConstant: 176),
+            shell.heightAnchor.constraint(equalToConstant: 52),
+        ])
+        if let overlay = controller.contentOverlayView {
+            overlay.addSubview(shell)
+            NSLayoutConstraint.activate([
+                shell.topAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.topAnchor, constant: 12),
+                shell.trailingAnchor.constraint(equalTo: overlay.trailingAnchor, constant: -14),
+            ])
+        }
+        player.pause()
+        castButton.tintColor = .systemGreen
+        present(controller, animated: true) { airPlayer.play() }
+    }
+
+    private func showCastMessage(_ message: String) {
+        let alert = UIAlertController(title: "投屏遇到问题", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道了", style: .default))
+        presentSheet(alert)
+    }
+
     /// 停掉同一个文件的播放（片库删这一集之前会调到这里）。
     func stopIfPlaying(_ fileURL: URL) {
         guard let episode = current,
               episode.fileURL.standardizedFileURL.path == fileURL.standardizedFileURL.path else { return }
+        stopCastingServices()
         player.pause()
         saveProgress()
         dismiss(animated: false, completion: nil)
@@ -922,6 +1294,23 @@ extension OfflinePlayerViewController: UITableViewDataSource, UITableViewDelegat
     }
 }
 
+// MARK: - AirPlay 本地文件投屏收尾
+
+extension OfflinePlayerViewController: AVPlayerViewControllerDelegate {
+    func playerViewController(_ playerViewController: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+        guard let airPlayer = airPlayPlayer else { return }
+        let resumeSeconds = airPlayer.currentTime().seconds
+        airPlayPlayer = nil
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self else { return }
+            if resumeSeconds.isFinite, resumeSeconds > 0 { self.seek(to: resumeSeconds) }
+            self.player.volume = 1
+            self.castButton.tintColor = .white
+            self.playWithRate()
+            self.updatePlayButton()
+        }
+    }
+}
 /// 离线播放要出声：静音开关不该把视频变成哑的；退出时把会话还回去，
 /// 免得锁屏后再也听不到别的 App。
 enum IosAudioSession {

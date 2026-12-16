@@ -68,7 +68,9 @@ final class MineCastTests: XCTestCase {
     func testDlnaSoapEscapesUriAndBuildsTransportActions() {
         let metadata = DLNAProtocol.videoMetadata(title: "第1集 <测试>", mime: "video/mp4", uri: "http://phone/cast?a=1&b=2")
         let body = DLNAProtocol.setAVTransportURI(uri: "http://phone/cast?a=1&b=2", metadata: metadata)
-        XCTAssertTrue(body.contains("第1集 &lt;测试&gt;"))
+        // DIDL metadata 层转义一次；外层 SOAP 再把 & 转义一次，故 body 里是 &amp;lt;。
+        XCTAssertTrue(metadata.contains("第1集 &lt;测试&gt;"))
+        XCTAssertTrue(body.contains("第1集 &amp;lt;测试&amp;gt;"))
         XCTAssertTrue(body.contains("http://phone/cast?a=1&amp;b=2"))
         XCTAssertTrue(DLNAProtocol.play().contains("<Speed>1</Speed>"))
         XCTAssertTrue(DLNAProtocol.seek(milliseconds: 61_000).contains("00:01:01"))

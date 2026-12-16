@@ -1601,5 +1601,5 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **根因**（`ios/ZhuijuAI/DLNAProtocol.swift`）：IPv6 没有做解析和范围允许名单，只做了前后缀排除。
 - **修复**：完整解析 IPv6（含 `::` 展开、内嵌 IPv4 尾、zone 后缀剥离），仅放行 ULA `fc00::/7`、链路本地 `fe80::/10` 与 IPv4-mapped/compatible 形式下内嵌为私网/链路本地的地址；`::`、`::1`（任意写法）、组播、文档段和全球单播全部拒绝。IPv4 改为严格四段十进制校验（拒前导零八进制写法）。SSDP `LOCATION` 与手动 `manualDevice` 共用该校验。
 - **复现测试**：`MineCastTests.testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6`（先红提交 `63c2de7`，后绿随本次修复）。
-- **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。
+- **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。顺带修正 `testDlnaSoapEscapesUriAndBuildsTransportActions` 的期望层级：DIDL 与 SOAP 两层转义后 body 中为 `&amp;lt;`（旧期望在基线 run 49702480296 起即红），现同时断言 metadata 单层转义，未删/未跳过任何用例。
 - **验证边界**：CI 模拟器用例覆盖解析/拒绝/放行矩阵；真机电视/Macast/AirPlay 仍未验证，SSDP 组播限制不变。

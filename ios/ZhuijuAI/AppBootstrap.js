@@ -184,6 +184,7 @@
     if ((video.currentSrc || video.src) !== pending.url || video.readyState < 1) return;
     pendingPlayback = null;
     applySpeed(event);
+    syncNowPlaying();
     var promise = video.play();
     if (promise) promise.catch(function () { hint('片源已准备好，请点击播放器中的播放按钮'); });
   }
@@ -1582,6 +1583,24 @@
     return text.replace(/\s+/g, '').slice(0, 16);
   }
 
+  /* 锁屏/通知里的「正在播放」读的是 mediaSession 元数据，不是页面里的标题节点（REG-009）。 */
+  function syncNowPlaying() {
+    try {
+      var session = navigator.mediaSession;
+      if (!session || typeof MediaMetadata !== 'function') return;
+      var meta = showMeta();
+      var node = currentEpNode();
+      var label = node ? epLabelOf(node) : '';
+      var artwork = meta.cover && /^https?:/i.test(meta.cover) ? [{ src: meta.cover }] : [];
+      session.metadata = new MediaMetadata({
+        title: meta.title || '追剧AI',
+        artist: label || '',
+        album: '',
+        artwork: artwork,
+      });
+    } catch (error) { /* 媒体会话不可用时不影响播放和下载 */ }
+  }
+
   function currentLine() {
     var active = document.querySelector('.pl-line.on') || document.querySelector('.line.on');
     if (active && active.dataset && active.dataset.line) return String(active.dataset.line);
@@ -1703,6 +1722,7 @@
   /* 批量入队：先逐集解析真实片源，再把整批交给原生那条队列（并发/去重都在原生层）。 */
   function startBatch(nodes) {
     if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }
+    syncNowPlaying();
     var meta = showMeta();
     var id = String(meta.id || meta.title || '');
     var line = currentLine();

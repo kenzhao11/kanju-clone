@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneMineCastTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:21:00" hostname="KEN的ROG幻14" time="0.953">
+  <properties/>
+  <testcase name="iOSBootstrapStaysCleanOfAndroidMineCast[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.022"/>
+  <testcase name="iOSBootstrapStaysCleanOfAndroidMineCast" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.021"/>
+  <testcase name="versionIsCode41[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.023"/>
+  <testcase name="versionIsCode41" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.021"/>
+  <testcase name="manifestDeclaresCastActivityAndLanPermissions[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.019"/>
+  <testcase name="manifestDeclaresCastActivityAndLanPermissions" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.038"/>
+  <testcase name="bridgeAllowsCastOnlineWithRealUrlAndRejectsMissingUrl[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.018"/>
+  <testcase name="bridgeAllowsCastOnlineWithRealUrlAndRejectsMissingUrl" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.02"/>
+  <testcase name="offlineFallbackEntryOpensNativeLibraryAsMineDownloads[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.056"/>
+  <testcase name="offlineFallbackEntryOpensNativeLibraryAsMineDownloads" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.15"/>
+  <testcase name="androidBootstrapTurnsPlaylistsTabIntoMineAndRemovesDanmakuForCast[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.022"/>
+  <testcase name="androidBootstrapTurnsPlaylistsTabIntoMineAndRemovesDanmakuForCast" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.022"/>
+  <testcase name="offlinePlayerHasCastButtonInTopBar[28]" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.137"/>
+  <testcase name="offlinePlayerHasCastButtonInTopBar" classname="org.dpdns.zhuiju.PhoneMineCastTest" time="0.382"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

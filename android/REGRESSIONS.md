@@ -1,5 +1,18 @@
 # Android 回归记录
 
+## 0.1.32/code43 S20 真机验收返修：投屏电池受限提示 + 桌面名（测试包）
+- **现象**（2026-12-16 S20 真机）：code43 前台服务、通知、WakeLock、WifiLock 都生效；但 App 电池为「受限」时（appops `RUN_ANY_IN_BACKGROUND=ignore`），锁屏约 5 秒三星 FreecessController 冻结进程并 disable WakeLock，投屏断流；手动改成不受限 + 电池优化白名单后锁屏投屏不断。
+- **根因**：投屏前没有检查系统后台限制/电池优化白名单；应用名仍是「追剧AI」（主 Manifest/电视 Manifest/下载通知）。
+- **修复**：
+  - 新增 `PhoneCastBatteryGuard`：开始投屏前检查 `ActivityManager.isBackgroundRestricted()`（API 28+）与 `PowerManager.isIgnoringBatteryOptimizations()`（API 23+），任一不满足弹中文提示「锁屏后投屏会被系统杀掉，请把阿噗影视的电池设为不受限制」，按钮「去设置」走 `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（失败退回 `ACTION_APPLICATION_DETAILS_SETTINGS` 本应用详情页），「仍然投屏」可继续，不强制；从设置返回会再检查，满足后继续搜索投屏。Manifest 声明 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
+  - 「我的下载」页脚与设置面板都加入「投屏电池设置」入口（`data-ios-act="open-battery-settings"`，经 bootstrap 同步补丁只在安卓生成副本；桥新增 `openBatterySettings`，`PhoneActivity` 校验并打开设置）。
+  - 主 Manifest `android:label` 改「阿噗影视」，TV Manifest 改「阿噗影视 TV」，下载前台通知标题改「阿噗影视下载」；投屏通知已是「阿噗影视投屏中」。包名 `org.dpdns.zhuiju`、签名 `signingConfigs.debug` 未动。旧版文件名迁移正则里的「追剧AI」保留（只用于识别 0.1.13 及以前旧记录，不是界面文案）。
+  - 另将 iOS 正本里误留的 Android-only `reportPlaybackActive` 块移回同步脚本补丁，恢复 `bootstrap-sync.test.mjs` 的「iOS 正本不得含 `__zhuijuAndroidHost`」断言；安卓行为不变。
+- **未改的旧断言（待确认）**：`android/app/src/testTv/java/org/dpdns/zhuiju/TvActivityTest.java:196` 仍断言首页标题含「追剧AI  ·  电视版」；按「不改现有测试断言、先告诉我」的要求，本轮未改 `TvActivity.java:289` 的电视页标题，也未改该旧断言。其余用户可见「追剧AI」已按上条改完。
+- **测试**：新增 `PhoneCastBatteryTest` 6 条（旧代码 6/6 失败，红日志 `evidence/code43-battery-red.log`；修复后 6/6 通过，`evidence/code43-battery-green.log`）；新增 `android/app/src/testPhone/js/battery-entry-code43.cjs` 2/2；新增 `TvBrandTest`（sdk 28/35 共 2 条，旧 Manifest 红 `evidence/code43-tvbrand-red.log`，修复后绿 `evidence/code43-tvbrand-green.log`）。Phone 全量 **252/252**（fail/error/skip 0，`evidence/code43-battery-phone-full.log` + `evidence/code43-battery-phone-results/`）、TV 全量 **63/63**（`evidence/code43-battery-tv-full.log` + `evidence/code43-battery-tv-results/`）、`lintPhoneDebug` 通过（`evidence/code43-battery-lint.log`）、Phone/TV assemble 通过（`evidence/code43-battery-assemble.log`）；Node bootstrap sync 2/2、battery-entry JS 2/2（`evidence/code43-battery-bootstrap-sync.log`）、iOS bootstrap 81/81（`evidence/code43-battery-ios-bootstrap.log`）。
+- **测试包**：`outputs/ApuVideo-Phone-0.1.32-code43-cast-keepalive-test.apk`（release、非 debug、同签名证书；SHA-256 `37f00611514107c917e40bdee268bbc89859dcabc91be679afe672a60dde3983`）；zip SHA-256 `8f70f26a59adaec3e6f155c1beefca12e00d3424a1086d1c8e184518619f2fc4`。
+- **验证边界**：本机无 S20 真机连接；真机验收（电池受限提示出现、按提示改不受限后锁屏投屏不断）待 Ken 在 S20 复验。未合 main、未发正式包。
+
 ## 0.1.32/code43 DLNA 投屏保活：CastHttpServer 转交前台服务托管（REG-047，测试包）
 - 现象：DLNA 投屏到电视/电脑播到一半经常断，已下载视频也断（包 0.1.30/code41）；code42（0.1.31，基于 code40、无「我的」/无 DLNA 投屏）于 2026-12-16 经 Ken 确认作废，本条在其上基于 code41 重做。
 - 根因：CastHttpServer 挂在 PhoneCastActivity 上，没有前台服务、WakeLock、WifiLock、屏幕常亮：锁屏后进 Doze/WiFi 省电或 Activity 被回收，服务器就停，电视断流；客户端 socket 的 30 秒读超时和上游转发 30 秒读超时在电视长时间暂停后也可能切断连接。

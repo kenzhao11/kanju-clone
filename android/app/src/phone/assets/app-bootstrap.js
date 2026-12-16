@@ -1178,6 +1178,7 @@
     document.body.appendChild(sheet);
     settingsSheet = sheet;
     syncSettingsSheet();
+    if (androidHost && typeof androidEnsureBatteryEntry === 'function') androidEnsureBatteryEntry();
     return sheet;
   }
 
@@ -2434,6 +2435,7 @@
       + '<div class="ip-body" id="iosMineBody"></div>'
       + '<div class="ip-foot"><span id="iosMineUsage">剩余空间未知</span></div>';
     document.body.appendChild(page);
+    if (androidHost && typeof androidEnsureBatteryEntry === 'function') androidEnsureBatteryEntry();
     return page;
   }
 
@@ -2676,6 +2678,10 @@
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
     if (act === 'mine-edit') setMineEditing(!mineEditing, target.closest ? (target.closest('button') || target) : target);
+    if (act === 'open-battery-settings' && androidSupportsNativeAction('openBatterySettings')) {
+      postNative({ action: 'openBatterySettings' });
+      return true;
+    }
     if (act === 'open-native-library' && androidSupportsNativeAction('myDownloads')) {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */
       closeSettingsSheet();
@@ -2973,8 +2979,36 @@
         { id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0, epKey: task.epKey, epLabel: task.epLabel });
     }
   }
+  function androidEnsureBatteryEntry() {
+    if (!androidHost) return;
+    var settings = document.getElementById('iosSettingsBody');
+    if (settings && !document.getElementById('androidBatterySettingsRow')) {
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ios-set-row';
+      row.id = 'androidBatterySettingsRow';
+      row.setAttribute('data-ios-act', 'open-battery-settings');
+      row.innerHTML = '<span><b>投屏电池设置</b><small>把电池设为不受限制，锁屏投屏才不会被系统杀掉</small></span><span>›</span>';
+      settings.appendChild(row);
+    }
+    var mine = document.getElementById('iosMinePage');
+    if (mine && !document.getElementById('androidBatteryMineRow')) {
+      var foot = mine.querySelector ? mine.querySelector('.ip-foot') : null;
+      if (foot) {
+        var entry = document.createElement('button');
+        entry.type = 'button';
+        entry.id = 'androidBatteryMineRow';
+        entry.setAttribute('data-ios-act', 'open-battery-settings');
+        entry.setAttribute('aria-label', '投屏电池设置');
+        entry.textContent = '投屏电池设置';
+        entry.style.cssText = 'appearance:none;border:0;background:transparent;color:#16e09d;font-size:12px;font-weight:600;padding:6px 8px;margin-left:auto';
+        foot.appendChild(entry);
+      }
+    }
+  }
   function androidApplyMineTabAndCast() {
     if (!androidHost) return;
+    androidEnsureBatteryEntry();
     androidSyncLibraryFromNativeQueue();
     var dmBtn = document.getElementById('btnDmSet') || document.getElementById('btnDm');
     var dmParent = dmBtn ? dmBtn.parentNode : null;

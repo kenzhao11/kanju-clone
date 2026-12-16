@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneCastBatteryTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:20:47" hostname="KEN的ROG幻14" time="0.793">
+  <properties/>
+  <testcase name="batterySettingsButtonOpensRequestIgnoreBatteryOptimizations" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.49"/>
+  <testcase name="backgroundRestrictionOrBatteryWhitelistMissingNeedsPrompt" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.028"/>
+  <testcase name="castPageShowsChineseBatteryWarningAndStillCastContinues" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.127"/>
+  <testcase name="batterySettingsFallsBackToAppDetailsWhenRequestIntentUnavailable" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.025"/>
+  <testcase name="phoneAppLabelAndDownloadNotificationUseApuBranding" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.078"/>
+  <testcase name="batterySettingsEntryExistsInMineAndSettingsAndBridgeActionIsAccepted" classname="org.dpdns.zhuiju.PhoneCastBatteryTest" time="0.044"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

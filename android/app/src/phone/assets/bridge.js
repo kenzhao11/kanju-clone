@@ -6,7 +6,7 @@
   window.__zhuijuAndroidHost = true;
   /* Only these operations exist in the Phone Activity. Hide download/library affordances
      in the copied iOS bootstrap and reject unsupported posts even if a caller bypasses UI. */
-  window.__zhuijuAndroidNativeActions = Object.freeze({ playerFullscreen: true, playbackActive: true, downloadBatch: true, downloadSync: true, downloadControl: true, deleteDownload: true, myDownloads: true, playLocal: true, openInOtherPlayer: true, castOnline: true });
+  window.__zhuijuAndroidNativeActions = Object.freeze({ playerFullscreen: true, playbackActive: true, downloadBatch: true, downloadSync: true, downloadControl: true, deleteDownload: true, myDownloads: true, playLocal: true, openInOtherPlayer: true, castOnline: true, openBatterySettings: true });
   if (window.top !== window || !window.NativeBridge) return;
   window.webkit = window.webkit || {};
   window.webkit.messageHandlers = window.webkit.messageHandlers || {};
@@ -20,6 +20,7 @@
           || action === 'offlineSpeed' && [0.5,0.75,1,1.25,1.5,1.75,2,2.5,3].indexOf(payload.speed) >= 0
           || action === 'downloadSync'
           || action === 'myDownloads'
+          || action === 'openBatterySettings'
           || action === 'downloadControl' && typeof payload.id === 'string' && ['pause','resume','retry','cancel'].indexOf(payload.command) >= 0
           || action === 'deleteDownload' && typeof payload.id === 'string'
           || action === 'playLocal' && typeof payload.path === 'string' && payload.path.length > 0

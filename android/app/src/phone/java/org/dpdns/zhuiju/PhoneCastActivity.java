@@ -84,6 +84,9 @@ public final class PhoneCastActivity extends Activity {
     private boolean connected;
     private boolean scrubbing;
     private boolean finishingCast;
+    private boolean batteryBypassed;
+    private boolean waitingForBatterySettings;
+    private boolean castFlowStarted;
     private int pollFailures;
     private final Runnable poller = new Runnable() {
         @Override public void run() {
@@ -106,6 +109,47 @@ public final class PhoneCastActivity extends Activity {
             return;
         }
         episodeTitle.setText(titleText());
+        checkBatteryBeforeCast();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (waitingForBatterySettings) {
+            waitingForBatterySettings = false;
+            checkBatteryBeforeCast();
+        }
+    }
+
+    /** 开始投屏前检查电池限制：任一不满足弹中文提示，可去设置或选择仍然投屏。 */
+    private void checkBatteryBeforeCast() {
+        if (batteryBypassed || !PhoneCastBatteryGuard.needsPrompt(this)) {
+            startCastFlow();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("投屏保活提示")
+                .setMessage(PhoneCastBatteryGuard.MESSAGE)
+                .setPositiveButton(PhoneCastBatteryGuard.SETTINGS_BUTTON, (dialog, which) -> {
+                    waitingForBatterySettings = PhoneCastBatteryGuard.openSettings(this);
+                    if (!waitingForBatterySettings) {
+                        batteryBypassed = true;
+                        startCastFlow();
+                    }
+                })
+                .setNegativeButton(PhoneCastBatteryGuard.CONTINUE_BUTTON, (dialog, which) -> {
+                    batteryBypassed = true;
+                    startCastFlow();
+                })
+                .setOnCancelListener(dialog -> {
+                    batteryBypassed = true;
+                    startCastFlow();
+                })
+                .show();
+    }
+
+    private void startCastFlow() {
+        if (castFlowStarted || finishingCast || isFinishing()) return;
+        castFlowStarted = true;
         maybeAskNearbyPermission();
     }
 

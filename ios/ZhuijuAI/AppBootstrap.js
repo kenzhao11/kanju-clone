@@ -276,16 +276,6 @@
     // 否则手机一锁屏镜像就断；不投屏保持原行为。iOS 无此标记，行为不变。
     if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();
   });
-  /* REG-046：Android 在线播放保活——把主视频播放状态报给原生，原生据此加/去屏幕常亮与投屏 WakeLock。
-     只在 Android 宿主（__zhuijuAndroidHost）发；iOS 不发新动作，行为不变。 */
-  function reportPlaybackActive() {
-    if (window.__zhuijuAndroidHost !== true) return;
-    var main = document.getElementById('video');
-    postNative({ action: 'playbackActive', playing: !!(main && !main.paused && !main.ended) });
-  }
-  document.addEventListener('play', reportPlaybackActive, true);
-  document.addEventListener('pause', reportPlaybackActive, true);
-  document.addEventListener('ended', reportPlaybackActive, true);
 
   function prepareLayout() {
     applyDanmakuPreference();

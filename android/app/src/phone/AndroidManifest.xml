@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:targetApi="34" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 投屏播放保活：WakeLock 让锁屏后继续解码/供流。 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -19,6 +20,7 @@
         <activity android:name=".PhoneOfflinePlayerActivity" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" />
         <activity android:name=".PhoneCastActivity" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" />
         <service android:name=".PhoneDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".PhoneCastService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <provider android:name=".PhoneDownloadFileProvider" android:authorities="${applicationId}.downloads" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/phone_download_paths" />
         </provider>

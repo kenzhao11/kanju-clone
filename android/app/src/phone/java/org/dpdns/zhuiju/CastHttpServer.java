@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * - 在线 m3u8：本机先拉清单、把分片/密钥全改写到本机代理再给电视，请求统一带上
  *   播放同款请求头（UA/Referer），电视不用处理签名与 Referer；
  * - 在线 mp4：同样经本机转发并透传 Range。
- * 退出投屏即 stop()，端口随之关闭，不留服务。
+ * 服务器由 PhoneCastService 前台服务托管（锁屏/后台/离开投屏页不停），用户停止投屏即 stop()，端口随之关闭。
  * SSRF 防护：在线清单里的分片/密钥地址、初始片源地址与每次重定向目标逐跳校验——
  * 只允许 http(s) 公网地址，回环/内网/链路本地（含云元数据 169.254.169.254）/组播/
  * 保留与文档段一律拒绝，重定向手动跟随并对每一跳重新校验。DNS 与连接绑定：
@@ -43,6 +43,12 @@ import java.util.regex.Pattern;
  */
 final class CastHttpServer {
     private enum Mode { LOCAL_FILE, LOCAL_PACKAGE, REMOTE_PLAYLIST, REMOTE_FILE }
+
+    /** 只给读请求头用的超时；开始供流后改 CLIENT_STREAM_TIMEOUT_MS（0=不限时），电视长时间暂停不会被本机切断。 */
+    static final int CLIENT_HEADER_TIMEOUT_MS = 30_000;
+    static final int CLIENT_STREAM_TIMEOUT_MS = 0;
+    /** 上游读超时：电视在下游暂停时上游可能等很久才有下一段，30 秒会误断流，放宽到 120 秒。 */
+    static final int UPSTREAM_READ_TIMEOUT_SECONDS = 120;
 
     private final Mode mode;
     private final File file;          // LOCAL_FILE 的单个文件 / LOCAL_PACKAGE 的 index.m3u8（目录取其父）
@@ -189,7 +195,7 @@ final class CastHttpServer {
 
     private void serveConnection(Socket client) {
         try (Socket socket = client) {
-            socket.setSoTimeout(30000);
+            socket.setSoTimeout(CLIENT_HEADER_TIMEOUT_MS);
             BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
             String requestLine = readLine(in);
             if (requestLine == null || requestLine.isEmpty()) return;
@@ -208,6 +214,8 @@ final class CastHttpServer {
                 writeStatus(socket, 405, "Method Not Allowed");
                 return;
             }
+            // 请求头已读完：供流阶段关掉读超时，电视暂停很久再播（或拖进度重连）都不会被我们这边切断。
+            socket.setSoTimeout(CLIENT_STREAM_TIMEOUT_MS);
             handle(method, rawPath, requestHeaders, socket);
         } catch (IOException ignored) {
             // 电视断连是常态，不记录地址细节。
@@ -393,7 +401,8 @@ final class CastHttpServer {
         return new okhttp3.OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .dns(validatingDns(fallback != null ? fallback : okhttp3.Dns.SYSTEM))
-                .connectTimeout(8, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(UPSTREAM_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build();
     }
 
     private static boolean causedByDnsFailure(Throwable error) {

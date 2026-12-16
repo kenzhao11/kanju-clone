@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.WindowManager;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -95,6 +96,9 @@ public final class PhoneCastActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // 投屏页开着就保持屏幕常亮（含搜索设备阶段）；锁屏断流的根子在服务器托管，已移到前台服务，
+        // 页面常亮只是让遥控状态看得见、别在搜设备时先熄屏。暂停不停常亮，退出页面随窗口结束自动去掉。
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buildLayout();
         parseIntent();
         if (episodeIndex < 0 && !onlineMode) {
@@ -420,6 +424,8 @@ public final class PhoneCastActivity extends Activity {
                 CastHttpServer old = server;
                 server = newServer;
                 if (old != null) old.stop();
+                // 服务器转交前台服务托管：锁屏/切后台/离开本页都不停流，只有停止投屏才停。
+                PhoneCastService.start(PhoneCastActivity.this, newServer, device);
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
                     connected = true;
@@ -620,6 +626,8 @@ public final class PhoneCastActivity extends Activity {
     private void exitCast() {
         if (finishingCast) return;
         finishingCast = true;
+        // 用户退出即停：前台服务停服务器、放锁、撤通知（与通知栏「停止投屏」同一路径）。
+        PhoneCastService.stop(this);
         handler.removeCallbacks(poller);
         Intent result = new Intent();
         result.putExtra("positionMs", positionMs);
@@ -684,7 +692,9 @@ public final class PhoneCastActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacks(poller);
         releaseMulticastLock();
-        if (server != null) server.stop();
+        // 系统回收页面（非用户退出）时不准停服务器——它已转交前台服务继续供流；
+        // 用户退出投屏时 finishingCast 已为真、服务会停服务器，这里再停一次也幂等。
+        if (server != null && (finishingCast || !connected)) server.stop();
         work.shutdownNow();
         super.onDestroy();
     }

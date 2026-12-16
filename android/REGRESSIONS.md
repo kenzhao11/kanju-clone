@@ -1,5 +1,13 @@
 # Android 回归记录
 
+## 0.1.32/code43 DLNA 投屏保活：CastHttpServer 转交前台服务托管（REG-047，测试包）
+- 现象：DLNA 投屏到电视/电脑播到一半经常断，已下载视频也断（包 0.1.30/code41）；code42（0.1.31，基于 code40、无「我的」/无 DLNA 投屏）于 2026-12-16 经 Ken 确认作废，本条在其上基于 code41 重做。
+- 根因：CastHttpServer 挂在 PhoneCastActivity 上，没有前台服务、WakeLock、WifiLock、屏幕常亮：锁屏后进 Doze/WiFi 省电或 Activity 被回收，服务器就停，电视断流；客户端 socket 的 30 秒读超时和上游转发 30 秒读超时在电视长时间暂停后也可能切断连接。
+- 修复（分支 `fix/android-code43-cast-keepalive`，基线 `118eda5`，未合 main、测试包）：① 新增 `PhoneCastService` 前台服务（mediaPlayback 类型+通知「停止投屏」按钮）托管 CastHttpServer，持 PARTIAL_WAKE_LOCK（6 小时安全上限）与高性能 WifiLock，停止投屏才释放；② PhoneCastActivity 连接/切集成功后把服务器转交服务，onDestroy 在系统回收（非用户退出）时不再停服务器，exitCast 统一走服务停止路径，投屏页开着时 FLAG_KEEP_SCREEN_ON；③ CastHttpServer 供流阶段关掉客户端读超时（请求头仍 30 秒）、上游读超时 30 秒→120 秒，Range/暂停后重连行为不变；④ cherry-pick code42 常亮改动（b49983b→1feb24a，冲突以 code41 为准：动作表并集 castOnline+playbackActive、离线播放器保留 DLNA 投屏入口并补 syncKeepScreenOn、清文本依赖保留 code41 版），离线/在线播放常亮与投屏检测保留；「我的」、弹幕移除、CastHttpServer 反 SSRF/DNS 绑定未动。
+- 版本：0.1.30/code41 → 0.1.32/code43；现有测试仅版本钉子数值迁移（PhoneDownloadIntegrationTest、PhoneMineCastTest 两处，断言语义不变），其余断言未改。
+- 测试：新增 PhoneCastKeepAliveTest 7 条（红测提交 8828c54，旧码上编译红+常亮断言缺失；含前台服务通知/停服放锁、系统回收页面不停服务器、退出投屏停服务、供流超时、客户端断流后 Range 仍正确）；带入 code42 的 PhoneCastKeepAwakeTest 7 条。Phone 全量 246/246（232 基线+7+7，fail/error/skip 0，evidence/code43-cast-keepalive-green-results/）、lintPhoneDebug、Phone/TV assemble 通过；bootstrap sync --check 过、iOS bootstrap node 81/81。未跑模拟器仪器测试。
+- 验证边界：本机无连接设备，S20 真机验收 NOT RUN（锁屏 30 秒+手动锁屏后已下载 DLNA 连播 20 分钟、在线 mp4 一集、电视暂停 5 分钟再播/拖进度、停止后端口关/通知消/锁释放），待 Ken 装 outputs/ApuVideo-Phone-0.1.32-code43-cast-keepalive-test.apk（release 签名，SHA256 ecb8020a0dd3b9c88cc3e63f609dc8c54e1c74743fa0ac4a9f2e6836238b2823，与既往分发证书一致）到 S20 自测。
+
 ## 0.1.31/code42 投屏保活（REG-046，已作废，见下方 REG-047）
 - 现象：系统镜像投屏播到中途断（0.1.29/code40）。根因：离线播放器无 FLAG_KEEP_SCREEN_ON 且 onStop 暂停，在线内联播放无常亮、visibilitychange/onPause 无条件暂停，手机自动锁屏即断投屏。
 - 修复：新增 PhoneCastDisplay（DisplayManager 非默认/Presentation 显示即投屏中）；离线播放同步常亮、投屏进后台不暂停并持 PARTIAL_WAKE_LOCK；在线经 playbackActive 桥同步常亮/WakeLock 与 __zhuijuMirroring、投屏时 hidden/onPause 不暂停。详见 ios/REGRESSIONS.md REG-046。

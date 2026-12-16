@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.DlnaProtocolTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T06:59:31" hostname="KEN的ROG幻14" time="0.015">
+  <properties/>
+  <testcase name="parsesTransportPositionDurationAndVolumeResponses" classname="org.dpdns.zhuiju.DlnaProtocolTest" time="0.003"/>
+  <testcase name="buildsAvTransportAndRenderingControlSoapActions" classname="org.dpdns.zhuiju.DlnaProtocolTest" time="0.002"/>
+  <testcase name="parsesDeviceDescriptionFriendlyNameAndControlUrls" classname="org.dpdns.zhuiju.DlnaProtocolTest" time="0.003"/>
+  <testcase name="parsesSsdpMediaRendererResponseHeadersCaseInsensitively" classname="org.dpdns.zhuiju.DlnaProtocolTest" time="0.002"/>
+  <testcase name="postSoapSendsActionHeaderAndBodyAndParsesPositionReply" classname="org.dpdns.zhuiju.DlnaProtocolTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

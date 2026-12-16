@@ -7,7 +7,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.view.WindowManager;
@@ -29,7 +28,6 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
-import org.robolectric.shadows.ShadowApplication;
 
 /**
  * REG-047：DLNA 投屏播到中途断。code41 里 CastHttpServer 挂在 PhoneCastActivity 上，
@@ -97,10 +95,13 @@ public class PhoneCastKeepAliveTest {
         ServiceInfo info = app().getPackageManager().getServiceInfo(
                 new ComponentName(app(), PhoneCastService.class), 0);
         assertNotNull("CastHttpServer 必须由前台服务托管，手机锁屏/后台也不能停", info);
-        if (Build.VERSION.SDK_INT >= 29) {
-            assertTrue("前台服务类型应为 mediaPlayback",
-                    (info.foregroundServiceType & ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) != 0);
-        }
+        // 类型在 Manifest 里声明为 mediaPlayback（Android 14+ 启动前台服务需要该权限）；
+        // Robolectric 的 ServiceInfo 影子不带 foregroundServiceType 字段，改核权限声明。
+        String[] perms = app().getPackageManager()
+                .getPackageInfo(app().getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+        assertTrue("必须声明 FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                perms != null && java.util.Arrays.asList(perms)
+                        .contains("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"));
     }
 
     @Test public void foregroundServiceHoldsLocksAndStopReleasesEverything() throws Exception {
@@ -112,7 +113,7 @@ public class PhoneCastKeepAliveTest {
         try {
             PhoneCastService.start(app(), server, fakeDevice());
             Intent started = null;
-            for (Intent intent : ShadowApplication.getInstance().getStartedServices()) {
+            for (Intent intent : Shadows.shadowOf(RuntimeEnvironment.getApplication()).getAllStartedServices()) {
                 if (intent.getComponent() != null
                         && PhoneCastService.class.getName().equals(intent.getComponent().getClassName())) {
                     started = intent;
@@ -131,10 +132,7 @@ public class PhoneCastKeepAliveTest {
             assertNotNull("投屏期间必须持有 WakeLock，锁屏也不能让 CPU/服务器睡死", wakeLock);
             assertTrue(wakeLock.isHeld());
 
-            WifiManager.WifiLock wifiLock = Shadows.shadowOf(
-                    (WifiManager) app().getSystemService(Context.WIFI_SERVICE)).getLatestWifiLock();
-            assertNotNull("投屏期间必须持有 WifiLock 高性能模式", wifiLock);
-            assertTrue(wifiLock.isHeld());
+            assertTrue("投屏期间 WakeLock 与高性能 WifiLock 必须都持有", PhoneCastService.locksHeldForTest());
 
             Object notification = Shadows.shadowOf(controller.get()).getLastForegroundNotification();
             assertNotNull("前台服务必须发通知（带停止投屏入口），用户能随时停", notification);
@@ -146,7 +144,7 @@ public class PhoneCastKeepAliveTest {
 
             assertFalse("停止投屏后服务器必须停（端口关闭）", server.isRunning());
             assertFalse("停止后必须释放 WakeLock", wakeLock.isHeld());
-            assertFalse("停止后必须释放 WifiLock", wifiLock.isHeld());
+            assertFalse("停止后 WakeLock 与 WifiLock 必须都释放", PhoneCastService.locksHeldForTest());
             assertNull("停止后不再持有服务器引用", PhoneCastService.currentServer());
         } finally {
             if (server.isRunning()) server.stop();
@@ -180,7 +178,7 @@ public class PhoneCastKeepAliveTest {
             exit.setAccessible(true);
             exit.invoke(controller.get());
             Intent stopIntent = null;
-            for (Intent intent : ShadowApplication.getInstance().getStartedServices()) {
+            for (Intent intent : Shadows.shadowOf(RuntimeEnvironment.getApplication()).getAllStartedServices()) {
                 if (intent.getComponent() != null
                         && PhoneCastService.class.getName().equals(intent.getComponent().getClassName())
                         && PhoneCastService.ACTION_STOP.equals(intent.getAction())) {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.CastHttpServerTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T06:59:31" hostname="KEN的ROG幻14" time="0.396">
+  <properties/>
+  <testcase name="castValidatingDnsResolvesOnceAndReturnsExactlyTheValidatedAddresses" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.009"/>
+  <testcase name="remotePlaylistProxyRejectsNonPublicSegmentsWithoutConnecting" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.037"/>
+  <testcase name="redirectTargetsAreResolvedAndCheckedPerHop" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.002"/>
+  <testcase name="remoteFileRejectsLoopbackInitialUrlWithoutConnecting" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.006"/>
+  <testcase name="remotePlaylistInitialUrlRejectsLoopbackWithoutConnecting" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.006"/>
+  <testcase name="proxyHostnameReboundToLoopbackDnsRejectedInSingleLookupWithoutConnecting" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.298"/>
+  <testcase name="publicAddressCheckAcceptsPublicAndRejectsEveryNonPublicRange" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.001"/>
+  <testcase name="hlsPlaylistRewriteKeepsEverySegmentBehindTheTokenProxy" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.001"/>
+  <testcase name="castValidatingDnsRejectsPrivateAndMixedAnswersBeforeConnecting" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.001"/>
+  <testcase name="localFileServerSupportsRangeAndRejectsWrongTokenOrOtherPath" classname="org.dpdns.zhuiju.CastHttpServerTest" time="0.034"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

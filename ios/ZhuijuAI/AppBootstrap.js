@@ -272,9 +272,7 @@
     }
     pendingPlayback = null;
     var video = document.getElementById('video');
-    // REG-046：Android 系统镜像投屏中（原生置 window.__zhuijuMirroring=true）熄屏/切后台不自动暂停，
-    // 否则手机一锁屏镜像就断；不投屏保持原行为。iOS 无此标记，行为不变。
-    if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();
+    if (video && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();
   });
 
   function prepareLayout() {

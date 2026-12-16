@@ -1715,3 +1715,24 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
+
+
+> 合入 main（build36）时注明：上文 build32/build33 的 REG-039～REG-041 与 build36 的 REG-039/REG-040 为并行分支各自编号，内容互不覆盖，引用时以下方标题为准。
+
+## REG-039 iOS build36：底部「我的」下载库与播放器 DLNA/AirPlay 投屏
+
+- **范围**：build31/a54478c 上只改 iOS；底部「片单」在 iOS 重标为「我的」并打开原生下载库，原片单入口保留在「我的下载」页头；播放器弹幕入口替换为投屏并关闭弹幕。
+- **新增测试**：`ios/Tests/MineCastTests.swift`（SSDP/XML、SOAP、局域网手动地址、本地 HTTP Range/token）及 `ios/Tests/mine-cast-contract.test.mjs`（片单入口保留、iOS 我的/投屏钩子、本地网络文案）。
+- **实现**：DLNA 解析及 SOAP、SSDP 发现、手动 IP 端口探测、已用设备记忆、本地文件随机 token HTTP 服务与 Range 分块传输、DLNA 播放/暂停/Seek/Stop/音量/进度轮询；AirPlay 使用 AVPlayer + AVRoutePickerView；首次投屏前说明本地网络权限。版本设为 0.1.22/build36。
+- **验证**：macOS CI run 49574197777 attempt 3：Node 回归 **310/310 通过**（TMPDIR 改用 runner.temp 后悬空链接用例通过；Node v22.23.5，runner macos15 20261207.0585.1）。XcodeGen 生成通过；模拟器 WKWebView 套件仍红，失败为基线旧用例（MediaDownloader 无差异）：`BackgroundTransferIntegrationTests` 两项（相对路径断言/集号守卫）、`DownloadBackgroundTests` 三项（集号守卫）、`DownloadQueueTests.testHlsPagesAndPlainHttpAreRejectedWithARealReason`（HLS 已支持，与旧断言不符）、`DownloadQueueUITests.testEpisodePageDownloadsOneEpisodeFromTheNewDownloadPage`、`FitModeTests` 三项（基线代码中无 `#ppFit`）。未删测试、未改断言。只打包 workflow run 49700531364 成功：IPA 4,705,799 字节，SHA-256 `ffdff5a3bcb25b5471a8044b2c772267429ef5426c39275fad3a0fec0c60296d`，包内 0.1.22/build36，已放到桌面 `iOS软件包\ApuYingshi-0.1.22-build36-unsigned.ipa`。
+- **已知限制**：SSDP 组播需要 `com.apple.developer.networking.multicast` entitlement（已声明），无签名侧载包大概率没有苹果授权，实际发现可能失败；已实现手动 IP 单播探测（12211/49152/80/1400）兜底，真机未验证。在线片源仍直发来源 URL（无 Referer/HLS 安全代理）；AirPlay 路由切换与真机投屏（Macast/电视）未验证。不得把本记录当成完整验收。
+- **验证边界**：未跑真机/电视/Macast；不合 main，待 Hark/Ken 实测。
+
+## REG-040 DLNA IPv6 地址校验把公网/回环当局域网（审核返修，build36）
+
+- **现象**：审核开发指出 `DLNAProtocol.isPrivateLANAddress` 对 IPv6 的判定是「含 `:` 且不以 `fe80` 开头即局域网」，公网 IPv6 与 IPv6 回环写法（如 `0:0:0:0:0:0:0:1`、`::ffff:127.0.0.1`）都会通过；局域网设备可用 SSDP `LOCATION` 诱使 App 请求外部地址，手动探测共用同一校验同样受影响。
+- **根因**（`ios/ZhuijuAI/DLNAProtocol.swift`）：IPv6 没有做解析和范围允许名单，只做了前后缀排除。
+- **修复**：完整解析 IPv6（含 `::` 展开、内嵌 IPv4 尾、zone 后缀剥离），仅放行 ULA `fc00::/7`、链路本地 `fe80::/10` 与 IPv4-mapped/compatible 形式下内嵌为私网/链路本地的地址；`::`、`::1`（任意写法）、组播、文档段和全球单播全部拒绝。IPv4 改为严格四段十进制校验（拒前导零八进制写法）。SSDP `LOCATION` 与手动 `manualDevice` 共用该校验。
+- **复现测试**：`MineCastTests.testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6`（先红提交 `63c2de7`，后绿随本次修复）。
+- **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。顺带修正 `testDlnaSoapEscapesUriAndBuildsTransportActions` 的期望层级：DIDL 与 SOAP 两层转义后 body 中为 `&amp;lt;`（旧期望在基线 run 49702480296 起即红），现同时断言 metadata 单层转义，未删/未跳过任何用例。
+- **验证边界**：CI 模拟器用例覆盖解析/拒绝/放行矩阵；真机电视/Macast/AirPlay 仍未验证，SSDP 组播限制不变。

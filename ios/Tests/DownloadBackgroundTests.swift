@@ -58,12 +58,16 @@ final class DownloadBackgroundTests: XCTestCase {
     }
 
     func testStartingADownloadPersistsTheTaskSoItCanBeRecovered() {
-        downloader.start(id: "bg-1", url: sampleURL, name: "bg-1.mp4", onProgress: { _, _ in }, onFinish: { _ in })
+        downloader.start(id: "bg-1", url: sampleURL, name: "bg-1.mp4",
+                         meta: ["showId": "fixture", "epKey": "18", "title": "测试剧", "epLabel": "第19集"],
+                         onProgress: { _, _ in }, onFinish: { _ in })
         let record = storedRecord(id: "bg-1")
         XCTAssertNotNil(record, "后台下载一开就要落盘：App 被系统回收后靠它把状态接回来")
         XCTAssertEqual(record?["status"] as? String, "running")
         XCTAssertEqual(record?["name"] as? String, "bg-1.mp4")
         XCTAssertEqual(record?["url"] as? String, sampleURL.absoluteString)
+        XCTAssertEqual(record?["showId"] as? String, "fixture")
+        XCTAssertEqual(record?["epKey"] as? String, "18")
     }
 
     /// **单元测试**：只验 delegate 收尾那几步（移进沙盒 / 记大小 / 落盘 / 只回调一次）。
@@ -75,7 +79,9 @@ final class DownloadBackgroundTests: XCTestCase {
         var failure: String?
         var calls = 0
         var payload: [String: Any]?
-        downloader.start(id: "bg-2", url: URL(string: "https://media.invalid/19.mp4")!, name: "bg-2.mp4", onProgress: { _, _ in }, onFinish: { result in
+        downloader.start(id: "bg-2", url: URL(string: "https://media.invalid/19.mp4")!, name: "bg-2.mp4",
+                         meta: ["showId": "fixture", "epKey": "19", "title": "测试剧", "epLabel": "第19集"],
+                         onProgress: { _, _ in }, onFinish: { result in
             calls += 1
             switch result {
             case .success(let value): payload = value
@@ -98,18 +104,22 @@ final class DownloadBackgroundTests: XCTestCase {
         XCTAssertEqual(calls, 1, "同一条任务的完成回调只能跑一次")
         let record = storedRecord(id: "bg-2")
         XCTAssertEqual(record?["status"] as? String, "done", "完成态要落盘，否则回到 App 看不到结果：\(storedRecords())")
-        let path = try XCTUnwrap(record?["path"] as? String)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path), "完成的文件必须真的在沙盒里：\(path)")
+        let storedPath = try XCTUnwrap(record?["path"] as? String)
+        XCTAssertEqual(storedPath, "Downloads/bg-2.mp4", "记录只存相对路径：\(storedRecords())")
+        let finishedPath = try XCTUnwrap(payload?["path"] as? String)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finishedPath), "完成的文件必须真的在沙盒里：\(finishedPath)")
         XCTAssertEqual((record?["size"] as? NSNumber)?.int64Value, 10, "大小要按真实文件记")
-        XCTAssertEqual(payload?["path"] as? String, path)
 
-        /* 交回网页一次就够：事件只投一次 */
+        /* 交回网页一次就够：事件只投一次，路径给相对形式 */
         XCTAssertEqual(downloader.eventsForPage().first?["event"] as? String, "done")
+        XCTAssertEqual(downloader.eventsForPage().first?["path"] as? String, storedPath)
         XCTAssertTrue(downloader.eventsForPage().isEmpty, "终态不能反复交给网页")
     }
 
     func testCancelledDownloadIsRecordedAsCancelledNotDone() {
-        downloader.start(id: "bg-3", url: sampleURL, name: "bg-3.mp4", onProgress: { _, _ in }, onFinish: { _ in })
+        downloader.start(id: "bg-3", url: sampleURL, name: "bg-3.mp4",
+                         meta: ["showId": "fixture", "epKey": "20", "title": "测试剧", "epLabel": "第21集"],
+                         onProgress: { _, _ in }, onFinish: { _ in })
         downloader.cancel()
         let record = storedRecord(id: "bg-3")
         XCTAssertNotNil(record, "取消也要留一条可读的记录")

@@ -5,7 +5,8 @@ import { shell, bindShell, initTheme, pageHead, posterCard, showToast } from '..
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
-import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku } from '../runtime.js'
+import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
+import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode } from '../episode-download.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
@@ -1086,9 +1087,12 @@ document.addEventListener('click', (event) => {
       document.getElementById('pwSide')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
     if (key === 'dl') {
+      // App 内一律交给原生：iOS 走 iosPlayer 桥（地址用真实解析源，不是 blob:），
+      // 安卓走 App 自己的注入/下载面板（注入层会先于本处理拦截，这里只兜底不跳页）。
       const bridge = window.webkit?.messageHandlers?.iosPlayer
       if (bridge) bridge.postMessage({ action: 'download', url: mediaUrl(), name: downloadName() })
-      else window.location.href = u('/download/')
+      else if (detectDownloadHost() === 'android-app') { /* 交给安卓 App 下载面板，不走网页下载、不报错 */ }
+      else void openEpisodeDownloadPanel(act)
     }
     if (key === 'share') {
       const url = location.href
@@ -1290,19 +1294,262 @@ function currentEpIdx() {
   return Number(document.querySelector('.ep.on')?.dataset.ep ?? eps[0]?.idx ?? 0)
 }
 
+// 当前这一集真正解析出的源地址（/api/play 返回、attach 用的那个）。
+// hls.js 播放时 video.currentSrc 是 blob: 地址，下载绝不能用它。
+let currentSource = { url: '', kind: '', label: '' }
+
 function mediaUrl() {
-  const direct = video.currentSrc || video.src || ''
-  if (direct) return direct
+  if (isUsableMediaUrl(currentSource.url)) return currentSource.url
   const ep = eps.find((e) => Number(e.idx) === currentEpIdx())
-  return ep?.url || ''
+  return isUsableMediaUrl(ep?.url) ? ep.url : ''
 }
 
 function downloadName() {
   const url = mediaUrl()
   const match = /\.(mp4|m4v|mov|mkv|ts)(?:[?#]|$)/i.exec(url || '')
   const ext = match ? `.${match[1].toLowerCase()}` : '.mp4'
-  const name = epLabel(currentEpIdx()).replace(/\s+/g, '')
-  return `阿噗影视_${name}${ext}`
+  return episodeDownloadName({ title: show.title, episodeLabel: epLabel(currentEpIdx()), ext })
+}
+
+
+/* ---------------- 网页批量下载（选集面板 + 队列浮窗） ----------------
+   只在普通浏览器里出现：App 内 dl 已在上面的处理器里交给原生，这里不会被调用。
+   每集在轮到它时才解析地址（直链会过期）；队列同时上限 2/3 集（默认 3）；
+   全页分片总并发由共享闸限制在 8 以内。切集/换线路播放不影响在跑的队列。 */
+
+let downloadQueue = null
+let downloadDirHandle = null
+let downloadPanelEl = null
+let downloadListEl = null
+let downloadIdleNotifiedFor = ''
+const webSegmentLimiter = createSegmentLimiter(8)
+const completedDownloadKeys = new Set()
+
+function webDownloadConcurrency() {
+  try {
+    const saved = Number(localStorage.getItem('kj-web-dl-concurrency'))
+    return saved === 2 ? 2 : 3
+  } catch { return 3 }
+}
+
+function dlTaskState(epIdx) {
+  const key = `${show.id}:${Number(epIdx)}`
+  const task = downloadQueue?.snapshot().find((t) => t.key === key)
+  if (task && ['queued', 'running', 'done', 'handed-off'].includes(task.status)) return task.status
+  if (completedDownloadKeys.has(key)) return 'done'
+  return ''
+}
+
+async function nextSourceForEpisode(epIdx, triedLabels) {
+  await ensureLines(epIdx).catch(() => null)
+  const options = rankPlayableLines(lineOptions(epIdx), { targetQuality: actualQuality || 1080 })
+    .filter((o) => !triedLabels.has(o.label) && o.status !== 'dead' && o.status !== 'dup')
+  for (const candidate of options) {
+    const resolved = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
+    if (resolved?.url && !resolved.error) {
+      return { url: resolved.url, kind: resolved.kind || '', label: candidate.label }
+    }
+  }
+  return null
+}
+
+async function resolveEpisodeSource(task) {
+  const preferred = task.preferredLine || ''
+  const resolved = await resolvePlay(show.id, task.epIdx, preferred, preferred ? { strict: true } : { quality: 1080 }).catch(() => null)
+  if (!resolved?.url || resolved.error) throw new Error(resolved?.error === 'login_required' ? '这一集需要登录/会员' : '这一集暂时取不到地址')
+  const option = lineOptions(task.epIdx).find((o) => o.provider === resolved.provider)
+  return {
+    url: resolved.url,
+    kind: resolved.kind || '',
+    label: option?.label || resolved.provider || task.lineLabel || '',
+  }
+}
+
+async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter }) {
+  const result = await downloadEpisode(source, {
+    title: show.title,
+    episodeLabel: task.label,
+    signal,
+    segmentLimiter: webSegmentLimiter,
+    resolveLimiter,
+    sinkFactory: downloadDirHandle ? createDirectorySinkFactory(downloadDirHandle) : undefined,
+    confirmLargeDownload: (size) => window.confirm(`这一集约 ${(size / 1048576).toFixed(0)} MB，下载可能占用较多内存，继续吗？`),
+    nextSource: (tried) => nextSourceForEpisode(task.epIdx, tried),
+    reResolve: async () => {
+      const resolved = await resolvePlay(show.id, task.epIdx, task.preferredLine || '', task.preferredLine ? { strict: true } : {}).catch(() => null)
+      return resolved?.url ? { url: resolved.url, kind: resolved.kind || '', label: task.lineLabel } : null
+    },
+    onProgress,
+    onStatus: (text) => showToast(text),
+  })
+  if (result?.delegated) throw new Error('已交给 App 下载')
+  if (result?.needsUserClick) showToast('片源不允许网页直接拉取，直链已备好，请在下载列表点「点击直链下载」')
+  else if (result?.format === 'ts') showToast(`已存为 .ts 文件：${result.fileName}`)
+  return result
+}
+
+function renderDownloadList(tasks) {
+  if (!downloadListEl) {
+    downloadListEl = document.createElement('div')
+    downloadListEl.className = 'web-dl-list'
+    document.body.appendChild(downloadListEl)
+    downloadListEl.addEventListener('click', (event) => {
+      const cancelBtn = event.target.closest('[data-dl-cancel]')
+      const retryBtn = event.target.closest('[data-dl-retry]')
+      if (event.target.closest('[data-dl-cancel-all]')) downloadQueue?.cancelAll()
+      else if (event.target.closest('[data-dl-close]')) downloadListEl.hidden = true
+      else if (cancelBtn) downloadQueue?.cancel(cancelBtn.dataset.dlCancel)
+      else if (retryBtn) downloadQueue?.retry(retryBtn.dataset.dlRetry)
+    })
+  }
+  downloadListEl.hidden = false
+  const speedText = (bps) => (bps > 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.round((bps || 0) / 1024)} KB/s`)
+  const statusText = (t) => {
+    const line = t.lineLabel ? ` · ${t.lineLabel}` : ''
+    if (t.status === 'queued') return `排队中${line}`
+    if (t.status === 'running') return `${t.percent}% · ${speedText(t.speedBps)}${line}`
+    if (t.status === 'done') return `已完成${line}`
+    if (t.status === 'handed-off') return `直链待下载（片源不允许网页直拉，点直链才开始）${line}`
+    if (t.status === 'failed') return `失败：${t.error || '稍后再试'}${line}`
+    if (t.status === 'cancelled') return '已取消'
+    return t.status
+  }
+  downloadListEl.innerHTML = `
+    <div class="web-dl-list-head"><b>下载列表</b>
+      <button type="button" data-dl-cancel-all>全部取消</button>
+      <button type="button" data-dl-close aria-label="收起">×</button>
+    </div>
+    ${tasks.map((t) => `<div class="web-dl-row">
+      <span class="web-dl-row-label">${esc(t.label)}${t.status === 'running' ? ` <i>${t.percent}%</i>` : ''}</span>
+      <span class="web-dl-row-status">${esc(statusText(t))}</span>
+      ${['queued', 'running'].includes(t.status) ? `<button type="button" data-dl-cancel="${esc(t.id)}">取消</button>` : ''}
+      ${t.status === 'handed-off' && t.nativeUrl ? `<a class="web-dl-direct" href="${esc(t.nativeUrl)}"${t.fileName ? ` download="${esc(t.fileName)}"` : ''} target="_blank" rel="noopener">点击直链下载</a>` : ''}
+      ${['failed', 'cancelled', 'handed-off'].includes(t.status) ? `<button type="button" data-dl-retry="${esc(t.id)}">重试</button>` : ''}
+    </div>`).join('')}`
+  for (const t of tasks) if (t.status === 'done') completedDownloadKeys.add(t.key)
+  if (downloadQueue && !downloadQueue.busy && tasks.length) {
+    const signature = tasks.map((t) => `${t.key}:${t.status}`).join('|')
+    if (downloadIdleNotifiedFor !== signature) {
+      downloadIdleNotifiedFor = signature
+      const done = tasks.filter((t) => t.status === 'done').length
+      if (done) showToast(`下载完成 ${done} 集`)
+      const handed = tasks.filter((t) => t.status === 'handed-off').length
+      if (handed) showToast(`已备好直链 ${handed} 集，点下载列表里的直链下载（还没开始下载）`)
+    }
+  }
+}
+
+function ensureDownloadQueue() {
+  if (downloadQueue) return downloadQueue
+  downloadQueue = new EpisodeDownloadQueue({
+    concurrency: webDownloadConcurrency(),
+    resolveSource: resolveEpisodeSource,
+    downloadOne: runQueuedEpisode,
+    onChange: renderDownloadList,
+  })
+  window.addEventListener('beforeunload', (event) => {
+    if (downloadQueue?.busy) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+  })
+  return downloadQueue
+}
+
+async function openEpisodeDownloadPanel() {
+  if (detectDownloadHost() !== 'browser') return
+  let signedIn = false
+  try { signedIn = !!localStorage.getItem('kj-auth-token') } catch {}
+  if (!signedIn) {
+    showToast('登录后才能下载本集')
+    document.querySelector('[data-action="login"]')?.click()
+    return
+  }
+  if (!downloadPanelEl) {
+    downloadPanelEl = document.createElement('div')
+    downloadPanelEl.className = 'web-dl-panel'
+    downloadPanelEl.hidden = true
+    document.body.appendChild(downloadPanelEl)
+  }
+  const panel = downloadPanelEl
+  const currentIdx = currentEpIdx()
+  const concurrency = webDownloadConcurrency()
+  const row = (e) => {
+    const state = dlTaskState(e.idx)
+    const mark = state === 'done' ? '已下过' : state === 'running' || state === 'queued' ? '正在下' : state === 'handed-off' ? '直链待下载' : ''
+    const disabled = state && state !== 'handed-off' ? ' disabled' : ''
+    return `<label class="web-dl-ep"><input type="checkbox" value="${e.idx}"${Number(e.idx) === Number(currentIdx) && !state ? ' checked' : ''}${disabled}> ${esc(e.label)}${mark ? ` <em>${mark}</em>` : ''}</label>`
+  }
+  panel.innerHTML = `
+    <div class="web-dl-card" role="dialog" aria-label="下载选集">
+      <div class="web-dl-head"><b>下载</b><button type="button" data-dl-panel-close aria-label="关闭">×</button></div>
+      <p class="web-dl-note">当前集默认勾选，可多选；已下过或正在下的集不会重复排队，「直链待下载」的集可重新排队或点直链。</p>
+      <label class="web-dl-conc">同时下载
+        <select data-dl-concurrency>
+          <option value="2"${concurrency === 2 ? ' selected' : ''}>2 集</option>
+          <option value="3"${concurrency === 3 ? ' selected' : ''}>3 集</option>
+        </select>
+      </label>
+      <div class="web-dl-eps">${eps.filter(isDownloadableEpisode).map(row).join('')}</div>
+      <div class="web-dl-foot">
+        <span data-dl-count></span>
+        <button type="button" data-dl-start class="web-dl-start"></button>
+      </div>
+    </div>`
+  const countEl = panel.querySelector('[data-dl-count]')
+  const startBtn = panel.querySelector('[data-dl-start]')
+  const refreshCount = () => {
+    const n = panel.querySelectorAll('.web-dl-eps input:not(:disabled):checked').length
+    countEl.textContent = `已选 ${n} 集`
+    startBtn.textContent = `开始下载（${n} 集）`
+  }
+  panel.querySelector('[data-dl-concurrency]')?.addEventListener('change', (event) => {
+    const value = event.target.value === '2' ? 2 : 3
+    try { localStorage.setItem('kj-web-dl-concurrency', String(value)) } catch {}
+    downloadQueue?.setConcurrency(value)
+  })
+  panel.addEventListener('change', refreshCount)
+  panel.querySelector('[data-dl-panel-close]')?.addEventListener('click', () => { panel.hidden = true })
+  startBtn.addEventListener('click', async () => {
+    const selected = [...panel.querySelectorAll('.web-dl-eps input:not(:disabled):checked')].map((input) => Number(input.value))
+    if (!selected.length) { showToast('先选一集'); return }
+    const concSelect = panel.querySelector('[data-dl-concurrency]')
+    let concurrencyWanted = concSelect?.value === '2' ? 2 : 3
+    downloadDirHandle = null
+    // 写权限必须在点击「开始下载」当下拿：浏览器保存/目录选择器只认用户手势，
+    // 队列异步跑起来后（解析要等网络）再弹必失败。单集也先选目录——选中的
+    // 目录句柄全程复用，每集在该目录里写文件；用户取消选目录就什么都不排队。
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        downloadDirHandle = await pickDownloadDirectory(window)
+      } catch (error) {
+        if (error?.name === 'AbortError') return
+        downloadDirHandle = null
+      }
+    }
+    if (selected.length > 1 && !downloadDirHandle) {
+      concurrencyWanted = 1
+      showToast('这个浏览器只能一集一集下')
+    }
+    const queue = ensureDownloadQueue()
+    queue.setConcurrency(concurrencyWanted)
+    try { localStorage.setItem('kj-web-dl-concurrency', String(concSelect?.value === '2' ? 2 : 3)) } catch {}
+    panel.hidden = true
+    const isCurrent = (epIdx) => Number(epIdx) === Number(currentEpIdx())
+    queue.enqueue(selected.map((epIdx) => {
+      const ep = eps.find((e) => Number(e.idx) === Number(epIdx))
+      return {
+        key: `${show.id}:${Number(epIdx)}`,
+        epIdx: Number(epIdx),
+        label: ep?.label || epLabel(epIdx),
+        lineLabel: isCurrent(epIdx) ? currentSource.label : '',
+        preferredLine: isCurrent(epIdx) ? currentLineKey : '',
+      }
+    }))
+    renderDownloadList(queue.snapshot())
+  })
+  refreshCount()
+  panel.hidden = false
 }
 
 /* ---------------- 播放主流程 ---------------- */
@@ -1460,6 +1707,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       }
       currentProvider = candidate.provider
       currentLineKey = candidate.key || lineKeyOf(candidate)
+      currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
       const switched = await new Promise((resolve) => {
         let metadataReady = false
         let started = false
@@ -1565,6 +1813,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   switchingAutomatically = false
   switchingGeneration = null
   attach('')
+  if (!sameEpisode) currentSource = { url: '', kind: '', label: '' }
   playbackWanted = autoplay
   activeEpisode = null
   mediaStarted = false
@@ -1631,6 +1880,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   }
   activeEpisode = Number(ep.idx)
   if (fresh?.provider) currentProvider = fresh.provider
+  currentSource = { url, kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
   currentLineKey = fresh?.line != null ? `${fresh.provider}|${fresh.line}` : ''
   activeAttemptId = fresh.attemptId || ''
   actualQuality = Number(fresh.quality || 0)

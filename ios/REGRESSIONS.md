@@ -1736,3 +1736,113 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**：`MineCastTests.testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6`（先红提交 `63c2de7`，后绿随本次修复）。
 - **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。顺带修正 `testDlnaSoapEscapesUriAndBuildsTransportActions` 的期望层级：DIDL 与 SOAP 两层转义后 body 中为 `&amp;lt;`（旧期望在基线 run 49702480296 起即红），现同时断言 metadata 单层转义，未删/未跳过任何用例。
 - **验证边界**：CI 模拟器用例覆盖解析/拒绝/放行矩阵；真机电视/Macast/AirPlay 仍未验证，SSDP 组播限制不变。
+## REG-044 网页播放页「下载」跳 App 下载页、且取 blob: 地址永远下不到文件
+
+- **现象**：普通浏览器打开播放页点「下载」，不下载当前这一集，反而跳到 `/download/` 的 App 下载页；
+  即使不跳，旧 `mediaUrl()` 取 `video.currentSrc`，HLS 播放时是 `blob:` 地址，拿它下载必然失败。
+  控制栏「外放 → 下载本集」另一套逻辑只支持 MP4、m3u8 直接拒绝，还把整集读进内存拼 Blob。
+- **复现步骤**：
+  1. 普通浏览器（非 App）打开任意剧集播放页并播放一集。
+  2. 点侧栏「下载」按钮。
+  3. 观察：跳到 App 下载页，而不是把这一集文件存到本机；点控制栏「外放 → 下载本集」遇 HLS 只提示不能下载。
+- **根因**（`src/pages/player.js`、`src/player-ctrl.js`）：
+  1. 播放页 `key === 'dl'` 无 iOS 桥时直接 `window.location.href = u('/download/')`。
+  2. `mediaUrl()` 优先返回 `video.currentSrc`，HLS 下是 `blob:`；真实源地址是 `/api/play` 返回、
+     `hls.loadSource` 用的那个，页面没有保存它。
+  3. 控制栏下载分支自成一套：拒绝 m3u8、整集进内存、文件名 `追剧AI_` 与播放页不一致。
+- **修复**：
+  - 下载逻辑抽成公共模块 `src/episode-download.js`：播放页按钮与控制栏「下载本集」共用；
+    App 内（iOS `iosPlayer` 桥 / 安卓注入标记 `__zhuijuAndroidHost`、`__zhuijuAndroidNativeActions` 或 WebView UA 的 `wv`）
+    一律交给原生，普通安卓 Chrome 不是 App、不被误判。安卓原生代码未动。
+  - `currentSource` 保存当前集 `/api/play` 的真实 url/downloadToken/kind，`mediaUrl()` 只取它（不再取 `currentSrc`）；
+    传给 iOS 桥的仍是这一真实地址。自动换线成功时同步更新。
+  - MP4：经 kanju-api 新增 `/api/download` 签名转发（`worker/api/src/download-proxy.js`，
+    HMAC+6 小时过期，只认刚签发地址，文件模式精确匹配、分片模式同源同目录），流式透传、带
+    `Content-Disposition: attachment`、透传 Range，不缓冲整文件；前端边下边写（File System Access /
+    Service Worker / Blob 三级 sink）。
+  - HLS：master 选最高画质 → 分片 4~6 并发拉取 → AES-128 WebCrypto 解密 → mux.js 转封装 MP4，
+    失败退回存 `.ts`；分片跨域被拒改走转发接口分片模式。SAMPLE-AES 等下不了的线路明确提示并自动试同集其他线路。
+  - 交互：下载中按钮变百分比、再点取消、完成 toast「已下载 xx（xx MB）」；未登录弹登录（保持原规则）；
+    文件名统一 `阿噗影视_片名_第N集.mp4` 并去掉非法字符。
+- **测试名**（Node，`Tests/web-real-download.test.mjs` 16 条）：
+  按钮不再跳转、mediaUrl 不用 blob:/传 iOS 桥仍是真实地址、安卓 App 分流不走网页下载不报错、
+  iOS App 分流、host 识别（普通安卓 Chrome 为 browser）、文件名、master 选最高画质、AES 解密向量、
+  SAMPLE-AES 判不支持、MP4 流式写盘、HLS 全链路转封装、转封装失败退回 .ts、加密线路自动换线、
+  签名过期/篡改被拒且只认授权地址、控制栏不再拒绝 m3u8、转发接口流式+下载头+Range。
+  XCTest：`InjectedUITests.testSiteDownloadButtonStaysOnTheNativePathInTheApp`
+  （iPhone App 内点站点下载仍进原生下载页、URL 不变）。S20：以 host 识别单测覆盖
+  （`__zhuijuAndroidHost` / WebView `wv` UA 判 android-app，普通安卓 Chrome 判 browser），
+  安卓原生代码未动，真机 S20 点击仍需真机验收。
+- **修复版本**：网页 fix/web-real-download（未发版，staging 验证后合 main）
+- **验证边界**：Node 单测与转发接口集成测试在本机全过；真实片源（MP4/普通 HLS/AES HLS 各一集完整下载、
+  mpv 打开核时长与声音、取消重下、内存上限）需在 staging 用桌面 Chrome 实测记录后才算验收，
+  本机无站点登录态与真实选集时不冒充已实测。SAMPLE-AES/DRM 线路按设计提示换线、自动试其他线路。
+  - 2026-12-16 staging 实测更新：MP4 线路《今天是太阳雨》第1集经 `/api/download` 转发完整下载
+    970,104,587 字节，ffprobe：h264 1920x1080 + AAC，时长 2780.8s；Range 断点续传返回 206 与
+    正确的 Content-Range/Content-Disposition。HLS 线路《云初令》第1集为 EXT-X-BYTERANGE 分片
+    （545 片、共 1176MB）：首轮实测发现旧实现不处理 BYTERANGE（整文件拉取会错位）、且给 fetch 传
+    `headers: null` 在真实 fetch 下报错，两处已修（BYTERANGE 按 Range 拉取、headers 缺省不传）并补单测；
+    修复后 Range 拉取首片返回 206 且长度精确、TS 同步字节正确，部分文件（334MB）可解码
+    （hevc+aac，701.8s，顺序正确），但本机代理下约 0.36MB/s，全集需约 55 分钟未下完，不冒充全集通过。
+    mux.js 现行 4/5/6 版已无 TS→MP4 转封装器、hls.js 的转封装器不对外导出，故默认退回存 `.ts`
+    并提示（已注入工厂时可转 MP4，单测覆盖）；`mux.js` 依赖已撤销。
+  - 2026-12-16 审核开发二复审（不通过 7 项）逐条修复：①`showDirectoryPicker({mode:'readwrite'})`；
+    ②所有 sink(FS/SW/Blob/目录) 实现 `abort()`，MP4/HLS 失败与取消路径统一释放写入器；
+    ③转发分片白名单扩到 `key.bin`/`.key`/`.dat` 与 BYTERANGE 常用图片扩展(`a.png` 等)，仍限同源同目录+签名；
+    ④HLS 解析 `EXT-X-MAP` 初始化段并先于分片写盘（fMP4 直拼 MP4、不走 TS 转封装），缺初始化段直接失败不报完成；
+    ⑤BYTERANGE 拉取校验 206 + Content-Range + 精确长度，上游回 200 整文件判失败；
+    ⑥过期重解析改走全页共享解析闸(≤2 在飞)且同集多分片同时过期只解析一次，不再逐分片直调；
+    ⑦新增批量 2 集同一目录完整落盘集成单测(队列+目录 sink)，补齐 7 条复审回归测试(共 32 条下载相关)。
+    本地全量 183/183 通过、vite build 通过；kanju-api-staging 已更新到 e5008722。
+    边界不变：真实桌面 Chrome 批量 2–3 集完整落盘实测仍受本机代理速度(~0.36MB/s)与上游匿名额度 403 限制
+    未完成，不冒充通过；MP4 整集与 HLS 部分文件实测结论见上一条。
+  - 2026-12-16 复审2（不通过 3 项：4 续/6 续/7）修复：
+    ④续 `EXT-X-MAP` 初始化段不再递增媒体序号（`sequence: null`）——此前 MAP 占一号导致
+    后面所有分片的 AES 隐式 IV 整体错位一位、解出乱码还报成功；新增「MEDIA-SEQUENCE:100 +
+    MAP + 无显式 IV 的 AES 分片」回归测试，断言序号 [null,100,101] 且解密明文一致。
+    ⑥续 解析闸全页统一为同一把：队列初次解析、过期重解析、换线解析（nextSource）共用
+    同一个 limiter（默认模块级共享闸 ≤2 在飞，队列经 `resolveLimiter` 参数传给每集下载，
+    播放页 `runQueuedEpisode` 已转发）；此前初次解析与重解析各用一把闸，实测峰值 3。
+    新增「队列 3 集初次+重解析叠加」回归测试复现峰值 3 → 修复后 ≤2。
+    ⑦续 批量 2 集真实下载补测完成：用同一队列代码路径（`EpisodeDownloadQueue` 并发 2 +
+    `downloadEpisode`，目录落盘换等价的 fs sink）经生产 `/api/play` 匿名解析《今天是太阳雨》
+    第1、2集真实 MP4 直链完整下载，两集同时在下、133.4 秒下完 1978.6MB（平均 15.5MB/s），
+    落盘字节与上报一致（970,104,587 / 1,104,592,948），ffprobe 双集均为 h264 1920x1080+aac、
+    时长 2780.8s / 3161.6s 可正常解码；实测后已删本地大文件。边界：未在真实 Chrome 里走
+    `showDirectoryPicker` UI 点选目录（前端 staging 部署入口不在本机），浏览器目录选择器
+    本身仍未实测，不冒充；HLS 线路全集仍受分片 CDN 速度与上游 403 限制未下完（见上条）。
+  - 2026-12-16 复审2 第 7 项补证（真实浏览器）：桌面 Chrome 158 在同一次运行里完成
+    系统文件夹选择器点选 + Chrome「允许修改文件」授权 + 同一 `readwrite` 目录句柄下
+    《今天是太阳雨》第 1、2 集并行完整落盘（970,104,587 / 1,104,592,948 字节，与 Node 路径
+    实测逐字节一致；18:00:49Z–18:07:51Z），ffprobe 双集 h264 1920x1080+aac、2780.8s/3161.6s 可播。
+    原始脚本、浏览器写入的清单（含全过程日志）、双集 ffprobe 输出、sha256 与完成截图全部入库：
+    `evidence/web-real-download-batch-20261216/`（含复现说明；直链只记域名、令牌只记有无，无密钥原文）。
+    代码路径与播放页共用 `pickDownloadDirectory`/`EpisodeDownloadQueue`/`downloadEpisode`/
+    `createDirectorySinkFactory`，解析与转发走 kanju-api-staging；边界不变：未走线上播放页选集面板 UI
+    （登录门），HLS 全集仍未下完（见上条），不冒充。落盘大文件暂留在本机
+    `Downloads/apu-batch-evidence-20261216/` 供复核，审核确认后删。本地复测：下载相关 34/34；
+    全量 Node 357 条中 352 过、5 条 `coverPathGuard` 符号链接用例在 Windows 无链接权限（EPERM）未执行，
+    与本次无关，不计通过。
+  - 2026-12-16 合并门禁补修（REG-037 基线红，非 REG-044 引入）：最新审核确认第 4/6/7 项
+    全过、只剩 CI 红在既有 `coverPathGuard`「悬空链接」一条（run `49606319987`：356 过/1 红，
+    `c0bc823` 的 run `49611808171` 仍 queued 未出结果）。根因是测试脚手架的平台别名问题：
+    macOS `$TMPDIR` 为 `/var/...`（→`/private/var/...`），悬空链接的 `realpath` 抛错后兜底
+    回退整条词法路径，与已解析的根目录不同源，被误判「在目录外」返回 `null`，旧版缺陷在
+    macOS 上复现不出来（Linux/WSL 默认 TMPDIR 无别名时原样通过）。修法（断言不变）：沙盒根
+    先 `realpathSync.native`（同 REG-043 分支 `b0a438b` 的既有修法），`resolveReal` 兜底改为
+    只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
+    一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
+    均 9/9。产品代码 `MediaDownloader.coverURL` 未动。
+
+## REG-045 网页下载经 Cloudflare 转发视频流量：改为浏览器直连片源、/api/download 下线 410（2026-12-16）
+
+- **根因**：REG-044 的网页下载把 MP4 与 HLS 分片都经 kanju-api `/api/download` 转发（download grant 签名后 Worker 流式透传），视频大流量走 Cloudflare，违反 Ken「下载只走本地直连、不经 Cloudflare 中转」的规矩。
+- **复现测试**：新增 `Tests/web-download-direct.test.mjs`（7 条）：MP4 只直连不请求 `/api/download`、MP4 跨域失败改浏览器原生下载、HLS 跨域失败报 `direct-download-unsupported` 明确提示、HLS 跨域后自动换下一条线路、Worker 端点回 410 且不触碰上游、grant/转发引用清零、批量上限 3 集/分片闸 8 的守卫。旧代码上 6 红 1 过（守卫条）。
+- **修复版本**：fix/web-download-direct（自 73d7d84 开分支；先推测试等 CI 红，再推修复）。仅部署 staging，审核通过 + Ken 同意后才合 main 上正式。
+- **修复要点**（随修复提交补记）：前端删除转发尝试与 downloadToken，MP4 拉不到（跨域 TypeError）时交给浏览器原生下载直链，HLS 拉不到时抛明确错误并由既有 nextSource 换线；Worker `/api/download` 回 410，`/api/play` 不再签发 download grant；App 内仍走原生桥不变。
+  - 2026-12-16 修复提交：`src/episode-download.js` 删除 `buildDownloadProxyUrl` 与全部转发尝试（含分片 segment 模式），`fetchBytes` 只直连且把浏览器跨域 TypeError 归一为 `direct-download-unsupported`（文案「这条线路不支持网页下载，请换线路或用 App 下载」）；MP4 直连被跨域拒绝时先 abort 已建 sink 再走可注入的 `nativeDownload`（默认 a 标签打开直链）并回 `nativeDownload:true`；`downloadEpisode` 换线提示区分加密/跨域两类。`src/pages/player.js`、`src/player-ctrl.js` 删除 downloadToken 与 proxyBase 传参。`worker/api/src/index.js`：`/api/download` 改回 410 中文说明（不再触碰上游），`/api/play` 不再签发 grant。`worker/api/src/download-proxy.js` 模块保留未删（其单元测试按「不删测试」保留；端点与签发已下线）。既有 `Tests/web-real-download.test.mjs` 中唯一断言转发透传的用例按新规格替换为 410 断言（行为由本 REG 明确变更，非弱化）。
+  - 验证：新增 7 条复现测试红→绿；下载相关 41/41；全量 Node（`--max-old-space-size=2048`）364 条中 359 过、5 红全为 `coverPathGuard` 符号链接用例在 Windows 的 EPERM（与 REG-044 同基线，CI macOS 跑）。批量规矩未动：队列同时最多 3 集、分片总并发闸默认 8、每集轮到才解析。
+  - 2026-12-16 staging（仅 staging，未碰正式）：kanju-api-staging 版本 `82332744-f7c1-44ba-9d16-6f073696305b`（CN_RELAY_* 沿用已配）、zhuiju-web-staging 版本 `2a16911a-4c95-41ee-8f0f-5b7e02a1e994`（`https://zhuiju-web-staging.kenzhao123.workers.dev`，service binding → kanju-api-staging）；验 `/api/download` 回 410 中文、`/api/health` 200。两轮 CI：测试先行 `49710359226` bootstrap 红（预期复现）、修复 `49711337670` bootstrap success。
+  - 2026-12-16 片源直连采样（staging `/api/play` 逐线路 strict 解析 + 本机带 Origin 头 Range 探测，只记域名与状态）：tv/movie/anime 热门各 2 部第 1 集共 36 条线路，23 条拿到直链且全部 HTTP 206、`access-control-allow-origin: *`（网页直连可拉）；13 条未拿到是解析/探测失败（专享U/专享4K-Y 多为 http_403、个别 probe_timeout、官方R http_404），非跨域问题。实际片源域名：`byteimg.com`（p3/p6/p9-volc-community-sign、heycan-sign）、`bytetos.com`（lf3/lf6-csp-sign）、`toutiaovod.com`（v6/v26）、`onewsvod.com`（v6-custom0001）、`ixigua.com`（v9-xg-web-s）、`bdxiguavod.com`（v26-qosd、v3-picotv）、`wikjdd.cn`（lf1，bytevod-cloudflare 海外线 HLS）。边界：跨域结论以响应头为准，真实 Chrome 下载与批量 3 集由 Hark 实测后才算验收。
+  - 2026-12-16 审核开发二复核不通过（HEAD `a03b8ca`）后返工：①原生接管被误报完成——队列无条件 `done/100%`、播放页标「已下过」禁重下（实测写入 0 字节）；②跨域 `<a download target=_blank>` 异步自动点击未证明能触发下载。新增 `Tests/web-download-direct-handoff.test.mjs`（4 条，旧码全红）后修复：`downloadEpisode` 跨域分支回 `needsUserClick:true,directUrl` 且不再默认自动点击；新增只造不点的 `createNativeDownloadLink`；队列落新状态 `handed-off`（percent 0、存 nativeUrl、不进「已下过」去重名单、可再 enqueue/retry）；播放页下载列表给用户可点的「点击直链下载」入口（用户手势点击），控制栏同样挂可点直链且不再报「已下载」。既有直连测试断言不变全过。验证：下载相关 45/45；全量 Node（`ios/Tests/*.test.mjs Tests/*.test.mjs`，`--max-old-space-size=2048`）368 条 363 过、5 红仍为 Windows 符号链接 EPERM 基线。待重新送审，正式未动。返工提交：测试先行 `021aff5`（本地旧码 4/4 红）、修复 `023af3e`；前端 staging 已更新至版本 `1aac115b-f636-490d-abf7-a79a2b2982a6`（kanju-api-staging 未动，仍 `82332744`；验 health 200、download 410）。
+  - 2026-12-16 staging Chrome 实测不通过后返工2（Hark 实测：单集没存盘却报完成、HLS 存 .ts、面板多「陪看」、换线不显线路）：新增 `Tests/web-download-direct-rework2.test.mjs`（8 条，旧码全红，含 `hevc-sample.ts` fixture）；修复：①面板「开始下载」点击当下先调 `showDirectoryPicker` 选目录（单集也选），拿到写权限再入队；删除 SW 流式兜底（`createServiceWorkerSink` 与 `public/download-sw.js` 一并去掉），`showSaveFilePicker` 失败明确抛错不再静默落兜底，队列与下载函数拒绝 0 字节结果（状态以真正写入为准）；②新增自带 TS→MP4 转封装 `src/ts-to-mp4.js`（PAT/PMT/PES 解析、H.264/HEVC Annex B→AVCC/HVCC、AAC ADTS→MP4A，输出 fMP4 流式写盘），默认对 HLS 分片转出 .mp4，不支持的编码第一分片就抛错退回 .ts——mux.js 实测不支持 HEVC（只出音频）故不采用；真实 4K-HEVC 分片（《疾风劲草》第2集官方C线首片 623,972B）转封装后 ffprobe 时长 8.01s 与源一致、全解码通过；③下载面板排除标签「陪看」（上游目录尾项 idx12，非集数；播放页选集网格不动）；④队列解析拿到线路后立刻记 `lineLabel`，下载列表各状态都显示实际线路。验证：新增 8/8、下载相关 53/53、全量 376 条 371 过（5 红仍为 Windows 符号链接 EPERM 基线）。Chrome 实测（staging `80d1ee33`，独立测试配置、测试号 `kenzhao_dltest2`）：第1集经 1080P-官方Z 直连 MP4 完整落盘 `阿噗影视_疾风劲草_第1集.mp4` 283,491,227B、ffprobe 42:09.20 与播放页一致；第2集经 official-v 直连 MP4 落盘 315,764,859B、41:58.60 一致（本次解析未走 HLS 线，HLS 转封装在 Chrome 内的落盘证据靠真实分片 Node 转封装 + 单测，边界如实）；面板无「陪看」、下载列表显示线路、全程无 `/api/download` 请求。正式未动、未合 main。

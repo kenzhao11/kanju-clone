@@ -169,6 +169,30 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
         XCTAssertEqual(items.first?["url"] as? String, "https://media.example/18.mp4")
     }
 
+    // MARK: - REG-044 网页真下载不改变 App 内行为
+
+    /// iPhone App 里点站点「下载」：仍由注入层接管进原生下载页/队列，
+    /// 不走网页真下载（不跳 /download/、不触发网页下载逻辑）。
+    func testSiteDownloadButtonStaysOnTheNativePathInTheApp() async throws {
+        let raw = try await javaScript("""
+        (function () {
+          var before = location.href;
+          var button = document.querySelector('[data-pw-act=dl]');
+          if (!button) return 'missing-button';
+          button.click();
+          var page = document.getElementById('iosDlPage');
+          return JSON.stringify({
+            hrefUnchanged: location.href === before,
+            nativePageOpen: !!page && page.hidden === false
+          });
+        })();
+        """)
+        let text = try XCTUnwrap(raw as? String)
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual(result["hrefUnchanged"] as? Bool, true, "App 内点下载不得跳离播放页：\(text)")
+        XCTAssertEqual(result["nativePageOpen"] as? Bool, true, "App 内点下载应打开原生下载页：\(text)")
+    }
+
     // MARK: - 下载状态与设置面板边界
 
     func testSettingsSheetShowsTheRunningDownload() async throws {

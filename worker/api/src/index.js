@@ -80,12 +80,26 @@ async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeo
   if (cookie) headers.cookie = cookie
   if (budget && !budget.canSpend(1)) throw new Error('probe_budget_exceeded')
   if (budget) budget.spend(1)
+  const reqBody = body === undefined ? undefined : JSON.stringify(body)
+  const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+  // kanju32（CloudFront）按国家封锁，只放国内 IP。配了 CN_RELAY_URL 时经阿里云函数计算（深圳）国内出口转发解析请求；视频不走这里。
+  if (env.CN_RELAY_URL && env.CN_RELAY_KEY) {
+    const rr = await fetch(env.CN_RELAY_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-relay-key': env.CN_RELAY_KEY },
+      body: JSON.stringify({ url: u.toString(), method, headers, body: reqBody, timeout }),
+      signal: sig,
+    })
+    const data = await rr.json().catch(() => ({}))
+    if (!rr.ok || typeof data.status !== 'number') throw new Error(`cn_relay_failed ${rr.status} ${data.error || ''}`)
+    return { status: data.status, text: data.text || '', cookies: data.cookies || [] }
+  }
   const res = await fetch(u, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: reqBody,
     redirect: 'manual',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+    signal: sig,
   })
   const text = await res.text()
   return { status: res.status, text, cookies: res.headers.getSetCookie?.() || [] }
@@ -1791,6 +1805,11 @@ export default {
         if (Number(inserted?.meta?.changes) === 1) await recordLineProbe(env, showId, provider, body.ok)
         // Client feedback affects history only; it must not undo server-confirmed duplicate health.
         return json({ ok: true, duplicate: Number(inserted?.meta?.changes) !== 1 })
+      }
+
+      if (u.pathname === '/api/download') {
+        // 网页下载已改为浏览器直连片源（下载流量不经 Cloudflare 转发）：端点下线。
+        return json({ error: '网页下载不再经服务器转发，请直接打开片源地址下载，或使用 App 下载' }, 410)
       }
 
       if (u.pathname === '/api/play') {

@@ -308,3 +308,23 @@ html.pl-webfull .pl { position: fixed; inset: 0; z-index: 9000; border-radius: 0
   .pl-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pl-quality-inline { max-width: 52px; }
 }
+
+/* 网页批量下载：选集面板 + 右下角下载列表浮窗（REG-044） */
+.web-dl-panel { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.55); }
+.web-dl-panel[hidden] { display: none; }
+.web-dl-card { width: min(560px, 94vw); max-height: 82vh; overflow: auto; background: #14161c; color: #f2f3f5; border-radius: 14px 14px 0 0; padding: 16px; }
+.web-dl-head, .web-dl-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.web-dl-note { color: #9aa3b2; font-size: 13px; }
+.web-dl-conc { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0; }
+.web-dl-eps { display: flex; flex-wrap: wrap; gap: 8px; }
+.web-dl-ep { border: 1px solid #2b2f3a; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.web-dl-ep em { color: #ffb454; font-style: normal; }
+.web-dl-ep input:disabled { opacity: .4; }
+.web-dl-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+.web-dl-start { background: #2f6fed; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; }
+.web-dl-list { position: fixed; right: 14px; bottom: 14px; z-index: 11999; width: min(360px, 92vw); max-height: 60vh; overflow: auto; background: #14161c; color: #f2f3f5; border: 1px solid #2b2f3a; border-radius: 12px; padding: 12px; box-shadow: 0 10px 32px rgba(0,0,0,.45); }
+.web-dl-list[hidden] { display: none; }
+.web-dl-row { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 7px 0; border-top: 1px solid #232733; }
+.web-dl-row-label { min-width: 72px; }
+.web-dl-row-status { flex: 1; color: #9aa3b2; }
+.web-dl-list button, .web-dl-head button { background: #232733; color: #f2f3f5; border: 1px solid #333a4a; border-radius: 7px; padding: 4px 9px; cursor: pointer; }

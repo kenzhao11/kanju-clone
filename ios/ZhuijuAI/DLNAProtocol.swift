@@ -222,6 +222,7 @@ enum DLNAProtocol {
     static func seek(milliseconds: Int64) -> String { envelope(action: "Seek", body: "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>\(time(milliseconds))</Target>") }
     static func setVolume(_ volume: Int) -> String { envelope(service: renderingControl, action: "SetVolume", body: "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>\(min(100, max(0, volume)))</DesiredVolume>") }
     static func getPositionInfo() -> String { envelope(action: "GetPositionInfo", body: "<InstanceID>0</InstanceID>") }
+    static func getTransportInfo() -> String { envelope(action: "GetTransportInfo", body: "<InstanceID>0</InstanceID>") }
     static func getVolume() -> String { envelope(service: renderingControl, action: "GetVolume", body: "<InstanceID>0</InstanceID><Channel>Master</Channel>") }
 
     static func time(_ milliseconds: Int64) -> String {
@@ -239,6 +240,8 @@ enum DLNAProtocol {
         guard parts.count == 3 else { return 0 }
         return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000
     }
+    /// GetTransportInfo 的 CurrentTransportState（STOPPED/PLAYING/PAUSED_PLAYBACK…）。
+    static func transportState(_ xml: String) -> String? { tag(xml, "CurrentTransportState") }
     static func escape(_ value: String) -> String { value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "'", with: "&apos;") }
     private static func envelope(service: String = avTransport, action: String, body: String) -> String { "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:\(action) xmlns:u=\"\(service)\">\(body)</u:\(action)></s:Body></s:Envelope>" }
 }

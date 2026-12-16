@@ -110,6 +110,13 @@ final class OfflinePlayerViewController: UIViewController {
     private var castIsPlaying = false
     private var airPlayPlayer: AVPlayer?
     private var castBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var keepAlivePlayer: AVPlayer?
+    private var keepAliveEndObserver: NSObjectProtocol?
+    private var castHeartbeatTimer: Timer?
+    /// 离开播放器页但投屏保活中时，静态数组留住本页，避免页面被释放掐掉本地文件服务。
+    private static var retainedCastingPlayers: [OfflinePlayerViewController] = []
+    var castKeepAliveActive: Bool { keepAlivePlayer != nil }
+    var isPlayerLayerDetachedForCast: Bool { playerLayer.player == nil }
     private let listHeader = UILabel()
     private let listTable = UITableView(frame: .zero, style: .plain)
 
@@ -146,6 +153,7 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     deinit {
+        endCastKeepAlive()
         if timeControlKVOAdded {
             player.removeObserver(self, forKeyPath: "timeControlStatus")
         }
@@ -196,21 +204,34 @@ final class OfflinePlayerViewController: UIViewController {
     }
 
     override func viewDidDisappear(_ animated: Bool) {
-        stopCastingServices()
+        // DLNA 投屏保活进行中：离开播放器页不掐投屏服务，留住本页继续保活；
+        // 只有用户点停止、电视端停播或切集才由 stopCastingServices 收尾（REG-046）。
+        let keepsCasting = castKeepAliveActive
+        if keepsCasting {
+            if !Self.retainedCastingPlayers.contains(where: { $0 === self }) {
+                Self.retainedCastingPlayers.append(self)
+            }
+            NSLog("[OfflineCast] player page disappeared while DLNA casting; cast session and file server kept alive")
+        } else {
+            stopCastingServices()
+        }
         logPlaybackStats(context: "disappear")
         super.viewDidDisappear(animated)
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
-        stopTimers()
         saveProgress()
-        player.pause()
-        IosAudioSession.release()
+        if !keepsCasting {
+            stopTimers()
+            player.pause()
+            IosAudioSession.release()
+        }
     }
 
     @objc private func appDidEnterBackground() {
         saveProgress()
-        // DLNA 投屏时电视直接拉本机文件服务：本地播放器静音续播 + 后台任务保活，
-        // 免得 App 进后台就被挂起、电视拉不到分片。
-        guard isDLNACasting, castServer != nil else { return }
+        // DLNA 投屏时电视直接拉本机文件服务：静音保活（音频会话占住）+ 后台任务兜底，
+        // 免得 App 进后台就被挂起、电视拉不到分片（REG-046，旧的只有约 30 秒后台任务会断流）。
+        guard isDLNACasting, let server = castServer else { return }
+        beginCastKeepAlive()
         if castBackgroundTask == .invalid {
             castBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "offline-cast") { [weak self] in
                 guard let self, self.castBackgroundTask != .invalid else { return }
@@ -218,7 +239,7 @@ final class OfflinePlayerViewController: UIViewController {
                 self.castBackgroundTask = .invalid
             }
         }
-        NSLog("[OfflineCast] app entered background while DLNA casting, background task begun")
+        NSLog("[OfflineCast] keepalive app entered background port=%d served=%d keepAliveRate=%.2f", server.port, server.servedRequestCount, keepAlivePlayer?.rate ?? 0)
     }
 
     @objc private func appWillEnterForeground() {
@@ -226,6 +247,51 @@ final class OfflinePlayerViewController: UIViewController {
             UIApplication.shared.endBackgroundTask(castBackgroundTask)
             castBackgroundTask = .invalid
         }
+    }
+
+    /// DLNA 投屏保活（REG-046）：锁屏/进后台时靠音频模式保活。静音循环音频占住音频会话，
+    /// 本地播放器与图层断开后继续静音走进度（保住进度同步与续播点），并禁掉自动锁屏。
+    /// 停止投屏（用户点停、电视端停播、切集）时由 endCastKeepAlive 统一恢复。
+    func beginCastKeepAlive() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.beginCastKeepAlive() }
+            return
+        }
+        guard keepAlivePlayer == nil else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        playerLayer.player = nil
+        IosAudioSession.playback()
+        try? AVAudioSession.sharedInstance().setActive(true)
+        let item = AVPlayerItem(url: CastKeepAliveAudio.silentLoopFileURL())
+        let keepAlive = AVPlayer(playerItem: item)
+        keepAlive.volume = 0
+        keepAlive.actionAtItemEnd = .pause
+        keepAlivePlayer = keepAlive
+        keepAliveEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+        ) { [weak keepAlive] _ in
+            keepAlive?.seek(to: .zero)
+            keepAlive?.play()
+        }
+        keepAlive.play()
+        castHeartbeatTimer?.invalidate()
+        castHeartbeatTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self, let server = self.castServer else { return }
+            NSLog("[OfflineCast] keepalive heartbeat port=%d served=%d casting=%d fg=%@ keepAliveRate=%.2f", server.port, server.servedRequestCount, self.isDLNACasting ? 1 : 0, UIApplication.shared.applicationState == .active ? "active" : "background", self.keepAlivePlayer?.rate ?? 0)
+        }
+        NSLog("[OfflineCast] keepalive started port=%d idleTimerDisabled=true playerDetached=true", castServer?.port ?? 0)
+    }
+
+    func endCastKeepAlive() {
+        castHeartbeatTimer?.invalidate(); castHeartbeatTimer = nil
+        if let observer = keepAliveEndObserver {
+            NotificationCenter.default.removeObserver(observer)
+            keepAliveEndObserver = nil
+        }
+        keepAlivePlayer?.pause(); keepAlivePlayer = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        if playerLayer.player == nil { playerLayer.player = player }
+        Self.retainedCastingPlayers.removeAll { $0 === self }
     }
 
     /// 设备姿态（不是界面方向）。全屏时界面被锁在横屏，系统不会替我们转回来，
@@ -1066,17 +1132,22 @@ final class OfflinePlayerViewController: UIViewController {
                 self.progressSlider.value = Float(min(self.castPositionSeconds, Double(max(1, slider.maximumValue))))
             }
         }
+        controller.onRemoteStopped = { [weak self] in
+            NSLog("[OfflineCast] receiver stopped playback; closing cast session")
+            self?.stopCastingServices()
+        }
         controller.onConnected = { [weak self] in
             guard let self else { return }
             self.isDLNACasting = true
             self.castIsPlaying = true
             self.castButton.tintColor = .systemGreen
             self.playWithRate()
+            self.beginCastKeepAlive()
             self.updatePlayButton()
             self.showCastPanel(title: title)
         }
         NSLog("[OfflineCast] SetAVTransportURI device=%@ url=%@ mime=%@", device.name, url.absoluteString, Self.castMimeType(for: fileURL))
-        controller.cast(device: device, url: url, title: title, position: positionMs, mime: Self.castMimeType(for: fileURL))
+        controller.cast(device: device, url: url, title: title, position: positionMs, mime: Self.castMimeType(for: fileURL), monitorsRemoteStop: true)
     }
 
     private func toggleCastPlayback() {
@@ -1161,6 +1232,7 @@ final class OfflinePlayerViewController: UIViewController {
 
     /// 统一收尾：停 DLNA 与本地文件服务、关面板、恢复本机音量。resumeLocal 时从投屏位置续播。
     private func stopCastingServices(resumeLocal: Bool = false) {
+        endCastKeepAlive()
         let wasCasting = isDLNACasting
         if wasCasting {
             castController?.onMessage = nil
@@ -1309,6 +1381,26 @@ extension OfflinePlayerViewController: AVPlayerViewControllerDelegate {
             self.playWithRate()
             self.updatePlayButton()
         }
+    }
+}
+/// 投屏保活的静音循环音频：本地视频没有音轨时光靠本地播放器进不了音频保活，
+/// 用一段无声 WAV 占住音频会话。文件只生成一次，之后复用。
+enum CastKeepAliveAudio {
+    static func silentLoopFileURL() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cast-keepalive-silence.wav")
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        // 1 秒、8kHz、单声道、16bit 全零采样 WAV（44 字节头 + 16000 字节静音）。
+        var data = Data()
+        func append16(_ value: UInt16) { var little = value.littleEndian; data.append(Data(bytes: &little, count: 2)) }
+        func append32(_ value: UInt32) { var little = value.littleEndian; data.append(Data(bytes: &little, count: 4)) }
+        data.append(contentsOf: [UInt8]("RIFF".utf8)); append32(36 + 16000)
+        data.append(contentsOf: [UInt8]("WAVE".utf8))
+        data.append(contentsOf: [UInt8]("fmt ".utf8)); append32(16); append16(1); append16(1)
+        append32(8000); append32(16000); append16(2); append16(16)
+        data.append(contentsOf: [UInt8]("data".utf8)); append32(16000)
+        data.append(Data(repeating: 0, count: 16000))
+        try? data.write(to: url, options: .atomic)
+        return url
     }
 }
 /// 离线播放要出声：静音开关不该把视频变成哑的；退出时把会话还回去，

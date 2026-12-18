@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -255,7 +256,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                             preferences.edit().remove("progress:${show.id}:$idx").apply()
                             val eps = details?.optJSONArray("episodes")?.asJsonList().orEmpty()
                             val next = eps.indexOfFirst { it.optInt("idx") == idx } + 1
-                            if (next in eps.indices) startEpisode(eps[next]) else status = "已播放完最后一集"
+                            if (next in eps.indices) startEpisode(eps[next], currentLine) else status = "已播放完最后一集"
                         }
                     }
                 })
@@ -305,17 +306,18 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     Row(Modifier.fillMaxSize().background(Night)) {
         Column(Modifier.width(if (expanded) 206.dp else 82.dp).fillMaxHeight().background(Color(0xFF0D131E)).animateContentSize().onFocusChanged { expanded = it.hasFocus }.padding(10.dp)) {
             Text("阿噗影视", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(10.dp))
-            listOf("搜索", "首页", "电视剧", "电影", "动漫", "综艺", "设置").forEach { label ->
-                FocusButton(if (expanded) label else label.take(1), Modifier.fillMaxWidth().padding(vertical = 3.dp), selected = page == label) {
-                    when (label) {
-                        "搜索" -> { page = label; query = ""; shows = emptyList() }
-                        "首页" -> loadHome()
-                        "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(mapOf("电视剧" to "tv", "电影" to "movie", "动漫" to "anime", "综艺" to "variety")[label] ?: "all") }
-                        else -> { page = label; settingsOpen = true }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("nav")) {
+                items(listOf("搜索", "首页", "电视剧", "电影", "动漫", "综艺", "设置")) { label ->
+                    FocusButton(if (expanded) label else label.take(1), Modifier.fillMaxWidth().padding(vertical = 3.dp), selected = page == label) {
+                        when (label) {
+                            "搜索" -> { page = label; query = ""; shows = emptyList() }
+                            "首页" -> loadHome()
+                            "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(mapOf("电视剧" to "tv", "电影" to "movie", "动漫" to "anime", "综艺" to "variety")[label] ?: "all") }
+                            else -> { page = label; settingsOpen = true }
+                        }
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
             Text(if (token.isBlank()) "未登录" else "已登录", color = Muted, fontSize = 13.sp)
         }
 
@@ -344,6 +346,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                         if (player != null) AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
                         else if (status.isBlank()) CircularProgressIndicator(color = Gold)
                         Text(status, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(12.dp))
+                        if (player != null) Text("播放中", color = Gold, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         FocusButton(if (player == null) "重试本集" else "播放 / 暂停", Modifier, false) {
@@ -353,8 +356,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                                 details?.optJSONArray("episodes")?.asJsonList()?.firstOrNull { it.optInt("idx") == idx }?.let { startEpisode(it, currentLine) }
                             } else if (active.isPlaying) { active.pause(); reportProgress() } else active.play()
                         }
-                        FocusButton("上一集", Modifier, false) { episodeAt(-1)?.let { startEpisode(it) } }
-                        FocusButton("下一集", Modifier, false) { episodeAt(1)?.let { startEpisode(it) } }
+                        FocusButton("上一集", Modifier, false) { episodeAt(-1)?.let { startEpisode(it, currentLine) } }
+                        FocusButton("下一集", Modifier, false) { episodeAt(1)?.let { startEpisode(it, currentLine) } }
                         FocusButton("线路", Modifier, false) { openLineDialog() }
                     }
                 }
@@ -428,7 +431,6 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                 }
             }
             if (status.isNotBlank() && !playing && page != "详情" && page != "片库" && page != "搜索") Text(status, color = Gold, modifier = Modifier.align(Alignment.BottomStart).background(Panel).padding(12.dp))
-            if (playing && player != null) Text("播放中", color = Gold, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
         }
     }
 
@@ -442,7 +444,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
         } }, confirmButton = { TextButton(onClick = { showPlaybackMenu = false }) { Text("关闭") } })
 
     if (lineDialogOpen) AlertDialog(onDismissRequest = { lineDialogOpen = false }, title = { Text("选择线路") },
-        text = { Column { lineOptions.forEach { option -> TextButton(onClick = {
+        text = { LazyColumn(Modifier.heightIn(max = 420.dp).testTag("line-options")) { items(lineOptions) { option -> TextButton(onClick = {
             val idx = currentEpisodeIdx
             val episodeItem = details?.optJSONArray("episodes")?.asJsonList()?.firstOrNull { it.optInt("idx") == idx }
             val resume = player?.currentPosition?.takeIf { it > 0L }?.div(1000L)

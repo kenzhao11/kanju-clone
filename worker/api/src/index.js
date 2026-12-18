@@ -44,7 +44,9 @@ function maccmsOrigin(request) {
 
 async function maccmsVod(env, u, request, tv, ctx) {
   const ac = String(u.searchParams.get('ac') || 'list').toLowerCase()
-  if (ac === 'detail' || ac === 'videolist') return maccmsDetail(env, u, request, tv, ctx)
+  const ids = String(u.searchParams.get('ids') || '').trim()
+  // ac=detail/videolist 带 ids 时查详情；不带 ids 时是 FongMi site.type=1 的分类/列表请求。
+  if ((ac === 'detail' || ac === 'videolist') && ids) return maccmsDetail(env, u, request, tv, ctx)
   const page = Math.max(1, Number(u.searchParams.get('pg') || 1) || 1)
   const limit = 60
   const t = String(u.searchParams.get('t') || '').trim()

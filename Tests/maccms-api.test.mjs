@@ -174,6 +174,29 @@ test('ac=list returns four Chinese classes, paging and search from D1 only', asy
   assert.equal(fetchLog.length, 0)
 })
 
+test('FongMi type=1 category query ac=detail without ids works as a paged list', async (t) => {
+  const { sqlite, request, fetchLog } = fixture(t)
+  for (let i = 0; i < 61; i++) seedShow(sqlite, `tv-${i}`, { title: i === 0 ? '分类目标' : `剧集${i}` })
+  seedShow(sqlite, 'movie-1', { title: '电影', content_kind: 'movie', episode_count: 1 })
+
+  // FongMi 在 site.type=1 时，分类请求发的是 ac=detail&t=&pg=，没有 ids。
+  const page1 = await (await request('/tv/tv-secret/api.php/provide/vod?ac=detail&t=1&pg=1')).json()
+  assert.equal(page1.code, 1)
+  assert.equal(page1.page, 1)
+  assert.equal(page1.total, 61)
+  assert.equal(page1.list.length, 60)
+  assert.equal(page1.list.every((item) => item.type_id === 1), true)
+
+  const page2 = await (await request('/tv/tv-secret/api.php/provide/vod?ac=detail&t=1&pg=2')).json()
+  assert.equal(page2.page, 2)
+  assert.equal(page2.list.length, 1)
+
+  const search = await (await request('/tv/tv-secret/api.php/provide/vod?ac=videolist&t=1&wd=' + encodeURIComponent('分类目标'))).json()
+  assert.equal(search.total, 1)
+  assert.equal(search.list[0].vod_name, '分类目标')
+  assert.equal(fetchLog.length, 0)
+})
+
 test('ac=detail returns D1 metadata and 默认 + source lines without resolving media', async (t) => {
   const { sqlite, request, fetchLog, pending } = fixture(t)
   seedShow(sqlite, 'show-1', { title: '仙逆', episode_count: 2, description: '剧情简介' })

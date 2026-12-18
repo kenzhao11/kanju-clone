@@ -98,7 +98,7 @@ node sync-all.mjs update 4    # 最近更新的新剧/新集
 仅通过密钥路径暴露，不走站点 cookie 门：
 
 - `/tv/<TVBOX_KEY>/api.php/provide/vod?ac=list`：分类、片单、`t`/`pg`/`wd` 分页搜索
-- `/tv/<TVBOX_KEY>/api.php/provide/vod?ac=detail&ids=...`（`ac=videolist` 同义）
+- `/tv/<TVBOX_KEY>/api.php/provide/vod?ac=detail&ids=...`（`ac=videolist` 同义）；不带 `ids` 的 `ac=detail`/`ac=videolist` 也按 `t`/`pg`/`wd` 分页列表返回（兼容 FongMi `site.type=1` 的分类请求）
 - `/tv/<TVBOX_KEY>/tvbox.json`：TVBox 配置，`sites[0]` 为 `apu` / `阿噗影视`
 - `/tv/<TVBOX_KEY>/play/<show>/<ep>/<lineKey|default>.m3u8|.mp4`：302 到片源直链
 

@@ -11,7 +11,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 public class TvApiClient {
-    public static final String DEFAULT_BASE = "https://kanju-api.kenzhao123.workers.dev";
+    public static final String DEFAULT_BASE = "https://zhuiju.dpdns.org";
     private final String base;
     private final String siteCookie;
 

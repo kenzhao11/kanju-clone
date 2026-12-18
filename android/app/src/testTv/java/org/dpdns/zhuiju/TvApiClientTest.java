@@ -45,6 +45,9 @@ public class TvApiClientTest {
             @Override protected HttpURLConnection connect(String path) { return connection; }
         };
     }
+    @Test public void defaultsToTheProductionWebsiteApi() {
+        assertEquals("https://zhuiju.dpdns.org", TvApiClient.DEFAULT_BASE);
+    }
     @Test public void normalizesServiceAndRejectsCredentialBearingOrInsecureAddresses() {
         assertEquals("https://zhuiju.dpdns.org", TvApiClient.normalizeBase("https://ZHUiju.dpdns.org/"));
         for (String value : new String[] {"http://test.example", "https://user:secret@test.example", "https://test.example/api", "https://test.example/?token=x", "https://test.example:444", "https://test.example/#x", "https:///missing"}) {

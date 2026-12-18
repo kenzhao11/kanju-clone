@@ -103,6 +103,14 @@ public class TvActivityTest {
     }
     @After public void destroy() { controller.pause().stop().destroy(); }
 
+    @Test public void categoryNamesMatchWorkerKinds() {
+        assertEquals("tv", TvSearch.categoryKeyStatic("series"));
+        assertEquals("tv", TvSearch.categoryKeyStatic("short_drama"));
+        assertEquals("movie", TvSearch.categoryKeyStatic("movie"));
+        assertEquals("anime", TvSearch.categoryKeyStatic("animation"));
+        assertEquals("variety", TvSearch.categoryKeyStatic("documentary"));
+    }
+
     @Test public void homeHasReachableNetworkAndRetryButtons() throws Exception {
         String text = allText((View) get("root"));
         assertTrue(text.contains("网络设置"));

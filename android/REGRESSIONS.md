@@ -1,5 +1,13 @@
 # Android 回归记录
 
+## TV 前端重做 JetStream Compose（0.1.3/code4，2026-12-18，独立分支未合 main）
+- 目标：保持 `org.dpdns.zhuiju.tv` 包名，电视/手机桌面双入口，Jetpack Compose TV 深色中文海报墙；默认服务器 `https://zhuiju.dpdns.org`，沿用既有 `/api/list`、`/api/show`、`/api/play`、`/api/lines` 和用户进度接口。Wholphin 与中文海报墙仅作参考，未拷贝其 GPL 代码。
+- 实现：新建 `TvComposeActivity`，大图首页、继续观看/热门/分类分栏、分类海报网格与分页、屏幕字母键盘和搜索、详情/分集/播放、菜单键线路对话框、登录、网站访问密码与 HTTPS 服务设置；Coil 海报请求使用小图精度，Media3 ExoPlayer 播放，SharedPreferences 保存续播秒数；新增 16:9 TV banner。Google JetStreamCompose 的 `PosterImage.kt` 按 Apache-2.0 许可方式适配，保留版权头并标注“已修改”；根目录附 Apache LICENSE。
+- 回归：新增 `TvApiClientTest.defaultsToTheProductionWebsiteApi`，断言正式 API 默认地址；新增 `TvSearchTest.mapsUpstreamKindNamesToVisibleCategories`，钉住 Worker 的 series/short_drama/animation/documentary 分类映射；新增 `TvSearchTest.searchMatchesChineseTitleAndItsPinyinInitials`，API 35 验证汉字与拼音首字母；`TvActivityTest.categoryNamesMatchWorkerKinds` 复核映射。旧 TV/Phone 测试断言未删除或改弱。
+- 版本：TV `0.1.2/code3` → `0.1.3/code4`；Phone flavor 版本保持不变。开发分支 `feat/tv-redesign-jetstream`，未合 main。
+- 本地门禁：`assembleTvDebug`、`testTvDebugUnitTest`（66 tests）、`testPhoneDebugUnitTest`、`lintTvDebug`、`lintPhoneDebug` 全部通过；lint 无错误，TV 编译有系统栏 API 弃用警告。
+- 验收边界：当前无连接手机，且尚未在 Android TV 模拟器运行新界面。用户要求的 S20 首页图片、搜索、真实播放/选集截图及真机/模拟器 HLS/MP4 解码均 NOT RUN；不能宣称 UI 截图验收或硬件播放通过。API 29 以下不能用系统 ICU 拼音转换；搜索首字母用例仅在 API 35 验证。倍速增强不属于本轮（按用户补充延期）。
+
 ## 0.1.32/code43 DLNA 投屏保活：CastHttpServer 转交前台服务托管（REG-047，测试包）
 - 现象：DLNA 投屏到电视/电脑播到一半经常断，已下载视频也断（包 0.1.30/code41）；code42（0.1.31，基于 code40、无「我的」/无 DLNA 投屏）于 2026-12-16 经 Ken 确认作废，本条在其上基于 code41 重做。
 - 根因：CastHttpServer 挂在 PhoneCastActivity 上，没有前台服务、WakeLock、WifiLock、屏幕常亮：锁屏后进 Doze/WiFi 省电或 Activity 被回收，服务器就停，电视断流；客户端 socket 的 30 秒读超时和上游转发 30 秒读超时在电视长时间暂停后也可能切断连接。

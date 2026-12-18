@@ -11,7 +11,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -68,19 +73,25 @@ internal class FakeTvApi : TvApiClient(DEFAULT_BASE, "") {
             return JSONObject().put("items", JSONArray().put(show()))
         }
         if (path.startsWith("/api/show")) {
-            return show().put("episodes", JSONArray().put(JSONObject().put("idx", 0).put("label", "第1集")))
+            return show().put("episodes", JSONArray()
+                .put(JSONObject().put("idx", 0).put("label", "第1集"))
+                .put(JSONObject().put("idx", 1).put("label", "第2集")))
         }
         if (path.startsWith("/api/play?")) {
             if (playFailures > 0) {
                 playFailures -= 1
                 throw ApiException(502, "线路探测超时，请稍后重试", false)
             }
-            return JSONObject().put("showId", "s1").put("idx", 0).put("verified", true)
-                .put("url", "https://example.test/video.mp4").put("kind", "mp4").put("episodeNumber", 1)
+            val idx = Regex("(?:[?&])ep=(\\d+)").find(path)?.groupValues?.get(1)?.toInt() ?: 0
+            return JSONObject().put("showId", "s1").put("idx", idx).put("verified", true)
+                .put("url", "https://example.test/video.mp4").put("kind", "mp4").put("episodeNumber", idx + 1)
         }
         if (path.startsWith("/api/lines")) {
-            return JSONObject().put("options", JSONArray().put(
-                JSONObject().put("provider", "line-a").put("label", "线路A")))
+            val options = JSONArray()
+            listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
+                options.put(JSONObject().put("provider", "line-${suffix.lowercase()}").put("label", "线路$suffix"))
+            }
+            return JSONObject().put("options", options)
         }
         return JSONObject()
     }
@@ -126,6 +137,11 @@ internal class FakeTvPlayer : TvPlayer {
     override fun release() { released += 1 }
     override fun addListener(listener: Player.Listener) { listeners.add(listener) }
     override fun createView(context: Context): View = View(context)
+
+    fun endPlayback() {
+        state = Player.STATE_ENDED
+        listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -306,6 +322,39 @@ class TvComposeUiTest {
         rule.onNodeWithText("重试本集").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         assertEquals(2, api.paths.count { it.contains("/api/play?") })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun playbackNextEpisodeKeepsSelectedLine() {
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("线路A").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        rule.runOnIdle { player.endPlayback() }
+        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/play?") && it.contains("ep=1") && it.contains("&line=line-a") } }
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun lineDialogOptionsAreScrollable() {
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-options").assert(hasScrollAction())
+        rule.onNodeWithTag("line-options").performScrollToNode(hasText("线路L"))
+        rule.onNodeWithText("线路L").assertExists()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
+    @Test fun sidebarReachesSettingsOnShortScreens() {
+        openHome()
+        rule.onNodeWithText("搜").performSemanticsAction(SemanticsActions.RequestFocus)
+        repeat(6) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        rule.onNodeWithText("设置").assertIsDisplayed()
+        rule.onNodeWithText("设置").assert(hasClickAction())
     }
 
     @Test fun playbackLeftAndRightSeekInsteadOfMovingFocus() {

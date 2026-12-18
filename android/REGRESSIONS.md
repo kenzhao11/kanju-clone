@@ -8,6 +8,12 @@
 - 本地门禁：`assembleTvDebug`、`testTvDebugUnitTest`（66 tests）、`testPhoneDebugUnitTest`、`lintTvDebug`、`lintPhoneDebug` 全部通过；lint 无错误，TV 编译有系统栏 API 弃用警告。
 - 验收边界：当前无连接手机，且尚未在 Android TV 模拟器运行新界面。用户要求的 S20 首页图片、搜索、真实播放/选集截图及真机/模拟器 HLS/MP4 解码均 NOT RUN；不能宣称 UI 截图验收或硬件播放通过。API 29 以下不能用系统 ICU 拼音转换；搜索首字母用例仅在 API 35 验证。倍速增强不属于本轮（按用户补充延期）。
 
+### 复审返工（2026-12-18，同分支 `feat/tv-redesign-jetstream` 续）
+- 审核开发二对 `8cd64d0` 结论不通过，4 项问题逐条修复：① 遥控器左键全局吞键：删除非播放态左键拦截，侧栏仅在获得焦点时展开（`onFocusChanged`），左键交回 Compose 焦点系统；播放态左右键仍快退/快进；② 账号进度未同步：新增 `TvProgress`，按既有 `/api/user/progress` 契约 `PUT {showId, idx, position, duration?}`（秒，Bearer token），播放中每 30 秒上报、暂停/返回详情/切集/ON_PAUSE/界面销毁时补报，退出时用独立 `tvProgressScope` 防取消；打开详情时拉取账号进度，起播优先本机进度再账号进度恢复；③ 密码明文：登录密码与网站访问密码 `OutlinedTextField` 均加 `PasswordVisualTransformation`；④ 缺少新界面 UI 回归：新增 `TvProgressTest`（进度体/端点/周期循环/按键动作）与 `TvComposeUiTest`（启动器清单指向 `TvComposeActivity`、实际启动 Activity 出现 ComposeView、首页→详情、搜索键盘与拼音首字母提交、左侧焦点移动、密码语义遮罩、账号进度 PUT/周期上报/续播恢复；播放器经 `TvPlayer` 接口注入离线假实现，仅测试可注入，生产仍为 Media3 ExoPlayer）。另补海报卡片 `clickable` 以支持触摸/UI 语义点击，移除 FocusButton 多余嵌套 `focusable()`。
+- 测试：`TvComposeUiTest` 另含真实启动 `TvComposeActivity`（`apiClientOverride` 仅测试注入）与清单入口断言。大屏（960×540dp）Robolectric 下任意 Material AlertDialog+OutlinedTextField 的最小空壳也会 `AppNotIdleException`（已用临时最小测试确认属 Robolectric/对话框环境问题，临时测试已删除），故密码遮罩用例在默认 Robolectric 屏幕运行；搜索键盘/左键用例使用 960×540dp TV 尺寸。
+- 门禁：`testTvDebugUnitTest` 82/82、`testPhoneDebugUnitTest` 246/246、`lintTvDebug`、`lintPhoneDebug`、`assembleTvDebug` 全绿；无旧断言删改。
+- 验收边界：仍未在 TV 模拟器/真实设备安装运行，界面截图、遥控器实机按键与真实 HLS/MP4 解码播放仍 NOT RUN；本轮仅 Robolectric 单测与构建验证，不宣称真机通过。未合 `main`、未发正式包。
+
 ## 0.1.32/code43 DLNA 投屏保活：CastHttpServer 转交前台服务托管（REG-047，测试包）
 - 现象：DLNA 投屏到电视/电脑播到一半经常断，已下载视频也断（包 0.1.30/code41）；code42（0.1.31，基于 code40、无「我的」/无 DLNA 投屏）于 2026-12-16 经 Ken 确认作废，本条在其上基于 code41 重做。
 - 根因：CastHttpServer 挂在 PhoneCastActivity 上，没有前台服务、WakeLock、WifiLock、屏幕常亮：锁屏后进 Doze/WiFi 省电或 Activity 被回收，服务器就停，电视断流；客户端 socket 的 30 秒读超时和上游转发 30 秒读超时在电视长时间暂停后也可能切断连接。

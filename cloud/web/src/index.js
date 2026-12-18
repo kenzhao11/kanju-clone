@@ -288,7 +288,7 @@ async function handleLogin(request, env) {
   })
 }
 
-async function forwardApi(request, env) {
+async function forwardApi(request, env, { quietError = false } = {}) {
   const headers = new Headers(request.headers)
   // 不给上游留任何可能触发来源校验的头，也不把本站 cookie 带过去
   headers.delete('origin')
@@ -308,6 +308,8 @@ async function forwardApi(request, env) {
   try {
     res = await env.API.fetch(upstream)
   } catch (e) {
+    // /tv/ 路径里带密钥，异常原文可能包含完整 URL；这类转发失败只返回固定错误。
+    if (quietError) return jsonResponse(502, { error: 'upstream_unreachable' })
     return jsonResponse(502, { error: 'upstream_unreachable', detail: String(e && e.message ? e.message : e) })
   }
 
@@ -385,7 +387,7 @@ export default {
         if (kind === 'play') return jsonResponse(403, { error: 'forbidden' })
         return jsonResponse(404, { error: 'not_found' })
       }
-      return forwardApi(request, env)
+      return forwardApi(request, env, { quietError: true })
     }
 
     // 接口：未登录一律 401 JSON

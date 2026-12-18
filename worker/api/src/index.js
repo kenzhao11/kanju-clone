@@ -126,8 +126,10 @@ async function handleTvRequest(request, env, ctx, u, tv) {
     if (!keyOk) return json({ error: 'forbidden' }, 403)
     if (!tv.show || !Number.isInteger(tv.ep) || tv.ep < 0) return json({ error: 'bad play path' }, 400)
     try {
-      const line = tv.line === 'default' ? '' : tv.line
-      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', false, '', ctx)
+      const isDefault = tv.line === 'default'
+      const line = isDefault ? '' : tv.line
+      // 用户指定了具体线路时必须严格匹配该 lineKey，失败就报错；只有「默认」允许按网站规则自动选线/回退。
+      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx)
       if (!out?.url || !/^https:\/\//i.test(out.url)) return json({ error: 'play unavailable' }, 502)
       return new Response(null, { status: 302, headers: { ...CORS, location: out.url, 'cache-control': 'no-store' } })
     } catch { return json({ error: 'play unavailable' }, 502) }

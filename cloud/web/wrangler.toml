@@ -13,6 +13,10 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# /tv/<key>/ 路径含访问密钥：关闭 Workers Logs/observability，避免平台调用日志记录完整 URL。
+[observability]
+enabled = false
+
 [assets]
 directory = "../../dist"
 binding = "ASSETS"

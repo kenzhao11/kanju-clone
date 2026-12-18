@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
 import { episodeLabel, maccmsTvbox, parseTvPath, secretEqual } from '../worker/api/src/maccms.js'
+import { matchesLineKey } from '../worker/api/src/line-key.js'
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
 
-function fixture(t) {
+function fixture(t, handleFetch = null) {
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
   const fetchLog = []
@@ -35,8 +36,9 @@ function fixture(t) {
     },
   }
   t.after(() => sqlite.close())
-  t.mock.method(globalThis, 'fetch', async (input) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     fetchLog.push(String(input))
+    if (handleFetch) return handleFetch(input, init)
     throw new Error('unexpected upstream fetch')
   })
   const ctx = { waitUntil(promise) { pending.push(promise) } }
@@ -97,6 +99,10 @@ test('maccms path parser decodes show, episode and line key', () => {
   assert.equal(parseTvPath('/tv/tv-secret/api.php/provide/vod').kind, 'vod')
   assert.equal(parseTvPath('/tv/tv-secret/tvbox.json').kind, 'tvbox')
   assert.equal(parseTvPath('/not-tv/x'), null)
+  // 缺密钥也要识别出路由类型，供调用方返回空数据 / 403 而不是 404。
+  assert.equal(parseTvPath('/tv//api.php/provide/vod').kind, 'vod')
+  assert.equal(parseTvPath('/tv//tvbox.json').kind, 'tvbox')
+  assert.equal(parseTvPath('/tv//play/show-1/0/default.m3u8').kind, 'play')
 })
 
 test('episode labels keep existing titles and fall back to numbered episodes', () => {
@@ -230,18 +236,70 @@ test('play returns 302 to the existing playUrl result without a proxy', async (t
 
 test('wrong or missing key returns empty maccms data and never calls upstream', async (t) => {
   const { request, fetchLog } = fixture(t)
-  const list = await request('/tv/wrong/api.php/provide/vod?ac=list')
-  assert.equal(list.status, 200)
-  const listBody = await list.json()
-  assert.equal(listBody.code, 1)
-  assert.deepEqual(listBody.list, [])
-  assert.equal(listBody.total, 0)
+  for (const prefix of ['/tv/wrong', '/tv/']) {
+    const list = await request(`${prefix}/api.php/provide/vod?ac=list`)
+    assert.equal(list.status, 200)
+    const listBody = await list.json()
+    assert.equal(listBody.code, 1)
+    assert.deepEqual(listBody.list, [])
+    assert.equal(listBody.total, 0)
 
-  const config = await (await request('/tv/wrong/tvbox.json')).json()
-  assert.deepEqual(config, { sites: [] })
+    const config = await (await request(`${prefix}/tvbox.json`)).json()
+    assert.deepEqual(config, { sites: [] })
 
-  const play = await request('/tv/wrong/play/show-1/0/default.m3u8')
-  assert.equal(play.status, 403)
-  assert.equal((await play.json()).error, 'forbidden')
+    const play = await request(`${prefix}/play/show-1/0/default.m3u8`)
+    assert.equal(play.status, 403)
+    assert.equal((await play.json()).error, 'forbidden')
+  }
+  assert.equal(fetchLog.length, 0)
+})
+
+test('explicit lineKey is strict and never falls back to another line; default may fall back', async (t) => {
+  const lines = [
+    { provider_id: 'mandarin', label: '1080P-官方Z', url: 'https://media.example/mandarin.mp4' },
+    { provider_id: 'cantonese', label: '1080P-官方Z · 粤语', url: 'https://media.example/cantonese.mp4' },
+  ]
+  const { sqlite, request, env } = fixture(t, async (input) => {
+    const url = new URL(input)
+    if (url.hostname === 'kanju32.com' && url.pathname.startsWith('/v1/playback/resolve/')) {
+      return Response.json({ current_episode: { episode_number: 1 }, line_options: lines })
+    }
+    if (url.hostname === 'media.example') {
+      if (url.pathname.includes('cantonese')) return new Response(null, { status: 404 })
+      const mp4 = new Uint8Array(2048)
+      mp4.set(new TextEncoder().encode('ftyp'), 4)
+      const response = new Response(mp4, { headers: { 'access-control-allow-origin': '*', 'content-type': 'video/mp4' } })
+      Object.defineProperty(response, 'url', { value: url.href })
+      return response
+    }
+    return new Response(null, { status: 404 })
+  })
+  delete env.CN_RELAY_URL
+  seedShow(sqlite, 'strict-show-1', { episode_count: 1 })
+  const cantoneseKey = encodeURIComponent('cantonese|1080P-官方Z · 粤语')
+  const strict = await request(`/tv/tv-secret/play/strict-show-1/0/${cantoneseKey}.mp4`)
+  assert.equal(strict.status, 502)
+  assert.equal((await strict.json()).error, 'play unavailable')
+
+  const fallback = await request('/tv/tv-secret/play/strict-show-1/0/default.m3u8')
+  assert.equal(fallback.status, 302)
+  assert.equal(fallback.headers.get('location'), 'https://media.example/mandarin.mp4')
+})
+
+test('line keys keep the raw label while display names are cleaned and URLs encode the raw key', async (t) => {
+  const { sqlite, request, fetchLog } = fixture(t)
+  seedShow(sqlite, 'show-1', { episode_count: 1 })
+  const rawLabel = '1080P#粤语$线路'
+  seedSource(sqlite, { show: 'show-1', ep: 0, provider: 'p1', label: rawLabel, kind: 'hls', url: 'https://media.example/1.m3u8' })
+  const body = await (await request('/tv/tv-secret/api.php/provide/vod?ac=detail&ids=show-1')).json()
+  const item = body.list[0]
+  assert.equal(item.vod_play_from, '默认$$$1080P 粤语 线路')
+  const group = item.vod_play_url.split('$$$')[1]
+  const playUrl = group.slice(group.indexOf('$') + 1)
+  assert.ok(playUrl.includes(encodeURIComponent(`p1|${rawLabel}`)), playUrl)
+  const parsed = parseTvPath(new URL(playUrl).pathname)
+  assert.equal(parsed.kind, 'play')
+  assert.equal(parsed.line, `p1|${rawLabel}`)
+  assert.equal(matchesLineKey({ provider: 'p1', label: rawLabel }, parsed.line), true)
   assert.equal(fetchLog.length, 0)
 })

@@ -46,8 +46,8 @@ export function parseTvPath(pathname = '') {
   if (parts[0] !== '' || parts[1] !== 'tv') return null
   let key = ''
   try { key = decodeURIComponent(parts[2] || '') } catch { key = '' }
-  if (!key) return { key: '', kind: 'invalid' }
   const rest = '/' + parts.slice(3).join('/')
+  // 缺密钥时仍要识别路由类型，才能按契约返回空 list / 空 sites / 403，而不是 404。
   if (rest === '/tvbox.json') return { key, kind: 'tvbox' }
   if (rest === '/api.php/provide/vod') return { key, kind: 'vod' }
   const hit = /^\/play\/([^/]+)\/(\d+)\/(.+)\.(m3u8|mp4)$/.exec(rest)
@@ -185,11 +185,13 @@ export function detailRow(show, episodes = [], sources = [], origin = '', key = 
   const epByIdx = new Map(episodes.map((ep) => [Number(ep.idx), ep]))
   const groups = new Map()
   for (const row of sources) {
-    const label = cleanLabel(row.label)
+    const rawLabel = String(row.label ?? '')
+    const label = cleanLabel(rawLabel)
     if (!label) continue
     const idx = Number(row.ep_idx)
     if (!epByIdx.has(idx)) continue
-    const lineKeyValue = `${row.provider}|${label}`
+    // 展示标签可清洗，但线路标识必须保留原标签，否则含 #/$ 等字符的原始线路无法被播放端点匹配。
+    const lineKeyValue = `${row.provider}|${rawLabel}`
     let group = groups.get(lineKeyValue)
     if (!group) {
       group = {

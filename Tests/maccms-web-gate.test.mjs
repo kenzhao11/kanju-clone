@@ -68,3 +68,18 @@ test('missing key and non-GET methods are rejected before forwarding', async (t)
   assert.equal((await request('/tv/tv-secret/tvbox.json', { method: 'POST' })).status, 405)
   assert.deepEqual(forwarded, [])
 })
+
+test('/tv forwarding failure returns a fixed error without echoing the key or URL', async (t) => {
+  const { request, env } = fixture(t)
+  env.API.fetch = async (upstream) => {
+    throw new Error(`fetch failed for ${upstream.url}`)
+  }
+  for (const path of ['/tv/tv-secret/api.php/provide/vod?ac=list', '/tv/tv-secret/play/show-1/0/default.m3u8']) {
+    const response = await request(path)
+    assert.equal(response.status, 502)
+    const text = await response.text()
+    assert.equal(text.includes('tv-secret'), false, text)
+    assert.equal(text.includes('/tv/'), false, text)
+    assert.deepEqual(JSON.parse(text), { error: 'upstream_unreachable' })
+  }
+})

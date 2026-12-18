@@ -111,6 +111,6 @@ wrangler secret put TVBOX_KEY
 行为边界：
 - `list`/`detail` 只读 D1，不调用上游，也不经阿里云 CN 中转；`detail` 不解析直链。
 - 集数表超过 6 小时按现有 `isEpisodesStale` 逻辑在 `waitUntil` 后台刷新，不挡本次返回。
-- 线路第一条固定为「默认」并覆盖全部集；其余线路只来自 `sources` 表中 `status='ok'` 的记录，按 `lineKey` 跨集对齐、按 `orderLines` 排序；某集没有该线路就不列这一集，不做逐集补全。
-- 需要 Referer/额外请求头的线路在探测阶段不会以 `ok` 落盘，因此不会出现在列表中；`/play` 不做视频代理。
-- 密钥错或缺：`vod` 返回空 `list`，`tvbox.json` 返回空 `sites`，`/play` 返回 403。日志和错误响应不输出完整 URL 或密钥。
+- 线路第一条固定为「默认」并覆盖全部集；其余线路只来自 `sources` 表中 `status='ok'` 的记录，按 `lineKey` 跨集对齐、按 `orderLines` 排序；某集没有该线路就不列这一集，不做逐集补全。展示线路名会清洗 `$`/`#`，但播放地址里的 `lineKey` 保留原始标签并做 URL 编码。
+- 播放端点指定具体 `lineKey` 时按原线路严格匹配，不可用直接返回错误，不静默换线；只有「默认」按网站规则自动选线并允许回落。需要 Referer/额外请求头的线路在探测阶段不会以 `ok` 落盘，因此不会出现在列表中；`/play` 不做视频代理。
+- 密钥错或缺：`vod` 返回空 `list`，`tvbox.json` 返回空 `sites`，`/play` 返回 403。两份 `wrangler.toml` 显式关闭 `[observability]`/Workers Logs；日志和错误响应不输出完整 URL 或密钥（`zhuiju-web` 转发 `/tv/` 异常时只返回固定错误）。

@@ -131,6 +131,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     var lineOptions by remember { mutableStateOf(emptyList<JSONObject>()) }
     var lineDialogOpen by remember { mutableStateOf(false) }
     var currentEpisodeIdx by remember { mutableIntStateOf(-1) }
+    var currentLine by remember { mutableStateOf("") }
     var resumeSeconds by remember { mutableLongStateOf(0L) }
     var loginOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -214,6 +215,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     }
     fun openShow(show: Show) {
         selected = show; details = null; page = "详情"
+        currentEpisodeIdx = -1; currentLine = ""
         request("/api/show?id=${enc(show.id)}") { details = it }
         if (token.isNotBlank()) scope.launch {
             try {
@@ -231,7 +233,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
         val show = selected ?: return
         val idx = item.optInt("idx", -1)
         if (idx < 0) { status = "剧集信息不完整，无法播放"; return }
-        player?.release(); player = null; playing = true; page = "播放"; currentEpisodeIdx = idx
+        player?.release(); player = null; playing = true; page = "播放"; currentEpisodeIdx = idx; currentLine = line
         request("/api/play?show=${enc(show.id)}&ep=$idx" + if (line.isBlank()) "" else "&line=${enc(line)}") { data ->
             try {
                 TvPlaybackValidation.validate(data, show.id, item)
@@ -265,6 +267,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
         val eps = details?.optJSONArray("episodes")?.asJsonList() ?: return null
         val index = eps.indexOfFirst { it.optInt("idx") == currentEpisodeIdx }
         return eps.getOrNull((index + offset).coerceIn(0, eps.lastIndex))
+    }
+
+    fun openLineDialog() {
+        val show = selected ?: return
+        val idx = currentEpisodeIdx
+        if (idx < 0) { status = "请先选择剧集"; return }
+        request("/api/lines?show=${enc(show.id)}&ep=$idx") { data ->
+            lineOptions = data.optJSONArray("options").asJsonList()
+            lineDialogOpen = lineOptions.isNotEmpty()
+            if (lineOptions.isEmpty()) Toast.makeText(context, "暂无可用线路", Toast.LENGTH_SHORT).show()
+        }
     }
 
     LaunchedEffect(Unit) { loadHome() }
@@ -325,7 +338,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         FocusButton("返回详情", Modifier, false) { exitPlayback() }
                         Text(selected?.title ?: "播放中", color = Ink, fontSize = 20.sp)
-                        FocusButton("选集 / 线路", Modifier, false) { exitPlayback() }
+                        FocusButton("选集 / 线路", Modifier, false) { showPlaybackMenu = true }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp).background(Color.Black), contentAlignment = Alignment.Center) {
                         if (player != null) AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
@@ -333,10 +346,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                         Text(status, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(12.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FocusButton("播放 / 暂停", Modifier, false) { player?.let { if (it.isPlaying) { it.pause(); reportProgress() } else it.play() } }
+                        FocusButton(if (player == null) "重试本集" else "播放 / 暂停", Modifier, false) {
+                            val active = player
+                            if (active == null) {
+                                val idx = currentEpisodeIdx
+                                details?.optJSONArray("episodes")?.asJsonList()?.firstOrNull { it.optInt("idx") == idx }?.let { startEpisode(it, currentLine) }
+                            } else if (active.isPlaying) { active.pause(); reportProgress() } else active.play()
+                        }
                         FocusButton("上一集", Modifier, false) { episodeAt(-1)?.let { startEpisode(it) } }
                         FocusButton("下一集", Modifier, false) { episodeAt(1)?.let { startEpisode(it) } }
-                        FocusButton("线路", Modifier, false) { exitPlayback() }
+                        FocusButton("线路", Modifier, false) { openLineDialog() }
                     }
                 }
                 page == "详情" -> {
@@ -352,7 +371,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
                                 FocusButton("开始播放", Modifier, true) { details?.optJSONArray("episodes")?.optJSONObject(0)?.let { startEpisode(it) } }
                                 FocusButton("继续观看", Modifier, false) { if (token.isBlank()) loginOpen = true else request("/api/user/progress?limit=1&show=${enc(s.id)}") { d -> d.optJSONArray("items")?.optJSONObject(0)?.let { row -> details?.optJSONArray("episodes")?.asShowsEpisodes()?.firstOrNull { it.optInt("idx") == row.optInt("idx") }?.let { ep -> startEpisode(ep, "", row.optDouble("position", 0.0).let { if (it.isFinite() && it > 0) it.toLong() else 0L }) } } } }
-                                FocusButton("选线路", Modifier, false) { status = "请先选择剧集，再选择可用线路" }
+                                FocusButton("选线路", Modifier, false) {
+                                    val eps = details?.optJSONArray("episodes")?.asJsonList().orEmpty()
+                                    if (eps.isEmpty()) { status = "暂无可选剧集" } else {
+                                        if (currentEpisodeIdx < 0 || eps.none { it.optInt("idx") == currentEpisodeIdx }) currentEpisodeIdx = eps[0].optInt("idx")
+                                        openLineDialog()
+                                    }
+                                }
                             }
                             Text("选择剧集", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
                             val eps = details?.optJSONArray("episodes")?.asJsonList().orEmpty()
@@ -412,11 +437,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
             TextButton(onClick = { showPlaybackMenu = false; exitPlayback() }) { Text("选集") }
             TextButton(onClick = {
                 showPlaybackMenu = false
-                request("/api/lines?show=${enc(selected?.id.orEmpty())}&ep=$currentEpisodeIdx") { data ->
-                    lineOptions = data.optJSONArray("options").asJsonList()
-                    lineDialogOpen = lineOptions.isNotEmpty()
-                    if (lineOptions.isEmpty()) Toast.makeText(context, "暂无可用线路", Toast.LENGTH_SHORT).show()
-                }
+                openLineDialog()
             }) { Text("切换线路") }
         } }, confirmButton = { TextButton(onClick = { showPlaybackMenu = false }) { Text("关闭") } })
 
@@ -424,8 +445,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
         text = { Column { lineOptions.forEach { option -> TextButton(onClick = {
             val idx = currentEpisodeIdx
             val episodeItem = details?.optJSONArray("episodes")?.asJsonList()?.firstOrNull { it.optInt("idx") == idx }
+            val resume = player?.currentPosition?.takeIf { it > 0L }?.div(1000L)
             lineDialogOpen = false
-            if (episodeItem != null) startEpisode(episodeItem, option.optString("provider"))
+            if (episodeItem != null) startEpisode(episodeItem, option.optString("provider"), resume)
         }) { Text(option.optString("label", option.optString("provider"))) } } } },
         confirmButton = { TextButton(onClick = { lineDialogOpen = false }) { Text("关闭") } })
 

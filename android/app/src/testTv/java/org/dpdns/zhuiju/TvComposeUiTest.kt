@@ -338,6 +338,20 @@ class TvComposeUiTest {
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun detailEpisodeSelectionKeepsChosenLine() {
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("线路A").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("第2集").performClick()
+        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/play?") && it.contains("ep=1") && it.contains("&line=line-a") } }
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun lineDialogOptionsAreScrollable() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }

@@ -46,6 +46,7 @@ internal class FakeTvApi : TvApiClient(DEFAULT_BASE, "") {
     val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     @Volatile var remoteProgress: JSONObject? = null
+    @Volatile var playFailures: Int = 0
 
     private fun show(): JSONObject = JSONObject()
         .put("id", "s1").put("title", "三体").put("cat", "tv")
@@ -70,10 +71,17 @@ internal class FakeTvApi : TvApiClient(DEFAULT_BASE, "") {
             return show().put("episodes", JSONArray().put(JSONObject().put("idx", 0).put("label", "第1集")))
         }
         if (path.startsWith("/api/play?")) {
+            if (playFailures > 0) {
+                playFailures -= 1
+                throw ApiException(502, "线路探测超时，请稍后重试", false)
+            }
             return JSONObject().put("showId", "s1").put("idx", 0).put("verified", true)
                 .put("url", "https://example.test/video.mp4").put("kind", "mp4").put("episodeNumber", 1)
         }
-        if (path.startsWith("/api/lines")) return JSONObject().put("options", JSONArray())
+        if (path.startsWith("/api/lines")) {
+            return JSONObject().put("options", JSONArray().put(
+                JSONObject().put("provider", "line-a").put("label", "线路A")))
+        }
         return JSONObject()
     }
 }
@@ -264,6 +272,40 @@ class TvComposeUiTest {
             .put("position", 123L).put("duration", 600L)
         startPlayback("token-1")
         assertTrue("seeks=${player.seeks}", player.seeks.contains(123_000L))
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun detailLinePickerLoadsLinesAndPlaysChosenProvider() {
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/lines?") } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("线路A").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("paths=${api.paths}", api.paths.any { it.contains("/api/play?") && it.contains("&line=line-a") })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun playbackLineButtonOpensLineDialogInsteadOfLeavingPlayback() {
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/lines?") && it.contains("ep=0") } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("返回详情").assertExists()
+        assertTrue("paths=${api.paths}", api.paths.any { it.contains("/api/lines?") && it.contains("ep=0") })
+    }
+
+    @Test fun failedPlaybackCanRetrySameEpisode() {
+        api.playFailures = 1
+        openDetail()
+        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
+        val firstPlays = api.paths.count { it.contains("/api/play?") }
+        assertEquals(1, firstPlays)
+        rule.onNodeWithText("重试本集").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertEquals(2, api.paths.count { it.contains("/api/play?") })
     }
 
     @Test fun playbackLeftAndRightSeekInsteadOfMovingFocus() {

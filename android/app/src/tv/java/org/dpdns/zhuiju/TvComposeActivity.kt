@@ -372,8 +372,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                             Text(listOf(s.year, categoryName(s.category), s.remarks).filter { it.isNotBlank() }.joinToString(" · "), color = Gold, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
                             Text(s.synopsis.ifBlank { "暂无剧情简介" }, color = Ink, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.widthIn(max = 660.dp).padding(top = 12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
-                                FocusButton("开始播放", Modifier, true) { details?.optJSONArray("episodes")?.optJSONObject(0)?.let { startEpisode(it) } }
-                                FocusButton("继续观看", Modifier, false) { if (token.isBlank()) loginOpen = true else request("/api/user/progress?limit=1&show=${enc(s.id)}") { d -> d.optJSONArray("items")?.optJSONObject(0)?.let { row -> details?.optJSONArray("episodes")?.asShowsEpisodes()?.firstOrNull { it.optInt("idx") == row.optInt("idx") }?.let { ep -> startEpisode(ep, "", row.optDouble("position", 0.0).let { if (it.isFinite() && it > 0) it.toLong() else 0L }) } } } }
+                                FocusButton("开始播放", Modifier, true) { details?.optJSONArray("episodes")?.optJSONObject(0)?.let { startEpisode(it, currentLine) } }
+                                FocusButton("继续观看", Modifier, false) { if (token.isBlank()) loginOpen = true else request("/api/user/progress?limit=1&show=${enc(s.id)}") { d -> d.optJSONArray("items")?.optJSONObject(0)?.let { row -> details?.optJSONArray("episodes")?.asShowsEpisodes()?.firstOrNull { it.optInt("idx") == row.optInt("idx") }?.let { ep -> startEpisode(ep, currentLine, row.optDouble("position", 0.0).let { if (it.isFinite() && it > 0) it.toLong() else 0L }) } } } }
                                 FocusButton("选线路", Modifier, false) {
                                     val eps = details?.optJSONArray("episodes")?.asJsonList().orEmpty()
                                     if (eps.isEmpty()) { status = "暂无可选剧集" } else {
@@ -386,8 +386,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                             val eps = details?.optJSONArray("episodes")?.asJsonList().orEmpty()
                             if (eps.size > 50) eps.chunked(50).forEachIndexed { n, group ->
                                 Text("${n * 50 + 1}–${n * 50 + group.size} 集", color = Gold, modifier = Modifier.padding(top = 4.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(group) { ep -> FocusButton(episodeLabel(ep), Modifier.widthIn(min = 104.dp), false) { startEpisode(ep) } } }
-                            } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(eps) { ep -> FocusButton(episodeLabel(ep), Modifier.widthIn(min = 104.dp), false) { startEpisode(ep) } } }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(group) { ep -> FocusButton(episodeLabel(ep), Modifier.widthIn(min = 104.dp), false) { startEpisode(ep, currentLine) } } }
+                            } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(eps) { ep -> FocusButton(episodeLabel(ep), Modifier.widthIn(min = 104.dp), false) { startEpisode(ep, currentLine) } } }
                         }
                     }
                 }

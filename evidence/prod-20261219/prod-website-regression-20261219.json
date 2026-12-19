@@ -1,0 +1,20 @@
+{
+  "checked_at": "2026-12-19 17:05-17:08 +0800",
+  "site": "https://zhuiju.dpdns.org/",
+  "browser_session": "built-in browser with existing site-gate cookie (no credentials recorded)",
+  "website": {
+    "homepage": {"loaded": true, "title": "阿噗影视", "content_visible": true},
+    "search": {"keyword": "折月亮", "result": "折月亮 2026 · 中国大陆 · 国产剧 / 连续剧", "url": "/"},
+    "detail": {"title": "折月亮 - 阿噗影视", "episodes": 20, "selected_line": "1080P-官方R"},
+    "playback": {"video": {"readyState": 4, "networkState": 1, "paused": false, "currentTime": 3.64, "duration": 2727.16, "width": 1920, "height": 800, "error": null, "srcHost": "lf9-csp-sign.bytetos.com"}, "muted_after_check": true}
+  },
+  "mobile_app_api_same_origin_with_cookie": {
+    "health": {"status": 200, "ok": true},
+    "list": {"status": 200, "items": 3, "first_title": "云初令"},
+    "play": {"status": 200, "hasUrl": true, "urlScheme": "https", "provider": "bytevod-lv3", "line": "1080P-官方S", "verified": false, "error": null}
+  },
+  "notes": [
+    "Playback was checked in the built-in browser mobile/desktop web UI; this does not replace an Android WebView/device check.",
+    "The browser video was muted after the first playback state check and the browser pages were closed."
+  ]
+}

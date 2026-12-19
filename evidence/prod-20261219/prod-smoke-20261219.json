@@ -1,0 +1,200 @@
+{
+  "checked_at": "2026-12-19 17:04:57 +0800",
+  "base": "https://zhuiju.dpdns.org",
+  "results": [
+    {
+      "name": "homepage",
+      "status": 200,
+      "ms": 831,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53dcf0e6fe6d0-AMS",
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "title": "需要密码 · 阿噗影视",
+      "bytes": 1598
+    },
+    {
+      "name": "tv_list",
+      "status": 200,
+      "ms": 656,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53dd0a932e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "total": 5750,
+      "pagecount": 96,
+      "count": 60,
+      "first": [
+        {
+          "vod_id": "av_skkXhxCjWXlnPW1TqzUvMXk1Wt9kM4OegeHFraY8_0NbO6_dYgTy1qyqugPNlLsASa51pSjrF10aKpY",
+          "vod_name": "现在就出发 第4季"
+        },
+        {
+          "vod_id": "av_h6wwQueb-iqRXhMvJ_8d6DE4nB1s_K7imm9wShSlRIRVjF-tJn1vJQH2tchM0RQ9p9QF89YiOM2SwFI",
+          "vod_name": "云初令"
+        },
+        {
+          "vod_id": "av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4",
+          "vod_name": "新聊斋"
+        }
+      ]
+    },
+    {
+      "name": "tv_detail",
+      "status": 200,
+      "ms": 625,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53dd4c8cae6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "count": 1,
+      "vod_id": "av_skkXhxCjWXlnPW1TqzUvMXk1Wt9kM4OegeHFraY8_0NbO6_dYgTy1qyqugPNlLsASa51pSjrF10aKpY",
+      "vod_name": "现在就出发 第4季",
+      "vod_play_from": "默认$$$1080P-官方Z$$$红牛资源$$$金鹰资源$$$iqiyi资源$$$西瓜资源$$$ikun资源$$$高清-官方B$$$暴风资源$$$豪华资源$$$新浪资源",
+      "sources": 11,
+      "episodes_in_first_source": 134,
+      "has_key_in_urls": true
+    },
+    {
+      "name": "tv_search",
+      "status": 200,
+      "ms": 587,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53dd8bf6ae6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "wd": "现在就出发 第4季",
+      "total": 2,
+      "count": 2,
+      "titles": [
+        "现在就出发 第4季",
+        "现在就出发 第4季"
+      ]
+    },
+    {
+      "name": "tvbox_json",
+      "status": 200,
+      "ms": 252,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53ddc5d64e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "sites": 1,
+      "site_keys": [
+        "key",
+        "name",
+        "type",
+        "searchable",
+        "quickSearch",
+        "api"
+      ],
+      "site_name": "阿噗影视",
+      "api_has_tv_prefix": true,
+      "parses": true
+    },
+    {
+      "name": "tv_play",
+      "status": 302,
+      "ms": 10111,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53dddffcde6d0-AMS",
+        "cache-control": "no-store"
+      },
+      "has_location": true,
+      "location_host": "v3-xg-p.ixigua.com",
+      "is_https": true
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod",
+      "status": 401,
+      "ms": 244,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e1d2903e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod",
+      "status": 401,
+      "ms": 252,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e1eabbee6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod",
+      "status": 401,
+      "ms": 239,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e204e81e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/tvbox.json",
+      "status": 401,
+      "ms": 249,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e21b920e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/play/x/0/default.m3u8",
+      "status": 401,
+      "ms": 253,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e235ba8e6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "bad_key_len:/api.php/provide/vod?ac=list",
+      "status": 401,
+      "ms": 251,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e24ee8ee6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "bad_key_len:/tvbox.json",
+      "status": 401,
+      "ms": 247,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6c53e26792de6d0-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    }
+  ],
+  "failures": []
+}

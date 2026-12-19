@@ -143,6 +143,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 @Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L, firstFrameTimeoutMs: Long = 5_000L) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var inForeground by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val preferences = remember { context.getSharedPreferences("TvComposeActivity", android.content.Context.MODE_PRIVATE) }
 
     var page by remember { mutableStateOf("首页") }
@@ -502,37 +504,47 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }
         }
     }
-    LaunchedEffect(player, startupTimeoutMs) {
+    LaunchedEffect(player, startupTimeoutMs, inForeground) {
         val active = player ?: return@LaunchedEffect
-        if (active.playbackState == androidx.media3.common.Player.STATE_READY) {
+        if (!inForeground) return@LaunchedEffect
+        if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) {
             playbackNotice = ""
             return@LaunchedEffect
         }
         delay(startupTimeoutMs)
-        if (player === active && active.playbackState != androidx.media3.common.Player.STATE_READY) {
-            val show = selected ?: return@LaunchedEffect
-            val episode = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx } ?: return@LaunchedEffect
-            val resume = active.currentPosition.coerceAtLeast(0L)
-            data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, currentLine, episode.index, episode.label, resume, active.duration.coerceAtLeast(0L), System.currentTimeMillis()))
-            player = null
-            playing = false
-            controlsVisible = true
-            failoverFrom(show, episode, currentLine, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
-        }
+        if (!inForeground || player !== active) return@LaunchedEffect
+        if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) return@LaunchedEffect
+        val show = selected ?: return@LaunchedEffect
+        val episode = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx } ?: return@LaunchedEffect
+        val resume = active.currentPosition.coerceAtLeast(0L)
+        data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, currentLine, episode.index, episode.label, resume, active.duration.coerceAtLeast(0L), System.currentTimeMillis()))
+        player = null
+        playing = false
+        controlsVisible = true
+        failoverFrom(show, episode, currentLine, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
     }
-    LaunchedEffect(player, softwareDecoding, firstFrameTimeoutMs) {
+    LaunchedEffect(player, softwareDecoding, firstFrameTimeoutMs, inForeground) {
         val active = player ?: return@LaunchedEffect
-        if (softwareDecoding) return@LaunchedEffect
+        if (!inForeground) return@LaunchedEffect
         delay(firstFrameTimeoutMs)
-        if (player === active && !firstFrameRendered) {
-            val ep = currentEpisodeObject() ?: return@LaunchedEffect
-            val resume = active.currentPosition.coerceAtLeast(0L)
+        if (!inForeground || player !== active || firstFrameRendered) return@LaunchedEffect
+        val ep = currentEpisodeObject() ?: return@LaunchedEffect
+        val resume = active.currentPosition.coerceAtLeast(0L)
+        if (!softwareDecoding) {
             softwareDecoding = true
             data.saveSoftwareDecoding(true)
             startEpisode(ep, currentLine, resume, autoFailover = true)
             playbackNotice = "已切换软件解码"
             Toast.makeText(context, "已切换软件解码", Toast.LENGTH_SHORT).show()
             Log.i("TvPlayback", "hardware first frame timeout; switched to software")
+        } else {
+            val show = selected ?: return@LaunchedEffect
+            val line = currentLine
+            player = null
+            playing = false
+            controlsVisible = true
+            failoverFrom(show, ep, line, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
+            Log.i("TvPlayback", "software first frame timeout; failover from line=$line")
         }
     }
     LaunchedEffect(playbackNotice) {
@@ -574,23 +586,25 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }
         }
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> reportProgress()
                 Lifecycle.Event.ON_STOP -> {
+                    inForeground = false
                     reportProgress()
                     val p = player
                     if (p != null && p.isPlaying) resumeOnStart = true
                     p?.pause()
                 }
                 Lifecycle.Event.ON_START -> {
+                    inForeground = true
                     if (resumeOnStart) {
                         player?.play()
                         resumeOnStart = false
                     }
                 }
+                Lifecycle.Event.ON_RESUME -> inForeground = true
                 else -> { }
             }
         }

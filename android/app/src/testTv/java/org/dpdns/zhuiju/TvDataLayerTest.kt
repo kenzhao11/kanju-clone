@@ -226,6 +226,35 @@ class TvDataLayerTest {
         assertEquals(1f, repo.speed(), 0f)
     }
 
+    @Test fun repositoryMergesLoadedChineseInitialMatchesWithRemoteResultsAndClearsOnConfigure() {
+        val prefs = prefs()
+        prefs.edit().putString(TvRepository.KEY_SECRET, "key").commit()
+        val calls = mutableListOf<String>()
+        val sanTi = TvShow("s1", "三体", "", "", "", "电视剧", "", JSONObject().put("title", "三体"))
+        val other = sanTi.copy(id = "s2", title = "ST特辑")
+        val repo = TvRepository(prefs) { address, key ->
+            object : TvMaccmsClient(address, key) {
+                override fun list(typeId: Int?, page: Int, query: String): TvPage {
+                    calls.add("$typeId/$page/$query")
+                    val shows = when {
+                        key == "new-key" -> listOf(other)
+                        query.isBlank() -> listOf(sanTi)
+                        else -> listOf(other)
+                    }
+                    return TvPage(shows, page, 2, 2, emptyList())
+                }
+            }
+        }
+        repo.list(1, 1, "")
+        val first = repo.search("st", 1)
+        assertEquals(listOf("s2", "s1"), first.shows.map { it.id })
+        assertTrue(calls.contains("null/1/st"))
+        assertEquals(listOf("s2"), repo.search("st", 2).shows.map { it.id })
+        assertEquals(listOf("s2"), repo.search("不存在", 1).shows.map { it.id })
+        repo.configure(TvMaccmsParser.DEFAULT_ADDRESS, "new-key")
+        assertEquals(listOf("s2"), repo.search("st", 1).shows.map { it.id })
+    }
+
     private class FakeConnection(private val status: Int, body: String) : HttpURLConnection(URL("https://zhuiju.dpdns.org/tv/k1/api.php/provide/vod")) {
         private val response = body.toByteArray(StandardCharsets.UTF_8)
         override fun getResponseCode(): Int = status

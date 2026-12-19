@@ -374,6 +374,61 @@ class TvComposeUiTest {
         assertTrue("urls=${player.preparedUrls}", player.preparedUrls[1].contains("/1/line-a.m3u8"))
     }
 
+    @Test fun automaticNextEpisodeDoesNotRestoreCompletedProgress() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        startPlayback(syncIntervalMs = 40L)
+        val completed = players.single()
+        rule.runOnIdle { completed.positionMs = 600_000L; completed.endPlayback() }
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.waitForIdle()
+        assertEquals(0L, data.progressFor("s1", "默认", 0))
+        assertFalse(data.history().any { it.episodeIndex == 0 })
+        assertTrue(players[1].preparedUrls.single().contains("/1/default.m3u8"))
+        rule.runOnIdle { players[1].positionMs = 42_000L }
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        assertEquals(0L, data.progressFor("s1", "默认", 0))
+        assertEquals(42_000L, data.progressFor("s1", "默认", 1))
+    }
+
+    @Test fun finishedLastEpisodeRemainsClearedAfterTimerAndExit() {
+        startPlayback(syncIntervalMs = 40L)
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+        rule.runOnIdle { player.positionMs = 600_000L; player.endPlayback() }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { data.progressSaves.isNotEmpty() }
+        rule.mainClock.advanceTimeBy(160L)
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        assertEquals(0L, data.progressFor("s1", "默认", 1))
+        assertFalse(data.history().any { it.episodeIndex == 1 })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun initialsSearchShowsChineseTitleWithRealRepository() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("initials-ui", Context.MODE_PRIVATE)
+        prefs.edit().clear().putString(TvRepository.KEY_SECRET, "test-key").commit()
+        val repo = TvRepository(prefs) { address, key ->
+            object : TvMaccmsClient(address, key) {
+                override fun list(typeId: Int?, page: Int, query: String): TvPage = TvPage(
+                    if (query.isBlank()) listOf(TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "", org.json.JSONObject().put("title", "三体"))) else emptyList(),
+                    1, 1, if (query.isBlank()) 1 else 0, emptyList(),
+                )
+            }
+        }
+        rule.setContent { TvApp(repo) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("三体").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("搜").performClick()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithText("T").performClick()
+        rule.onNodeWithText("搜索").performClick()
+        rule.waitUntil(5_000) { repo.search("st", 1).shows.any { it.id == "s1" } }
+        rule.onNodeWithText("未找到相关影视").assertDoesNotExist()
+    }
+
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun detailEpisodeSelectionKeepsChosenLine() {
         openDetail()

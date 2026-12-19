@@ -1878,3 +1878,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **测试名**：`CastKeepAliveTests`（状态解析、静音 WAV 头、Range 计数、保活开关与图层断开/恢复、离开页面不掐保活）；Node `cast-keepalive-contract.test.mjs` 6 条。未删测试、未改断言。
 - **修复版本**：0.1.22（build38）
 - **验证边界**：本机 Windows 无法跑 XCTest / 真机锁屏证明；锁屏连播 20 分钟、暂停 5 分钟再播、拖进度、停投屏恢复自动锁屏须 Ken 装 build38 真机验收（日志认 `[OfflineCast] keepalive` 与 `[CastHTTPServer] served=`）。
+
+## REG-047 苹果CMS v10 / TVBox 兼容接口（feat/maccms-api，staging 2026-12-19）
+
+- **需求**：新增 `/tv/<TVBOX_KEY>/api.php/provide/vod`（ac=list、ac=detail/videolist、/play 302）、`/tv/<TVBOX_KEY>/tvbox.json`；zhuiju-web 对 `/tv/` 常量时间校验密钥后经 service binding 转发给 kanju-api；list/detail 只读 D1，不调上游/中转，只有 /play 才调用现有 `playUrl()`。现有 `/api/*`、android/ios 未动。
+- **实现**：`worker/api/src/maccms.js`（路径解析、分类/列表/详情格式、线路排序、原始 lineKey URL 编码）；`worker/api/src/index.js`（`/tv/` 路由，过期集数后台刷新，播放 302）；`cloud/web/src/index.js`（`/tv/` 密钥门与固定错误转发）；两份 `wrangler.toml` 显式关闭 observability。
+- **审核返工**（审核开发二 `ad8e086` 不通过 → `27df53d` 复审通过）：指定 lineKey 严格匹配不回落（仅 default 允许自动选线）；`/tv/` 转发异常固定返回 `{error:"upstream_unreachable"}` 不回显密钥/URL；缺密钥仍返回空 list/空 sites/403；lineKey 保留原始标签并 URL 编码、展示名单独清洗。
+- **staging 实测修复**：FongMi 影视 5.9.6 配 staging `tvbox.json`（密钥 ***）后发现 `site.type=1` 的分类请求是 `ac=detail&t=1&pg=1`（不带 ids），原实现按 ids-only 详情返回空列表。`d464d89` 改为 `ac=detail|videolist` 不带 ids 时走分页列表；新增回归测试先红后绿（`Tests/maccms-api.test.mjs` 15/15，全量 `Tests/*.test.mjs` 224/224 通过）。本地单测断言 list/detail 上游与中转调用次数为 0。
+- **staging 验证**：kanju-api-staging 版本 `7b60485a-0e8d-480b-8cde-35a9fd2ccd23`（`d464d89`），zhuiju-web-staging 版本 `af22e873-e94e-49f1-8de3-9dd263274808`。FongMi：首页/分类有海报，搜索「疾风劲草」返回 2 条、可进详情；线路切换（默认/1080P-官方S/1080P-官方Z/4K海外-官方C/高清-官方B）与各线路选集过滤正常；m3u8（4K海外-官方C 第1集，首帧约 3.3s）与 mp4（1080P-官方Z 第2集）均播通。2.5×/3.0× 各 5 分钟（720p HLS《爱情公寓 第4季》360资源）：播放器显示对应倍速、无报错，但模拟器软件解码/代理网络下实际进度约 1.95×/1.81× 且有瞬时缓冲，未达到标称 2.5×/3.0× 的「不卡」验收，属测试环境性能限制；需 Ken 决定接受或另找更低码率源复测。
+- **验证边界**：仅部署 staging，正式未动；真实 TVBox/手机、正式上线待 Ken 同意且开发二 TV 测试结束后进行。

@@ -92,6 +92,22 @@ async function isAuthed(env, request) {
   return tokenValid(env, cookieValue(request, COOKIE_NAME))
 }
 
+// ---------- 苹果CMS / TVBox 直通 ----------
+// 密钥只来自路径；比较走 SHA-256 摘要，避免长度/前缀计时差异，也不写日志。
+const TV_EMPTY_VOD = { code: 1, msg: '数据列表', page: 1, pagecount: 0, limit: 60, total: 0, list: [], class: [] }
+
+async function tvKeyValid(env, key) {
+  if (!env.TVBOX_KEY || !key) return false
+  return safeEqual(b64url(await sha256(key)), b64url(await sha256(env.TVBOX_KEY)))
+}
+
+function tvPathKind(rest) {
+  if (rest === '/tvbox.json') return 'tvbox'
+  if (rest === '/api.php/provide/vod') return 'vod'
+  if (/^\/play\/[^/]+\/\d+\/.+\.(m3u8|mp4)$/.test(rest)) return 'play'
+  return 'unknown'
+}
+
 // ---------- 失败计数（KV 优先，退化为 Cache API） ----------
 
 function kvStore(ns) {
@@ -272,7 +288,7 @@ async function handleLogin(request, env) {
   })
 }
 
-async function forwardApi(request, env) {
+async function forwardApi(request, env, { quietError = false } = {}) {
   const headers = new Headers(request.headers)
   // 不给上游留任何可能触发来源校验的头，也不把本站 cookie 带过去
   headers.delete('origin')
@@ -292,6 +308,8 @@ async function forwardApi(request, env) {
   try {
     res = await env.API.fetch(upstream)
   } catch (e) {
+    // /tv/ 路径里带密钥，异常原文可能包含完整 URL；这类转发失败只返回固定错误。
+    if (quietError) return jsonResponse(502, { error: 'upstream_unreachable' })
     return jsonResponse(502, { error: 'upstream_unreachable', detail: String(e && e.message ? e.message : e) })
   }
 
@@ -353,6 +371,24 @@ export default {
     }
 
     const authed = await isAuthed(env, request)
+
+    // TVBox / 苹果CMS：/tv/<key>/... 不走站点 cookie 门，改为密钥常量时间比对。
+    // 密钥错或缺时：vod 返回合法空列表，tvbox.json 返回空 sites；其余不转发。
+    if (path === '/tv' || path.startsWith('/tv/')) {
+      if (method !== 'GET' && method !== 'HEAD') return jsonResponse(405, { error: 'method_not_allowed' })
+      const parts = path.split('/')
+      let key = ''
+      try { key = decodeURIComponent(parts[2] || '') } catch { key = '' }
+      const rest = '/' + parts.slice(3).join('/')
+      const kind = tvPathKind(rest)
+      if (!(await tvKeyValid(env, key))) {
+        if (kind === 'vod') return jsonResponse(200, TV_EMPTY_VOD)
+        if (kind === 'tvbox') return jsonResponse(200, { sites: [] })
+        if (kind === 'play') return jsonResponse(403, { error: 'forbidden' })
+        return jsonResponse(404, { error: 'not_found' })
+      }
+      return forwardApi(request, env, { quietError: true })
+    }
 
     // 接口：未登录一律 401 JSON
     if (path === '/api' || path.startsWith('/api/')) {

@@ -1,6 +1,8 @@
 package org.dpdns.zhuiju
 
+import android.annotation.SuppressLint
 import android.os.Build
+import android.util.Log
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -16,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -41,7 +44,11 @@ import androidx.compose.material.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -132,7 +139,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     else -> TvKeyAction.NONE
 }
 
-@Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L) {
+@SuppressLint("UnsafeOptInUsageError")
+@Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L, firstFrameTimeoutMs: Long = 5_000L) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("TvComposeActivity", android.content.Context.MODE_PRIVATE) }
@@ -172,7 +180,11 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var durationMs by remember { mutableLongStateOf(0L) }
     var progressFocused by remember { mutableStateOf(false) }
     var playbackNotice by remember { mutableStateOf("") }
+    var softwareDecoding by remember { mutableStateOf(data.softwareDecoding()) }
+    var firstFrameRendered by remember { mutableStateOf(false) }
     var resumeOnStart by remember { mutableStateOf(false) }
+    val detailStartFocus = remember { FocusRequester() }
+    val playerScreenFocus = remember { FocusRequester() }
     var lastHomeBackAt by remember { mutableLongStateOf(0L) }
     val prefetchRequested = remember { mutableSetOf<String>() }
     var speed by remember { mutableStateOf(data.speed()) }
@@ -258,8 +270,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 if (first.categories.isNotEmpty()) categories = first.categories
                 status = if (first.shows.isEmpty()) "未获取到内容，请检查接口地址与密钥" else ""
                 categoryShelves = loaded
-                val hero = (loaded[1].orEmpty() + loaded[2].orEmpty()).distinctBy { it.id }.take(10)
-                    .ifEmpty { first.shows.take(10) }
+                val hero = (loaded[1].orEmpty() + loaded[2].orEmpty()).distinctBy { it.id }
+                    .sortedByDescending { if (it.backdrop.isNotBlank()) 1 else 0 }
+                    .take(10).ifEmpty { first.shows.take(10) }
                 featuredShows = hero
                 featuredIndex = 0
                 featured = hero.firstOrNull()
@@ -328,6 +341,20 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         startEpisodeImpl(episode, lineName, resumeAtMs, autoFailover)
     }
 
+    fun currentEpisodeObject(): TvEpisode? =
+        detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+
+    fun switchDecodeMode(next: Boolean) {
+        if (softwareDecoding == next) return
+        softwareDecoding = next
+        data.saveSoftwareDecoding(next)
+        val ep = currentEpisodeObject()
+        if (ep != null && player != null) {
+            val resume = player?.currentPosition ?: 0L
+            startEpisode(ep, currentLine, resume, autoFailover = true)
+        }
+    }
+
     fun failoverFrom(
         show: TvShow, episode: TvEpisode, lineName: String, resumeMs: Long,
         failedPlayer: TvPlayer?, noFallbackStatus: String, showToast: Boolean = false
@@ -343,6 +370,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (fallback != null) {
             playbackNotice = "正在换线路…"
             startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
+            playbackNotice = "正在换线路…"
             if (showToast && status.isBlank()) {
                 Toast.makeText(context, "线路播放失败，已自动切换到：${fallback.name}", Toast.LENGTH_SHORT).show()
             }
@@ -368,6 +396,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             fullScreen = true
             positionMs = resumeAtMs ?: 0L
             durationMs = 0L
+            firstFrameRendered = false
             currentLine = lineName
             currentEpisodeIdx = episode.index
             currentEpisodeLabel = episode.label
@@ -379,7 +408,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 return@startEpisode
             }
             try {
-                val p = tvPlayerFactory(context)
+                val p = newTvPlayer(context, softwareDecoding)
+                Log.i("TvPlayback", "prepare decode=${if (softwareDecoding) "software" else "hardware"} hls=${TvMaccmsParser.isHls(url)}")
                 p.prepare(url, TvMaccmsParser.isHls(url))
                 p.setSpeed(speed)
                 val savedMs = (resumeAtMs?.takeIf { it > 0L }
@@ -389,6 +419,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 p.setPlayWhenReady(true)
                 player = p
                 p.addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        if (player === p) {
+                            firstFrameRendered = true
+                            playbackNotice = ""
+                            Log.i("TvPlayback", "onRenderedFirstFrame decode=${if (softwareDecoding) "software" else "hardware"}")
+                        }
+                    }
+
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying) {
                             playbackNotice = ""
@@ -480,6 +518,38 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             playing = false
             controlsVisible = true
             failoverFrom(show, episode, currentLine, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
+        }
+    }
+    LaunchedEffect(player, softwareDecoding, firstFrameTimeoutMs) {
+        val active = player ?: return@LaunchedEffect
+        if (softwareDecoding) return@LaunchedEffect
+        delay(firstFrameTimeoutMs)
+        if (player === active && !firstFrameRendered) {
+            val ep = currentEpisodeObject() ?: return@LaunchedEffect
+            val resume = active.currentPosition.coerceAtLeast(0L)
+            softwareDecoding = true
+            data.saveSoftwareDecoding(true)
+            startEpisode(ep, currentLine, resume, autoFailover = true)
+            playbackNotice = "已切换软件解码"
+            Toast.makeText(context, "已切换软件解码", Toast.LENGTH_SHORT).show()
+            Log.i("TvPlayback", "hardware first frame timeout; switched to software")
+        }
+    }
+    LaunchedEffect(playbackNotice) {
+        if (playbackNotice.isNotBlank()) {
+            delay(3_000L)
+            if (playbackNotice.isNotBlank()) playbackNotice = ""
+        }
+    }
+    LaunchedEffect(page, controlsVisible, player) {
+        if (page == "播放" && !controlsVisible && player != null) {
+            try { playerScreenFocus.requestFocus() } catch (_: Exception) { }
+        }
+    }
+    LaunchedEffect(page, detail?.show?.id) {
+        if (page == "详情" && detail != null) {
+            delay(50)
+            try { detailStartFocus.requestFocus() } catch (_: Exception) { }
         }
     }
     LaunchedEffect(playing, player, controlsVisible) {
@@ -596,7 +666,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             when {
                 page == "播放" -> {
                     var dragTotal by remember { mutableFloatStateOf(0f) }
-                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").pointerInput(player) {
+                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").focusRequester(playerScreenFocus).focusable().pointerInput(player) {
                         detectHorizontalDragGestures(
                             onDragStart = { dragTotal = 0f },
                             onHorizontalDrag = { change, amount -> change.consume(); dragTotal += amount },
@@ -608,7 +678,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             })
                     }) {
                     Box(Modifier.fillMaxSize().testTag("player-controls-toggle").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controlsVisible = !controlsVisible }) {
-                        if (player != null) AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
+                        if (player != null) key(player) {
+                            AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
+                        }
                         else if (status.isBlank()) CircularProgressIndicator(color = Gold, modifier = Modifier.align(Alignment.Center))
                         if (status.isNotBlank()) Column(Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(status, color = Ink, fontSize = 18.sp, modifier = Modifier.testTag("playback-error"))
@@ -617,7 +689,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                 if (ep != null) startEpisode(ep, currentLine) else status = "请重新选择剧集"
                             }
                         }
-                        if (player != null && status.isBlank()) Text("播放中", color = GreenAccent, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
+                        if (player != null && status.isBlank() && firstFrameRendered) Text("播放中", color = GreenAccent, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
+                        else if (player != null && status.isBlank() && !firstFrameRendered) Text("正在加载画面…", color = Muted, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
                         if (playbackNotice.isNotBlank()) Text(playbackNotice, color = Ink, fontSize = 16.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp).background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp).testTag("playback-notice"))
                     }
                     if (controlsVisible) Column(Modifier.fillMaxSize().background(Color(0xAA090D14)).padding(horizontal = 28.dp, vertical = 18.dp).testTag("player-controls"), verticalArrangement = Arrangement.SpaceBetween) {
@@ -654,16 +727,23 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 page == "详情" -> {
                     val s = selected
                     if (s != null) {
-                        val backdropUrl = s.poster.ifBlank { s.raw.optString("vod_pic") }
-                        if (backdropUrl.isNotBlank()) AsyncImage(model = tvPosterRequest(context, backdropUrl), contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().padding(start = 4.dp).background(Night))
+                        val wideImage = s.backdrop
+                        val poster = s.poster.ifBlank { s.raw.optString("vod_pic") }
+                        val heroImage = wideImage.ifBlank { poster }
+                        if (heroImage.isNotBlank()) AsyncImage(model = tvPosterRequest(context, heroImage), contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().padding(start = 4.dp).background(Night).blur(if (wideImage.isBlank()) 22.dp else 0.dp))
                         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .82f), Color.Transparent))))
+                        if (wideImage.isBlank() && poster.isNotBlank()) {
+                            AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp).width(180.dp).height(260.dp)
+                                    .clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(12.dp)))
+                        }
                         Column(Modifier.fillMaxSize().padding(28.dp).verticalScroll(rememberScrollState())) {
                             Text(s.title, color = Ink, fontSize = 38.sp, fontWeight = FontWeight.Bold)
                             Text(listOf(s.year, s.category, s.remarks).filter { it.isNotBlank() }.joinToString(" · "), color = GreenAccent, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
                             Text(s.synopsis.ifBlank { "暂无剧情简介" }, color = Ink, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.widthIn(max = 660.dp).padding(top = 12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
-                                FocusButton("开始播放", Modifier, true) {
+                                FocusButton("开始播放", Modifier.focusRequester(detailStartFocus), true) {
                                     val line = detail?.lines?.firstOrNull { it.name == selectedLine } ?: detail?.lines?.firstOrNull()
                                     val ep = line?.episodes?.firstOrNull()
                                     if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
@@ -787,6 +867,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 showPlaybackMenu = false
                 openLineDialog()
             }) { Text("切换线路") }
+            TextButton(onClick = {
+                showPlaybackMenu = false
+                switchDecodeMode(!softwareDecoding)
+            }) { Text("解码：${if (softwareDecoding) "软解" else "硬解"}") }
         } }, confirmButton = { TextButton(onClick = { showPlaybackMenu = false }) { Text("关闭") } })
 
     if (lineDialogOpen) TvDarkDialog(onDismiss = { lineDialogOpen = false }, title = "选择线路") {
@@ -852,10 +936,18 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     LaunchedEffect(watchFocused, libraryFocused) { onCarouselPause(watchFocused || libraryFocused) }
     Box(Modifier.fillMaxSize()) {
         Crossfade(targetState = selected, animationSpec = tween(durationMillis = 700), label = "heroFade") { hero ->
-            val url = hero?.poster?.ifBlank { hero.raw.optString("vod_pic") }.orEmpty()
-            if (url.isNotBlank()) AsyncImage(model = tvPosterRequest(context, url), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val wide = hero?.backdrop.orEmpty()
+            val poster = hero?.poster?.ifBlank { hero.raw.optString("vod_pic") }.orEmpty()
+            val url = wide.ifBlank { poster }
+            if (url.isNotBlank()) AsyncImage(model = tvPosterRequest(context, url), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(if (wide.isBlank()) 22.dp else 0.dp))
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Night.copy(alpha = .1f), Night.copy(alpha = .35f), Night))))
+        selected?.let { hero ->
+            val wide = hero.backdrop
+            val poster = hero.poster.ifBlank { hero.raw.optString("vod_pic") }
+            if (wide.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 42.dp).width(176.dp).height(254.dp).clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(12.dp)))
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Column(Modifier.testTag("home-hero").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { selected?.let(open) }
                 .onPreviewKeyEvent { e ->

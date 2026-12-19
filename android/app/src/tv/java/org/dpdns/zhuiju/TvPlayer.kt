@@ -1,6 +1,7 @@
 package org.dpdns.zhuiju
 
 import android.content.Context
+import android.view.LayoutInflater
 import android.view.View
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -9,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -36,7 +38,7 @@ internal interface TvPlayer {
 }
 
 @androidx.media3.common.util.UnstableApi
-internal class ExoPlayback(context: Context) : TvPlayer {
+internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) : TvPlayer {
     private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(25_000)
@@ -49,7 +51,13 @@ internal class ExoPlayback(context: Context) : TvPlayer {
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
             if (loadErrorInfo.mediaLoadData.dataType == C.DATA_TYPE_MANIFEST) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
     }
-    private val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+    private val softwareCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+        MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            .filter { info -> info.name.startsWith("c2.android.") || info.name.startsWith("OMX.google.") }
+    }
+    private val renderersFactory = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setMediaCodecSelector(if (softwareDecoding) softwareCodecSelector else MediaCodecSelector.DEFAULT)
     private val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(context)
@@ -83,16 +91,29 @@ internal class ExoPlayback(context: Context) : TvPlayer {
     override fun release() { exoPlayer.release() }
     override fun addListener(listener: Player.Listener) { exoPlayer.addListener(listener) }
 
-    override fun createView(context: Context): View =
-        PlayerView(context).apply {
-            useController = false
-            player = exoPlayer
-        }
+    override fun createView(context: Context): View {
+        val view = LayoutInflater.from(context).inflate(R.layout.tv_player_view, null) as PlayerView
+        view.useController = false
+        view.isFocusable = false
+        view.player = exoPlayer
+        return view
+    }
 }
 
 @androidx.media3.common.util.UnstableApi
-internal val defaultTvPlayerFactory: (Context) -> TvPlayer = { ExoPlayback(it) }
+internal val defaultTvPlayerFactory: (Context) -> TvPlayer = { ExoPlayback(it, false) }
 
 /** 生产启动播放器；单元测试可替换为离线假播放器。 */
 @androidx.media3.common.util.UnstableApi
 internal var tvPlayerFactory: (Context) -> TvPlayer = defaultTvPlayerFactory
+
+@androidx.media3.common.util.UnstableApi
+internal val defaultTvPlayerFactoryWithMode: (Context, Boolean) -> TvPlayer = { context, software -> ExoPlayback(context, software) }
+
+@androidx.media3.common.util.UnstableApi
+internal var tvPlayerFactoryWithMode: (Context, Boolean) -> TvPlayer = defaultTvPlayerFactoryWithMode
+
+/** 选择生产播放器；测试若替换了 tvPlayerFactory（不含解码模式），优先使用测试工厂。 */
+@androidx.media3.common.util.UnstableApi
+internal fun newTvPlayer(context: Context, softwareDecoding: Boolean): TvPlayer =
+    if (tvPlayerFactory === defaultTvPlayerFactory) tvPlayerFactoryWithMode(context, softwareDecoding) else tvPlayerFactory(context)

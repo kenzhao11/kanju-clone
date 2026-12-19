@@ -68,7 +68,7 @@ async function maccmsVod(env, u, request, tv, ctx) {
   const total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${filter}`, ...args).catch(() => null))?.n || 0)
   const rows = await dbAll(
     env,
-    `SELECT id,title,year,content_kind,poster,remarks,area,language,actors,directors,description,genres,episode_count,updated_at
+    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at
      FROM shows${filter} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
     ...args,
     limit,
@@ -83,7 +83,7 @@ async function maccmsDetail(env, u, request, tv, ctx) {
   const origin = maccmsOrigin(request)
   const rows = await dbAll(
     env,
-    `SELECT id,title,year,content_kind,poster,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at
+    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at
      FROM shows WHERE id IN (${ids.map(() => '?').join(',')})`,
     ...ids
   ).catch(() => [])

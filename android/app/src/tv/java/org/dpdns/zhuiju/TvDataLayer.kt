@@ -20,6 +20,7 @@ internal data class TvShow(
     val category: String,
     val synopsis: String,
     val raw: JSONObject = JSONObject(),
+    val backdrop: String = "",
 )
 
 internal data class TvEpisode(val index: Int, val label: String, val url: String)
@@ -108,6 +109,7 @@ internal object TvMaccmsParser {
             category = category,
             synopsis = obj.optString("vod_content").trim(),
             raw = obj,
+            backdrop = obj.optString("vod_pic_slide").trim(),
         )
     }
 
@@ -286,6 +288,9 @@ internal interface TvDataSource {
     fun clearProgress(showId: String, line: String, episodeIndex: Int)
     fun speed(): Float
     fun saveSpeed(speed: Float)
+    /** 软解开关（默认硬解 MediaCodec）。 */
+    fun softwareDecoding(): Boolean = false
+    fun saveSoftwareDecoding(enabled: Boolean) {}
 }
 
 internal class TvRepository(
@@ -458,11 +463,18 @@ internal class TvRepository(
         prefs.edit().putFloat(KEY_SPEED, speed.coerceIn(1f, 3f)).apply()
     }
 
+    override fun softwareDecoding(): Boolean = prefs.getBoolean(KEY_SOFTWARE_DECODING, false)
+
+    override fun saveSoftwareDecoding(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SOFTWARE_DECODING, enabled).apply()
+    }
+
     companion object {
         const val KEY_ADDRESS = "apiAddress"
         const val KEY_SECRET = "apiKey"
         const val KEY_CUSTOM = "apiKeyCustom"
         const val KEY_HISTORY = "watchHistory"
         const val KEY_SPEED = "playbackSpeed"
+        const val KEY_SOFTWARE_DECODING = "softwareDecoding"
     }
 }

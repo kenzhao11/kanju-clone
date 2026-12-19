@@ -180,6 +180,11 @@ internal class FakeTvPlayer : TvPlayer {
         state = Player.STATE_ENDED
         listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) }
     }
+
+    fun signalReady() {
+        state = Player.STATE_READY
+        listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_READY) }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -318,7 +323,7 @@ class TvComposeUiTest {
         rule.onNodeWithText("开始播放").assertExists()
     }
 
-    @Test fun asynchronousHttp502ShowsChineseErrorAndTriesNextLineAtSameEpisodeAndPosition() {
+    @Test fun asynchronousHttp502FailoverClearsBlockingErrorAndShowsTransientToast() {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         startPlayback()
@@ -329,7 +334,16 @@ class TvComposeUiTest {
         assertTrue(players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
         assertTrue(players[1].seeks.contains(41_000L))
         assertTrue(first.released > 0)
-        rule.onNodeWithText("线路播放失败，已自动切换到：线路A").assertExists()
+        // 切线成功后不得用阻塞式错误卡盖住视频，也不应出现“重试本集”
+        assertTrue("blocking error card must not cover fallback playback", rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
+        assertEquals("线路播放失败，已自动切换到：线路A", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        // 备用播放器进入 READY 后仍保持无错误卡
+        rule.runOnIdle { players[1].signalReady() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun exhaustedAsyncFailuresStopWithoutFalsePlayingBadgeOrInfiniteRetries() {

@@ -329,7 +329,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                     val fallback = detail?.lines.orEmpty().firstOrNull { it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index } }
                     if (fallback != null) {
                         startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resume, autoFailover = true)
-                        status = "线路播放失败，已自动切换到：${fallback.name}"
+                        // 成功起播时只给不遮挡画面的短暂提示；阻塞式错误卡只留给真正失败/全部线路失败
+                        if (status.isBlank()) Toast.makeText(context, "线路播放失败，已自动切换到：${fallback.name}", Toast.LENGTH_SHORT).show()
                     } else {
                         status = "所有线路播放失败，请稍后重试或手动选择线路"
                     }

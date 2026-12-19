@@ -168,6 +168,13 @@ internal class FakeTvPlayer : TvPlayer {
     override fun addListener(listener: Player.Listener) { listeners.add(listener) }
     override fun createView(context: Context): View = View(context)
 
+    fun failPlayback() {
+        playing = false
+        state = Player.STATE_IDLE
+        val error = androidx.media3.common.PlaybackException("HTTP 502 play unavailable", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        listeners.toList().forEach { it.onPlayerError(error) }
+    }
+
     fun endPlayback() {
         state = Player.STATE_ENDED
         listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) }
@@ -308,6 +315,35 @@ class TvComposeUiTest {
         rule.waitForIdle()
         assertTrue(player.released >= 1)
         rule.onNodeWithText("开始播放").assertExists()
+    }
+
+    @Test fun asynchronousHttp502ShowsChineseErrorAndTriesNextLineAtSameEpisodeAndPosition() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        startPlayback()
+        val first = players.single()
+        rule.runOnIdle { first.positionMs = 41_000L; first.failPlayback() }
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.waitForIdle()
+        assertTrue(players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertTrue(players[1].seeks.contains(41_000L))
+        assertTrue(first.released > 0)
+        rule.onNodeWithText("线路播放失败，已自动切换到：线路A").assertExists()
+    }
+
+    @Test fun exhaustedAsyncFailuresStopWithoutFalsePlayingBadgeOrInfiniteRetries() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        startPlayback()
+        repeat(13) { index ->
+            rule.waitUntil(5_000) { players.size > index }
+            rule.runOnIdle { players[index].failPlayback() }
+            rule.waitForIdle()
+        }
+        assertEquals(13, players.size)
+        rule.onNodeWithText("所有线路播放失败，请稍后重试或手动选择线路").assertExists()
+        rule.onNodeWithText("播放中").assertDoesNotExist()
+        rule.onNodeWithText("重试本集").assertExists()
     }
 
     @Test fun playbackRestoresAccountProgressOnAnotherDevice() {

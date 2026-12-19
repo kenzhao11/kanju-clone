@@ -274,6 +274,18 @@ class TvDataLayerTest {
         assertEquals("已内置", repo.apiKeyField())
     }
 
+    @Test fun softwareDecodingPreferenceIsRemembered() {
+        val prefs = prefs()
+        val repo = TvRepository(prefs)
+        assertFalse(repo.softwareDecoding())
+        repo.saveSoftwareDecoding(true)
+        assertTrue(repo.softwareDecoding())
+        val reopened = TvRepository(prefs)
+        assertTrue(reopened.softwareDecoding())
+        reopened.saveSoftwareDecoding(false)
+        assertFalse(TvRepository(prefs).softwareDecoding())
+    }
+
     @Test fun builtInKeyPreservesUppercaseHyphenAndUnderscoreWithoutMutation() {
         val prefs = prefs()
         val key = charArrayOf(65.toChar(), 98.toChar(), 45.toChar(), 67.toChar(), 95.toChar(), 100.toChar(), 95.toChar(), 69.toChar(), 57.toChar()).concatToString()

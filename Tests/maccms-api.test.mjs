@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
-import { episodeLabel, maccmsTvbox, parseTvPath, secretEqual } from '../worker/api/src/maccms.js'
+import { episodeLabel, listRow, maccmsTvbox, parseTvPath, secretEqual } from '../worker/api/src/maccms.js'
 import { matchesLineKey } from '../worker/api/src/line-key.js'
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
@@ -394,4 +394,11 @@ test('TV play reports insecure_upstream reason for non-https resolved line inste
   const body = await res.json()
   assert.equal(body.error, 'play unavailable')
   assert.equal(body.reason, 'insecure_upstream')
+})
+
+
+test('maccms list row exposes backdrop as vod_pic_slide', () => {
+  const row = listRow({ id: 'show-x', title: '横版测试', poster: 'https://img/poster.jpg', backdrop: 'https://img/backdrop.jpg' })
+  assert.equal(row.vod_pic_slide, 'https://img/backdrop.jpg')
+  assert.equal(listRow({ id: 'show-y', title: '无横版', poster: 'https://img/p.jpg' }).vod_pic_slide, '')
 })

@@ -55,6 +55,7 @@ internal class FakeTvData : TvDataSource {
     val progressMap: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
     private val historyList: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
     @Volatile var savedSpeed: Float = 1f
+    @Volatile var savedSoftwareDecoding: Boolean = false
     @Volatile var addressValue: String = TvMaccmsParser.DEFAULT_ADDRESS
     @Volatile var keyValue: String = "test-key"
     @Volatile var detailFailures: Int = 0
@@ -131,6 +132,8 @@ internal class FakeTvData : TvDataSource {
 
     override fun speed(): Float = savedSpeed
     override fun saveSpeed(speed: Float) { savedSpeed = speed }
+    override fun softwareDecoding(): Boolean = savedSoftwareDecoding
+    override fun saveSoftwareDecoding(enabled: Boolean) { savedSoftwareDecoding = enabled }
 }
 
 internal class FakeTvPlayer : TvPlayer {
@@ -139,6 +142,7 @@ internal class FakeTvPlayer : TvPlayer {
     var state = Player.STATE_READY
     var playbackSpeed = 1f
     var prepareFailures = 0
+    var autoFirstFrameOnListen = true
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
     val preparedUrls: MutableList<String> = mutableListOf()
@@ -180,7 +184,10 @@ internal class FakeTvPlayer : TvPlayer {
     override fun play() { playing = true }
     override fun pause() { playing = false; paused += 1 }
     override fun release() { released += 1 }
-    override fun addListener(listener: Player.Listener) { listeners.add(listener) }
+    override fun addListener(listener: Player.Listener) {
+        listeners.add(listener)
+        if (autoFirstFrameOnListen) listener.onRenderedFirstFrame()
+    }
     override fun createView(context: Context): View = View(context)
 
     fun failPlayback() {
@@ -198,6 +205,11 @@ internal class FakeTvPlayer : TvPlayer {
     fun signalReady() {
         state = Player.STATE_READY
         listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_READY) }
+        listeners.toList().forEach { it.onRenderedFirstFrame() }
+    }
+
+    fun signalFirstFrame() {
+        listeners.toList().forEach { it.onRenderedFirstFrame() }
     }
 }
 
@@ -711,6 +723,54 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { player.prepared >= 2 }
         rule.waitForIdle()
         assertEquals(1.25f, player.playbackSpeed, 0f)
+    }
+
+    @Test fun hardwareNoFirstFrameAutomaticallySwitchesToSoftware() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertTrue(data.savedSoftwareDecoding)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/default.m3u8"))
+        assertEquals("已切换软件解码", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun playbackMenuSwitchesAndRemembersDecodeMode() {
+        startPlayback()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("解码：硬解").performClick()
+        rule.waitUntil(5_000) { data.savedSoftwareDecoding }
+        rule.waitForIdle()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("解码：软解").assertExists()
+    }
+
+    @Test fun hiddenControlsOpenOnDpadUpOrDown() {
+        startPlayback(controlsAutoHideMs = 5_000L)
+        rule.mainClock.advanceTimeBy(6_000L)
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").assertExists()
+        rule.mainClock.advanceTimeBy(6_000L)
+        rule.waitForIdle()
+        assertEquals(0, rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().size)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").assertExists()
+    }
+
+    @Test fun detailDefaultsFocusToStartPlayback() {
+        openDetail()
+        rule.mainClock.advanceTimeBy(100L)
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").assertIsFocused()
     }
 
     @Test fun settingsShowsBuiltInLabelAndSavesEffectiveKey() {

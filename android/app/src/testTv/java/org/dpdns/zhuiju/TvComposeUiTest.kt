@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -160,7 +161,7 @@ internal class FakeTvPlayer : TvPlayer {
     }
     override fun seekForward() {
         seekForwards += 1
-        positionMs += 10_000L
+        positionMs = (positionMs + 10_000L).coerceAtMost(durationMs)
     }
     override fun play() { playing = true }
     override fun pause() { playing = false; paused += 1 }
@@ -199,21 +200,21 @@ class TvComposeUiTest {
         tvPlayerFactory = defaultTvPlayerFactory
     }
 
-    private fun openHome(syncIntervalMs: Long = 5_000L) {
-        rule.setContent { TvApp(data, syncIntervalMs) }
+    private fun openHome(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
+        rule.setContent { TvApp(data, syncIntervalMs, controlsAutoHideMs) }
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("三体").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
-    private fun openDetail(syncIntervalMs: Long = 5_000L) {
-        openHome(syncIntervalMs)
+    private fun openDetail(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
+        openHome(syncIntervalMs, controlsAutoHideMs)
         rule.onAllNodes(hasText("继续观看") and hasClickAction()).onFirst().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
-    private fun startPlayback(syncIntervalMs: Long = 5_000L) {
-        openDetail(syncIntervalMs)
+    private fun startPlayback(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
+        openDetail(syncIntervalMs, controlsAutoHideMs)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("开始播放").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
@@ -253,14 +254,14 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun searchScreenShowsKeyboardAndMatchesPinyinInitials() {
         openHome()
-        rule.onNodeWithText("搜").performClick()
+        rule.onNodeWithTag("nav-搜索").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("搜索影视").assertExists()
         rule.onNodeWithText("Q").assertExists()
         rule.onNodeWithText("P").assertExists()
         rule.onNodeWithText("S").performClick()
         rule.onNodeWithText("T").performClick()
-        rule.onNodeWithText("搜索").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
         rule.waitForIdle()
         rule.waitUntil(5_000) { data.calls.any { it.contains("wd=st") } }
     }
@@ -268,24 +269,24 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun leftKeyMovesFocusBetweenContentButtonsInsteadOfOpeningSidebar() {
         openHome()
-        rule.onNodeWithText("搜").performClick()
+        rule.onNodeWithTag("nav-搜索").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.onNodeWithText("P").assertIsFocused()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         rule.onNodeWithText("O").assertIsFocused()
-        rule.onNodeWithText("首页").assertDoesNotExist()
+        rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧").not())
         rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         rule.onNodeWithText("P").assertIsFocused()
-        rule.onNodeWithText("搜").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
-        rule.onNodeWithText("首页").assertExists()
+        rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧"))
     }
 
     @Test fun siteAccessPasswordAndLoginPasswordAreMasked() {
         openHome()
-        rule.onNodeWithText("设").performClick()
+        rule.onNodeWithTag("nav-设置").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("苹果CMS 接口地址").assertExists()
         val keyField = rule.onNode(hasSetTextAction() and hasText("密钥"))
@@ -300,7 +301,7 @@ class TvComposeUiTest {
     @Test fun playbackSavesProgressToAccountPeriodicallyAndOnPause() {
         startPlayback(syncIntervalMs = 40L)
         rule.runOnIdle { player.positionMs = 125_000L }
-        rule.onNodeWithText("播放 / 暂停").performClick()
+        rule.onNodeWithText("暂停").performClick()
         rule.waitUntil(5_000) { data.progressSaves.isNotEmpty() }
         val first = synchronized(data.progressSaves) { data.progressSaves.first() }
         assertEquals("s1", first.showId)
@@ -341,9 +342,10 @@ class TvComposeUiTest {
             rule.waitForIdle()
         }
         assertEquals(13, players.size)
-        rule.onNodeWithText("所有线路播放失败，请稍后重试或手动选择线路").assertExists()
-        rule.onNodeWithText("播放中").assertDoesNotExist()
-        rule.onNodeWithText("重试本集").assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
+        assertTrue(rule.onAllNodesWithText("所有线路播放失败，请稍后重试或手动选择线路").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun playbackRestoresAccountProgressOnAnotherDevice() {
@@ -457,10 +459,10 @@ class TvComposeUiTest {
         }
         rule.setContent { TvApp(repo) }
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("三体").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("搜").performClick()
+        rule.onNodeWithTag("nav-搜索").performClick()
         rule.onNodeWithText("S").performClick()
         rule.onNodeWithText("T").performClick()
-        rule.onNodeWithText("搜索").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("三体").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("三体").assertExists()
         rule.onNodeWithText("未找到相关影视").assertDoesNotExist()
@@ -495,7 +497,7 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
     @Test fun sidebarReachesSettingsOnShortScreens() {
         openHome()
-        rule.onNodeWithText("搜").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
         repeat(6) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
         rule.onNodeWithText("设置").assertIsDisplayed()
         rule.onNodeWithText("设置").assert(hasClickAction())
@@ -503,11 +505,78 @@ class TvComposeUiTest {
 
     @Test fun playbackLeftAndRightSeekInsteadOfMovingFocus() {
         startPlayback()
-        rule.onNodeWithText("播放 / 暂停").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithText("暂停").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         assertEquals(1, player.seekBacks)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals(1, player.seekForwards)
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
+    @Test fun keyboardFitsWithExpandedSidebarAndPlaceholderDoesNotOverlapQuery() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧"))
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "L", "Z").forEach { key ->
+            val node = rule.onNodeWithText(key).fetchSemanticsNode()
+            val bounds = node.boundsInRoot
+            assertTrue("$key bounds=$bounds root=$root", bounds.left >= 0f && bounds.right <= root.right + 0.5f && bounds.right > bounds.left)
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("s")
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("输入片名或拼音首字母", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("s", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun collapsedSidebarShowsTwoCharLabelsAndNoAppleCmsFooter() {
+        openHome()
+        rule.onNodeWithTag("nav-电视剧").assert(hasText("剧集")).assert(hasText("电", substring = false).not())
+        rule.onNodeWithTag("nav-电影").assert(hasText("电影"))
+        rule.onNodeWithTag("nav-设置").assert(hasText("设置"))
+        assertTrue(rule.onAllNodesWithText("苹果CMS").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
+    @Test fun lineDialogUsesDarkAppStyleAndMarksCurrentLine() {
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("tv-dark-dialog").assertExists()
+        rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
+        rule.onAllNodesWithText("线路A").onFirst().assertExists()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
+    @Test fun fullscreenPlaybackShowsControlsSeekbarClockAndToggle() {
+        startPlayback(controlsAutoHideMs = 5_000L)
+        rule.onNodeWithTag("player-controls").assertExists()
+        rule.onNodeWithTag("player-progress").assertExists()
+        rule.onNodeWithTag("player-clock").assertExists()
+        rule.onNodeWithTag("player-fullscreen-toggle").assertExists()
+        rule.onNodeWithText("退出全屏").assertExists()
+        assertTrue(rule.onAllNodesWithText("首页").fetchSemanticsNodes().isEmpty())
+        rule.mainClock.advanceTimeBy(6_000L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertDoesNotExist()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("player-controls-toggle").performClick()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertExists()
+        rule.onNodeWithText("退出全屏").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        rule.onNodeWithText("退出全屏").assertDoesNotExist()
+        assertTrue(rule.onAllNodesWithText("首页").fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithTag("player-fullscreen-toggle").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        rule.onNodeWithText("退出全屏").assertExists()
+        assertTrue(rule.onAllNodesWithText("首页").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun speedButtonCyclesAppliesAndRemembersChoice() {
@@ -525,7 +594,7 @@ class TvComposeUiTest {
 
     @Test fun settingsRejectWrongKeyAndKeepDialogOpen() {
         openHome()
-        rule.onNodeWithText("设").performClick()
+        rule.onNodeWithTag("nav-设置").performClick()
         rule.waitForIdle()
         val keyField = rule.onNode(hasSetTextAction() and hasText("密钥"))
         keyField.performTextInput("-wrong")

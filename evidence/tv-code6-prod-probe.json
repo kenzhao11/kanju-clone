@@ -1,0 +1,85 @@
+{
+  "when": "2026-12-19 19:08:34 +0800",
+  "meta": {
+    "疾风劲草": {
+      "id": "av_mnGzWe6PaxKdF88gSCZyjHOGmJx1_KgyIfDTgFNdNm4lYqvXgR_ml_i5GihF4bzKbHuivsT5B_rYpws",
+      "lines": [
+        "默认",
+        "1080P-官方S",
+        "4K海外-官方C"
+      ]
+    },
+    "云初令": {
+      "id": "av_h6wwQueb-iqRXhMvJ_8d6DE4nB1s_K7imm9wShSlRIRVjF-tJn1vJQH2tchM0RQ9p9QF89YiOM2SwFI",
+      "lines": [
+        "默认",
+        "无水印资源",
+        "4K海外-官方C",
+        "海外-官方C",
+        "红牛资源"
+      ]
+    }
+  },
+  "results": [
+    {
+      "show": "疾风劲草",
+      "line": "默认",
+      "status": 302,
+      "sec": 9.54,
+      "hasLocation": true
+    },
+    {
+      "show": "疾风劲草",
+      "line": "1080P-官方S",
+      "status": 502,
+      "sec": 6.8,
+      "hasLocation": false,
+      "error": "play unavailable"
+    },
+    {
+      "show": "疾风劲草",
+      "line": "4K海外-官方C",
+      "status": 302,
+      "sec": 7.45,
+      "hasLocation": true
+    },
+    {
+      "show": "云初令",
+      "line": "默认",
+      "status": 302,
+      "sec": 10.11,
+      "hasLocation": true
+    },
+    {
+      "show": "云初令",
+      "line": "无水印资源",
+      "status": 302,
+      "sec": 6.16,
+      "hasLocation": true
+    },
+    {
+      "show": "云初令",
+      "line": "4K海外-官方C",
+      "status": 502,
+      "sec": 4.27,
+      "hasLocation": false,
+      "error": "play unavailable"
+    },
+    {
+      "show": "云初令",
+      "line": "海外-官方C",
+      "status": 502,
+      "sec": 5.43,
+      "hasLocation": false,
+      "error": "play unavailable"
+    },
+    {
+      "show": "云初令",
+      "line": "红牛资源",
+      "status": 502,
+      "sec": 8.57,
+      "hasLocation": false,
+      "error": "play unavailable"
+    }
+  ]
+}

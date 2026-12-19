@@ -154,6 +154,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     }
 
     fun reportProgress() {
+        val p = player
+        if (p?.playbackState == androidx.media3.common.Player.STATE_ENDED) return
         progressSnapshot()?.let { data.saveProgress(it) }
     }
 
@@ -208,7 +210,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
         status = "正在加载…"
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { data.list(typeId, targetPage, q) }
+                val result = withContext(Dispatchers.IO) { if (q.isNotBlank()) data.search(q, targetPage) else data.list(typeId, targetPage, q) }
                 if (result.categories.isNotEmpty()) categories = result.categories
                 pageCount = result.pageCount
                 shows = if (nextPage) shows + result.shows else result.shows
@@ -275,6 +277,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
 
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == androidx.media3.common.Player.STATE_ENDED) {
+                        if (player === p) player = null
+                        p.release()
                         data.clearProgress(show.id, lineName, episode.index)
                         val eps = detail?.lines?.firstOrNull { it.name == lineName }?.episodes.orEmpty()
                         val pos = eps.indexOfFirst { it.index == episode.index }

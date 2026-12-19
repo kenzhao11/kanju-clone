@@ -30,7 +30,7 @@ internal object TvSearch {
     fun matches(show: JSONObject, query: String): Boolean {
         val q = query.trim().lowercase()
         if (q.isBlank()) return true
-        val title = show.optString("title")
+        val title = show.optString("title").ifBlank { show.optString("vod_name") }
         return title.lowercase().contains(q) || initials(title).contains(q)
     }
 }

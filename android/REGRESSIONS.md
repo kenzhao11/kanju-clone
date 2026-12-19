@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## TV MacCMS 复审返修：完播进度与拼音首字母搜索（2026-12-19）
+- **复现/根因**：自动续播时 `startEpisode()` 会先对已经完播的旧播放器调用 `reportProgress()`，把刚清除的续播点复写；末集完播后定时保存和退出流程也可能重建记录。MacCMS 接口仅按原始 `wd=st` 返回结果，替换旧私有搜索后，界面已加载的「三体」无法再由拼音首字母找到。
+- **先行红测**：`TvComposeUiTest.automaticNextEpisodeDoesNotRestoreCompletedProgress`、`finishedLastEpisodeRemainsClearedAfterTimerAndExit`、`initialsSearchShowsChineseTitleWithRealRepository` 与 `TvDataLayerTest.repositoryMergesLoadedChineseInitialMatchesWithRemoteResultsAndClearsOnConfigure` 首轮旧代码全部失败；红测日志 `evidence/tv-maccms-r1/red.log`。
+- **修复**：播放结束后将已结束的播放器从活动状态摘除，进度上报遇到 `STATE_ENDED` 直接拒绝；数据层保留已加载的目录标题，搜索仍先走苹果CMS `wd/pg`，再将第一页内匹配标题/拼音首字母的本地已加载项合并去重，后续页继续远端分页。成功更新服务器地址/密钥时清空旧目录缓存，避免跨源混入。
+- **验证**：修复后上述 4 条定向 Robolectric 回归通过（`evidence/tv-maccms-r1/green-targeted.log`）；完整 TV/Phone 测试、lint、APK 构建及 Pinky 设备验收待本轮继续执行。新增测试没有删除或弱化旧断言。
+
 ## 苹果CMS v10 数据层与 TV 前端接入（TV 0.1.4/code5，2026-12-19；开发中，未送审/未合 main）
 - **范围**：仓库 `C:\\Users\\kenzh\\Documents\\worktrees\\kanju-tv-redesign`，分支 `feat/tv-redesign-jetstream`。同步 `origin/main` 的 `9c4e11d`（合并提交 `58e7de6`）；未合入 `main`。所有 TV 页面现经 `TvDataSource` / `TvRepository` 访问苹果CMS v10：列表与分类分页用 `ac=list&t/pg`，搜索用 `ac=list&wd/pg`，详情用 `ac=detail&ids`；线路/选集解析 `vod_play_from` 的 `$$$`、`vod_play_url` 的 `#` 与首个 `$`，从播放 URL 保留后端集索引，支持非连续集号。
 - **本地功能**：SharedPreferences 分离保存苹果CMS地址/密钥、每剧线路/集播放位置、观看历史与 1–3 倍速度；接口地址默认 `https://zhuiju.dpdns.org/tv/{key}/api.php/provide/vod`，密钥单独遮罩字段录入，不写死进代码。页面不再依赖旧 `/api/list`、`/api/show`、`/api/lines`、`/api/play`；登录/账号同步接口不再作为新片库数据源。

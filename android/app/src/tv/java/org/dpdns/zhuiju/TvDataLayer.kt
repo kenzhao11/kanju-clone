@@ -269,6 +269,7 @@ internal interface TvDataSource {
     fun address(): String
     fun apiKey(): String
     fun list(typeId: Int?, page: Int, query: String): TvPage
+    fun search(query: String, page: Int): TvPage = list(null, page, query)
     fun detail(id: String): TvShowDetail
     fun configure(address: String, key: String): TvPage
     fun history(): List<TvWatchRecord>
@@ -284,6 +285,8 @@ internal class TvRepository(
     private val clientFactory: (String, String) -> TvMaccmsClient = { address, key -> TvMaccmsClient(address, key) },
 ) : TvDataSource {
     private val lock = Any()
+    private val catalogLock = Any()
+    private val catalog = LinkedHashMap<String, TvShow>()
 
     @Volatile private var addressValue: String =
         prefs.getString(KEY_ADDRESS, TvMaccmsParser.DEFAULT_ADDRESS) ?: TvMaccmsParser.DEFAULT_ADDRESS
@@ -300,8 +303,28 @@ internal class TvRepository(
     private fun requireClient(): TvMaccmsClient =
         client ?: throw TvDataException("请先在设置中填写接口地址和密钥")
 
-    override fun list(typeId: Int?, page: Int, query: String): TvPage = requireClient().list(typeId, page, query)
-    override fun detail(id: String): TvShowDetail = requireClient().detail(id)
+    override fun list(typeId: Int?, page: Int, query: String): TvPage = requireClient().list(typeId, page, query).also { result ->
+        if (query.isBlank()) synchronized(catalogLock) {
+            result.shows.forEach { catalog[it.id] = it }
+        }
+    }
+
+    override fun search(query: String, page: Int): TvPage {
+        val remote = requireClient().list(null, page, query)
+        if (query.isBlank()) return remote
+        val initials = synchronized(catalogLock) {
+            catalog.values.filter { TvSearch.matches(it.raw, query) }
+        }
+        if (initials.isEmpty()) return remote
+        val merged = LinkedHashMap<String, TvShow>()
+        remote.shows.forEach { merged[it.id] = it }
+        if (page == 1) initials.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
+        return remote.copy(shows = merged.values.toList())
+    }
+
+    override fun detail(id: String): TvShowDetail = requireClient().detail(id).also {
+        synchronized(catalogLock) { catalog[id] = it.show }
+    }
 
     override fun configure(address: String, key: String): TvPage {
         val candidate = clientFactory(address.trim(), key.trim())
@@ -313,6 +336,7 @@ internal class TvRepository(
         addressValue = address.trim()
         keyValue = key.trim()
         client = candidate
+        synchronized(catalogLock) { catalog.clear(); page.shows.forEach { catalog[it.id] = it } }
         return page
     }
 

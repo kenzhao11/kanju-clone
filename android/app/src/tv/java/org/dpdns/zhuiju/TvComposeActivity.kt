@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,7 +79,7 @@ class TvComposeActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (4 or 1024 or 4096 or 512 or 256 or 2)
         val prefs = getSharedPreferences("TvComposeActivity", MODE_PRIVATE)
-        val data = dataSourceOverride ?: TvRepository(prefs)
+        val data = dataSourceOverride ?: TvRepository(prefs, builtInKey = BuildConfig.TVBOX_KEY)
         setContent { TvApp(data) }
     }
 
@@ -158,7 +159,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsError by remember { mutableStateOf("") }
     var addressField by remember { mutableStateOf(data.address()) }
-    var keyField by remember { mutableStateOf(data.apiKey()) }
+    var keyField by remember { mutableStateOf(data.apiKeyField()) }
     var pageNumber by remember { mutableIntStateOf(1) }
     var pageCount by remember { mutableIntStateOf(0) }
 
@@ -406,7 +407,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                                 page = "片库"
                                 loadShelf(CATEGORY_LABELS.first { it.first == label }.second)
                             }
-                            else -> { page = label; addressField = data.address(); keyField = data.apiKey(); settingsError = ""; settingsOpen = true }
+                            else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
                         }
                     }
                 }
@@ -590,7 +591,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
                 }
                 page == "设置" -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("设置", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                    FocusButton("接口地址与密钥", Modifier, true) { addressField = data.address(); keyField = data.apiKey(); settingsError = ""; settingsOpen = true }
+                    FocusButton("接口地址与密钥", Modifier, true) { addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
                     Text("当前接口：${data.address()}", color = Muted)
                     Text("关于阿噗影视 TV", color = Muted)
                     Text("界面改编自 Google JetStreamCompose，Apache-2.0 许可。播放器：Media3 ExoPlayer；图片：Coil。", color = Muted)
@@ -632,16 +633,19 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean): TvK
     if (settingsOpen) AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("接口设置") },
         text = { Column {
             OutlinedTextField(addressField, { addressField = it }, label = { Text("苹果CMS 接口地址") }, singleLine = true)
-            OutlinedTextField(keyField, { keyField = it }, label = { Text("密钥") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            OutlinedTextField(keyField, { keyField = it }, label = { Text("密钥") }, singleLine = true,
+                placeholder = { Text(BUILT_IN_KEY_LABEL) },
+                visualTransformation = if (keyField == BUILT_IN_KEY_LABEL && data.usingBuiltInKey()) VisualTransformation.None else PasswordVisualTransformation())
             Text("默认地址：${TvMaccmsParser.DEFAULT_ADDRESS}", color = Muted, fontSize = 12.sp)
             if (settingsError.isNotBlank()) Text("保存失败：$settingsError", color = GreenAccent, fontSize = 13.sp)
         } },
         confirmButton = { TextButton(onClick = {
             scope.launch {
                 try {
-                    val result = withContext(Dispatchers.IO) { data.configure(addressField, keyField) }
+                    val submittedKey = if (data.usingBuiltInKey() && keyField == BUILT_IN_KEY_LABEL) data.apiKey() else keyField
+                    val result = withContext(Dispatchers.IO) { data.configure(addressField, submittedKey) }
                     addressField = data.address()
-                    keyField = data.apiKey()
+                    keyField = data.apiKeyField()
                     settingsError = ""
                     settingsOpen = false
                     status = "连接成功，共 ${result.total} 部影视"

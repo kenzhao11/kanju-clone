@@ -4,6 +4,13 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
 }
 
+def tvboxProps = new Properties()
+def tvboxPropsFile = rootProject.file('local.properties')
+if (tvboxPropsFile.exists()) {
+    tvboxPropsFile.withInputStream { stream -> tvboxProps.load(stream) }
+}
+def tvboxBuiltInKey = (System.getenv('TVBOX_KEY') ?: tvboxProps.getProperty('TVBOX_KEY', '')).toString().trim().replaceAll('[^a-z0-9]', '')
+
 android {
     namespace 'org.dpdns.zhuiju'
     compileSdk 35
@@ -15,6 +22,7 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         versionCode 1
         versionName '0.1.0'
+        buildConfigField "String", "TVBOX_KEY", "\"${tvboxBuiltInKey}\""
     }
 
     flavorDimensions += 'device'
@@ -29,8 +37,8 @@ android {
         tv {
             dimension 'device'
             applicationIdSuffix '.tv'
-            versionCode 6
-            versionName '0.1.5'
+            versionCode 7
+            versionName '0.1.6'
         }
     }
 
@@ -40,7 +48,10 @@ android {
         }
     }
 
-    buildFeatures { compose true }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

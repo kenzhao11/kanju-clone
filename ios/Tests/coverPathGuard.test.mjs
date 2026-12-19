@@ -21,7 +21,15 @@ const resolveReal = (p) => {
   try {
     return fs.realpathSync.native(p);
   } catch {
-    return path.normalize(p);
+    /* 路径尚不存在（首次落盘）或悬空链接指向的文件不存在时 realpath 会抛错。
+       兜底只规范化已存在的父目录再拼回文件名段：macOS 的 $TMPDIR 是
+       /var/...（→ /private/var/...），整条路径原样回退会与已解析的根目录
+       不是同一个别名，被误判「跑到目录外」（CI macOS 上悬空链接用例曾因此红）。
+       文件名段不跟随链接，与下面新版 guard「只解析目录段」的口径一致。 */
+    const absolute = path.resolve(p);
+    const parent = path.dirname(absolute);
+    if (parent === absolute) return path.normalize(absolute);
+    return path.join(resolveReal(parent), path.basename(absolute));
   }
 };
 const fileExistsFollowing = (p) => fs.existsSync(p);
@@ -92,7 +100,10 @@ function requireSymlink() {
 }
 
 function makeSandbox(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cover-guard-'));
+  // 先解析临时根目录的真实路径（同 b0a438b 在 REG-043 分支上的修法）：
+  // macOS $TMPDIR 的 /var → /private/var 别名会让悬空链接用例里根目录与
+  // 兜底得到的目标路径不同源。断言不变，只统一脚手架路径口径。
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'cover-guard-')));
   const documents = path.join(base, 'Documents');
   const covers = path.join(documents, COVER_DIR);
   fs.mkdirSync(covers, { recursive: true });

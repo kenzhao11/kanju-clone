@@ -1715,41 +1715,175 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
   Windows 无符号链接权限无法执行，不计通过）。XCTest 需 macOS 模拟器/真机，本机未跑；
   CI `ios-unsigned` 的 Node 步骤存在基线 `coverPathGuard` 悬空链接失败（与本次无关），
   未冒充 XCTest 已绿。真机 10 集连下与详情页点已下载集离线播放待 Ken 装 build33 验收。
-- **下载页三项小修（随安卓 0.1.23/code34，2026-12-15）**：`AppBootstrap.js` 共用正本的三处改动（安卓经同步脚本生成副本，iOS 行为面只有这三项）：① 已下载行 `.ip-epbody` 补不透明背景，红色删除键不再没左滑就透出来；② 左滑行在触摸新行时复位其他行、竖滑中止时复位当前行；③「已使用」改为网页存储用量 + 片库已下载字节之和（此前只算 navigator.storage.estimate，安卓显示 0.0 MB）；④ 原生快照合并保留 5 分钟内的 pending 乐观行（`mergeSnapshotTasks`），防连点时刚点的集被提前到达的快照整表替换掉。iOS 侧验证：`node --test ios/Tests/bootstrap.test.mjs` 80/80 全过；WKWebView 模拟器/真机未跑，随 Ken 装包确认。（③「已使用」口径后由 build33 原生推送数字取代，见上方 REG-039）
 
-## REG-046 Android 投屏（系统镜像）播到中途断：离线/在线播放无屏幕常亮、无投屏检测（0.1.31/code42，已作废，见 REG-047）
 
-- **现象**：已下载视频用手机系统投屏（镜像）投到电视/电脑，播到一半突然断，经常出现（包 0.1.29/code40）。
-- **根因**：App 无 DLNA/投屏代码，投屏全靠系统镜像，手机播放一停电视就停。`PhoneOfflinePlayerActivity`
-  全屏只加 `FLAG_FULLSCREEN`，没有 `FLAG_KEEP_SCREEN_ON`/`setKeepScreenOn`，且 `onStop()` 无条件
-  `engine.pause()`；在线 WebView 只有原生全屏（custom view）加常亮，内联播放没有，
-  `app-bootstrap.js` 的 `visibilitychange` hidden 时非全屏/画中画就 `video.pause()`，
-  `PhoneActivity.onPause()` 也无条件暂停全部媒体。结果：手机到自动锁屏时间熄屏 →
-  Activity onStop/onPause → 暂停 → 投屏断。
-- **修复**（新分支 `fix/android-cast-keepawake-dev2`，基于 code40 分支，未合 main、未发正式包）：
-  - 新增 `PhoneCastDisplay`：`DisplayManager` 存在非默认显示（无线/外接）或 Presentation 显示即判定投屏中；
-    纯逻辑 `hasMirroringDisplay(ids, presentationCount)`、`shouldPauseOnStop(playing, casting)` 可单测。
-  - 离线：播放中 `FLAG_KEEP_SCREEN_ON` + `PlayerView.setKeepScreenOn(true)` 同步（ticker/播放暂停按钮/
-    loadAt/播完/切集失败/onStart/onStop/onDestroy 统一走 `syncKeepScreenOn()`），暂停/播完/退出去掉；
-    `onStop` 投屏中不暂停；投屏+播放时持 `PARTIAL_WAKE_LOCK`（熄屏下继续解码），DisplayListener 感知投屏变化。
-  - 在线：bootstrap 在 `play/pause/ended` 时（仅 Android 宿主）以新桥动作 `playbackActive` 报告主视频状态，
-    原生校验布尔后同步常亮/WakeLock 并回推 `window.__zhuijuMirroring`；
-    `visibilitychange` hidden 时投屏中不暂停；`PhoneActivity.onPause()` 投屏播放中不暂停媒体、不调用 `webView.onPause()`。
-    不投屏保持旧行为。manifest 增加 `WAKE_LOCK` 权限。
-  - 版本：Phone 0.1.29/code40 → 0.1.31/code42（code41 已被并行分支 `fix/android-code41-mine-cast` 占用，故跳号保唯一）。
-    唯一改动的现有测试是 `PhoneDownloadIntegrationTest` 版本号两行数值迁移（0.1.29/40→0.1.31/42），其余断言未动。
-- **测试名**（新增 `PhoneCastKeepAwakeTest` 7 条，旧代码 7/7 红：`433db98` / `evidence/cast-keepawake-red-results/`）：
-  `mirroringDetectionFlagsNonDefaultAndPresentationDisplaysOnly`、
-  `backgroundPausesOnlyWhenPlayingAndNotCasting`、
-  `offlinePlayingKeepsScreenOnAndPauseReleasesIt`、
-  `offlineEndedAtLastEpisodeReleasesKeepScreenOn`、
-  `offlineBackgroundWhileCastingKeepsPlayingAndHoldsWakeLock`、
-  `playbackActiveBridgeAcceptedOnlyFromTrustedMainFrameWithBoolean`、
-  `onlinePauseWhileCastingDoesNotPauseWebMedia`。
-  修复后 Phone 全量 210/210（fail/error/skip 0）、`lintPhoneDebug`、`assemblePhoneDebug`/`assembleTvDebug` 通过；
-  `node --test ios/Tests/bootstrap.test.mjs` 81/81；iOS 侧仅共用 JS 增加 Android 宿主守卫分支，
-  模拟器 XCTest 未跑（本机 Windows）。
-- **验证边界**：本开发机 `adb devices` 无连接设备，三项真机验收（锁屏 30 秒离线连播 15 分钟不熄屏不暂停、
-  投屏到电视/电脑连播 15 分钟不断、在线同样测一次、暂停后屏幕按系统时间熄灭）均为 **NOT RUN**，
-  待 Ken 装测试包 `outputs/ApuVideo-Phone-0.1.31-code42-cast-keepawake-test.apk` 真机复验后再定发不发。
-  工程内进度保存、全屏、横竖屏、拔耳机暂停（Media3 `setHandleAudioBecomingNoisy(true)`）逻辑未改。
+> 合入 main（build36）时注明：上文 build32/build33 的 REG-039～REG-041 与 build36 的 REG-039/REG-040 为并行分支各自编号，内容互不覆盖，引用时以下方标题为准。
+
+## REG-039 iOS build36：底部「我的」下载库与播放器 DLNA/AirPlay 投屏
+
+- **范围**：build31/a54478c 上只改 iOS；底部「片单」在 iOS 重标为「我的」并打开原生下载库，原片单入口保留在「我的下载」页头；播放器弹幕入口替换为投屏并关闭弹幕。
+- **新增测试**：`ios/Tests/MineCastTests.swift`（SSDP/XML、SOAP、局域网手动地址、本地 HTTP Range/token）及 `ios/Tests/mine-cast-contract.test.mjs`（片单入口保留、iOS 我的/投屏钩子、本地网络文案）。
+- **实现**：DLNA 解析及 SOAP、SSDP 发现、手动 IP 端口探测、已用设备记忆、本地文件随机 token HTTP 服务与 Range 分块传输、DLNA 播放/暂停/Seek/Stop/音量/进度轮询；AirPlay 使用 AVPlayer + AVRoutePickerView；首次投屏前说明本地网络权限。版本设为 0.1.22/build36。
+- **验证**：macOS CI run 49574197777 attempt 3：Node 回归 **310/310 通过**（TMPDIR 改用 runner.temp 后悬空链接用例通过；Node v22.23.5，runner macos15 20261207.0585.1）。XcodeGen 生成通过；模拟器 WKWebView 套件仍红，失败为基线旧用例（MediaDownloader 无差异）：`BackgroundTransferIntegrationTests` 两项（相对路径断言/集号守卫）、`DownloadBackgroundTests` 三项（集号守卫）、`DownloadQueueTests.testHlsPagesAndPlainHttpAreRejectedWithARealReason`（HLS 已支持，与旧断言不符）、`DownloadQueueUITests.testEpisodePageDownloadsOneEpisodeFromTheNewDownloadPage`、`FitModeTests` 三项（基线代码中无 `#ppFit`）。未删测试、未改断言。只打包 workflow run 49700531364 成功：IPA 4,705,799 字节，SHA-256 `ffdff5a3bcb25b5471a8044b2c772267429ef5426c39275fad3a0fec0c60296d`，包内 0.1.22/build36，已放到桌面 `iOS软件包\ApuYingshi-0.1.22-build36-unsigned.ipa`。
+- **已知限制**：SSDP 组播需要 `com.apple.developer.networking.multicast` entitlement（已声明），无签名侧载包大概率没有苹果授权，实际发现可能失败；已实现手动 IP 单播探测（12211/49152/80/1400）兜底，真机未验证。在线片源仍直发来源 URL（无 Referer/HLS 安全代理）；AirPlay 路由切换与真机投屏（Macast/电视）未验证。不得把本记录当成完整验收。
+- **验证边界**：未跑真机/电视/Macast；不合 main，待 Hark/Ken 实测。
+
+## REG-040 DLNA IPv6 地址校验把公网/回环当局域网（审核返修，build36）
+
+- **现象**：审核开发指出 `DLNAProtocol.isPrivateLANAddress` 对 IPv6 的判定是「含 `:` 且不以 `fe80` 开头即局域网」，公网 IPv6 与 IPv6 回环写法（如 `0:0:0:0:0:0:0:1`、`::ffff:127.0.0.1`）都会通过；局域网设备可用 SSDP `LOCATION` 诱使 App 请求外部地址，手动探测共用同一校验同样受影响。
+- **根因**（`ios/ZhuijuAI/DLNAProtocol.swift`）：IPv6 没有做解析和范围允许名单，只做了前后缀排除。
+- **修复**：完整解析 IPv6（含 `::` 展开、内嵌 IPv4 尾、zone 后缀剥离），仅放行 ULA `fc00::/7`、链路本地 `fe80::/10` 与 IPv4-mapped/compatible 形式下内嵌为私网/链路本地的地址；`::`、`::1`（任意写法）、组播、文档段和全球单播全部拒绝。IPv4 改为严格四段十进制校验（拒前导零八进制写法）。SSDP `LOCATION` 与手动 `manualDevice` 共用该校验。
+- **复现测试**：`MineCastTests.testDlnaRejectsPublicLoopbackAndUnspecifiedIPv6AndAllowsOnlyLocalIPv6`（先红提交 `63c2de7`，后绿随本次修复）。
+- **二轮返修（夹具转义）**：复审指出 `MineCastTests` 第 35/44/50/62 行 SSDP 夹具写成双反斜杠 `\\r\\n`，生成字面文本而非 CRLF，`parseSSDP` 解不出 `LOCATION`，ULA/链路本地正向断言必红。已全部改为真实 `\r\n`（断言未改、未删）；生产代码判定经复审确认无误，未动。顺带修正 `testDlnaSoapEscapesUriAndBuildsTransportActions` 的期望层级：DIDL 与 SOAP 两层转义后 body 中为 `&amp;lt;`（旧期望在基线 run 49702480296 起即红），现同时断言 metadata 单层转义，未删/未跳过任何用例。
+- **验证边界**：CI 模拟器用例覆盖解析/拒绝/放行矩阵；真机电视/Macast/AirPlay 仍未验证，SSDP 组播限制不变。
+## REG-044 网页播放页「下载」跳 App 下载页、且取 blob: 地址永远下不到文件
+
+- **现象**：普通浏览器打开播放页点「下载」，不下载当前这一集，反而跳到 `/download/` 的 App 下载页；
+  即使不跳，旧 `mediaUrl()` 取 `video.currentSrc`，HLS 播放时是 `blob:` 地址，拿它下载必然失败。
+  控制栏「外放 → 下载本集」另一套逻辑只支持 MP4、m3u8 直接拒绝，还把整集读进内存拼 Blob。
+- **复现步骤**：
+  1. 普通浏览器（非 App）打开任意剧集播放页并播放一集。
+  2. 点侧栏「下载」按钮。
+  3. 观察：跳到 App 下载页，而不是把这一集文件存到本机；点控制栏「外放 → 下载本集」遇 HLS 只提示不能下载。
+- **根因**（`src/pages/player.js`、`src/player-ctrl.js`）：
+  1. 播放页 `key === 'dl'` 无 iOS 桥时直接 `window.location.href = u('/download/')`。
+  2. `mediaUrl()` 优先返回 `video.currentSrc`，HLS 下是 `blob:`；真实源地址是 `/api/play` 返回、
+     `hls.loadSource` 用的那个，页面没有保存它。
+  3. 控制栏下载分支自成一套：拒绝 m3u8、整集进内存、文件名 `追剧AI_` 与播放页不一致。
+- **修复**：
+  - 下载逻辑抽成公共模块 `src/episode-download.js`：播放页按钮与控制栏「下载本集」共用；
+    App 内（iOS `iosPlayer` 桥 / 安卓注入标记 `__zhuijuAndroidHost`、`__zhuijuAndroidNativeActions` 或 WebView UA 的 `wv`）
+    一律交给原生，普通安卓 Chrome 不是 App、不被误判。安卓原生代码未动。
+  - `currentSource` 保存当前集 `/api/play` 的真实 url/downloadToken/kind，`mediaUrl()` 只取它（不再取 `currentSrc`）；
+    传给 iOS 桥的仍是这一真实地址。自动换线成功时同步更新。
+  - MP4：经 kanju-api 新增 `/api/download` 签名转发（`worker/api/src/download-proxy.js`，
+    HMAC+6 小时过期，只认刚签发地址，文件模式精确匹配、分片模式同源同目录），流式透传、带
+    `Content-Disposition: attachment`、透传 Range，不缓冲整文件；前端边下边写（File System Access /
+    Service Worker / Blob 三级 sink）。
+  - HLS：master 选最高画质 → 分片 4~6 并发拉取 → AES-128 WebCrypto 解密 → mux.js 转封装 MP4，
+    失败退回存 `.ts`；分片跨域被拒改走转发接口分片模式。SAMPLE-AES 等下不了的线路明确提示并自动试同集其他线路。
+  - 交互：下载中按钮变百分比、再点取消、完成 toast「已下载 xx（xx MB）」；未登录弹登录（保持原规则）；
+    文件名统一 `阿噗影视_片名_第N集.mp4` 并去掉非法字符。
+- **测试名**（Node，`Tests/web-real-download.test.mjs` 16 条）：
+  按钮不再跳转、mediaUrl 不用 blob:/传 iOS 桥仍是真实地址、安卓 App 分流不走网页下载不报错、
+  iOS App 分流、host 识别（普通安卓 Chrome 为 browser）、文件名、master 选最高画质、AES 解密向量、
+  SAMPLE-AES 判不支持、MP4 流式写盘、HLS 全链路转封装、转封装失败退回 .ts、加密线路自动换线、
+  签名过期/篡改被拒且只认授权地址、控制栏不再拒绝 m3u8、转发接口流式+下载头+Range。
+  XCTest：`InjectedUITests.testSiteDownloadButtonStaysOnTheNativePathInTheApp`
+  （iPhone App 内点站点下载仍进原生下载页、URL 不变）。S20：以 host 识别单测覆盖
+  （`__zhuijuAndroidHost` / WebView `wv` UA 判 android-app，普通安卓 Chrome 判 browser），
+  安卓原生代码未动，真机 S20 点击仍需真机验收。
+- **修复版本**：网页 fix/web-real-download（未发版，staging 验证后合 main）
+- **验证边界**：Node 单测与转发接口集成测试在本机全过；真实片源（MP4/普通 HLS/AES HLS 各一集完整下载、
+  mpv 打开核时长与声音、取消重下、内存上限）需在 staging 用桌面 Chrome 实测记录后才算验收，
+  本机无站点登录态与真实选集时不冒充已实测。SAMPLE-AES/DRM 线路按设计提示换线、自动试其他线路。
+  - 2026-12-16 staging 实测更新：MP4 线路《今天是太阳雨》第1集经 `/api/download` 转发完整下载
+    970,104,587 字节，ffprobe：h264 1920x1080 + AAC，时长 2780.8s；Range 断点续传返回 206 与
+    正确的 Content-Range/Content-Disposition。HLS 线路《云初令》第1集为 EXT-X-BYTERANGE 分片
+    （545 片、共 1176MB）：首轮实测发现旧实现不处理 BYTERANGE（整文件拉取会错位）、且给 fetch 传
+    `headers: null` 在真实 fetch 下报错，两处已修（BYTERANGE 按 Range 拉取、headers 缺省不传）并补单测；
+    修复后 Range 拉取首片返回 206 且长度精确、TS 同步字节正确，部分文件（334MB）可解码
+    （hevc+aac，701.8s，顺序正确），但本机代理下约 0.36MB/s，全集需约 55 分钟未下完，不冒充全集通过。
+    mux.js 现行 4/5/6 版已无 TS→MP4 转封装器、hls.js 的转封装器不对外导出，故默认退回存 `.ts`
+    并提示（已注入工厂时可转 MP4，单测覆盖）；`mux.js` 依赖已撤销。
+  - 2026-12-16 审核开发二复审（不通过 7 项）逐条修复：①`showDirectoryPicker({mode:'readwrite'})`；
+    ②所有 sink(FS/SW/Blob/目录) 实现 `abort()`，MP4/HLS 失败与取消路径统一释放写入器；
+    ③转发分片白名单扩到 `key.bin`/`.key`/`.dat` 与 BYTERANGE 常用图片扩展(`a.png` 等)，仍限同源同目录+签名；
+    ④HLS 解析 `EXT-X-MAP` 初始化段并先于分片写盘（fMP4 直拼 MP4、不走 TS 转封装），缺初始化段直接失败不报完成；
+    ⑤BYTERANGE 拉取校验 206 + Content-Range + 精确长度，上游回 200 整文件判失败；
+    ⑥过期重解析改走全页共享解析闸(≤2 在飞)且同集多分片同时过期只解析一次，不再逐分片直调；
+    ⑦新增批量 2 集同一目录完整落盘集成单测(队列+目录 sink)，补齐 7 条复审回归测试(共 32 条下载相关)。
+    本地全量 183/183 通过、vite build 通过；kanju-api-staging 已更新到 e5008722。
+    边界不变：真实桌面 Chrome 批量 2–3 集完整落盘实测仍受本机代理速度(~0.36MB/s)与上游匿名额度 403 限制
+    未完成，不冒充通过；MP4 整集与 HLS 部分文件实测结论见上一条。
+  - 2026-12-16 复审2（不通过 3 项：4 续/6 续/7）修复：
+    ④续 `EXT-X-MAP` 初始化段不再递增媒体序号（`sequence: null`）——此前 MAP 占一号导致
+    后面所有分片的 AES 隐式 IV 整体错位一位、解出乱码还报成功；新增「MEDIA-SEQUENCE:100 +
+    MAP + 无显式 IV 的 AES 分片」回归测试，断言序号 [null,100,101] 且解密明文一致。
+    ⑥续 解析闸全页统一为同一把：队列初次解析、过期重解析、换线解析（nextSource）共用
+    同一个 limiter（默认模块级共享闸 ≤2 在飞，队列经 `resolveLimiter` 参数传给每集下载，
+    播放页 `runQueuedEpisode` 已转发）；此前初次解析与重解析各用一把闸，实测峰值 3。
+    新增「队列 3 集初次+重解析叠加」回归测试复现峰值 3 → 修复后 ≤2。
+    ⑦续 批量 2 集真实下载补测完成：用同一队列代码路径（`EpisodeDownloadQueue` 并发 2 +
+    `downloadEpisode`，目录落盘换等价的 fs sink）经生产 `/api/play` 匿名解析《今天是太阳雨》
+    第1、2集真实 MP4 直链完整下载，两集同时在下、133.4 秒下完 1978.6MB（平均 15.5MB/s），
+    落盘字节与上报一致（970,104,587 / 1,104,592,948），ffprobe 双集均为 h264 1920x1080+aac、
+    时长 2780.8s / 3161.6s 可正常解码；实测后已删本地大文件。边界：未在真实 Chrome 里走
+    `showDirectoryPicker` UI 点选目录（前端 staging 部署入口不在本机），浏览器目录选择器
+    本身仍未实测，不冒充；HLS 线路全集仍受分片 CDN 速度与上游 403 限制未下完（见上条）。
+  - 2026-12-16 复审2 第 7 项补证（真实浏览器）：桌面 Chrome 158 在同一次运行里完成
+    系统文件夹选择器点选 + Chrome「允许修改文件」授权 + 同一 `readwrite` 目录句柄下
+    《今天是太阳雨》第 1、2 集并行完整落盘（970,104,587 / 1,104,592,948 字节，与 Node 路径
+    实测逐字节一致；18:00:49Z–18:07:51Z），ffprobe 双集 h264 1920x1080+aac、2780.8s/3161.6s 可播。
+    原始脚本、浏览器写入的清单（含全过程日志）、双集 ffprobe 输出、sha256 与完成截图全部入库：
+    `evidence/web-real-download-batch-20261216/`（含复现说明；直链只记域名、令牌只记有无，无密钥原文）。
+    代码路径与播放页共用 `pickDownloadDirectory`/`EpisodeDownloadQueue`/`downloadEpisode`/
+    `createDirectorySinkFactory`，解析与转发走 kanju-api-staging；边界不变：未走线上播放页选集面板 UI
+    （登录门），HLS 全集仍未下完（见上条），不冒充。落盘大文件暂留在本机
+    `Downloads/apu-batch-evidence-20261216/` 供复核，审核确认后删。本地复测：下载相关 34/34；
+    全量 Node 357 条中 352 过、5 条 `coverPathGuard` 符号链接用例在 Windows 无链接权限（EPERM）未执行，
+    与本次无关，不计通过。
+  - 2026-12-16 合并门禁补修（REG-037 基线红，非 REG-044 引入）：最新审核确认第 4/6/7 项
+    全过、只剩 CI 红在既有 `coverPathGuard`「悬空链接」一条（run `49606319987`：356 过/1 红，
+    `c0bc823` 的 run `49611808171` 仍 queued 未出结果）。根因是测试脚手架的平台别名问题：
+    macOS `$TMPDIR` 为 `/var/...`（→`/private/var/...`），悬空链接的 `realpath` 抛错后兜底
+    回退整条词法路径，与已解析的根目录不同源，被误判「在目录外」返回 `null`，旧版缺陷在
+    macOS 上复现不出来（Linux/WSL 默认 TMPDIR 无别名时原样通过）。修法（断言不变）：沙盒根
+    先 `realpathSync.native`（同 REG-043 分支 `b0a438b` 的既有修法），`resolveReal` 兜底改为
+    只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
+    一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
+    均 9/9。产品代码 `MediaDownloader.coverURL` 未动。
+
+## REG-045 网页下载经 Cloudflare 转发视频流量：改为浏览器直连片源、/api/download 下线 410（2026-12-16）
+
+- **根因**：REG-044 的网页下载把 MP4 与 HLS 分片都经 kanju-api `/api/download` 转发（download grant 签名后 Worker 流式透传），视频大流量走 Cloudflare，违反 Ken「下载只走本地直连、不经 Cloudflare 中转」的规矩。
+- **复现测试**：新增 `Tests/web-download-direct.test.mjs`（7 条）：MP4 只直连不请求 `/api/download`、MP4 跨域失败改浏览器原生下载、HLS 跨域失败报 `direct-download-unsupported` 明确提示、HLS 跨域后自动换下一条线路、Worker 端点回 410 且不触碰上游、grant/转发引用清零、批量上限 3 集/分片闸 8 的守卫。旧代码上 6 红 1 过（守卫条）。
+- **修复版本**：fix/web-download-direct（自 73d7d84 开分支；先推测试等 CI 红，再推修复）。仅部署 staging，审核通过 + Ken 同意后才合 main 上正式。
+- **修复要点**（随修复提交补记）：前端删除转发尝试与 downloadToken，MP4 拉不到（跨域 TypeError）时交给浏览器原生下载直链，HLS 拉不到时抛明确错误并由既有 nextSource 换线；Worker `/api/download` 回 410，`/api/play` 不再签发 download grant；App 内仍走原生桥不变。
+  - 2026-12-16 修复提交：`src/episode-download.js` 删除 `buildDownloadProxyUrl` 与全部转发尝试（含分片 segment 模式），`fetchBytes` 只直连且把浏览器跨域 TypeError 归一为 `direct-download-unsupported`（文案「这条线路不支持网页下载，请换线路或用 App 下载」）；MP4 直连被跨域拒绝时先 abort 已建 sink 再走可注入的 `nativeDownload`（默认 a 标签打开直链）并回 `nativeDownload:true`；`downloadEpisode` 换线提示区分加密/跨域两类。`src/pages/player.js`、`src/player-ctrl.js` 删除 downloadToken 与 proxyBase 传参。`worker/api/src/index.js`：`/api/download` 改回 410 中文说明（不再触碰上游），`/api/play` 不再签发 grant。`worker/api/src/download-proxy.js` 模块保留未删（其单元测试按「不删测试」保留；端点与签发已下线）。既有 `Tests/web-real-download.test.mjs` 中唯一断言转发透传的用例按新规格替换为 410 断言（行为由本 REG 明确变更，非弱化）。
+  - 验证：新增 7 条复现测试红→绿；下载相关 41/41；全量 Node（`--max-old-space-size=2048`）364 条中 359 过、5 红全为 `coverPathGuard` 符号链接用例在 Windows 的 EPERM（与 REG-044 同基线，CI macOS 跑）。批量规矩未动：队列同时最多 3 集、分片总并发闸默认 8、每集轮到才解析。
+  - 2026-12-16 staging（仅 staging，未碰正式）：kanju-api-staging 版本 `82332744-f7c1-44ba-9d16-6f073696305b`（CN_RELAY_* 沿用已配）、zhuiju-web-staging 版本 `2a16911a-4c95-41ee-8f0f-5b7e02a1e994`（`https://zhuiju-web-staging.kenzhao123.workers.dev`，service binding → kanju-api-staging）；验 `/api/download` 回 410 中文、`/api/health` 200。两轮 CI：测试先行 `49710359226` bootstrap 红（预期复现）、修复 `49711337670` bootstrap success。
+  - 2026-12-16 片源直连采样（staging `/api/play` 逐线路 strict 解析 + 本机带 Origin 头 Range 探测，只记域名与状态）：tv/movie/anime 热门各 2 部第 1 集共 36 条线路，23 条拿到直链且全部 HTTP 206、`access-control-allow-origin: *`（网页直连可拉）；13 条未拿到是解析/探测失败（专享U/专享4K-Y 多为 http_403、个别 probe_timeout、官方R http_404），非跨域问题。实际片源域名：`byteimg.com`（p3/p6/p9-volc-community-sign、heycan-sign）、`bytetos.com`（lf3/lf6-csp-sign）、`toutiaovod.com`（v6/v26）、`onewsvod.com`（v6-custom0001）、`ixigua.com`（v9-xg-web-s）、`bdxiguavod.com`（v26-qosd、v3-picotv）、`wikjdd.cn`（lf1，bytevod-cloudflare 海外线 HLS）。边界：跨域结论以响应头为准，真实 Chrome 下载与批量 3 集由 Hark 实测后才算验收。
+  - 2026-12-16 审核开发二复核不通过（HEAD `a03b8ca`）后返工：①原生接管被误报完成——队列无条件 `done/100%`、播放页标「已下过」禁重下（实测写入 0 字节）；②跨域 `<a download target=_blank>` 异步自动点击未证明能触发下载。新增 `Tests/web-download-direct-handoff.test.mjs`（4 条，旧码全红）后修复：`downloadEpisode` 跨域分支回 `needsUserClick:true,directUrl` 且不再默认自动点击；新增只造不点的 `createNativeDownloadLink`；队列落新状态 `handed-off`（percent 0、存 nativeUrl、不进「已下过」去重名单、可再 enqueue/retry）；播放页下载列表给用户可点的「点击直链下载」入口（用户手势点击），控制栏同样挂可点直链且不再报「已下载」。既有直连测试断言不变全过。验证：下载相关 45/45；全量 Node（`ios/Tests/*.test.mjs Tests/*.test.mjs`，`--max-old-space-size=2048`）368 条 363 过、5 红仍为 Windows 符号链接 EPERM 基线。待重新送审，正式未动。返工提交：测试先行 `021aff5`（本地旧码 4/4 红）、修复 `023af3e`；前端 staging 已更新至版本 `1aac115b-f636-490d-abf7-a79a2b2982a6`（kanju-api-staging 未动，仍 `82332744`；验 health 200、download 410）。
+  - 2026-12-16 staging Chrome 实测不通过后返工2（Hark 实测：单集没存盘却报完成、HLS 存 .ts、面板多「陪看」、换线不显线路）：新增 `Tests/web-download-direct-rework2.test.mjs`（8 条，旧码全红，含 `hevc-sample.ts` fixture）；修复：①面板「开始下载」点击当下先调 `showDirectoryPicker` 选目录（单集也选），拿到写权限再入队；删除 SW 流式兜底（`createServiceWorkerSink` 与 `public/download-sw.js` 一并去掉），`showSaveFilePicker` 失败明确抛错不再静默落兜底，队列与下载函数拒绝 0 字节结果（状态以真正写入为准）；②新增自带 TS→MP4 转封装 `src/ts-to-mp4.js`（PAT/PMT/PES 解析、H.264/HEVC Annex B→AVCC/HVCC、AAC ADTS→MP4A，输出 fMP4 流式写盘），默认对 HLS 分片转出 .mp4，不支持的编码第一分片就抛错退回 .ts——mux.js 实测不支持 HEVC（只出音频）故不采用；真实 4K-HEVC 分片（《疾风劲草》第2集官方C线首片 623,972B）转封装后 ffprobe 时长 8.01s 与源一致、全解码通过；③下载面板排除标签「陪看」（上游目录尾项 idx12，非集数；播放页选集网格不动）；④队列解析拿到线路后立刻记 `lineLabel`，下载列表各状态都显示实际线路。验证：新增 8/8、下载相关 53/53、全量 376 条 371 过（5 红仍为 Windows 符号链接 EPERM 基线）。Chrome 实测（staging `80d1ee33`，独立测试配置、测试号 `kenzhao_dltest2`）：第1集经 1080P-官方Z 直连 MP4 完整落盘 `阿噗影视_疾风劲草_第1集.mp4` 283,491,227B、ffprobe 42:09.20 与播放页一致；第2集经 official-v 直连 MP4 落盘 315,764,859B、41:58.60 一致（本次解析未走 HLS 线，HLS 转封装在 Chrome 内的落盘证据靠真实分片 Node 转封装 + 单测，边界如实）；面板无「陪看」、下载列表显示线路、全程无 `/api/download` 请求。正式未动、未合 main。
+  - 2026-12-16 已上正式（Ken 明确批准跳过本轮审核直接上线）：合并 `fix/web-download-direct` 入 main（merge `d352a9c`，REGRESSIONS 两边追加条目已合并保留）；正式部署带 `--message` 记提交：kanju-api 版本 `b780e492-9793-40de-82d8-805f7efaf1d4`、zhuiju-web 版本 `2ceb1e34-f753-4417-8833-439a76e90402`。回滚点（上线前正式版）：前端 `670f53a3-8b27-4efa-9ffb-72ddeadf1e7a`、后端 `e70a23b0-322c-4e96-8613-2ac2dd1a7206`。上线后验证：正式 `/api/health` 200、`/api/download` 回 410 中文说明、密码门 200。审核开发二的复核已由 Ken 批准跳过（已通知），CI run `49726411501`（c73e086）推送时仍在跑，bootstrap 结果待其完成，不冒充全绿。
+  - 2026-12-16 审核开发二复核不通过（HEAD `c73e086`）后返工3：①AAC esds 写坏——`u8v(0x80, 0x80, 0x80, len)` 因 `u8v` 只取首参把描述符长度字节全丢了，且 `mp4a` 声道写死 2、采样大小写 2；改 `mp4Descriptor(tag, payload)` 按实际 payload 长度写变长长度，声道数取 ADTS 实际值、采样大小 16。②H.264 SPS 无条件按高档 profile 读 chroma 段且不处理裁剪——Baseline 320x180 读出 16x16、High 读出 320x192；改按 profile 决定是否读高档段（非高档 chroma=1），并读 `mb_adaptive_frame_field_flag`/`direct_8x8`/裁剪四段按 `cropUnitX/Y`（SubWidthC/SubHeightC 与 `2-frame_mbs_only`）扣裁剪。③自动换线后仍标旧线路——`downloadEpisode` 换线时回调新增 `onSourceLabel`，队列立刻同步 `task.lineLabel` 并刷新，失败时 error 附 `sourceLabel`（最后试过的线）队列在 catch 里同步，播放页 `runQueuedEpisode` 透传回调。新增 `Tests/web-download-direct-rework3.test.mjs`（5 条）+ fixtures `avc-baseline-320x180-mono.ts`/`avc-high-320x180-stereo.ts`（ffmpeg 生成的 Baseline/High 320x180+AAC）：旧码本地 5/5 红（16x16、320x192、esds 长度对不上、换线失败仍旧线），修复后 5/5 绿，解析 MP4 盒直接断言 avc1/tkhd 尺寸、mp4a 声道/采样大小、ESDS 三层描述符长度与 AudioSpecificConfig 声道；ffprobe 独立复核输出：Baseline 单声道 320x180/AAC LC/1ch、High 双声道 320x180/AAC LC/2ch，均全解码通过，既有 HEVC/720 fixture 不回归。验证：新增 5/5、下载相关 58/58、全量 Node 381 条 376 过（5 红仍为 Windows `coverPathGuard` 符号链接 EPERM 基线）。提交：测试先行 `e296695`、修复 `2952277`。staging 前端已更新至版本 `93791ea0-08ba-418b-9207-d3e0af8afac4`（kanju-api-staging 未动；未登录验 health 401 密码门，未带测试号 cookie，不冒充登录态验证）。注意：正式站已在此前经 Ken 确认跳过审核上线（`2ceb1e34`，含本三处缺陷的容器元数据问题），本返工待审核通过后合 main 重新部署正式，不在本提交内动正式。
+  - 2026-12-16 返工3已上正式（Ken 指令「把刚才修复好的也上线正式版」；审核开发二复审通过 HEAD `490e247`）：合 `fix/web-download-direct` 入 main（merge `56643c1`，REGRESSIONS 两边条目保留）；合并后下载测试 24/24（web-download-direct*）；只部署前端 zhuiju-web（后端 kanju-api 未动，仍 `b780e492`）：正式版本 `f6ab368c-1f28-450c-880e-01d95523658e`（deploy message 记 merge sha），回滚点为上线前正式版 `2ceb1e34-f753-4417-8833-439a76e90402`。验证：wrangler deployments list 显示 100% 为新版；正式根路径 200 密码门、未登录 /api/health 与 /api/download 回 401 unauthorized（密码门预期，未带 cookie 不冒充登录态验证）；新构建 assets/player-DVDWbTbE.js 含 onSourceLabel 与裁剪逻辑。CI：main run `49730091728`（56643c1）推送时 in_progress，分支 run `49728950867`（490e247）亦未结束，不冒充全绿；此前失败 run `49726411501` 为 iOS UI smoke 3 项、Node 通过。
+
+## REG-042 iOS 离线投屏没有入口且搜索靠组播（build37，0.1.22/build37）
+
+- **现象**（Ken 真机 build36-main）：已下载视频在离线播放器里没有投屏按钮，也没有搜索附近电视/电脑的列表；build36 的 DLNA 发现靠 SSDP 组播（239.255.255.250），侧载包拿不到 `com.apple.developer.networking.multicast` 授权，实际搜不到设备，只能手动输 IP。
+- **复现测试**：先红提交 `fced6fc`（`OfflineCastTests` 引用尚不存在的 `unicastSearchRequest/subnetAddresses/OfflineCastSheetViewController/offlineCastButton`，Node 契约 4 条同红）。
+- **修复**：
+  - 发现主路改为单播：取 Wi-Fi IPv4 与掩码（`LANAddress`，优先 en0），`DLNAProtocol.subnetAddresses` 枚举同网段（/24 以下收窄到本机 /24、排除网络/广播/本机），BSD UDP 对每个 IP:1900 发两包 M-SEARCH（`MediaRenderer:1` 与 `ssdp:all`，`unicastSearchRequest` 的 HOST 写目的地址），3 秒收响应窗口，LOCATION 拉描述取 `friendlyName` 与 AVTransport 控制地址；全程 `[CastDiscovery]` NSLog（local/targets/sent/每条响应 LOCATION/设备名），真机 grep 这一行即证明单播是否收到响应。
+  - Bonjour 补充：NWBrowser 浏览 `_airplay._tcp`/`_raop._tcp` 上报设备名，点选走系统 AirPlay；Info.plist 的 NSBonjourServices 补 `_raop._tcp`。列表顶部固定系统 `AVRoutePickerView`。
+  - 离线播放器顶栏加投屏按钮（`offlineCastButton`，与全屏/模式同一套顶栏控件，竖屏与横屏全屏都有），点开 `OfflineCastSheetViewController`：边搜边显示设备、状态行中文提示、手动 IP 固定底部备用。
+  - DLNA 投本地文件复用 build36 的 `CastHTTPServer`（随机 token 路径、Range、正确 MIME），`SetAVTransportURI` 发 `http://手机IP:端口/...`；投屏后手机端播控面板可播放/暂停、拖进度（Seek）、退出投屏（Stop+关服务并从投屏位置续播）；本地播放器静音续播保活并在进后台时起后台任务。AirPlay 走 `AVPlayer(fileURL)` + `AVPlayerViewController` 播本地文件，退出从 AirPlay 位置续播。
+  - 权限：首次投屏前中文说明；搜索失败/为空/服务拉起超时均给中文提示并指向「设置 > 阿噗影视 > 本地网络」，不静默。在线投屏不改：`discover()` 已恢复 build36 的组播原样（WebViewController 在线与本地文件投屏两处调用不变），单播+Bonjour 只由离线 sheet 的新入口 `discoverOffline()` 触发。
+- **测试名**：`OfflineCastTests`（单播包格式、/24 与 /30 子网枚举、非法掩码、宽掩码收窄、列表边搜边显示与底部手动 IP、离线播放器投屏按钮）；Node `offline-cast-contract.test.mjs` 4 条。未删测试、未改断言。
+- **修复版本**：0.1.22（build37）
+- **验证边界**：本机 Windows 无法跑 XCTest / 真机单播证明；单播对 Macast 的实际响应、Macast 拉本地文件的画面与拖进度，须 Ken 装 build37 后真机验收（日志认 `[CastDiscovery]`/`[OfflineCast]`）。CI 模拟器结果以 run 为准，不冒充全绿（基线红项见 REG-039）。
+
+## REG-046 iOS 离线 DLNA 投屏锁屏后断流（build38，0.1.22/build38）
+
+- **现象**（Ken 真机 build37）：DLNA 投到电脑 Macast，手动锁屏后播到一半断了（断流分钟数 Ken 未填，按"锁屏后一段时间内"处理）。
+- **根因**（`ios/ZhuijuAI/OfflinePlayerViewController.swift` build37）：进后台只靠 `beginBackgroundTask`（系统只给约 30 秒）+ 本地播放器挂在 `playerLayer` 上静音续播；视频图层会让播放器进后台被暂停，没有活跃音频时 App 很快被挂起，`CastHTTPServer` 不再响应电视的 Range 请求。另：`viewDidDisappear` 无条件 `stopCastingServices()`，离开播放器页就掐投屏。
+- **复现测试**：先红提交 `a7f6b66`（`CastKeepAliveTests` 引用尚不存在的 `transportState`/`CastKeepAliveAudio`/`servedRequestCount`/`beginCastKeepAlive`，Node 契约 6 条同红）。
+- **修复**：
+  - 连接成功（`onConnected`）即 `beginCastKeepAlive()`：`isIdleTimerDisabled = true`；本地播放器与图层断开（`playerLayer.player = nil`）继续静音走进度保住同步/续播点；一段自生成的无声 WAV（`CastKeepAliveAudio`，本地视频没音轨也有音频占会话）循环播放 + `UIBackgroundModes audio`（build37 已有）保活；每 60 秒打一条 `[OfflineCast] keepalive heartbeat` 日志（port/served/前后台/rate），`CastHTTPServer` 每笔服务请求打 `[CastHTTPServer]` 行并计数（`servedRequestCount`），真机 grep 即可证明锁屏数分钟后服务器仍响应 Range。
+  - 停止投屏（用户点停、切集）统一走 `stopCastingServices` → `endCastKeepAlive()`：恢复自动锁屏、播放器挂回图层、停保活音频与心跳定时器（验收项：停投屏后屏幕恢复自动锁屏）。
+  - `viewDidDisappear` 在保活进行中不掐投屏：静态数组留住播放器页直到收尾，不停服务、不暂停本地播放器、不还音频会话。
+  - 电视端停播收尾：`DLNACastController` 轮询 `GetTransportInfo`，连满 3 轮（约 6 秒）`STOPPED` 才经 `onRemoteStopped` 关会话（防点播过渡态误判）。**审核返工**：该检测原本对共用控制器的在线投屏会话也生效（可能自停），已限定为离线专用开关 `monitorsRemoteStop`（默认 false，仅 `OfflinePlayerViewController.startOfflineDLNA` 传 true，在线 `WebViewController` 零改动且不传）；新增 Node 契约断言与 `CastKeepAliveTests.testRemoteStopMonitoringDefaultsOffSoOnlineCastIsUnaffected` 钉住。
+  - Item 4 核查结论：服务器无空闲超时（NWListener/NWConnection 默认无、每笔响应 `Connection: close`），暂停多久电视再发新 Range 请求都能服务；拖进度是新的 Range 请求，`parseRange` 任意起点stateless。风险只在 App 被挂起，已由保活解决。
+- **测试名**：`CastKeepAliveTests`（状态解析、静音 WAV 头、Range 计数、保活开关与图层断开/恢复、离开页面不掐保活）；Node `cast-keepalive-contract.test.mjs` 6 条。未删测试、未改断言。
+- **修复版本**：0.1.22（build38）
+- **验证边界**：本机 Windows 无法跑 XCTest / 真机锁屏证明；锁屏连播 20 分钟、暂停 5 分钟再播、拖进度、停投屏恢复自动锁屏须 Ken 装 build38 真机验收（日志认 `[OfflineCast] keepalive` 与 `[CastHTTPServer] served=`）。
+
+## REG-047 苹果CMS v10 / TVBox 兼容接口（feat/maccms-api，staging 2026-12-19）
+
+- **需求**：新增 `/tv/<TVBOX_KEY>/api.php/provide/vod`（ac=list、ac=detail/videolist、/play 302）、`/tv/<TVBOX_KEY>/tvbox.json`；zhuiju-web 对 `/tv/` 常量时间校验密钥后经 service binding 转发给 kanju-api；list/detail 只读 D1，不调上游/中转，只有 /play 才调用现有 `playUrl()`。现有 `/api/*`、android/ios 未动。
+- **实现**：`worker/api/src/maccms.js`（路径解析、分类/列表/详情格式、线路排序、原始 lineKey URL 编码）；`worker/api/src/index.js`（`/tv/` 路由，过期集数后台刷新，播放 302）；`cloud/web/src/index.js`（`/tv/` 密钥门与固定错误转发）；两份 `wrangler.toml` 显式关闭 observability。
+- **审核返工**（审核开发二 `ad8e086` 不通过 → `27df53d` 复审通过）：指定 lineKey 严格匹配不回落（仅 default 允许自动选线）；`/tv/` 转发异常固定返回 `{error:"upstream_unreachable"}` 不回显密钥/URL；缺密钥仍返回空 list/空 sites/403；lineKey 保留原始标签并 URL 编码、展示名单独清洗。
+- **staging 实测修复**：FongMi 影视 5.9.6 配 staging `tvbox.json`（密钥 ***）后发现 `site.type=1` 的分类请求是 `ac=detail&t=1&pg=1`（不带 ids），原实现按 ids-only 详情返回空列表。`d464d89` 改为 `ac=detail|videolist` 不带 ids 时走分页列表；新增回归测试先红后绿（`Tests/maccms-api.test.mjs` 15/15，全量 `Tests/*.test.mjs` 224/224 通过）。本地单测断言 list/detail 上游与中转调用次数为 0。
+- **staging 验证**：kanju-api-staging 版本 `7b60485a-0e8d-480b-8cde-35a9fd2ccd23`（`d464d89`），zhuiju-web-staging 版本 `af22e873-e94e-49f1-8de3-9dd263274808`。FongMi：首页/分类有海报，搜索「疾风劲草」返回 2 条、可进详情；线路切换（默认/1080P-官方S/1080P-官方Z/4K海外-官方C/高清-官方B）与各线路选集过滤正常；m3u8（4K海外-官方C 第1集，首帧约 3.3s）与 mp4（1080P-官方Z 第2集）均播通。2.5×/3.0× 各 5 分钟（720p HLS《爱情公寓 第4季》360资源）：播放器显示对应倍速、无报错，但模拟器软件解码/代理网络下实际进度约 1.95×/1.81× 且有瞬时缓冲，未达到标称 2.5×/3.0× 的「不卡」验收，属测试环境性能限制；需 Ken 决定接受或另找更低码率源复测。
+- **验证边界**：仅部署 staging，正式未动；真实 TVBox/手机、正式上线待 Ken 同意且开发二 TV 测试结束后进行。

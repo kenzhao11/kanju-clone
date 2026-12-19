@@ -14,6 +14,7 @@ import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGues
 import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
 import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
+import { detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, secretEqual } from './maccms.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -34,6 +35,109 @@ const CORS = {
 }
 const json = (data, status = 200, cacheControl = 'no-store') =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': cacheControl } })
+
+// 苹果CMS v10 兼容层：路径 /tv/<key>/...。密钥只从路径读取，D1 只读；
+// list/detail 不调上游，只有 /play 才走现有 playUrl（进而可能用 CN 中转）。
+function maccmsOrigin(request) {
+  try { return new URL(request.url).origin } catch { return '' }
+}
+
+async function maccmsVod(env, u, request, tv, ctx) {
+  const ac = String(u.searchParams.get('ac') || 'list').toLowerCase()
+  const ids = String(u.searchParams.get('ids') || '').trim()
+  // ac=detail/videolist 带 ids 时查详情；不带 ids 时是 FongMi site.type=1 的分类/列表请求。
+  if ((ac === 'detail' || ac === 'videolist') && ids) return maccmsDetail(env, u, request, tv, ctx)
+  const page = Math.max(1, Number(u.searchParams.get('pg') || 1) || 1)
+  const limit = 60
+  const t = String(u.searchParams.get('t') || '').trim()
+  const wd = String(u.searchParams.get('wd') || '').trim().slice(0, 100)
+  const where = []
+  const args = []
+  if (t) {
+    const kinds = kindsForType(t)
+    if (!kinds) return maccmsEmptyList(page, limit)
+    where.push(`content_kind IN (${kinds.map(() => '?').join(',')})`)
+    args.push(...kinds)
+  }
+  if (wd) {
+    where.push('(title LIKE ? OR aliases LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?)')
+    const like = `%${wd}%`
+    args.push(like, like, like, like, like)
+  }
+  const filter = where.length ? ` WHERE ${where.join(' AND ')}` : ''
+  const total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${filter}`, ...args).catch(() => null))?.n || 0)
+  const rows = await dbAll(
+    env,
+    `SELECT id,title,year,content_kind,poster,remarks,area,language,actors,directors,description,genres,episode_count,updated_at
+     FROM shows${filter} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
+    ...args,
+    limit,
+    (page - 1) * limit
+  ).catch(() => [])
+  return maccmsList({ rows, total, page, limit })
+}
+
+async function maccmsDetail(env, u, request, tv, ctx) {
+  const ids = [...new Set(String(u.searchParams.get('ids') || '').split(',').map((id) => id.trim()).filter(Boolean))].slice(0, 20)
+  if (!ids.length) return { code: 1, msg: '数据详情', page: 1, pagecount: 0, limit: 20, total: 0, list: [] }
+  const origin = maccmsOrigin(request)
+  const rows = await dbAll(
+    env,
+    `SELECT id,title,year,content_kind,poster,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at
+     FROM shows WHERE id IN (${ids.map(() => '?').join(',')})`,
+    ...ids
+  ).catch(() => [])
+  const byId = new Map(rows.map((row) => [String(row.id), row]))
+  const list = []
+  for (const id of ids) {
+    const show = byId.get(id)
+    if (!show) continue
+    const [episodes, sources, health, statsRows] = await Promise.all([
+      dbAll(env, 'SELECT idx,number,title FROM episodes WHERE show_id=? ORDER BY idx', id).catch(() => []),
+      // 只取已落盘且状态正常的线路。需要 Referer/请求头的线路在探测时已失败，不会以 ok 落盘；
+      // 这里不逐集解析，也不补全缺失的集。
+      dbAll(env, "SELECT provider,label,ep_idx,kind,url,status,quality FROM sources WHERE show_id=? AND status='ok' AND url IS NOT NULL AND url<>'' AND TRIM(COALESCE(label,''))<>'' ORDER BY ep_idx", id).catch(() => []),
+      dbAll(env, 'SELECT provider,verdict FROM provider_health WHERE show_id=?', id).catch(() => []),
+      dbAll(env, 'SELECT provider,successes,failures,successes+failures total FROM provider_playback_stats WHERE show_id=?', id).catch(() => []),
+    ])
+    const blocked = new Set(health.filter((row) => ['dup', 'member'].includes(String(row.verdict || ''))).map((row) => String(row.provider)))
+    const usable = sources.filter((row) => !blocked.has(String(row.provider)))
+    const stats = new Map(statsRows.map((row) => [String(row.provider), row]))
+    list.push(detailRow(show, episodes, usable, origin, tv.key, stats))
+    // 集数表超过 6 小时才在后台刷新；不挡本次返回。
+    if (ctx?.waitUntil) scheduleEpisodeRefreshIfStale(env, id, ctx, show)
+  }
+  return { code: 1, msg: '数据详情', page: 1, pagecount: list.length ? 1 : 0, limit: 20, total: list.length, list }
+}
+
+async function handleTvRequest(request, env, ctx, u, tv) {
+  if (!tv || tv.kind === 'invalid') return json({ error: 'not found' }, 404)
+  const keyOk = await secretEqual(tv.key, env.TVBOX_KEY)
+  if (tv.kind === 'vod') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json(maccmsEmptyList())
+    try { return json(await maccmsVod(env, u, request, tv, ctx)) } catch { return json(maccmsEmptyList()) }
+  }
+  if (tv.kind === 'tvbox') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json(maccmsEmptyTvbox())
+    return json(maccmsTvbox(maccmsOrigin(request), tv.key))
+  }
+  if (tv.kind === 'play') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json({ error: 'forbidden' }, 403)
+    if (!tv.show || !Number.isInteger(tv.ep) || tv.ep < 0) return json({ error: 'bad play path' }, 400)
+    try {
+      const isDefault = tv.line === 'default'
+      const line = isDefault ? '' : tv.line
+      // 用户指定了具体线路时必须严格匹配该 lineKey，失败就报错；只有「默认」允许按网站规则自动选线/回退。
+      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx)
+      if (!out?.url || !/^https:\/\//i.test(out.url)) return json({ error: 'play unavailable' }, 502)
+      return new Response(null, { status: 302, headers: { ...CORS, location: out.url, 'cache-control': 'no-store' } })
+    } catch { return json({ error: 'play unavailable' }, 502) }
+  }
+  return json({ error: 'not found' }, 404)
+}
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const sha = async (value) => {
@@ -80,12 +184,26 @@ async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeo
   if (cookie) headers.cookie = cookie
   if (budget && !budget.canSpend(1)) throw new Error('probe_budget_exceeded')
   if (budget) budget.spend(1)
+  const reqBody = body === undefined ? undefined : JSON.stringify(body)
+  const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+  // kanju32（CloudFront）按国家封锁，只放国内 IP。配了 CN_RELAY_URL 时经阿里云函数计算（深圳）国内出口转发解析请求；视频不走这里。
+  if (env.CN_RELAY_URL && env.CN_RELAY_KEY) {
+    const rr = await fetch(env.CN_RELAY_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-relay-key': env.CN_RELAY_KEY },
+      body: JSON.stringify({ url: u.toString(), method, headers, body: reqBody, timeout }),
+      signal: sig,
+    })
+    const data = await rr.json().catch(() => ({}))
+    if (!rr.ok || typeof data.status !== 'number') throw new Error(`cn_relay_failed ${rr.status} ${data.error || ''}`)
+    return { status: data.status, text: data.text || '', cookies: data.cookies || [] }
+  }
   const res = await fetch(u, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: reqBody,
     redirect: 'manual',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+    signal: sig,
   })
   const text = await res.text()
   return { status: res.status, text, cookies: res.headers.getSetCookie?.() || [] }
@@ -1327,6 +1445,8 @@ export default {
   async fetch(request, env, ctx) {
     const u = new URL(request.url)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
+    const tvPath = parseTvPath(u.pathname)
+    if (tvPath) return handleTvRequest(request, env, ctx, u, tvPath)
     try {
       if (u.pathname === '/api/health') {
         return json({ ok: true, service: 'kanju-api', runtime: 'cloudflare-worker', time: new Date().toISOString() })
@@ -1791,6 +1911,11 @@ export default {
         if (Number(inserted?.meta?.changes) === 1) await recordLineProbe(env, showId, provider, body.ok)
         // Client feedback affects history only; it must not undo server-confirmed duplicate health.
         return json({ ok: true, duplicate: Number(inserted?.meta?.changes) !== 1 })
+      }
+
+      if (u.pathname === '/api/download') {
+        // 网页下载已改为浏览器直连片源（下载流量不经 Cloudflare 转发）：端点下线。
+        return json({ error: '网页下载不再经服务器转发，请直接打开片源地址下载，或使用 App 下载' }, 410)
       }
 
       if (u.pathname === '/api/play') {

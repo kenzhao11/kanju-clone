@@ -39,6 +39,7 @@ final class LibraryDoneTests: XCTestCase, WKNavigationDelegate {
       <button type="button" data-action="settings">设置</button>
       <div class="detail-info"><h1>测试剧</h1></div>
       <section id="player"><video id="video" playsinline preload="metadata"></video></section>
+      <nav class="tabbar"><a class="tab" href="/playlists/"><span class="tb-ico"><svg></svg></span><span class="tb-label">片单</span></a></nav>
       <div id="playTools"><button id="settingsBtn" type="button">显示设置</button>
       <button id="dmBtn" type="button">弹幕</button>
       <button id="ppDownload" type="button" data-pw-act="dl">下载</button></div>
@@ -119,6 +120,25 @@ final class LibraryDoneTests: XCTestCase, WKNavigationDelegate {
     }
 
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { loaded?.fulfill() }
+
+    func testMineTabOpensNativeDownloadsAndDanmakuSlotBecomesCast() async throws {
+        let firstTab = try await javaScript("(function(){var t=document.querySelector('.tabbar .tab');t.click();return JSON.stringify({label:t.querySelector('.tb-label').textContent, href:t.getAttribute('href')});})()") as? String
+        let tab = firstTab
+        XCTAssertTrue(tab?.contains("我的") == true, "底部片单应显示为我的：\(String(describing: tab))")
+        XCTAssertTrue(tab?.contains("ios-mine") == true, "我的入口应调用原生下载库：\(String(describing: tab))")
+        let cast = try await javaScript("JSON.stringify({text:document.getElementById('iosCastButton')?.textContent, action:!!document.getElementById('iosCastButton')?.getAttribute('data-ios-cast'), dmOff:document.documentElement.hasAttribute('data-ios-danmaku-disabled')})") as? String
+        XCTAssertTrue(cast?.contains("投屏") == true, "弹幕按钮应替换成投屏：\(String(describing: cast))")
+        XCTAssertTrue(cast?.contains("true") == true, "iOS 弹幕需关闭：\(String(describing: cast))")
+        _ = try await javaScript("document.querySelector('.tabbar .tab').click(); true;")
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline && !bridge.bodies.contains(where: { $0["action"] as? String == "myDownloads" }) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(bridge.bodies.contains(where: { $0["action"] as? String == "myDownloads" }), "点击我的应原生打开下载库")
+        _ = try await javaScript("document.getElementById('iosDlListBtn').click(); true;")
+        let playlists = try await javaScript("document.querySelector('[data-ios-act=open-playlists]')?.textContent") as? String
+        XCTAssertEqual(playlists, "片单", "原片单仍应能从我的下载页顶部进入")
+    }
 
     func testFinishedSingleEpisodesAppearInMyDownloads() async throws {
         _ = try await javaScript("document.querySelector('[data-pw-act=dl]').click(); true;")

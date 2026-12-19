@@ -212,6 +212,20 @@
         return;
       }
     }
+    var castTrigger = target.closest ? target.closest('[data-ios-cast]') : null;
+    if (castTrigger) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      requestCast();
+      return;
+    }
+    var mineTrigger = target.closest ? target.closest('[data-ios-mine-tab]') : null;
+    if (mineTrigger) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      postNative({ action: 'myDownloads' });
+      return;
+    }
     /* 站点自己的下载入口有两处：新版播放页的 [data-pw-act="dl"]，
        以及站点控制栏里那个「下载本集」菜单行 #ppDownload。
        网页版在浏览器里只能「抓整段再存盘」，App 里统一改走原生队列（能后台、能离线播）。 */
@@ -272,20 +286,8 @@
     }
     pendingPlayback = null;
     var video = document.getElementById('video');
-    // REG-046：Android 系统镜像投屏中（原生置 window.__zhuijuMirroring=true）熄屏/切后台不自动暂停，
-    // 否则手机一锁屏镜像就断；不投屏保持原行为。iOS 无此标记，行为不变。
-    if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();
+    if (video && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();
   });
-  /* REG-046：Android 在线播放保活——把主视频播放状态报给原生，原生据此加/去屏幕常亮与投屏 WakeLock。
-     只在 Android 宿主（__zhuijuAndroidHost）发；iOS 不发新动作，行为不变。 */
-  function reportPlaybackActive() {
-    if (window.__zhuijuAndroidHost !== true) return;
-    var main = document.getElementById('video');
-    postNative({ action: 'playbackActive', playing: !!(main && !main.paused && !main.ended) });
-  }
-  document.addEventListener('play', reportPlaybackActive, true);
-  document.addEventListener('pause', reportPlaybackActive, true);
-  document.addEventListener('ended', reportPlaybackActive, true);
 
   function prepareLayout() {
     applyDanmakuPreference();
@@ -347,7 +349,7 @@
       '.ios-page .ios-dl-task{position:relative;overflow:hidden;border-radius:10px;background:rgba(22,224,157,.12)}',
       /* inner 要不透明（#0c2a26 = .12 绿叠在 #0b1116 上的实际颜色）：否则背后的红删除键
          没左滑就一直透出来；和已下载行里那个原生 <button> 不透明背景的行为对齐。 */
-      '.ios-page .ios-dl-task-inner{position:relative;z-index:1;padding:10px 12px;background:#0c2a26;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
+      '.ios-page .ios-dl-task-inner{padding:10px 12px;background:#0c2a26;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
       '.ios-page .ios-dl-task .ip-epdel{position:absolute;right:0;top:0;bottom:0;width:82px;border:0;background:#e5484d;color:#fff;font-size:13px;font-weight:700}',
       '.ios-page .ios-dl-task-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}',
       '.ios-page .ios-dl-task-title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -362,19 +364,13 @@
       '.ios-page .ip-show .ips-title{font-size:14px;font-weight:700}',
       '.ios-page .ip-show .ips-meta{font-size:11px;color:rgba(232,241,245,.62);margin-top:3px}',
       '.ios-page .ip-eprow{position:relative;overflow:hidden;border-radius:9px;margin-top:8px;background:rgba(255,255,255,.05)}',
-      /* ip-epbody 必须不透明：它透明时背后 82px 宽的红删除键会一直透出来（任务行早修过同款，ep 行漏了）。 */
-      '.ios-page .ip-eprow .ip-epbody{position:relative;z-index:1;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:11px 12px;background:#131b21;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
+      '.ios-page .ip-eprow .ip-epbody{display:flex;align-items:center;gap:10px;padding:11px 12px;transition:transform .16s ease;will-change:transform;touch-action:pan-y}',
       '.ios-page .ip-eprow .ip-epext{flex:none;padding:4px 9px;border-radius:11px;background:rgba(76,141,255,.16);color:#8fb6ff;font-size:11px;font-weight:600}',
       '.ios-page .ip-eprow .ip-eptitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}',
       '.ios-page .ip-eprow .ip-epsize{font-size:11px;color:rgba(232,241,245,.6)}',
       '.ios-page .ip-eprow .ip-epdel{position:absolute;right:0;top:0;bottom:0;width:82px;border:0;background:#e5484d;color:#fff;font-size:13px;font-weight:700}',
-      /* 编辑模式：「编辑」点过后所有行滑开露出删除键（内层盖住删除键，平时绝不露）；
-         安卓任务行的暂停/继续/重试按钮。 */
-      '.ios-page.mine-editing .ip-eprow .ip-epbody,.ios-page.mine-editing .ios-dl-task .ios-dl-task-inner{transform:translateX(-84px)}',
-      '.ios-page .ip-dl-control{margin-top:8px;border:0;border-radius:8px;background:rgba(76,141,255,.18);color:#8fb6ff;font-size:12px;font-weight:700;padding:6px 12px}',
       /* 播放设置面板：从右侧滑出 */
       "html[data-theme='light'] .ios-page{background:#f6f7f9;color:#151b20}",
-      "html[data-theme='light'] .ios-page .ip-eprow .ip-epbody{background:#eff3f4}",
       "html[data-theme='light'] .ios-page .ip-head button,html[data-theme='light'] .ios-page .ip-cell{color:#151b20}",
       /* 首页没有站点面板（只有一句「设置面板即将上线」），注入层自带一个：
          下载进度和播放方式都在里面，任何页面都能打开。 */
@@ -415,7 +411,9 @@
       '.tabbar .tab.center .tab-circle{background-image:var(--brand-logo);background-size:cover;background-position:center;overflow:hidden}',
       '.tabbar .tab.center .tab-circle>svg{display:none}',
       '.dm-layer{contain:layout paint;transform:translateZ(0);opacity:var(--ios-dm-opacity,1);clip-path:inset(0 0 calc(100% - var(--ios-dm-area,100%)) 0)}',
-      'html[data-ios-dm-off] .dm-layer{display:none!important}',
+      'html[data-ios-dm-off] .dm-layer,html[data-ios-danmaku-disabled] .dm-layer{display:none!important}',
+      '[data-ios-cast]{display:inline-flex!important;align-items:center;justify-content:center;gap:4px}',
+      '.ios-mine-tab .tb-ico{color:inherit}',
       '.dm-item{left:0!important;font-size:var(--ios-dm-size,18px)!important;animation:dm-fly-x var(--ios-dm-duration,var(--dur,9s)) linear forwards!important;will-change:transform!important}',
       '@keyframes dm-fly-x{from{transform:translateX(100vw)}to{transform:translateX(-100%)}}',
       /* App 内场景：固定/粘性顶栏的 backdrop-filter 在 iOS 的 WebKit 里滚动时每帧重算，
@@ -436,6 +434,8 @@
     document.head.appendChild(style);
     ensureDownloadPage();
     ensureMinePage();
+    installMineAndCastUI();
+    [250, 900, 2200].forEach(function (delay) { setTimeout(installMineAndCastUI, delay); });
     installPlaybackGuard();
   }
 
@@ -799,24 +799,13 @@
      只有确认来路真的指向下载目录的路径才归一：① 裸文件名；② `Downloads/文件名`；
      ③ 旧容器的 `…/Documents/Downloads/文件名`。其它路径（`/tmp/x.mp4`、`../../outside.mp4`、
      `Downloads/子目录/x.mp4`）一律返回空串：不能只凭文件名把它们映射成下载目录里的同名文件，
-     那样删除时会误删别人的文件。
-     例外：旧版 HLS 离线包 `Downloads/hls-<任务id>/index.m3u8`（含 …/Documents/Downloads/ 同形）
-     整段认作相对包路径——清单名 index.m3u8 每集同名，只取文件名会互相覆盖。 */
+     那样删除时会误删别人的文件。 */
   function relativeDownloadPath(raw) {
     var text = String(raw === undefined || raw === null ? '' : raw).trim();
     if (!text) return '';
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
-    var parts = text.split('/');
-    if (parts.length >= 3 && parts[parts.length - 1] === 'index.m3u8'
-        && /^hls-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(parts[parts.length - 2])) {
-      var hlsRelative = DOWNLOADS_FOLDER + '/' + parts[parts.length - 2] + '/index.m3u8';
-      if (text === hlsRelative) return hlsRelative;
-      var legacyHlsSuffix = '/Documents/' + hlsRelative;
-      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;
-      return '';
-    }
     if (text.indexOf('/') < 0) return relative;
     if (text === relative) return relative;
     var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;
@@ -1144,8 +1133,7 @@
       + '<button class="ios-set-row" data-setting-toggle="kj-skip-intro"><span><b>跳过片头</b><small>使用影片已设置的时间点</small></span><i></i></button>'
       + '<button class="ios-set-row" data-setting-toggle="kj-skip-outro"><span><b>跳过片尾</b><small>使用影片已设置的时间点</small></span><i></i></button>'
       + '<button class="ios-set-row" data-setting-toggle="kj-hq"><span><b>画质增强</b><small>下次打开视频时使用</small></span><i></i></button>'
-      + '<button class="ios-set-row" data-setting-toggle="kj-dm"><span><b>显示弹幕</b><small>关闭后隐藏视频弹幕</small></span><i></i></button>'
-      + '<button class="ios-set-row" id="iosDanmakuExpand" aria-expanded="false" aria-controls="iosDanmakuSettings"><span><b>弹幕设置</b><small>透明度、字号、速度和显示区域</small></span><span>›</span></button>'
+      + '<div class="ios-set-row" aria-disabled="true"><span><b>弹幕</b><small>iOS 版已关闭</small></span><span>已关闭</span></div>'
       + '<div id="iosDanmakuSettings" hidden><label>透明度 <input type="range" min="0.2" max="1" step="0.1" data-dm-setting="kj-dm-opacity"></label>'
       + '<label>字号 <input type="range" min="12" max="28" step="1" data-dm-setting="kj-dm-size"></label>'
       + '<label>速度 <input type="range" min="4" max="14" step="1" data-dm-setting="kj-dm-speed"></label>'
@@ -1223,6 +1211,8 @@
 
   function applyDanmakuPreference() {
     var root = document.documentElement;
+    /* iOS build36 用投屏替换弹幕入口，并关闭网页弹幕，避免手机和接收端重复渲染。 */
+    root.setAttribute('data-ios-danmaku-disabled', '');
     if (settingValue('kj-dm') === '0') root.setAttribute('data-ios-dm-off', '');
     else root.removeAttribute('data-ios-dm-off');
     if (!root.style || !root.style.setProperty) return;
@@ -2049,7 +2039,9 @@
       return;
     }
     if (kind !== 'snapshot' || !tasks || typeof tasks.length !== 'number') return;
-    queueTasks = mergeSnapshotTasks(tasks);
+    queueTasks = tasks.filter(function (task) {
+      return task && !isDeletedEpisode(task.showId, task.epKey);
+    });
     saveQueue();
     renderDownloadLibrary();
     syncDownloadPage();
@@ -2057,28 +2049,6 @@
   };
 
   /// 这一集在共享队列里的状态（同一集可能有多条历史记录，取最「活跃」的一条）。
-  /* 原生快照到达时可能还没轮到刚点的那几集（原生串行解析）：pending 乐观行先留着，
-     等快照包含同一集、或超过 5 分钟没被认领时再替换/丢弃，避免连点的第三集「像没点中」。 */
-  function mergeSnapshotTasks(tasks) {
-    var incoming = tasks.filter(function (task) {
-      return task && !isDeletedEpisode(task.showId, task.epKey);
-    });
-    var seen = {};
-    for (var i = 0; i < incoming.length; i++) {
-      seen[String(incoming[i].showId || '') + '\n' + String(incoming[i].epKey)] = true;
-    }
-    var now = Date.now();
-    for (var q = 0; q < queueTasks.length; q++) {
-      var pending = queueTasks[q];
-      if (!pending || pending.pending !== true) continue;
-      if (pending.pendingAt && now - Number(pending.pendingAt) > 5 * 60 * 1000) continue;
-      if (isDeletedEpisode(pending.showId, pending.epKey)) continue;
-      if (seen[String(pending.showId || '') + '\n' + String(pending.epKey)]) continue;
-      incoming.push(pending);
-    }
-    return incoming;
-  }
-
   function dlTaskState(showId, key) {
     var rank = { running: 5, queued: 4, paused: 3, failed: 2, cancelled: 1, done: 0 };
     var best = null;
@@ -2346,6 +2316,60 @@
   }
 
   /* ---- ③ 我的下载（正在下载 + 按剧分组 + 左滑删除 + 底部占用） ---- */
+  function installMineAndCastUI() {
+    var siteCastButtons = document.querySelectorAll ? document.querySelectorAll('.ep-head [data-action="cast"]') : [];
+    for (var c = 0; c < siteCastButtons.length; c++) {
+      siteCastButtons[c].setAttribute('data-ios-cast', '1');
+      siteCastButtons[c].setAttribute('aria-label', '投屏');
+      siteCastButtons[c].setAttribute('title', '投屏');
+      siteCastButtons[c].textContent = '投屏';
+    }
+    var castButton = document.getElementById('btnDmSet') || document.getElementById('dmBtn');
+    if (!castButton && document.querySelector) castButton = document.querySelector('[aria-label="弹幕设置"], [title="弹幕设置"]');
+    if (castButton) {
+      castButton.id = 'iosCastButton';
+      castButton.setAttribute('data-ios-cast', '1');
+      castButton.setAttribute('aria-label', '投屏');
+      castButton.setAttribute('title', '投屏');
+      castButton.textContent = '投屏';
+      castButton.className = String(castButton.className || '').replace(/\bon\b/g, '').trim();
+    }
+    var danmakuToggles = document.querySelectorAll ? document.querySelectorAll('#btnDm, #dmBtn') : [];
+    for (var d = 0; d < danmakuToggles.length; d++) {
+      if (danmakuToggles[d] === castButton) continue;
+      danmakuToggles[d].hidden = true;
+      danmakuToggles[d].setAttribute('aria-hidden', 'true');
+      if (danmakuToggles[d].style) danmakuToggles[d].style.display = 'none';
+    }
+    var tabs = document.querySelectorAll ? document.querySelectorAll('.tabbar .tab') : [];
+    for (var t = 0; t < tabs.length; t++) {
+      if (String(tabs[t].textContent || '').indexOf('片单') < 0) continue;
+      tabs[t].className = String(tabs[t].className || '') + ' ios-mine-tab';
+      tabs[t].setAttribute('data-ios-mine-tab', '1');
+      tabs[t].setAttribute('aria-label', '我的');
+      tabs[t].setAttribute('href', '#ios-mine');
+      var label = tabs[t].querySelector ? tabs[t].querySelector('.tb-label') : null;
+      if (label) label.textContent = '我的';
+      var icon = tabs[t].querySelector ? tabs[t].querySelector('.tb-ico') : null;
+      if (icon) icon.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"></circle><path d="M4.5 20c.8-3.7 3.3-5.5 7.5-5.5s6.7 1.8 7.5 5.5"></path></svg>';
+    }
+  }
+
+  function requestCast() {
+    var video = document.getElementById('video');
+    var meta = showMeta();
+    var selected = document.querySelector('.ep.on');
+    var epKey = selected && selected.getAttribute ? selected.getAttribute('data-ep') : '';
+    var source = video && (video.currentSrc || video.src || '');
+    if (!source || /^blob:|^data:/i.test(source)) {
+      announce('当前线路没有可投屏的直链，请先播放或切换线路');
+      return false;
+    }
+    if (video && typeof video.pause === 'function') { video.pause(); video.muted = true; }
+    postNative({ action: 'cast', url: source, title: meta.title, showId: meta.id, epKey: epKey, episode: selected ? selected.textContent : '', position: Math.round((video && video.currentTime || 0) * 1000), duration: Math.round((video && video.duration || 0) * 1000), kind: /\.m3u8(?:$|\?)/i.test(source) ? 'hls' : 'mp4', referer: window.location.href });
+    return true;
+  }
+
   function ensureMinePage() {
     if (document.getElementById('iosMinePage')) return document.getElementById('iosMinePage');
     if (!document.body) return null;
@@ -2357,6 +2381,7 @@
       + '<div class="ip-head">'
       + '  <button type="button" data-ios-act="mine-back" aria-label="返回下载页">‹</button>'
       + '  <span class="ip-title">我的下载</span>'
+      + '  <button type="button" data-ios-act="open-playlists" aria-label="片单">片单</button>'
       + '  <button type="button" data-ios-act="mine-edit" aria-label="编辑">编辑</button>'
       + '</div>'
       + '<div class="ip-body" id="iosMineBody"></div>'
@@ -2484,22 +2509,6 @@
     storageText();
   }
 
-  var mineEditing = false;
-  var mineSwipeGuardUntil = 0;
-  /* 右上角「编辑」：给「我的下载」页加编辑标记，所有行滑开露删除键；再点一次（按钮变「完成」）退出。
-     编辑时点行不播放，免得想删的时候误触播放；标记走 className 字符串，旧内核/夹具都认得。 */
-  function setMineEditing(on, button) {
-    mineEditing = !!on;
-    var page = document.getElementById('iosMinePage');
-    if (page) {
-      var classes = String(page.className || '').split(/\s+/).filter(function (c) { return c && c !== 'mine-editing'; });
-      if (mineEditing) classes.push('mine-editing');
-      page.className = classes.join(' ');
-    }
-    if (button) { button.textContent = mineEditing ? '完成' : '编辑'; button.setAttribute('aria-label', mineEditing ? '完成' : '编辑'); }
-    announce(mineEditing ? '点删除可删除，点完成后退出编辑' : '左滑任意一集即可删除');
-  }
-
   var mineSwipe = null;
   function bindMineSwipe(body) {
     if (!body || body.__iosMineSwipe || typeof body.addEventListener !== 'function') return;
@@ -2524,16 +2533,7 @@
     body.addEventListener('touchstart', function (event) {
       var touch = event.touches && event.touches[0];
       if (!touch) return;
-      var startRow = rowOf(event.target);
-      /* 新触摸落下时先把别行已滑开的位置复位，只留当前行，别让红删除键在别行一直露着。 */
-      if (body.querySelectorAll) {
-        var inners = body.querySelectorAll('.ip-eprow .ip-epbody, .ios-dl-task-inner');
-        var startInner = startRow && startRow.children ? startRow.children[0] : null;
-        for (var i = 0; i < inners.length; i++) {
-          if (inners[i] !== startInner && inners[i].style) inners[i].style.transform = '';
-        }
-      }
-      mineSwipe = { x: touch.clientX, y: touch.clientY, dx: 0, row: startRow };
+      mineSwipe = { x: touch.clientX, y: touch.clientY, row: rowOf(event.target) };
     }, { passive: true });
     body.addEventListener('touchmove', function (event) {
       if (!mineSwipe || !mineSwipe.row) return;
@@ -2541,20 +2541,17 @@
       if (!touch) return;
       var dx = touch.clientX - mineSwipe.x;
       var dy = touch.clientY - mineSwipe.y;
-      if (Math.abs(dy) > Math.abs(dx) + 6) { shift(mineSwipe.row, 0); mineSwipe = null; return; }
-      mineSwipe.dx = dx;
+      if (Math.abs(dy) > Math.abs(dx) + 6) { mineSwipe = null; return; }
       if (dx > 0) return;
       shift(mineSwipe.row, dx);
     }, { passive: true });
     body.addEventListener('touchend', function () {
       if (!mineSwipe || !mineSwipe.row) return;
       var row = mineSwipe.row;
-      var dx = mineSwipe.dx || 0;
       mineSwipe = null;
-      /* 没滑够 40px 就是轻点：复位关上，别把红删除键留在那里；滑够了才吸开。
-         这次手势随后的 click 多半还是落在行上，把它当误触吞掉，别刚滑开就播起来。 */
-      if (Math.abs(dx) >= 40) mineSwipeGuardUntil = Date.now() + 600;
-      shift(row, dx <= -40 ? -84 : 0);
+      var inner = row.children ? row.children[0] : null;
+      var moved = inner && inner.style ? /translateX\(/.test(String(inner.style.transform)) : false;
+      shift(row, moved ? -84 : 0);
     }, { passive: true });
   }
 
@@ -2597,7 +2594,8 @@
       closeMinePage();
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
-    if (act === 'mine-edit') setMineEditing(!mineEditing, target.closest ? (target.closest('button') || target) : target);
+    if (act === 'mine-edit') announce('左滑任意一集即可删除');
+    if (act === 'open-playlists') window.location.href = '/playlists/';
     if (act === 'open-native-library') {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */
       closeSettingsSheet();
@@ -2605,12 +2603,11 @@
     }
     if (act === 'play-local') {
       var entry = target.closest('[data-dl-path]');
-      /* 编辑时点行是想删不是想播；刚滑完的那下 click 也吞掉，免得滑开删除键的动作顺手把集播起来。 */
-      if (entry && !mineEditing && Date.now() >= mineSwipeGuardUntil) postNative({ action: 'playLocal', path: entry.getAttribute('data-dl-path') });
+      if (entry) postNative({ action: 'playLocal', path: entry.getAttribute('data-dl-path') });
     }
     if (act === 'open-in-player') {
       var external = target.closest('[data-dl-path]');
-      if (external && !mineEditing && Date.now() >= mineSwipeGuardUntil) postNative({ action: 'openInOtherPlayer', path: external.getAttribute('data-dl-path') });
+      if (external) postNative({ action: 'openInOtherPlayer', path: external.getAttribute('data-dl-path') });
     }
     return true;
   }

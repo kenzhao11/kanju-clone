@@ -255,6 +255,56 @@ class TvDataLayerTest {
         assertEquals(listOf("s2"), repo.search("st", 1).shows.map { it.id })
     }
 
+    @Test fun builtInKeyLoadsCatalogWithoutManualSetup() {
+        val prefs = prefs()
+        val seen = mutableListOf<String>()
+        val repo = TvRepository(prefs, builtInKey = "ab23cd45") { address, key ->
+            seen.add(key)
+            object : TvMaccmsClient(address, key) {
+                override fun list(typeId: Int?, page: Int, query: String): TvPage = TvMaccmsParser.parsePage(
+                    JSONObject("""{"code":1,"page":1,"pagecount":1,"total":1,"class":[{"type_id":1,"type_name":"电视剧"}],"list":[{"vod_id":"s1","vod_name":"三体","type_id":1,"type_name":"电视剧"}]}""")
+                )
+            }
+        }
+        val page = repo.list(null, 1, "")
+        assertEquals("三体", page.shows[0].title)
+        assertEquals(listOf("ab23cd45"), seen)
+        assertEquals("ab23cd45", repo.apiKey())
+        assertTrue(repo.usingBuiltInKey())
+        assertEquals("已内置", repo.apiKeyField())
+    }
+
+    @Test fun oldStoredKeyFallsBackToBuiltInAndCustomKeyCanOverrideIt() {
+        val prefs = prefs()
+        prefs.edit().putString(TvRepository.KEY_SECRET, "old-stored-key").commit()
+        val fallback = TvRepository(prefs, builtInKey = "ab23cd45") { address, key ->
+            object : TvMaccmsClient(address, key) { }
+        }
+        assertEquals("ab23cd45", fallback.apiKey())
+        assertTrue(fallback.usingBuiltInKey())
+        assertEquals("已内置", fallback.apiKeyField())
+
+        val custom = TvRepository(prefs, builtInKey = "ab23cd45") { address, key ->
+            object : TvMaccmsClient(address, key) {
+                override fun list(typeId: Int?, page: Int, query: String): TvPage = TvMaccmsParser.parsePage(
+                    JSONObject("""{"code":1,"page":1,"pagecount":1,"total":1,"class":[],"list":[{"vod_id":"s1","vod_name":"三体"}]}""")
+                )
+            }
+        }
+        custom.configure(TvMaccmsParser.DEFAULT_ADDRESS, "custom99")
+        assertEquals("custom99", custom.apiKey())
+        assertFalse(custom.usingBuiltInKey())
+        assertEquals("custom99", custom.apiKeyField())
+        assertEquals("custom99", prefs.getString(TvRepository.KEY_SECRET, ""))
+
+        val reopened = TvRepository(prefs, builtInKey = "ab23cd45") { address, key ->
+            object : TvMaccmsClient(address, key) { }
+        }
+        assertEquals("custom99", reopened.apiKey())
+        assertFalse(reopened.usingBuiltInKey())
+        assertEquals("custom99", reopened.apiKeyField())
+    }
+
     private class FakeConnection(private val status: Int, body: String) : HttpURLConnection(URL("https://zhuiju.dpdns.org/tv/k1/api.php/provide/vod")) {
         private val response = body.toByteArray(StandardCharsets.UTF_8)
         override fun getResponseCode(): Int = status

@@ -2,6 +2,8 @@ package org.dpdns.zhuiju
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.FeatureInfo
+import android.content.pm.PackageManager
 import android.view.KeyEvent
 import android.os.Looper
 import android.view.View
@@ -32,6 +34,7 @@ import androidx.media3.common.Player
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -54,6 +57,7 @@ internal class FakeTvData : TvDataSource {
     @Volatile var addressValue: String = TvMaccmsParser.DEFAULT_ADDRESS
     @Volatile var keyValue: String = "test-key"
     @Volatile var detailFailures: Int = 0
+    @Volatile var builtInActive: Boolean = false
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
 
@@ -75,6 +79,7 @@ internal class FakeTvData : TvDataSource {
 
     override fun address(): String = addressValue
     override fun apiKey(): String = keyValue
+    override fun usingBuiltInKey(): Boolean = builtInActive
 
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
@@ -606,6 +611,21 @@ class TvComposeUiTest {
         assertEquals(1.25f, player.playbackSpeed, 0f)
     }
 
+    @Test fun settingsShowsBuiltInLabelAndSavesEffectiveKey() {
+        data.keyValue = "good-key"
+        data.builtInActive = true
+        openHome()
+        rule.onNodeWithTag("nav-设置").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("已内置").assertExists()
+        rule.onNodeWithText("保存并检查").performClick()
+        rule.waitUntil(5_000) {
+            data.calls.any { it == "configure address=${TvMaccmsParser.DEFAULT_ADDRESS} key=good-key" }
+        }
+        rule.waitForIdle()
+        assertEquals("good-key", data.keyValue)
+    }
+
     @Test fun settingsRejectWrongKeyAndKeepDialogOpen() {
         openHome()
         rule.onNodeWithTag("nav-设置").performClick()
@@ -637,6 +657,28 @@ class TvComposeActivityLaunchTest {
             TvComposeActivity.dataSourceOverride = null
         }
         assertFalse(TvComposeActivity.dataSourceOverride != null)
+    }
+
+    @Test fun normalLauncherAndLeanbackEntryAndOptionalFeaturesAreExported() {
+        val context = RuntimeEnvironment.getApplication()
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val launcher = pm.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0
+        )
+        assertNotNull("普通桌面 LAUNCHER 入口缺失", launcher)
+        assertEquals(TvComposeActivity::class.java.name, launcher!!.activityInfo.name)
+        val leanback = pm.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg), 0
+        )
+        assertNotNull("LEANBACK_LAUNCHER 入口缺失", leanback)
+        assertEquals(TvComposeActivity::class.java.name, leanback!!.activityInfo.name)
+        assertEquals("阿噗影视 TV", pm.getApplicationLabel(context.applicationInfo).toString())
+        val info = pm.getPackageInfo(pkg, PackageManager.GET_CONFIGURATIONS)
+        val leanbackFeature = info.reqFeatures?.firstOrNull { it.name == PackageManager.FEATURE_LEANBACK }
+        assertTrue("leanback 不能是必需特性", leanbackFeature != null && (leanbackFeature.flags and FeatureInfo.FLAG_REQUIRED) == 0)
+        val touchFeature = info.reqFeatures?.firstOrNull { it.name == PackageManager.FEATURE_TOUCHSCREEN }
+        assertTrue("touchscreen 不能是必需特性", touchFeature != null && (touchFeature.flags and FeatureInfo.FLAG_REQUIRED) == 0)
     }
 
     private fun containsComposeView(view: View): Boolean {

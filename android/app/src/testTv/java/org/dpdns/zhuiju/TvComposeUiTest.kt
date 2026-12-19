@@ -425,7 +425,8 @@ class TvComposeUiTest {
         rule.onNodeWithText("S").performClick()
         rule.onNodeWithText("T").performClick()
         rule.onNodeWithText("搜索").performClick()
-        rule.waitUntil(5_000) { repo.search("st", 1).shows.any { it.id == "s1" } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("三体").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("三体").assertExists()
         rule.onNodeWithText("未找到相关影视").assertDoesNotExist()
     }
 

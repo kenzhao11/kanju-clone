@@ -274,6 +274,20 @@ class TvDataLayerTest {
         assertEquals("已内置", repo.apiKeyField())
     }
 
+    @Test fun builtInKeyPreservesUppercaseHyphenAndUnderscoreWithoutMutation() {
+        val prefs = prefs()
+        val key = charArrayOf(65.toChar(), 98.toChar(), 45.toChar(), 67.toChar(), 95.toChar(), 100.toChar(), 95.toChar(), 69.toChar(), 57.toChar()).concatToString()
+        val seen = mutableListOf<String>()
+        val repo = TvRepository(prefs, builtInKey = key) { address, passedKey ->
+            seen.add(passedKey)
+            object : TvMaccmsClient(address, passedKey) { }
+        }
+        assertEquals(key, repo.apiKey())
+        assertTrue(repo.usingBuiltInKey())
+        assertEquals("已内置", repo.apiKeyField())
+        assertEquals(listOf(key), seen)
+    }
+
     @Test fun oldStoredKeyFallsBackToBuiltInAndCustomKeyCanOverrideIt() {
         val prefs = prefs()
         prefs.edit().putString(TvRepository.KEY_SECRET, "old-stored-key").commit()

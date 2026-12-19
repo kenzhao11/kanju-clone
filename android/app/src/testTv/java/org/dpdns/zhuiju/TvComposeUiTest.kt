@@ -738,6 +738,32 @@ class TvComposeUiTest {
         assertEquals("已切换软件解码", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
+    @Test fun firstFrameTimeoutDoesNotFireWhileAppStopped() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        assertEquals(1, players.size)
+        assertFalse(data.savedSoftwareDecoding)
+        assertFalse(players[0].isPlaying)
+    }
+
+    @Test fun softwareReadyWithoutFirstFrameFailsOverAfterTimeout() {
+        val players = mutableListOf<FakeTvPlayer>()
+        data.savedSoftwareDecoding = true
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertTrue(players[0].released > 0)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+    }
+
     @Test fun playbackMenuSwitchesAndRemembersDecodeMode() {
         startPlayback()
         rule.onNodeWithText("播放菜单").performClick()

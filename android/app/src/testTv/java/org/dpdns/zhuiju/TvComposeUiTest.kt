@@ -533,6 +533,8 @@ class TvComposeUiTest {
 
     @Test fun controlBarLeftRightMovesFocusButProgressStillSeeks() {
         startPlayback()
+        rule.runOnIdle { player.signalReady() }
+        rule.waitForIdle()
         rule.onNodeWithText("暂停").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -603,18 +605,21 @@ class TvComposeUiTest {
         val c = TvShow("h3", "电影三", "", "2026", "", "电影", "", org.json.JSONObject())
         data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
         openHome()
-        rule.onNodeWithText("热剧一").assertExists()
+        rule.onNodeWithTag("home-hero").assert(hasText("热剧一", substring = true))
         rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("热剧二").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("home-hero") and hasText("热剧二", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         rule.waitForIdle()
-        rule.onNodeWithText("电影三").assertExists()
+        rule.onNodeWithTag("home-hero").assert(hasText("电影三", substring = true))
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         rule.waitForIdle()
-        rule.onNodeWithText("热剧二").assertExists()
+        rule.onNodeWithTag("home-hero").assert(hasText("热剧二", substring = true))
     }
 
     @Test fun stoppingActivityPausesPlaybackAndResumesOnStart() {

@@ -2,10 +2,16 @@ package org.dpdns.zhuiju
 
 import android.content.Context
 import android.view.View
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
 
 /**
@@ -29,8 +35,28 @@ internal interface TvPlayer {
     fun createView(context: Context): View
 }
 
+@androidx.media3.common.util.UnstableApi
 internal class ExoPlayback(context: Context) : TvPlayer {
-    private val exoPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
+    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(25_000)
+        .setAllowCrossProtocolRedirects(false)
+        .setUserAgent("ZhuijuTV/0.2.0")
+    private val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+            if (dataType == C.DATA_TYPE_MANIFEST) 0 else 1
+
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+            if (loadErrorInfo.mediaLoadData.dataType == C.DATA_TYPE_MANIFEST) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+    }
+    private val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+    private val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(httpDataSourceFactory)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
+        )
+        .build()
 
     override val currentPosition: Long get() = exoPlayer.currentPosition
     override val duration: Long get() = exoPlayer.duration
@@ -64,7 +90,9 @@ internal class ExoPlayback(context: Context) : TvPlayer {
         }
 }
 
+@androidx.media3.common.util.UnstableApi
 internal val defaultTvPlayerFactory: (Context) -> TvPlayer = { ExoPlayback(it) }
 
 /** 生产启动播放器；单元测试可替换为离线假播放器。 */
+@androidx.media3.common.util.UnstableApi
 internal var tvPlayerFactory: (Context) -> TvPlayer = defaultTvPlayerFactory

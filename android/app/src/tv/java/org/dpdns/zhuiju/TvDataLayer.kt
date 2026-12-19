@@ -277,6 +277,8 @@ internal interface TvDataSource {
     fun list(typeId: Int?, page: Int, query: String): TvPage
     fun search(query: String, page: Int): TvPage = list(null, page, query)
     fun detail(id: String): TvShowDetail
+    /** 后台预热解析该播放地址（默认线路/下一集），结果由服务端缓存；失败不影响界面。 */
+    fun prefetch(url: String) {}
     fun configure(address: String, key: String): TvPage
     fun history(): List<TvWatchRecord>
     fun progressFor(showId: String, line: String, episodeIndex: Int): Long
@@ -337,6 +339,25 @@ internal class TvRepository(
 
     override fun detail(id: String): TvShowDetail = requireClient().detail(id).also {
         synchronized(catalogLock) { catalog[id] = it.show }
+    }
+
+    override fun prefetch(url: String) {
+        try {
+            val target = TvMaccmsParser.validatePlayUrl(url)
+            val connection = URL(target).openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 12_000
+                connection.readTimeout = 15_000
+                connection.setRequestProperty("User-Agent", "ZhuijuTV/0.2.0")
+                connection.requestMethod = "GET"
+                connection.connect()
+                val stream = if (connection.responseCode in 200..399) connection.inputStream else connection.errorStream
+                stream?.use { it.read() }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) { }
     }
 
     override fun configure(address: String, key: String): TvPage {

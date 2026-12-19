@@ -131,8 +131,9 @@ async function handleTvRequest(request, env, ctx, u, tv) {
       const isDefault = tv.line === 'default'
       const line = isDefault ? '' : tv.line
       // 用户指定了具体线路时必须严格匹配该 lineKey，失败就报错；只有「默认」允许按网站规则自动选线/回退。
-      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx)
-      if (!out?.url || !/^https:\/\//i.test(out.url)) return json({ error: 'play unavailable' }, 502)
+      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx, !isDefault)
+      if (!out?.url) return json({ error: 'play unavailable' }, 502)
+      if (!/^https:\/\//i.test(out.url)) return json({ error: 'play unavailable', reason: 'insecure_upstream' }, 502)
       return new Response(null, { status: 302, headers: { ...CORS, location: out.url, 'cache-control': 'no-store' } })
     } catch { return json({ error: 'play unavailable' }, 502) }
   }
@@ -651,6 +652,59 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   }
 }
 
+async function playFromVerifiedLineSource(env, showId, idx, requestedLine) {
+  const rows = await dbAll(env, `SELECT provider,label,url,kind,segments,duration,quality,status,checked_at FROM sources
+    WHERE show_id=? AND ep_idx=? AND url IS NOT NULL AND url<>''
+    ORDER BY checked_at DESC LIMIT 40`, showId, Number(idx)).catch(() => [])
+  const fresh = rows.filter(freshVerifiedRow)
+  if (!fresh.length) return null
+  const matches = fresh.filter((row) => String(row.status || 'ok') === 'ok'
+    && String(row.label || '').trim() !== ''
+    && matchesLineKey({ provider: row.provider, label: row.label }, requestedLine))
+  if (!matches.length) return null
+  const health = await healthMap(env, showId)
+  const chosen = matches.find((row) => !['dup', 'member'].includes(String(health.get(row.provider)?.verdict || '')))
+  if (!chosen) return null
+  const { skip, episodeNumber } = await localSkipSettings(env, showId, idx)
+  const quality = Number(chosen.quality) || qualityRank(chosen.label) || 0
+  return {
+    showId,
+    idx: Number(idx),
+    url: chosen.url,
+    kind: chosen.kind || (/\.m3u8(\?|$)/i.test(chosen.url) ? 'hls' : 'mp4'),
+    episodeNumber,
+    line: chosen.label,
+    provider: chosen.provider,
+    segments: chosen.segments ?? null,
+    duration: chosen.duration ?? null,
+    width: 0,
+    quality,
+    qualitySource: 'sources',
+    firstSegmentMs: null,
+    fingerprint: null,
+    verified: true,
+    probeDegraded: false,
+    originDefaultStatus: 'unknown',
+    sourceFromCache: true,
+    verifiedSourceCache: true,
+    optionsPartial: true,
+    skip,
+    options: [{
+      provider: chosen.provider,
+      label: chosen.label,
+      key: lineKey(chosen.provider, chosen.label),
+      group: '',
+      mode: 'direct',
+      status: 'ok',
+      quality,
+      successRate: null,
+      selected: true,
+    }],
+    candidateProviders: [chosen.provider],
+    tried: [],
+  }
+}
+
 // 集数同步：集数表超过 6 小时未更新时从原站拉最新集列表写回 D1。
 // 只存「正在刷新的 showId」字符串集合（值），不保存进行中的 Promise（跨请求安全）。
 const episodeRefreshInFlight = new Set()
@@ -689,14 +743,16 @@ async function invalidateExpiredSources(env, showId, idx) {
   }
 }
 
-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null) {
+async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
   const playStartedAt = Date.now()
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
   const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
+  const useFastRequestedLine = fastRequestedLine && !!requestedLine
   const hit = playCache.get(key)
-  // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃。
-  if (!requestedLine && !strictLine && hit && Date.now() - hit.at < 90_000) {
+  // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
+  // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
+  if (((!requestedLine && !strictLine) || useFastRequestedLine) && hit && Date.now() - hit.at < 90_000) {
     const health = await healthMap(env, showId)
     // 内存快取也要守住串集与会员：线路刚被判为这两种状态时不能再返回它。
     if (!['dup', 'member'].includes(String(health.get(hit.value.provider)?.verdict || ''))) return { ...hit.value, cached: true }
@@ -704,7 +760,16 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   }
 
   // strict=1：前端播放失败回源时先把已按真实过期时间判失效的缓存行清掉。
-  if (strictLine) await invalidateExpiredSources(env, showId, idx).catch(() => {})
+  // TV 指定线路先查已验证直链，命中时不删库、不解析；只有没命中才完整解析。
+  if (strictLine && !useFastRequestedLine) await invalidateExpiredSources(env, showId, idx).catch(() => {})
+
+  if (useFastRequestedLine) {
+    const fastLine = await playFromVerifiedLineSource(env, showId, idx, requestedLine).catch(() => null)
+    if (fastLine) {
+      playCache.set(key, { at: Date.now(), value: fastLine })
+      return fastLine
+    }
+  }
 
   // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
   if (!requestedLine && !strictLine) {

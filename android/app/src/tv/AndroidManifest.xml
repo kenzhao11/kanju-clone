@@ -3,7 +3,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application android:banner="@drawable/tv_banner_art" android:label="阿噗影视 TV" tools:replace="android:label">
         <activity android:name=".TvActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".TvComposeActivity" android:exported="true" android:screenOrientation="landscape">
+        <activity android:name=".TvComposeActivity" android:exported="true" android:screenOrientation="landscape" android:windowLayoutInDisplayCutoutMode="shortEdges">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />

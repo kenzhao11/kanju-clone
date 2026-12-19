@@ -25,6 +25,7 @@ import coil.size.Scale
 internal fun tvPosterRequest(context: Context, imageUrl: String): ImageRequest =
     ImageRequest.Builder(context)
         .data(imageUrl)
+        .addHeader("User-Agent", "ZhuijuTV/0.2.0")
         .crossfade(180)
         .scale(Scale.FILL)
         .precision(Precision.INEXACT)

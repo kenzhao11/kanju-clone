@@ -19,6 +19,7 @@ internal interface TvPlayer {
     fun prepare(url: String, hls: Boolean)
     fun setPlayWhenReady(playWhenReady: Boolean)
     fun seekTo(positionMs: Long)
+    fun setSpeed(speed: Float)
     fun seekBack()
     fun seekForward()
     fun play()
@@ -48,6 +49,7 @@ internal class ExoPlayback(context: Context) : TvPlayer {
     }
 
     override fun seekTo(positionMs: Long) { exoPlayer.seekTo(positionMs) }
+    override fun setSpeed(speed: Float) { exoPlayer.setPlaybackSpeed(speed.coerceIn(1f, 3f)) }
     override fun seekBack() { exoPlayer.seekBack() }
     override fun seekForward() { exoPlayer.seekForward() }
     override fun play() { exoPlayer.play() }

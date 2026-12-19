@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## 苹果CMS v10 数据层与 TV 前端接入（TV 0.1.4/code5，2026-12-19；开发中，未送审/未合 main）
+- **范围**：仓库 `C:\\Users\\kenzh\\Documents\\worktrees\\kanju-tv-redesign`，分支 `feat/tv-redesign-jetstream`。同步 `origin/main` 的 `9c4e11d`（合并提交 `58e7de6`）；未合入 `main`。所有 TV 页面现经 `TvDataSource` / `TvRepository` 访问苹果CMS v10：列表与分类分页用 `ac=list&t/pg`，搜索用 `ac=list&wd/pg`，详情用 `ac=detail&ids`；线路/选集解析 `vod_play_from` 的 `$$$`、`vod_play_url` 的 `#` 与首个 `$`，从播放 URL 保留后端集索引，支持非连续集号。
+- **本地功能**：SharedPreferences 分离保存苹果CMS地址/密钥、每剧线路/集播放位置、观看历史与 1–3 倍速度；接口地址默认 `https://zhuiju.dpdns.org/tv/{key}/api.php/provide/vod`，密钥单独遮罩字段录入，不写死进代码。页面不再依赖旧 `/api/list`、`/api/show`、`/api/lines`、`/api/play`；登录/账号同步接口不再作为新片库数据源。
+- **先行回归**：`TvDataLayerTest` 覆盖接口 URL/密钥、错误/空结果、多线路、多集、无效记录与非连续集索引；`TvComposeUiTest` 覆盖首页→详情、搜索、线路/选集、自动下一集同线、续播/历史、倍速记忆及错误密钥不保存。未删除或弱化旧断言。
+- **版本**：TV `0.1.3/code4` → `0.1.4/code5`，仅 TV flavor 升版，Phone flavor 保持不变。当前 APK `android/app/build/outputs/apk/tv/debug/app-tv-debug.apk`，applicationId `org.dpdns.zhuiju.tv`。本机 phone 状态无连接设备，因此未通过 Pinky 安装、未取得所要求的逐步设备截图，亦未做真实设备播放验收。
+- **未完成/边界**：当前 `zhuiju.dpdns.org` 可测的 MacCMS 接口部署来自 Cloudflare Worker（本轮 `kanju-api` 版本 `71ff1275-e62e-407c-8b5d-fa9471ad8112`、`zhuiju-web` 版本 `ca2b5e33-a079-4cd9-b980-63d6c6074ce8`），不是用户指定的阿里云正式部署；此项需接续确认 Aliyun 函数入口/部署方式后完成，不能称作 Aliyun 已部署。生产网站未被改前端、其旧 `/api/*` 无 cookie 的 `/api/health` 仍返回预期 401，但本次未做登录态网站/手机版回归。审核开发二尚未审阅当前 TV 改动；未推送、未发正式包。
+
 ## TV 前端重做 JetStream Compose（0.1.3/code4，2026-12-18，独立分支未合 main）
 - 目标：保持 `org.dpdns.zhuiju.tv` 包名，电视/手机桌面双入口，Jetpack Compose TV 深色中文海报墙；默认服务器 `https://zhuiju.dpdns.org`，沿用既有 `/api/list`、`/api/show`、`/api/play`、`/api/lines` 和用户进度接口。Wholphin 与中文海报墙仅作参考，未拷贝其 GPL 代码。
 - 实现：新建 `TvComposeActivity`，大图首页、继续观看/热门/分类分栏、分类海报网格与分页、屏幕字母键盘和搜索、详情/分集/播放、菜单键线路对话框、登录、网站访问密码与 HTTPS 服务设置；Coil 海报请求使用小图精度，Media3 ExoPlayer 播放，SharedPreferences 保存续播秒数；新增 16:9 TV banner。Google JetStreamCompose 的 `PosterImage.kt` 按 Apache-2.0 许可方式适配，保留版权头并标注“已修改”；根目录附 Apache LICENSE。

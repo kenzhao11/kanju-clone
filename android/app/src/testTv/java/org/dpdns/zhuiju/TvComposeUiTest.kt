@@ -15,21 +15,19 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.Player
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,69 +43,96 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.Collections
 
-internal class FakeTvApi : TvApiClient(DEFAULT_BASE, "") {
-    val paths: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    val progressPuts: MutableList<JSONObject> = Collections.synchronizedList(mutableListOf())
+/** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
+internal class FakeTvData : TvDataSource {
     val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val progressSaves: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
+    val progressMap: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
+    private val historyList: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
+    @Volatile var savedSpeed: Float = 1f
+    @Volatile var addressValue: String = TvMaccmsParser.DEFAULT_ADDRESS
+    @Volatile var keyValue: String = "test-key"
+    @Volatile var detailFailures: Int = 0
 
-    @Volatile var remoteProgress: JSONObject? = null
-    @Volatile var playFailures: Int = 0
+    private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
 
-    private fun show(): JSONObject = JSONObject()
-        .put("id", "s1").put("title", "三体").put("cat", "tv")
-        .put("poster", "").put("backdrop", "").put("year", "2024").put("remarks", "全1集")
-
-    override fun request(path: String, method: String, body: JSONObject?, token: String): JSONObject {
-        paths.add("$method $path")
-        calls.add(path)
-        if (path.startsWith("/api/user/progress") && method == "PUT") {
-            progressPuts.add(JSONObject(body?.toString() ?: "{}").put("_token", token))
-            return JSONObject().put("ok", true)
+    private fun lines(): List<TvLine> {
+        val result = ArrayList<TvLine>()
+        result.add(TvLine("默认", listOf(
+            TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"),
+            TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/default.m3u8"),
+        )))
+        listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
+            val key = "line-${suffix.lowercase()}"
+            result.add(TvLine("线路$suffix", listOf(
+                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/$key.m3u8"),
+                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/$key.m3u8"),
+            )))
         }
-        if (path.startsWith("/api/user/progress")) {
-            val items = JSONArray()
-            remoteProgress?.let { items.put(JSONObject(it.toString())) }
-            return JSONObject().put("items", items)
-        }
-        if (path.startsWith("/api/list")) {
-            return JSONObject().put("items", JSONArray().put(show()))
-        }
-        if (path.startsWith("/api/show")) {
-            return show().put("episodes", JSONArray()
-                .put(JSONObject().put("idx", 0).put("label", "第1集"))
-                .put(JSONObject().put("idx", 1).put("label", "第2集")))
-        }
-        if (path.startsWith("/api/play?")) {
-            if (playFailures > 0) {
-                playFailures -= 1
-                throw ApiException(502, "线路探测超时，请稍后重试", false)
-            }
-            val idx = Regex("(?:[?&])ep=(\\d+)").find(path)?.groupValues?.get(1)?.toInt() ?: 0
-            return JSONObject().put("showId", "s1").put("idx", idx).put("verified", true)
-                .put("url", "https://example.test/video.mp4").put("kind", "mp4").put("episodeNumber", idx + 1)
-        }
-        if (path.startsWith("/api/lines")) {
-            val options = JSONArray()
-            listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
-                options.put(JSONObject().put("provider", "line-${suffix.lowercase()}").put("label", "线路$suffix"))
-            }
-            return JSONObject().put("options", options)
-        }
-        return JSONObject()
+        return result
     }
+
+    override fun address(): String = addressValue
+    override fun apiKey(): String = keyValue
+
+    override fun list(typeId: Int?, page: Int, query: String): TvPage {
+        calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
+        return TvPage(
+            shows = listOf(show()), page = page, pageCount = 2, total = 1,
+            categories = listOf(TvCategory(1, "电视剧"), TvCategory(2, "电影"), TvCategory(3, "动漫"), TvCategory(4, "综艺")),
+        )
+    }
+
+    override fun detail(id: String): TvShowDetail {
+        calls.add("detail id=$id")
+        if (detailFailures > 0) { detailFailures -= 1; throw TvDataException("线路加载失败") }
+        return TvShowDetail(show(), lines())
+    }
+
+    override fun configure(address: String, key: String): TvPage {
+        calls.add("configure address=$address key=$key")
+        if (key != "good-key") throw TvDataException("未获取到内容，请检查接口地址和密钥")
+        addressValue = address
+        keyValue = key
+        return list(null, 1, "")
+    }
+
+    override fun history(): List<TvWatchRecord> = historyList.sortedByDescending { it.updatedAt }
+
+    override fun progressFor(showId: String, line: String, episodeIndex: Int): Long =
+        progressMap["$showId|$line|$episodeIndex"] ?: 0L
+
+    override fun saveProgress(record: TvWatchRecord) {
+        progressSaves.add(record)
+        progressMap["${record.showId}|${record.line}|${record.episodeIndex}"] = record.positionMs
+        historyList.removeAll { it.showId == record.showId }
+        historyList.add(record)
+    }
+
+    override fun clearProgress(showId: String, line: String, episodeIndex: Int) {
+        progressMap.remove("$showId|$line|$episodeIndex")
+        historyList.removeAll { it.showId == showId && it.line == line && it.episodeIndex == episodeIndex }
+    }
+
+    override fun speed(): Float = savedSpeed
+    override fun saveSpeed(speed: Float) { savedSpeed = speed }
 }
 
 internal class FakeTvPlayer : TvPlayer {
     var positionMs = 0L
     var durationMs = 600_000L
     var state = Player.STATE_READY
+    var playbackSpeed = 1f
+    var prepareFailures = 0
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
+    val preparedUrls: MutableList<String> = mutableListOf()
+    var prepareAttempts = 0
     var seekBacks = 0
     var seekForwards = 0
     var paused = 0
     var released = 0
-    var prepared = 0
+    val prepared: Int get() = preparedUrls.size
     private val listeners = mutableListOf<Player.Listener>()
 
     override val currentPosition: Long get() = positionMs
@@ -115,7 +140,11 @@ internal class FakeTvPlayer : TvPlayer {
     override val playbackState: Int get() = state
     override val isPlaying: Boolean get() = playing
 
-    override fun prepare(url: String, hls: Boolean) { prepared += 1 }
+    override fun prepare(url: String, hls: Boolean) {
+        prepareAttempts += 1
+        if (prepareFailures > 0) { prepareFailures -= 1; throw TvDataException("片源校验失败") }
+        preparedUrls.add(url)
+    }
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         playing = playWhenReady
         listeners.toList().forEach { it.onIsPlayingChanged(playWhenReady) }
@@ -124,6 +153,7 @@ internal class FakeTvPlayer : TvPlayer {
         this.positionMs = positionMs
         seeks.add(positionMs)
     }
+    override fun setSpeed(speed: Float) { this.playbackSpeed = speed }
     override fun seekBack() {
         seekBacks += 1
         positionMs = (positionMs - 10_000L).coerceAtLeast(0L)
@@ -149,11 +179,11 @@ internal class FakeTvPlayer : TvPlayer {
 class TvComposeUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private lateinit var api: FakeTvApi
+    private lateinit var data: FakeTvData
     private lateinit var player: FakeTvPlayer
 
     @Before fun setUp() {
-        api = FakeTvApi()
+        data = FakeTvData()
         player = FakeTvPlayer()
         tvPlayerFactory = { player }
     }
@@ -162,21 +192,22 @@ class TvComposeUiTest {
         tvPlayerFactory = defaultTvPlayerFactory
     }
 
-    private fun openHome(token: String = "", syncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS) {
-        rule.setContent { TvApp(api, token, syncIntervalMs) }
+    private fun openHome(syncIntervalMs: Long = 5_000L) {
+        rule.setContent { TvApp(data, syncIntervalMs) }
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("三体").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
-    private fun openDetail(token: String = "", syncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS) {
-        openHome(token, syncIntervalMs)
-        rule.onAllNodesWithText("继续观看").onFirst().performClick()
+    private fun openDetail(syncIntervalMs: Long = 5_000L) {
+        openHome(syncIntervalMs)
+        rule.onAllNodes(hasText("继续观看") and hasClickAction()).onFirst().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
-    private fun startPlayback(token: String = "", syncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS) {
-        openDetail(token, syncIntervalMs)
+    private fun startPlayback(syncIntervalMs: Long = 5_000L) {
+        openDetail(syncIntervalMs)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("开始播放").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { player.prepared > 0 }
@@ -206,8 +237,10 @@ class TvComposeUiTest {
         rule.onNodeWithText("开始播放").assertDoesNotExist()
         rule.onAllNodesWithContentDescription("三体").onFirst().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("选择剧集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("开始播放").assertExists()
         rule.onNodeWithText("选择剧集").assertExists()
+        assertTrue(data.calls.any { it == "detail id=s1" })
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -222,7 +255,7 @@ class TvComposeUiTest {
         rule.onNodeWithText("T").performClick()
         rule.onNodeWithText("搜索").performClick()
         rule.waitForIdle()
-        rule.waitUntil(5_000) { api.calls.any { it.contains("/api/list?limit=60&page=1&q=st") } }
+        rule.waitUntil(5_000) { data.calls.any { it.contains("wd=st") } }
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -247,36 +280,30 @@ class TvComposeUiTest {
         openHome()
         rule.onNodeWithText("设").performClick()
         rule.waitForIdle()
-        val siteField = rule.onNode(hasSetTextAction() and hasText("网站访问密码"))
-        siteField.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
-        siteField.performTextInput("site-secret")
+        rule.onNodeWithText("苹果CMS 接口地址").assertExists()
+        val keyField = rule.onNode(hasSetTextAction() and hasText("密钥"))
+        keyField.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        keyField.performTextInput("site-secret")
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("site-secret").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("取消").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("账号登录").performClick()
-        rule.waitForIdle()
-        val loginField = rule.onNode(hasSetTextAction() and hasText("密码"))
-        loginField.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
-        loginField.performTextInput("user-secret")
-        rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("user-secret").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun playbackSavesProgressToAccountPeriodicallyAndOnPause() {
-        startPlayback("token-1", syncIntervalMs = 40L)
+        startPlayback(syncIntervalMs = 40L)
         rule.runOnIdle { player.positionMs = 125_000L }
         rule.onNodeWithText("播放 / 暂停").performClick()
-        rule.waitUntil(5_000) { api.progressPuts.isNotEmpty() }
-        val first = synchronized(api.progressPuts) { JSONObject(api.progressPuts[0].toString()) }
-        assertEquals("s1", first.getString("showId"))
-        assertEquals(0, first.getInt("idx"))
-        assertEquals(125L, first.getLong("position"))
-        assertEquals(600L, first.getLong("duration"))
-        assertEquals("token-1", first.getString("_token"))
+        rule.waitUntil(5_000) { data.progressSaves.isNotEmpty() }
+        val first = synchronized(data.progressSaves) { data.progressSaves.first() }
+        assertEquals("s1", first.showId)
+        assertEquals(0, first.episodeIndex)
+        assertEquals(125_000L, first.positionMs)
+        assertEquals(600_000L, first.durationMs)
+        assertEquals("默认", first.line)
         assertEquals(1, player.paused)
 
-        rule.waitUntil(5_000) { synchronized(api.progressPuts) { api.progressPuts.size >= 2 } }
+        rule.waitUntil(5_000) { synchronized(data.progressSaves) { data.progressSaves.size >= 2 } }
         rule.onNodeWithText("返回详情").performClick()
         rule.waitForIdle()
         assertTrue(player.released >= 1)
@@ -284,9 +311,9 @@ class TvComposeUiTest {
     }
 
     @Test fun playbackRestoresAccountProgressOnAnotherDevice() {
-        api.remoteProgress = JSONObject().put("showId", "s1").put("idx", 0)
-            .put("position", 123L).put("duration", 600L)
-        startPlayback("token-1")
+        data.saveProgress(TvWatchRecord("s1", "三体", "", "默认", 0, "第1集", 123_000L, 600_000L, 1L))
+        data.progressSaves.clear()
+        startPlayback()
         assertTrue("seeks=${player.seeks}", player.seeks.contains(123_000L))
     }
 
@@ -295,33 +322,43 @@ class TvComposeUiTest {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/lines?") } }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("线路A").performClick()
+        rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
-        assertTrue("paths=${api.paths}", api.paths.any { it.contains("/api/play?") && it.contains("&line=line-a") })
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.any { it.contains("/0/line-a.m3u8") })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun detailInlineLineRowSwitchesEpisodesWithoutLeavingDetail() {
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("线路B").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").assertExists()
+        rule.onNodeWithText("第1集").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.any { it.contains("/0/line-b.m3u8") })
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun playbackLineButtonOpensLineDialogInsteadOfLeavingPlayback() {
         startPlayback()
         rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/lines?") && it.contains("ep=0") } }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("返回详情").assertExists()
-        assertTrue("paths=${api.paths}", api.paths.any { it.contains("/api/lines?") && it.contains("ep=0") })
+        rule.onNodeWithTag("line-options").assertExists()
     }
 
     @Test fun failedPlaybackCanRetrySameEpisode() {
-        api.playFailures = 1
+        player.prepareFailures = 1
         openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("开始播放").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
-        val firstPlays = api.paths.count { it.contains("/api/play?") }
-        assertEquals(1, firstPlays)
+        assertEquals(1, player.prepareAttempts)
         rule.onNodeWithText("重试本集").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
-        assertEquals(2, api.paths.count { it.contains("/api/play?") })
+        assertEquals(2, player.prepareAttempts)
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -330,11 +367,11 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("选线路").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("线路A").performClick()
+        rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.runOnIdle { player.endPlayback() }
-        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/play?") && it.contains("ep=1") && it.contains("&line=line-a") } }
         rule.waitUntil(5_000) { player.prepared >= 2 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls[1].contains("/1/line-a.m3u8"))
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -343,12 +380,13 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("选线路").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("线路A").performClick()
+        rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.onNodeWithText("返回详情").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("第2集").performClick()
-        rule.waitUntil(5_000) { api.paths.any { it.contains("/api/play?") && it.contains("ep=1") && it.contains("&line=line-a") } }
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls[1].contains("/1/line-a.m3u8"))
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -372,12 +410,39 @@ class TvComposeUiTest {
     }
 
     @Test fun playbackLeftAndRightSeekInsteadOfMovingFocus() {
-        startPlayback("token-1")
+        startPlayback()
         rule.onNodeWithText("播放 / 暂停").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         assertEquals(1, player.seekBacks)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals(1, player.seekForwards)
+    }
+
+    @Test fun speedButtonCyclesAppliesAndRemembersChoice() {
+        startPlayback()
+        rule.onNodeWithText("倍速 1.0×").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(5_000) { data.savedSpeed == 1.25f && player.playbackSpeed == 1.25f }
+        rule.onNodeWithText("倍速 1.25×").assertExists()
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+        rule.waitForIdle()
+        assertEquals(1.25f, player.playbackSpeed, 0f)
+    }
+
+    @Test fun settingsRejectWrongKeyAndKeepDialogOpen() {
+        openHome()
+        rule.onNodeWithText("设").performClick()
+        rule.waitForIdle()
+        val keyField = rule.onNode(hasSetTextAction() and hasText("密钥"))
+        keyField.performTextInput("-wrong")
+        rule.onNodeWithText("保存并检查").performClick()
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { data.calls.any { it.startsWith("configure") && it.contains("wrong") } }
+        rule.onNodeWithText("保存并检查").assertExists()
+        rule.onNodeWithText("保存失败：未获取到内容，请检查接口地址和密钥").assertExists()
+        assertTrue(data.keyValue == "test-key")
     }
 }
 
@@ -385,8 +450,8 @@ class TvComposeUiTest {
 @Config(sdk = [35])
 class TvComposeActivityLaunchTest {
     @Test fun launcherActivityStartsComposeViewWithInjectedApi() {
-        val api = FakeTvApi()
-        TvComposeActivity.apiClientOverride = api
+        val data = FakeTvData()
+        TvComposeActivity.dataSourceOverride = data
         try {
             val controller = Robolectric.buildActivity(TvComposeActivity::class.java).setup()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -394,9 +459,9 @@ class TvComposeActivityLaunchTest {
             assertTrue("ComposeView not found", containsComposeView(content))
             controller.pause().stop().destroy()
         } finally {
-            TvComposeActivity.apiClientOverride = null
+            TvComposeActivity.dataSourceOverride = null
         }
-        assertFalse(TvComposeActivity.apiClientOverride != null)
+        assertFalse(TvComposeActivity.dataSourceOverride != null)
     }
 
     private fun containsComposeView(view: View): Boolean {

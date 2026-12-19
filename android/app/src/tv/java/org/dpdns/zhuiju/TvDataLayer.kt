@@ -1,0 +1,397 @@
+package org.dpdns.zhuiju
+
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+
+internal data class TvCategory(val id: Int, val name: String)
+
+internal data class TvShow(
+    val id: String,
+    val title: String,
+    val poster: String,
+    val remarks: String,
+    val year: String,
+    val category: String,
+    val synopsis: String,
+    val raw: JSONObject = JSONObject(),
+)
+
+internal data class TvEpisode(val index: Int, val label: String, val url: String)
+
+internal data class TvLine(val name: String, val episodes: List<TvEpisode>)
+
+internal data class TvShowDetail(val show: TvShow, val lines: List<TvLine>)
+
+internal data class TvPage(
+    val shows: List<TvShow>,
+    val page: Int,
+    val pageCount: Int,
+    val total: Int,
+    val categories: List<TvCategory>,
+)
+
+internal data class TvWatchRecord(
+    val showId: String,
+    val title: String,
+    val poster: String,
+    val line: String,
+    val episodeIndex: Int,
+    val episodeLabel: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+) {
+    fun asShow(): TvShow = TvShow(showId, title, poster, episodeLabel, "", "", episodeLabel)
+}
+
+internal class TvDataException(message: String) : Exception(message)
+
+/** 苹果CMS v10 接口地址、返回内容解析与片源校验；纯逻辑，便于单测。 */
+internal object TvMaccmsParser {
+    const val DEFAULT_ADDRESS = "https://zhuiju.dpdns.org/tv/{key}/api.php/provide/vod"
+    const val API_SUFFIX = "/api.php/provide/vod"
+
+    private fun enc(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    fun buildApiUrl(address: String, key: String): String {
+        val raw = address.trim()
+        if (raw.isEmpty()) throw IllegalArgumentException("请填写苹果CMS接口地址")
+        val placeholder = raw.contains("{key}")
+        val secret = key.trim()
+        if (placeholder && secret.isEmpty()) throw IllegalArgumentException("请填写密钥")
+        val filled = if (placeholder) raw.replace("{key}", enc(secret)) else raw
+        val uri = try { URI(filled) } catch (_: Exception) { throw IllegalArgumentException("接口地址格式错误") }
+        if (!"https".equals(uri.scheme, ignoreCase = true) || uri.host == null || uri.userInfo != null ||
+            uri.rawQuery != null || uri.fragment != null) {
+            throw IllegalArgumentException("请输入 HTTPS 苹果CMS接口地址，不含账号、查询参数或片段")
+        }
+        if (uri.port != -1 && uri.port != 443) throw IllegalArgumentException("接口地址仅支持默认 HTTPS 端口")
+        var path = uri.rawPath ?: ""
+        val trimmedPath = path.trimEnd('/')
+        when {
+            trimmedPath.isEmpty() -> {
+                if (secret.isEmpty()) throw IllegalArgumentException("请填写密钥")
+                path = "/tv/${enc(secret)}$API_SUFFIX"
+            }
+            trimmedPath.endsWith("/tv") -> {
+                if (secret.isEmpty()) throw IllegalArgumentException("请填写密钥")
+                path = "$trimmedPath/${enc(secret)}$API_SUFFIX"
+            }
+            path == API_SUFFIX && secret.isNotEmpty() -> path = "/tv/${enc(secret)}$API_SUFFIX"
+            !path.endsWith(API_SUFFIX) -> throw IllegalArgumentException("接口地址需以 $API_SUFFIX 结尾，或使用 {key} 占位")
+        }
+        return "https://${uri.host.lowercase()}$path"
+    }
+
+    fun parseShow(obj: JSONObject): TvShow {
+        val typeName = obj.optString("type_name").trim()
+        val category = typeName.ifBlank {
+            when (obj.optInt("type_id", 0)) {
+                1 -> "电视剧"; 2 -> "电影"; 3 -> "动漫"; 4 -> "综艺"; else -> ""
+            }
+        }
+        return TvShow(
+            id = obj.optString("vod_id").trim(),
+            title = obj.optString("vod_name").trim().ifBlank { "未命名影视" },
+            poster = obj.optString("vod_pic").trim(),
+            remarks = obj.optString("vod_remarks").trim(),
+            year = obj.optString("vod_year").trim(),
+            category = category,
+            synopsis = obj.optString("vod_content").trim(),
+            raw = obj,
+        )
+    }
+
+    fun parsePage(json: JSONObject): TvPage {
+        val code = json.optInt("code", 1)
+        if (code != 1) throw TvDataException(json.optString("msg").ifBlank { "接口返回错误（code=$code）" })
+        val items = json.optJSONArray("list")
+        val shows = ArrayList<TvShow>()
+        if (items != null) for (i in 0 until items.length()) {
+            items.optJSONObject(i)?.let { shows.add(parseShow(it)) }
+        }
+        val categories = ArrayList<TvCategory>()
+        json.optJSONArray("class")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val name = item.optString("type_name").trim()
+                if (name.isNotEmpty()) categories.add(TvCategory(item.optInt("type_id", 0), name))
+            }
+        }
+        return TvPage(
+            shows = shows,
+            page = json.optInt("page", 1).coerceAtLeast(1),
+            pageCount = json.optInt("pagecount", 0).coerceAtLeast(0),
+            total = json.optInt("total", 0).coerceAtLeast(0),
+            categories = categories,
+        )
+    }
+
+    /** 线路名按 $$$ 切分，选集按 # 切分，每项用第一个 $ 拆成「集名$地址」。 */
+    fun parseLines(playFrom: String, playUrl: String): List<TvLine> {
+        if (playUrl.isBlank()) return emptyList()
+        val fromParts = if (playFrom.isBlank()) emptyList() else playFrom.split("$$$")
+        val urlParts = playUrl.split("$$$")
+        val lines = ArrayList<TvLine>()
+        urlParts.forEachIndexed { lineIdx, block ->
+            val episodes = ArrayList<TvEpisode>()
+            block.split("#").forEach { entry ->
+                val cut = entry.indexOf('$')
+                if (cut <= 0) return@forEach
+                val label = entry.substring(0, cut).trim().ifBlank { "第${episodes.size + 1}集" }
+                val url = entry.substring(cut + 1).trim()
+                if (url.isNotEmpty()) {
+                    val fromUrl = Regex("/play/[^/]+/(\\d+)/[^/]+\\.(?:m3u8|mp4)(?:$|[?#])", RegexOption.IGNORE_CASE)
+                        .find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    episodes.add(TvEpisode(fromUrl ?: episodes.size, label, url))
+                }
+            }
+            if (episodes.isNotEmpty()) {
+                val name = fromParts.getOrNull(lineIdx)?.trim().orEmpty().ifBlank { "线路${lineIdx + 1}" }
+                lines.add(TvLine(name, episodes))
+            }
+        }
+        return lines
+    }
+
+    fun parseDetail(json: JSONObject, id: String): TvShowDetail? {
+        val code = json.optInt("code", 1)
+        if (code != 1) throw TvDataException(json.optString("msg").ifBlank { "接口返回错误（code=$code）" })
+        val arr = json.optJSONArray("list") ?: return null
+        var picked: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            if (picked == null || item.optString("vod_id") == id) picked = item
+            if (item.optString("vod_id") == id) break
+        }
+        val obj = picked ?: return null
+        val show = parseShow(obj)
+        val lines = parseLines(obj.optString("vod_play_from"), obj.optString("vod_play_url"))
+        return TvShowDetail(show, lines)
+    }
+
+    fun isHls(url: String): Boolean {
+        val path = try { URI(url).path ?: url } catch (_: Exception) { url }
+        return path.endsWith(".m3u8", ignoreCase = true)
+    }
+
+    /** 校验 vod_play_url 里的播放地址：只接受 HTTPS、无账号信息。 */
+    fun validatePlayUrl(url: String): String {
+        val uri = try { URI(url.trim()) } catch (_: Exception) { throw TvDataException("片源地址格式错误") }
+        if (!"https".equals(uri.scheme, ignoreCase = true) || uri.host == null || uri.userInfo != null) {
+            throw TvDataException("片源地址无效或不安全，请换一条线路")
+        }
+        val path = uri.path.orEmpty()
+        if (!path.endsWith(".m3u8", true) && !path.endsWith(".mp4", true)) {
+            throw TvDataException("不支持该片源格式，请切换线路")
+        }
+        return uri.toString()
+    }
+}
+
+/** 苹果CMS v10 /provide/vod 客户端：ac=list 列表与搜索，ac=detail 详情与线路/选集。 */
+internal open class TvMaccmsClient(address: String, key: String) {
+    val apiUrl: String = TvMaccmsParser.buildApiUrl(address, key)
+
+    protected open fun openConnection(url: URL): HttpURLConnection =
+        (url.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 12_000
+            readTimeout = 25_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "ZhuijuTV/0.2.0")
+        }
+
+    private fun encodeParams(params: List<Pair<String, String>>): String =
+        params.joinToString("&") { (k, v) ->
+            URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
+        }
+
+    fun request(params: List<Pair<String, String>>): JSONObject {
+        val url = URL(apiUrl + "?" + encodeParams(params))
+        val connection = openConnection(url)
+        try {
+            connection.requestMethod = "GET"
+            val status = connection.responseCode
+            if (status in 300..399) throw TvDataException("接口返回跳转，请检查接口地址")
+            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            val raw = if (stream == null) "" else {
+                val bytes = ByteArrayOutputStream()
+                stream.use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        if (bytes.size() + count > 8 * 1024 * 1024) throw TvDataException("接口响应过大，请检查接口地址")
+                        bytes.write(buffer, 0, count)
+                    }
+                }
+                bytes.toString("UTF-8")
+            }
+            val json = try { JSONObject(raw) } catch (_: Exception) {
+                throw TvDataException("接口未返回影视数据，请检查接口地址或密钥")
+            }
+            if (status >= 400) {
+                throw TvDataException(json.optString("msg").ifBlank { "请求失败（$status）" })
+            }
+            val code = json.optInt("code", 1)
+            if (code != 1) throw TvDataException(json.optString("msg").ifBlank { "接口返回错误（code=$code）" })
+            return json
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    open fun list(typeId: Int?, page: Int, query: String): TvPage {
+        val params = ArrayList<Pair<String, String>>()
+        params.add("ac" to "list")
+        params.add("pg" to page.coerceAtLeast(1).toString())
+        if (typeId != null) params.add("t" to typeId.toString())
+        if (query.isNotBlank()) params.add("wd" to query.trim())
+        return TvMaccmsParser.parsePage(request(params))
+    }
+
+    open fun detail(id: String): TvShowDetail {
+        val json = request(listOf("ac" to "detail", "ids" to id))
+        return TvMaccmsParser.parseDetail(json, id) ?: throw TvDataException("未找到该影视")
+    }
+}
+
+/** 页面只依赖这个数据层接口：远端苹果CMS + 本地续播/历史/倍速记忆。 */
+internal interface TvDataSource {
+    fun address(): String
+    fun apiKey(): String
+    fun list(typeId: Int?, page: Int, query: String): TvPage
+    fun detail(id: String): TvShowDetail
+    fun configure(address: String, key: String): TvPage
+    fun history(): List<TvWatchRecord>
+    fun progressFor(showId: String, line: String, episodeIndex: Int): Long
+    fun saveProgress(record: TvWatchRecord)
+    fun clearProgress(showId: String, line: String, episodeIndex: Int)
+    fun speed(): Float
+    fun saveSpeed(speed: Float)
+}
+
+internal class TvRepository(
+    private val prefs: SharedPreferences,
+    private val clientFactory: (String, String) -> TvMaccmsClient = { address, key -> TvMaccmsClient(address, key) },
+) : TvDataSource {
+    private val lock = Any()
+
+    @Volatile private var addressValue: String =
+        prefs.getString(KEY_ADDRESS, TvMaccmsParser.DEFAULT_ADDRESS) ?: TvMaccmsParser.DEFAULT_ADDRESS
+
+    @Volatile private var keyValue: String = prefs.getString(KEY_SECRET, "") ?: ""
+
+    @Volatile private var client: TvMaccmsClient? = try {
+        if (keyValue.isBlank()) null else clientFactory(addressValue, keyValue)
+    } catch (_: Exception) { null }
+
+    override fun address(): String = addressValue
+    override fun apiKey(): String = keyValue
+
+    private fun requireClient(): TvMaccmsClient =
+        client ?: throw TvDataException("请先在设置中填写接口地址和密钥")
+
+    override fun list(typeId: Int?, page: Int, query: String): TvPage = requireClient().list(typeId, page, query)
+    override fun detail(id: String): TvShowDetail = requireClient().detail(id)
+
+    override fun configure(address: String, key: String): TvPage {
+        val candidate = clientFactory(address.trim(), key.trim())
+        val page = candidate.list(null, 1, "")
+        if (page.shows.isEmpty() && page.categories.isEmpty()) {
+            throw TvDataException("未获取到内容，请检查接口地址和密钥")
+        }
+        prefs.edit().putString(KEY_ADDRESS, address.trim()).putString(KEY_SECRET, key.trim()).apply()
+        addressValue = address.trim()
+        keyValue = key.trim()
+        client = candidate
+        return page
+    }
+
+    private fun progressKey(showId: String, line: String, episodeIndex: Int) = "progress:$showId:$line:$episodeIndex"
+
+    override fun progressFor(showId: String, line: String, episodeIndex: Int): Long =
+        prefs.getLong(progressKey(showId, line, episodeIndex), 0L)
+
+    override fun history(): List<TvWatchRecord> = synchronized(lock) { readHistory() }
+
+    private fun readHistory(): List<TvWatchRecord> {
+        val raw = prefs.getString(KEY_HISTORY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        val list = ArrayList<TvWatchRecord>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val showId = o.optString("showId")
+            if (showId.isBlank()) continue
+            list.add(
+                TvWatchRecord(
+                    showId = showId,
+                    title = o.optString("title"),
+                    poster = o.optString("poster"),
+                    line = o.optString("line"),
+                    episodeIndex = o.optInt("episodeIndex", -1),
+                    episodeLabel = o.optString("episodeLabel"),
+                    positionMs = o.optLong("positionMs", 0L),
+                    durationMs = o.optLong("durationMs", 0L),
+                    updatedAt = o.optLong("updatedAt", 0L),
+                )
+            )
+        }
+        return list.sortedByDescending { it.updatedAt }
+    }
+
+    private fun writeHistory(list: List<TvWatchRecord>) {
+        val arr = JSONArray()
+        list.take(50).forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("showId", r.showId).put("title", r.title).put("poster", r.poster)
+                    .put("line", r.line).put("episodeIndex", r.episodeIndex).put("episodeLabel", r.episodeLabel)
+                    .put("positionMs", r.positionMs).put("durationMs", r.durationMs).put("updatedAt", r.updatedAt)
+            )
+        }
+        prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
+    }
+
+    override fun saveProgress(record: TvWatchRecord) {
+        if (record.showId.isBlank() || record.episodeIndex < 0) return
+        synchronized(lock) {
+            prefs.edit().putLong(progressKey(record.showId, record.line, record.episodeIndex), record.positionMs).apply()
+            val updated = ArrayList<TvWatchRecord>()
+            updated.add(record)
+            readHistory().filterTo(updated) { it.showId != record.showId }
+            writeHistory(updated.sortedByDescending { it.updatedAt })
+        }
+    }
+
+    override fun clearProgress(showId: String, line: String, episodeIndex: Int) {
+        synchronized(lock) {
+            prefs.edit().remove(progressKey(showId, line, episodeIndex)).apply()
+            val remaining = readHistory().filterNot {
+                it.showId == showId && it.line == line && it.episodeIndex == episodeIndex
+            }
+            writeHistory(remaining)
+        }
+    }
+
+    override fun speed(): Float = prefs.getFloat(KEY_SPEED, 1f).coerceIn(1f, 3f)
+
+    override fun saveSpeed(speed: Float) {
+        prefs.edit().putFloat(KEY_SPEED, speed.coerceIn(1f, 3f)).apply()
+    }
+
+    companion object {
+        const val KEY_ADDRESS = "apiAddress"
+        const val KEY_SECRET = "apiKey"
+        const val KEY_HISTORY = "watchHistory"
+        const val KEY_SPEED = "playbackSpeed"
+    }
+}

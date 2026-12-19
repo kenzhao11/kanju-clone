@@ -15,6 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -797,6 +798,84 @@ class TvComposeUiTest {
         rule.mainClock.advanceTimeBy(100L)
         rule.waitForIdle()
         rule.onNodeWithText("开始播放").assertIsFocused()
+    }
+
+    private fun waitForFocusedText(text: String) {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForFocusedTag(tag: String) {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun homeStartsFocusedOnHeroWatch() {
+        openHome()
+        waitForFocusedText("立即观看")
+    }
+
+    @Test fun returningFromDetailRestoresClickedPosterFocus() {
+        openHome()
+        rule.onNodeWithTag("poster-home-recent-s1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-home-recent-s1")
+    }
+
+    @Test fun detailFocusIsOnStartPlaybackNotSidebar() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithTag("poster-home-recent-s1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedText("开始播放")
+        rule.onNodeWithTag("nav-搜索").assertIsNotFocused()
+    }
+
+    @Test fun controlsAppearFocusedOnPauseAndPlaybackMenuOpensFromConfirm() {
+        startPlayback()
+        waitForFocusedText("暂停")
+        rule.onNodeWithText("播放菜单").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitForIdle()
+        rule.onNodeWithText("选集").assertExists()
+        waitForFocusedText("选集")
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+        waitForFocusedText("播放菜单")
+    }
+
+    @Test fun playbackMenuButtonOpensByClickAndReturnsFocus() {
+        startPlayback()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("选集").assertExists()
+        waitForFocusedText("选集")
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+        waitForFocusedText("播放菜单")
+    }
+
+    @Test fun controlsAutoHideResetsAfterInteraction() {
+        startPlayback(controlsAutoHideMs = 5_000L)
+        rule.mainClock.advanceTimeBy(3_000L)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        rule.mainClock.advanceTimeBy(3_000L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertExists()
+        rule.mainClock.advanceTimeBy(2_500L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertDoesNotExist()
     }
 
     @Test fun settingsShowsBuiltInLabelAndSavesEffectiveKey() {

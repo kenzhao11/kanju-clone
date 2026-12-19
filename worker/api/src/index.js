@@ -115,17 +115,17 @@ async function handleTvRequest(request, env, ctx, u, tv) {
   const keyOk = await secretEqual(tv.key, env.TVBOX_KEY)
   if (tv.kind === 'vod') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json(maccmsEmptyList())
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     try { return json(await maccmsVod(env, u, request, tv, ctx)) } catch { return json(maccmsEmptyList()) }
   }
   if (tv.kind === 'tvbox') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json(maccmsEmptyTvbox())
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     return json(maccmsTvbox(maccmsOrigin(request), tv.key))
   }
   if (tv.kind === 'play') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json({ error: 'forbidden' }, 403)
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     if (!tv.show || !Number.isInteger(tv.ep) || tv.ep < 0) return json({ error: 'bad play path' }, 400)
     try {
       const isDefault = tv.line === 'default'

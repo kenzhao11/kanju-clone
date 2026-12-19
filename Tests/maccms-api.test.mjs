@@ -257,22 +257,18 @@ test('play returns 302 to the existing playUrl result without a proxy', async (t
   assert.equal(fetchLog.length, 0)
 })
 
-test('wrong or missing key returns empty maccms data and never calls upstream', async (t) => {
+test('wrong or missing key returns 401 and never calls upstream', async (t) => {
   const { request, fetchLog } = fixture(t)
   for (const prefix of ['/tv/wrong', '/tv/']) {
-    const list = await request(`${prefix}/api.php/provide/vod?ac=list`)
-    assert.equal(list.status, 200)
-    const listBody = await list.json()
-    assert.equal(listBody.code, 1)
-    assert.deepEqual(listBody.list, [])
-    assert.equal(listBody.total, 0)
-
-    const config = await (await request(`${prefix}/tvbox.json`)).json()
-    assert.deepEqual(config, { sites: [] })
-
-    const play = await request(`${prefix}/play/show-1/0/default.m3u8`)
-    assert.equal(play.status, 403)
-    assert.equal((await play.json()).error, 'forbidden')
+    for (const path of [
+      `${prefix}/api.php/provide/vod?ac=list`,
+      `${prefix}/tvbox.json`,
+      `${prefix}/play/show-1/0/default.m3u8`,
+    ]) {
+      const response = await request(path)
+      assert.equal(response.status, 401)
+      assert.deepEqual(await response.json(), { error: 'unauthorized' })
+    }
   }
   assert.equal(fetchLog.length, 0)
 })

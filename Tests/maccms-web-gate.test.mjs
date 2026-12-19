@@ -41,29 +41,25 @@ test('valid /tv key bypasses the cookie gate and forwards to the API worker', as
   assert.equal(forwarded.at(-1), '/tv/tv-secret/tvbox.json')
 })
 
-test('wrong key returns an empty maccms list and empty tvbox sites without forwarding', async (t) => {
+test('wrong key returns 401 without forwarding or disclosing endpoint data', async (t) => {
   const { request, forwarded } = fixture(t)
-  const list = await request('/tv/wrong/api.php/provide/vod?ac=list')
-  assert.equal(list.status, 200)
-  const body = await list.json()
-  assert.equal(body.code, 1)
-  assert.deepEqual(body.list, [])
-  assert.equal(body.total, 0)
-
-  const config = await (await request('/tv/wrong/tvbox.json')).json()
-  assert.deepEqual(config, { sites: [] })
-
-  const play = await request('/tv/wrong/play/show-1/0/default.m3u8')
-  assert.equal(play.status, 403)
-  assert.equal((await play.json()).error, 'forbidden')
+  for (const path of [
+    '/tv/wrong/api.php/provide/vod?ac=list',
+    '/tv/wrong/tvbox.json',
+    '/tv/wrong/play/show-1/0/default.m3u8',
+  ]) {
+    const response = await request(path)
+    assert.equal(response.status, 401)
+    assert.deepEqual(await response.json(), { error: 'unauthorized' })
+  }
   assert.deepEqual(forwarded, [])
 })
 
 test('missing key and non-GET methods are rejected before forwarding', async (t) => {
   const { request, forwarded } = fixture(t)
   const missingTvbox = await request('/tv//tvbox.json')
-  assert.equal(missingTvbox.status, 200)
-  assert.deepEqual(await missingTvbox.json(), { sites: [] })
+  assert.equal(missingTvbox.status, 401)
+  assert.deepEqual(await missingTvbox.json(), { error: 'unauthorized' })
   assert.equal((await request('/tv/tv-secret/api.php/provide/vod', { method: 'POST' })).status, 405)
   assert.equal((await request('/tv/tv-secret/tvbox.json', { method: 'POST' })).status, 405)
   assert.deepEqual(forwarded, [])

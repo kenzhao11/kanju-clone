@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`；P2 第二轮（跨剧预取 key）红测 `7666873` / 修复 `a849843`
+- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`；P2 第二轮（跨剧预取 key）红测 `7666873` / 修复 `a849843`；P2 第三轮（离开播放页后待执行换线）红测 `b4cbecf` / 修复 `0ded635`
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`bfab477609ef5cae3e5cb3ae02ca3f1fc61b1d44fe4120b4d9e2757ac2dc3cca`
-- 本地门禁：TV 单测 **171/171**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`；P2 第二轮日志 `evidence/tv-code12-p2r2-red.log`、`evidence/tv-code12-p2r2-targeted.log`、`evidence/tv-code12-p2r2-full.log`。
+- SHA-256：`fdf6722664b1d9dd63f5c9702a5ffacf9357295f198b343c88c309a8c830a948`
+- 本地门禁：TV 单测 **172/172**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`；P2 第二轮日志 `evidence/tv-code12-p2r2-red.log`、`evidence/tv-code12-p2r2-targeted.log`、`evidence/tv-code12-p2r2-full.log`；P2 第三轮全量/门禁日志 `evidence/tv-code12-p2r3-full.log`、`evidence/tv-code12-p2r3-lint-assemble.log`。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -188,3 +188,12 @@
   2. `failoverFrom()` 按 `show.id + episode.index` 读取本集进行中的预取任务，仍保持「最多等 6 秒、失败/超时退回详情线路、换集/重试/新播放器后不抢跑」。
 - 验证：红测转绿；TV 单测 **171/171**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `bfab477609ef5cae3e5cb3ae02ca3f1fc61b1d44fe4120b4d9e2757ac2dc3cca`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
 - 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。
+
+
+## 审核返修 P2 第三轮（离开播放页后不恢复待执行换线，2026-12-20）
+
+- 审核开发二指出：等待线路预取期间用户返回详情后，挂起换线恢复只检查尝试、播放器、剧目和集数，没有确认仍在播放页；线路返回后会在详情页后台重新调用 `switchToFallback()` 起播。
+- **红测**：`b4cbecf` 新增 `failoverWaitingForLinesDoesNotRestartAfterReturningToDetail`（线路预取被 gate 挡住时当前线路失败，用户按返回回详情，再释放 gate；旧实现创建第二个播放器，断言 `players=2 expected 1` 失败）。
+- **修复**：`0ded635` 在挂起换线恢复前增加 `page == "播放"` 门控；返回详情后不再恢复自动换线，换集/重试/新播放器原有门控保留。
+- 验证：红测转绿；TV 单测 **172/172**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `fdf6722664b1d9dd63f5c9702a5ffacf9357295f198b343c88c309a8c830a948`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 未部署，回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变。

@@ -635,7 +635,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             playbackNotice = "正在换线路…"
             scope.launch {
                 withTimeoutOrNull(6_000L) { pendingLines.join() }
-                if (currentAttempt !== attemptAtFailure || player != null || selected?.id != show.id || currentEpisodeIdx != episode.index) return@launch
+                if (currentAttempt !== attemptAtFailure || player != null || page != "播放" || selected?.id != show.id || currentEpisodeIdx != episode.index) return@launch
                 switchToFallback()
             }
         } else {

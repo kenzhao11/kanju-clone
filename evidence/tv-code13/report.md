@@ -57,3 +57,16 @@
 - 修复 `c253d4f`：把 `detectTapGestures` 与 `detectHorizontalDragGestures` 拆成两个各自独立的 `pointerInput` 修饰符，二者各得一份事件流——点击走 tap、拖动走 drag，互不阻塞。点击路径 `tappingPlayerProgressSeeksToTappedPosition` 与遥控器左右快进快退 `controlBarLeftRightMovesFocusButProgressStillSeeks` 保持通过。
 - 复跑：TV 单测 **183/183**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；APK 按修复后代码重打覆盖桌面（SHA-256 见上），versionCode 13 / 0.1.12、包名 `org.dpdns.zhuiju.tv`、debug 签名 `ad739539…aa386` 均不变。
 - 未重跑设备截图/验收，未触碰 S20，未合 main，未部署 Worker。
+
+## code13 真机焦点问题返修（2026-12-21）
+
+- 需求：修复继续观看/热门行不上滚、搜索页误弹系统键盘、键盘按右落第4张且最右列裁切、首页侧栏展开焦点落电视剧四项问题。
+- 红测：`5c192cd`，新增 `TvCode13FocusTest` 5 条契约测试：继续观看行完整可见、搜索进入 Q 键且输入框不获焦、A/P/L/清空按右统一到结果第1张、最右列边界、首页按左落 nav-首页。修复前问题2/3/4定向红；问题1在 Robolectric 默认焦点系统下会自动 bringIntoView，保留为回归契约并用 apu-test 模拟器实测补足设备证据。
+- 修复：`9d75794`。
+  - 首页继续观看、热门影视及分类行聚焦时，使用未裁剪 root 矩形 + 父级 ScrollState，在 Compose 默认焦点滚动后再次把整行（含片名/集数）滚入视口；卡片按左回当前页导航入口。
+  - TV Activity 设置 `SOFT_INPUT_STATE_ALWAYS_HIDDEN`，进入搜索页主动把焦点请求到 Q 键，禁止系统输入法抢焦。
+  - 屏幕键盘所有按键的 DPAD_RIGHT 都进入结果第1张；结果网格统一预留 `FocusClipPadding=18dp`，聚焦放大/阴影不撞右边界。
+- 门禁：TV 单测 **188/188**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。
+- 模拟器验收：仅本地静音 `apu-test`（1920×1080，设备序列 `emulator-5554`），未触碰 S20。`02-continue-focused.png` 显示继续观看行三张卡片的片名和第1集完整可见；`03-recent-focused.png` 显示热门影视行多列海报及标题/更新信息完整可见；`04-nav-expanded.png` 显示侧栏展开且首页入口获得当前页高亮焦点。证据目录：`evidence/tv-code13-focus-fix/`。
+- APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-focus-fix-maccms-debug.apk`，SHA-256 `2ea35da2cbd231d7b691c19a59cbf7907e0fc8b90b99e7e67f2b38ffd3219211`，versionCode 13 / 0.1.12，包名与 debug 签名不变。
+- 边界：未合 main，未部署 Worker，未出正式发布包，未触碰 S20。

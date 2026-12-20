@@ -1087,7 +1087,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }
             if (continueShows.isNotEmpty()) {
                 Text("继续观看", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(150.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(150.dp).testTag("home-continue-row")) {
                     items(continueShows) { item ->
                         val key = "home-continue-${item.id}"
                         PosterCard(item, Modifier.width(100.dp).testTag("poster-$key"), onFocus = choose,
@@ -1126,7 +1126,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 ) {
     Column(Modifier.fillMaxSize()) {
         if (status.isNotBlank()) Text(status, color = GreenAccent, modifier = Modifier.padding(8.dp))
-        LazyVerticalGrid(columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyVerticalGrid(columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("shelf-grid-$focusPrefix")) {
             items(shows) { show ->
                 val key = "$focusPrefix-${show.id}"
                 PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = {},

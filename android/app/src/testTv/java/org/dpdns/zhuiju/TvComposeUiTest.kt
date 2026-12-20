@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -827,6 +829,49 @@ class TvComposeUiTest {
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         waitForFocusedTag("poster-home-recent-s1")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun returningFromDetailRestoresOffscreenShelfGridCardFocus() {
+        val gridShows = (1..30).map { i ->
+            TvShow("g$i", "片库$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject())
+        }
+        data.shelfOverride = mapOf(1 to gridShows)
+        openHome()
+        rule.onNodeWithTag("nav-电视剧").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("poster-shelf-1-g1")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("shelf-grid-shelf-1").performScrollToIndex(29)
+        rule.waitForIdle()
+        rule.onNodeWithTag("poster-shelf-1-g30").assertIsDisplayed()
+        rule.onNodeWithTag("poster-shelf-1-g30").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-shelf-1-g30")
+        rule.onNodeWithTag("poster-shelf-1-g30").assertIsDisplayed()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun returningFromDetailRestoresOffscreenContinueCardFocus() {
+        (1..12).forEach { i ->
+            data.saveProgress(TvWatchRecord("c$i", "继续$i", "", "默认", 0, "第1集", 123_000L, 600_000L, i.toLong()))
+        }
+        openHome()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("poster-home-continue-c12")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home-continue-row")
+            .performScrollToNode(hasTestTag("poster-home-continue-c1"))
+        rule.onNodeWithTag("poster-home-continue-c1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-home-continue-c1")
+        rule.onNodeWithTag("poster-home-continue-c1").assertIsDisplayed()
     }
 
     @Test fun detailFocusIsOnStartPlaybackNotSidebar() {

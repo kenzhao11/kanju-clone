@@ -1,0 +1,5 @@
+--------- beginning of main
+12-20 16:20:56.523  6001  6001 I TvPlayback: attempt line=默认 decode=hardware reason=user result=error
+12-20 16:20:58.518  6001  6001 I TvPlayback: format line=1080P-官方Z video/avc codecs=avc1.640028 1920x960
+12-20 16:20:59.324  6001  6001 I TvPlayback: video line=1080P-官方Z width=1920 height=960
+12-20 16:20:59.333  6001  6001 I TvPlayback: attempt line=1080P-官方Z decode=hardware reason=user result=firstFrame

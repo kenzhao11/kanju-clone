@@ -1,0 +1,5 @@
+--------- beginning of main
+12-20 14:52:58.736  7776  7776 I TvPlayback: attempt line=4K海外-官方C decode=hardware reason=user result=timeout
+12-20 14:53:01.972  7776  7776 I TvPlayback: format line=4K海外-官方C video/hevc codecs=hvc1.1.6.L150.90 3840x1920
+12-20 14:53:03.043  7776  7776 I TvPlayback: video line=4K海外-官方C width=3840 height=1920
+12-20 14:53:03.080  7776  7776 I TvPlayback: attempt line=4K海外-官方C decode=software reason=fallback result=firstFrame

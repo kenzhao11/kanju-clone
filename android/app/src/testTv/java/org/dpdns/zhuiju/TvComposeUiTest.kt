@@ -1642,6 +1642,30 @@ class TvComposeUiTest {
         }
     }
 
+    @Test fun failoverWaitingForLinesDoesNotRestartAfterReturningToDetail() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        val (players, _) = recordPlayers()
+        try {
+            startPlayback()
+            player.failPlayback()
+            rule.runOnIdle { }
+            // 自动换线正在等待完整线路时，用户返回详情页。
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            gate.countDown()
+            // 旧实现会在线路返回后从详情页后台重新起播；留出窗口捕获该竞态。
+            try { rule.waitUntil(750) { players.size >= 2 } } catch (_: Throwable) { }
+            assertEquals("完整线路返回后不应在详情页后台重新起播，players=${players.size}", 1, players.size)
+            assertTrue("不应重新进入播放页", rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        } finally {
+            gate.countDown()
+            data.linesGate = null
+        }
+    }
+
     @Test fun posterTestTagLivesOnlyOnCardRoot() {
         openHome()
         val nodes = rule.onAllNodes(hasTestTag("poster-home-recent-s1"), useUnmergedTree = true).fetchSemanticsNodes()

@@ -254,9 +254,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var homeStartFocusPending by remember { mutableStateOf(true) }
     var focusRestoreKey by remember { mutableStateOf<String?>(null) }
     var playbackMenuReturnPending by remember { mutableStateOf(false) }
+    var shelfFocusPending by remember { mutableStateOf(false) }
+    var libraryFocusBackPending by remember { mutableStateOf(false) }
     val detailStartFocus = remember { FocusRequester() }
     val playerScreenFocus = remember { FocusRequester() }
     val homeWatchFocus = remember { FocusRequester() }
+    val libraryFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val playbackMenuFocus = remember { FocusRequester() }
     val playbackMenuFocusForDialog = remember { FocusRequester() }
@@ -388,6 +391,15 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 status = "加载失败：${e.message ?: "网络连接异常"}，请重试或检查网络设置"
             }
         }
+    }
+
+    fun openLibrary() {
+        page = "片库"
+        activeType = null
+        shows = emptyList()
+        status = "正在加载…"
+        shelfFocusPending = true
+        loadShelf(null, "")
     }
 
     fun openShowInternal(show: TvShow) {
@@ -689,6 +701,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (homeWatchFocus.requestFocusWithRetry()) homeStartFocusPending = false
         }
     }
+    LaunchedEffect(page, libraryFocusBackPending) {
+        if (page == "首页" && libraryFocusBackPending) {
+            delay(60)
+            if (libraryFocus.requestFocusWithRetry()) libraryFocusBackPending = false
+        }
+    }
     LaunchedEffect(page, controlsVisible, player, status) {
         if (page != "播放") return@LaunchedEffect
         when {
@@ -800,6 +818,11 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         }
                     }
                 }
+            }
+            page == "片库" -> {
+                page = "首页"
+                status = ""
+                libraryFocusBackPending = true
             }
             page == "首页" -> {
                 val activity = context as? android.app.Activity
@@ -1016,7 +1039,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search") { loadShelf(null, query, true) }
+                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search", loadMore = { loadShelf(null, query, true) })
                 }
                 page == "片库" -> Column(Modifier.fillMaxSize()) {
                     val activeName = categories.firstOrNull { it.id == activeType }?.name ?: "全部"
@@ -1027,7 +1050,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             FocusButton(cat.name, Modifier.padding(4.dp), activeType == cat.id) { loadShelf(cat.id) }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "shelf-${activeType ?: "all"}") { loadShelf(activeType, "", true) }
+                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "shelf-${activeType ?: "all"}",
+                        loadMore = { loadShelf(activeType, "", true) },
+                        focusFirstPending = shelfFocusPending,
+                        onFirstFocused = { shelfFocusPending = false })
                 }
                 page == "设置" -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("设置", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -1039,8 +1065,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 else -> HomeScreen(
                     shows, featured, featuredShows, featuredIndex, continueShows, recentShows,
                     categoryShelves, status, { show, key -> openShowWithFocus(show, key) },
-                    { key -> focusRequesterFor(key) }, homeWatchFocus, focusRevealRegistry,
-                    ::loadShelf, ::switchFeatured, { carouselPaused = it }
+                    { key -> focusRequesterFor(key) }, homeWatchFocus, libraryFocus, focusRevealRegistry,
+                    ::openLibrary, ::switchFeatured, { carouselPaused = it }
                 ) { item ->
                     featured = item
                     val idx = featuredShows.indexOfFirst { it.id == item.id }
@@ -1125,8 +1151,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     shows: List<TvShow>, selected: TvShow?, featuredShows: List<TvShow>, featuredIndex: Int,
     continueShows: List<TvShow>, recentShows: List<TvShow>, shelves: Map<Int, List<TvShow>>, status: String,
     openWithFocus: (TvShow, String) -> Unit, focusRequesterFor: (String) -> FocusRequester,
-    watchFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
-    load: (Int?, String) -> Unit, switchFeatured: (Int) -> Unit,
+    watchFocus: FocusRequester, libraryFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
+    openLibrary: () -> Unit, switchFeatured: (Int) -> Unit,
     onCarouselPause: (Boolean) -> Unit, choose: (TvShow) -> Unit
 ) {
     val context = LocalContext.current
@@ -1192,7 +1218,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 FocusButton("立即观看", Modifier.focusRequester(watchFocus).onFocusChanged { watchFocused = it.isFocused }, true) {
                     openDisplayedHero()
                 }
-                FocusButton("热门片库", Modifier.onFocusChanged { libraryFocused = it.isFocused }, false) { load(null, "") }
+                FocusButton("热门片库", Modifier.focusRequester(libraryFocus).onFocusChanged { libraryFocused = it.isFocused }, false) { openLibrary() }
             }
             if (continueShows.isNotEmpty()) {
                 val continueKeys = continueShows.map { "home-continue-${it.id}" }
@@ -1273,10 +1299,18 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 @Composable private fun ShelfGrid(
     shows: List<TvShow>, status: String, openWithFocus: (TvShow, String) -> Unit,
     focusRequesterFor: (String) -> FocusRequester, focusRevealRegistry: FocusRevealRegistry,
-    focusPrefix: String, loadMore: () -> Unit
+    focusPrefix: String, loadMore: () -> Unit,
+    focusFirstPending: Boolean = false,
+    onFirstFocused: () -> Unit = {}
 ) {
     val gridKeys = shows.map { "$focusPrefix-${it.id}" }
     val gridState = rememberLazyGridState()
+    LaunchedEffect(shows, focusFirstPending) {
+        if (focusFirstPending && shows.isNotEmpty()) {
+            gridState.scrollToItem(0)
+            if (focusRequesterFor(gridKeys.first()).requestFocusWithRetry(40)) onFirstFocused()
+        }
+    }
     RegisterFocusReveal(focusRevealRegistry, gridKeys) { key ->
         val index = gridKeys.indexOf(key)
         if (index >= 0) gridState.scrollToItem(index)

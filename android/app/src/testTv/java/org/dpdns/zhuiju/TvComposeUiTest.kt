@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -49,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.util.Collections
 
 /** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
@@ -65,11 +67,13 @@ internal class FakeTvData : TvDataSource {
     @Volatile var builtInActive: Boolean = false
     @Volatile var invalidFirstLineUrl: Boolean = false
     @Volatile var shelfOverride: Map<Int, List<TvShow>> = emptyMap()
+    @Volatile var customLines: List<TvLine>? = null
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
 
     private fun lines(): List<TvLine> {
+        customLines?.let { return it }
         val result = ArrayList<TvLine>()
         val defaultScheme = if (invalidFirstLineUrl) "http://insecure.example" else "https://zhuiju.dpdns.org"
         result.add(TvLine("默认", listOf(
@@ -225,6 +229,7 @@ class TvComposeUiTest {
     private lateinit var player: FakeTvPlayer
 
     @Before fun setUp() {
+        ShadowLog.clear()
         data = FakeTvData()
         player = FakeTvPlayer()
         tvPlayerFactory = { player }
@@ -232,6 +237,30 @@ class TvComposeUiTest {
 
     @After fun tearDown() {
         tvPlayerFactory = defaultTvPlayerFactory
+        tvPlayerFactoryWithMode = defaultTvPlayerFactoryWithMode
+    }
+
+    /** 记录每次实际交给播放器的解码模式（硬件/软件），并保留离线假播放器。 */
+    private fun recordPlayers(autoFirstFrame: Boolean = true): Pair<MutableList<FakeTvPlayer>, MutableList<Boolean>> {
+        val players = mutableListOf<FakeTvPlayer>()
+        val modes = mutableListOf<Boolean>()
+        tvPlayerFactory = defaultTvPlayerFactory
+        tvPlayerFactoryWithMode = { _, software ->
+            FakeTvPlayer().also {
+                it.autoFirstFrameOnListen = autoFirstFrame
+                players.add(it)
+                modes.add(software)
+                player = it
+            }
+        }
+        return players to modes
+    }
+
+    private fun tvLogs(): List<String> = ShadowLog.getLogsForTag("TvPlayback").map { it.msg }
+
+    private fun shownHeroText(): String {
+        val node = rule.onNodeWithTag("home-hero").fetchSemanticsNode()
+        return node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } ?: ""
     }
 
     private fun openHome(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
@@ -621,6 +650,9 @@ class TvComposeUiTest {
         data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
         openHome()
         rule.onNodeWithTag("home-hero").assert(hasText("热剧一", substring = true))
+        // 焦点离开「立即观看」后轮播才继续（焦点停在按钮上时暂停）。
+        rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
         rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
         rule.waitUntil(5_000) {
@@ -728,17 +760,26 @@ class TvComposeUiTest {
         assertEquals(1.25f, player.playbackSpeed, 0f)
     }
 
-    @Test fun hardwareNoFirstFrameAutomaticallySwitchesToSoftware() {
-        val players = mutableListOf<FakeTvPlayer>()
-        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+    @Test fun hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware() {
+        val (players, modes) = recordPlayers(autoFirstFrame = false)
         startPlayback()
         assertEquals(1, players.size)
+        assertEquals(listOf(false), modes)
         rule.mainClock.advanceTimeBy(5_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
-        assertTrue(data.savedSoftwareDecoding)
+        // 自动回退不能写入全局设置；同线路只临时试一次软解。
+        assertFalse("auto fallback must not persist softwareDecoding", data.savedSoftwareDecoding)
+        assertEquals(listOf(false, true), modes)
         assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/default.m3u8"))
-        assertEquals("已切换软件解码", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        rule.onNodeWithText("本集临时使用软件解码").assertExists()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 3 }
+        // 软解仍无首帧：换下一条线路并恢复用户选择的硬解。
+        assertFalse(data.savedSoftwareDecoding)
+        assertEquals(listOf(false, true, false), modes)
+        assertTrue("urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/line-a.m3u8"))
     }
 
     @Test fun firstFrameTimeoutDoesNotFireWhileAppStopped() {
@@ -950,6 +991,203 @@ class TvComposeUiTest {
         rule.onNodeWithText("保存并检查").assertExists()
         rule.onNodeWithText("保存失败：未获取到内容，请检查接口地址和密钥").assertExists()
         assertTrue(data.keyValue == "test-key")
+    }
+
+    @Test fun temporarySoftwareRevertsToHardwareAfterEpisodeOrLineChange() {
+        val (players, modes) = recordPlayers(autoFirstFrame = false)
+        startPlayback()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertEquals(listOf(false, true), modes)
+        assertFalse(data.savedSoftwareDecoding)
+        // 换集：回到用户选择的硬解
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitUntil(5_000) { players.size == 3 }
+        assertEquals(false, modes[2])
+        assertFalse(data.savedSoftwareDecoding)
+        // 换线：同样回到硬解
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路B").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-线路B").performClick()
+        rule.waitUntil(5_000) { players.size == 4 }
+        assertEquals(false, modes[3])
+        assertFalse(data.savedSoftwareDecoding)
+    }
+
+    @Test fun fourKLineIsTriedLastInAutoFailoverAndGetsTwelveSecondTimeout() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(
+                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"),
+                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/default.m3u8"),
+            )),
+            TvLine("4K海外-官方C", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/4k.m3u8"))),
+            TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
+        )
+        val (players, modes) = recordPlayers(autoFirstFrame = false)
+        startPlayback()
+        rule.runOnIdle { players[0].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.waitForIdle()
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+        rule.runOnIdle { players[1].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 3 }
+        rule.waitForIdle()
+        assertTrue("4K line must be tried last: urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertEquals(false, modes[2])
+        // 4K 线路首帧超时放宽到 12 秒，前 5 秒不换模式
+        rule.mainClock.advanceTimeBy(5_100L)
+        rule.waitForIdle()
+        assertEquals(3, players.size)
+        rule.mainClock.advanceTimeBy(7_000L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 4 }
+        assertTrue(players[3].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertEquals(true, modes[3])
+        assertFalse(data.savedSoftwareDecoding)
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun manuallySelectedFourKLineStartsThereAndUsesTwelveSecondTimeout() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
+            TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
+            TvLine("4K海外-官方C", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/4k.m3u8"))),
+        )
+        val (players, modes) = recordPlayers(autoFirstFrame = false)
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("4K海外-官方C").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-4K海外-官方C").performClick()
+        rule.waitUntil(5_000) { players.size == 1 }
+        rule.waitForIdle()
+        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertEquals(false, modes[0])
+        rule.mainClock.advanceTimeBy(5_100L)
+        rule.waitForIdle()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(7_000L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertEquals(true, modes[1])
+        assertFalse(data.savedSoftwareDecoding)
+    }
+
+    @Test fun attemptLogsRecordLineDecodeReasonAndResult() {
+        val (players, _) = recordPlayers(autoFirstFrame = false)
+        startPlayback()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 3 }
+        rule.waitForIdle()
+        val logs = tvLogs()
+        assertTrue("logs=$logs", logs.contains("attempt line=默认 decode=hardware reason=user result=timeout"))
+        assertTrue("logs=$logs", logs.contains("attempt line=默认 decode=software reason=fallback result=timeout"))
+        rule.runOnIdle { players[2].signalFirstFrame() }
+        rule.waitForIdle()
+        assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路A decode=hardware reason=user result=firstFrame"))
+        rule.runOnIdle { players[2].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 4 }
+        rule.waitForIdle()
+        assertTrue("one result per attempt: logs=${tvLogs()}", tvLogs().none { it == "attempt line=线路A decode=hardware reason=user result=error" })
+        rule.runOnIdle { players[3].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 5 }
+        rule.waitForIdle()
+        assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路B decode=hardware reason=user result=error"))
+    }
+
+    @Test fun carouselPausesWhenWatchOrLibraryFocusedAndResumesAfterLeave() {
+        val a = TvShow("h1", "嫁金钗", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val b = TvShow("h2", "新聊斋", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val c = TvShow("h3", "两京十五日", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
+        openHome()
+        rule.onNodeWithText("立即观看").assertIsFocused()
+        rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
+        rule.mainClock.advanceTimeBy(6_300L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(6_300L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home-hero") and hasText("新聊斋", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("热门片库").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(6_300L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("新聊斋", substring = true))
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(6_300L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home-hero") and hasText("两京十五日", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun confirmBeforeHeroSwitchOpensDisplayedShow() {
+        val a = TvShow("h1", "嫁金钗", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val b = TvShow("h2", "新聊斋", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val c = TvShow("h3", "两京十五日", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
+        openHome()
+        rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(5_700L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitUntil(5_000) { data.calls.any { it == "detail id=h1" } }
+        assertFalse(data.calls.any { it == "detail id=h2" })
+    }
+
+    @Test fun confirmDuringHeroCrossfadeOpensDisplayedShow() {
+        val a = TvShow("h1", "嫁金钗", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val b = TvShow("h2", "新聊斋", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val c = TvShow("h3", "两京十五日", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
+        openHome()
+        rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(6_100L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("新聊斋", substring = true))
+        assertTrue("shown=${shownHeroText()}", shownHeroText().contains("新聊斋"))
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitUntil(5_000) { data.calls.any { it == "detail id=h2" } }
+        assertFalse(data.calls.any { it == "detail id=h1" })
+    }
+
+    @Test fun failedPlaybackFocusesRetryOpensMenuWithMenuKeyAndRetriesAfterDecodeChange() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
+            TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
+        )
+        val (players, modes) = recordPlayers(autoFirstFrame = true)
+        startPlayback()
+        rule.runOnIdle { players[0].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.runOnIdle { players[1].failPlayback() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedText("重试本集")
+        pressHardwareKey(KeyEvent.KEYCODE_MENU)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("选集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("播放菜单").onFirst().assertExists()
+        rule.onNodeWithText("解码：硬解").performClick()
+        rule.waitUntil(5_000) { players.size == 3 }
+        assertTrue(modes[2])
+        assertTrue(data.savedSoftwareDecoding)
+        assertTrue("urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/"))
     }
 }
 

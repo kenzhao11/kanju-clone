@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`
+- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`；P2 第二轮（跨剧预取 key）红测 `7666873` / 修复 `a849843`
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`54cc3f1cdfdb92b352c12223f0b42405c8b4a9be4462ceb13aaa8a2ffb826206`
-- 本地门禁：TV 单测 **170/170**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`。
+- SHA-256：`bfab477609ef5cae3e5cb3ae02ca3f1fc61b1d44fe4120b4d9e2757ac2dc3cca`
+- 本地门禁：TV 单测 **171/171**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`；P2 第二轮日志 `evidence/tv-code12-p2r2-red.log`、`evidence/tv-code12-p2r2-targeted.log`、`evidence/tv-code12-p2r2-full.log`。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -177,4 +177,14 @@
   2. `failoverFrom()` 若本集完整线路仍在预取且缓存为空，先保持「正在换线路…」并在协程里等待该 `Job` 完成（最多 6 秒），再计算下一条候选（4K 仍排最后）；等待期间若用户已换集/重试/已有新播放器则不抢跑。
   3. 预取失败或超时（缓存仍为空）才退回详情线路；非挂起路径行为不变。
 - 验证：红测转绿；TV 单测 **170/170**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `54cc3f1cdfdb92b352c12223f0b42405c8b4a9be4462ceb13aaa8a2ffb826206`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。
+
+## 审核返修 P2 第二轮（跨剧线路预取任务隔离，2026-12-20）
+
+- 审核开发二指出：`episodeLinesJobs` 只按集序号作 key；打开另一部剧虽清空线路缓存，却没有区分旧预取 Job。若旧剧第 N 集的请求仍在运行，新剧第 N 集的 `prefetchEpisodeLines()` 会因该 Job 活跃而直接返回；旧请求完成时又因剧目 ID 不同而不写缓存，导致失败恢复退回不完整详情线路。
+- **红测**：`7666873` 新增 `crossShowPrefetchIsNotBlockedByPreviousShowPendingLines`（s1 第 1 集线路预取挂在 gate1 上不返回，返回首页打开 s2 并起播同为第 1 集，s2 失败后释放两个 gate；旧实现换线落到详情「线路A」而不是 s2 完整线路，断言失败）。
+- **修复**：`a849843`
+  1. 线路预取任务 key 改为 `showId#epIdx`（新增 `episodeLinesKey`），不同剧同集序号互不阻塞、各自清理自己的 Job。
+  2. `failoverFrom()` 按 `show.id + episode.index` 读取本集进行中的预取任务，仍保持「最多等 6 秒、失败/超时退回详情线路、换集/重试/新播放器后不抢跑」。
+- 验证：红测转绿；TV 单测 **171/171**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `bfab477609ef5cae3e5cb3ae02ca3f1fc61b1d44fe4120b4d9e2757ac2dc3cca`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
 - 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。

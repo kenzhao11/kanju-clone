@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -509,9 +512,11 @@ internal fun HboGlassDialog(
 internal fun HboSeekBar(
     progress: Float,
     focused: Boolean,
+    onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
+    val valueChange = rememberUpdatedState(onValueChange)
     val height by animateDpAsState(
         if (focused) TvHboTheme.ProgressHeightFocused else TvHboTheme.ProgressHeight,
         animationSpec = tween(TvHboTheme.FocusAnimationMs),
@@ -521,7 +526,20 @@ internal fun HboSeekBar(
         modifier
             .fillMaxWidth()
             .height(if (focused) TvHboTheme.SpaceLg else TvHboTheme.SpaceMd)
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) },
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (size.width > 0) valueChange.value((offset.x / size.width).coerceIn(0f, 1f))
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (size.width > 0) valueChange.value((change.position.x / size.width).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { },
+                )
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(

@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1125,8 +1126,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             when {
                 page == "播放" -> {
                     var dragTotal by remember { mutableFloatStateOf(0f) }
-                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").focusRequester(playerScreenFocus).focusable().pointerInput(player) {
-                        detectHorizontalDragGestures(
+                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").focusRequester(playerScreenFocus).focusable().pointerInput(player, controlsVisible) {
+                        // 控制层可见时由进度条自己处理指针拖动，避免父层抢走手势造成双重跳转。
+                        if (!controlsVisible) detectHorizontalDragGestures(
                             onDragStart = { dragTotal = 0f },
                             onHorizontalDrag = { change, amount -> change.consume(); dragTotal += amount },
                             onDragEnd = {
@@ -1175,6 +1177,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                 HboSeekBar(
                                     progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
                                     focused = progressFocused,
+                                    onValueChange = { f ->
+                                        if (durationMs > 0L) {
+                                            positionMs = (durationMs * f).toLong()
+                                            player?.seekTo(positionMs)
+                                            reportProgress()
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth().testTag("player-progress").onFocusChanged { progressFocused = it.isFocused }.focusable(),
                                 )
                                 Spacer(Modifier.height(TvHboTheme.SpaceSm))
@@ -1258,8 +1267,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                 val lines = detail?.lines.orEmpty()
                                 if (lines.isNotEmpty()) {
                                     Text("播放线路", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")) {
-                                        items(lines.take(8)) { line ->
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")
+                                        .then(if (lineDialogOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
+                                        items(lines) { line ->
                                             HboFocusButton(line.name, Modifier.widthIn(min = 96.dp), HboButtonStyle.Category, selected = line.name == selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
                                                 selectedLine = line.name
                                             }

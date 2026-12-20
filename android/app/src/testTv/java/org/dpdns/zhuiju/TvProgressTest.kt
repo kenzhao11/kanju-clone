@@ -126,4 +126,21 @@ class TvProgressTest {
         assertEquals(12_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L))
         assertEquals(5_000L, firstFrameTimeoutForLine("线路A", 5_000L))
     }
+
+    @Test fun focusRetryOnlySucceedsWhenRequestReturnsTrue() = runBlocking {
+        var calls = 0
+        val ok = retryFocusRequest(attempts = 3, delayMs = 0L) {
+            calls++
+            calls == 3
+        }
+        assertTrue(ok)
+        assertEquals(3, calls)
+        var alwaysFalseCalls = 0
+        val failed = retryFocusRequest(attempts = 2, delayMs = 0L) {
+            alwaysFalseCalls++
+            false
+        }
+        assertFalse(failed)
+        assertEquals(2, alwaysFalseCalls)
+    }
 }

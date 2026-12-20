@@ -163,10 +163,10 @@ private fun RegisterFocusReveal(registry: FocusRevealRegistry, keys: List<String
     }
 }
 
-private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, delayMs: Long = 25L): Boolean {
+internal suspend fun retryFocusRequest(attempts: Int = 30, delayMs: Long = 25L, request: () -> Boolean): Boolean {
     repeat(attempts) {
         try {
-            requestFocus()
+            request()
             return true
         } catch (_: Exception) {
             delay(delayMs)
@@ -174,6 +174,9 @@ private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, del
     }
     return false
 }
+
+private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, delayMs: Long = 25L): Boolean =
+    retryFocusRequest(attempts, delayMs) { requestFocus() }
 
 internal enum class TvKeyAction { SEEK_BACK, SEEK_FORWARD, OPEN_PLAYBACK_MENU, TOGGLE_PLAY_PAUSE, NONE }
 
@@ -850,9 +853,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             }
                             if (revealed) {
                                 val req = cardFocusRequesters[restoreKey]
-                                if (req != null) {
-                                    try { req.requestFocus(); return@launch } catch (_: Exception) { }
-                                }
+                                if (req != null && req.requestFocusWithRetry()) return@launch
                             }
                             delay(25)
                         }

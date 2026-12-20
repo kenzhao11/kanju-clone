@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -243,7 +245,15 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var showPlaybackMenu by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
     var lineDialogOpen by remember { mutableStateOf(false) }
+    var lineDialogLoading by remember { mutableStateOf(false) }
+    var lineDialogLines by remember { mutableStateOf(emptyList<TvLine>()) }
+    var lineDialogEpisodeIdx by remember { mutableIntStateOf(-1) }
+    val episodeLinesCache = remember { mutableStateMapOf<Int, List<TvLine>>() }
+    val lineOptionRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    fun lineRequesterFor(name: String): FocusRequester = lineOptionRequesters.getOrPut(name) { FocusRequester() }
     var currentEpisodeIdx by remember { mutableIntStateOf(-1) }
+    var currentEpisodeState by remember { mutableStateOf<TvEpisode?>(null) }
+    var currentLineKey by remember { mutableStateOf("") }
     var currentEpisodeLabel by remember { mutableStateOf("") }
     var currentLine by remember { mutableStateOf("") }
     var failedPlaybackLines by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -271,6 +281,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var searchInputFocused by remember { mutableStateOf(false) }
     var searchPendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     var searchRequestSeq by remember { mutableIntStateOf(0) }
+    var searchEnterY by remember { mutableFloatStateOf(0f) }
+    var searchEnterSeq by remember { mutableIntStateOf(0) }
+    val searchControlY = remember { mutableMapOf<String, Float>() }
     var shelfFocusPending by remember { mutableStateOf(false) }
     var libraryFocusBackPending by remember { mutableStateOf(false) }
     val detailStartFocus = remember { FocusRequester() }
@@ -470,6 +483,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         currentEpisodeIdx = -1
         currentEpisodeLabel = ""
         currentLine = ""
+        currentLineKey = ""
+        currentEpisodeState = null
+        episodeLinesCache.clear()
+        lineDialogLines = emptyList()
+        lineDialogLoading = false
+        lineDialogEpisodeIdx = -1
         tempSoftwareFor = null
         status = ""
         scope.launch {
@@ -505,7 +524,47 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun currentEpisodeObject(): TvEpisode? =
-        detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+        currentEpisodeState?.takeIf { it.index == currentEpisodeIdx }
+            ?: detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+
+    fun detailEpisodeLabel(idx: Int): String =
+        detail?.lines.orEmpty().flatMap { it.episodes }.firstOrNull { it.index == idx }?.label ?: "第${idx + 1}集"
+
+    fun linesForEpisode(epIdx: Int): List<TvLine> {
+        episodeLinesCache[epIdx]?.takeIf { it.isNotEmpty() }?.let { return it }
+        return detail?.lines.orEmpty().filter { line -> line.episodes.any { it.index == epIdx } }
+    }
+
+    fun convertRemoteLines(options: List<TvLineOption>, epIdx: Int): List<TvLine> {
+        val label = detailEpisodeLabel(epIdx)
+        return options.map { opt -> TvLine(opt.label, listOf(TvEpisode(epIdx, label, opt.playUrl)), lineKey = opt.lineKey, originDefault = opt.originDefault) }
+    }
+
+    fun cacheRemoteLines(options: List<TvLineOption>, epIdx: Int): List<TvLine> {
+        if (options.isEmpty()) return emptyList()
+        val converted = convertRemoteLines(options, epIdx)
+        episodeLinesCache[epIdx] = converted
+        return converted
+    }
+
+    fun prefetchEpisodeLines(epIdx: Int) {
+        val show = selected ?: return
+        if (!episodeLinesCache[epIdx].isNullOrEmpty()) return
+        scope.launch {
+            try {
+                val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
+                if (selected?.id == show.id) cacheRemoteLines(options, epIdx)
+            } catch (_: Exception) { }
+        }
+    }
+
+    fun adjacentEpisode(offset: Int): Pair<TvEpisode, String>? {
+        val line = detail?.lines.orEmpty().firstOrNull { it.name == currentLine } ?: detail?.lines.orEmpty().firstOrNull() ?: return null
+        val pos = line.episodes.indexOfFirst { it.index == currentEpisodeIdx }
+        if (pos < 0) return null
+        val ep = line.episodes.getOrNull(pos + offset) ?: return null
+        return ep to line.name
+    }
 
     fun switchDecodeMode(next: Boolean) {
         if (softwareDecoding == next) return
@@ -530,7 +589,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (player === failedPlayer) player = null
         playing = false
         controlsVisible = true
-        val candidates = detail?.lines.orEmpty().filter {
+        val candidates = linesForEpisode(episode.index).filter {
             it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
         }
         // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
@@ -575,9 +634,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             durationMs = 0L
             firstFrameRendered = false
             currentLine = lineName
+            currentLineKey = linesForEpisode(episode.index).firstOrNull { it.name == lineName }?.lineKey ?: lineName
             currentEpisodeIdx = episode.index
             currentEpisodeLabel = episode.label
+            currentEpisodeState = episode
             status = ""
+            prefetchEpisodeLines(episode.index)
             val url = try {
                 TvMaccmsParser.validatePlayUrl(episode.url)
             } catch (e: Exception) {
@@ -633,10 +695,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
                                 p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
                             data.clearProgress(show.id, lineName, episode.index)
-                            val eps = detail?.lines?.firstOrNull { it.name == lineName }?.episodes.orEmpty()
-                            val pos = eps.indexOfFirst { it.index == episode.index }
-                            val next = if (pos >= 0) eps.getOrNull(pos + 1) else null
-                            if (next != null) startEpisode(next, lineName) else status = "已播放完最后一集"
+                            val next = adjacentEpisode(1)
+                            if (next != null) startEpisode(next.first, next.second) else status = "已播放完最后一集"
                         }
                     }
 
@@ -658,10 +718,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun episodeAt(offset: Int): TvEpisode? {
-        val eps = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes ?: return null
-        val pos = eps.indexOfFirst { it.index == currentEpisodeIdx }
+        val line = detail?.lines.orEmpty().firstOrNull { it.name == currentLine } ?: detail?.lines.orEmpty().firstOrNull() ?: return null
+        val pos = line.episodes.indexOfFirst { it.index == currentEpisodeIdx }
         if (pos < 0) return null
-        return eps.getOrNull((pos + offset).coerceIn(0, eps.lastIndex))
+        return line.episodes.getOrNull((pos + offset).coerceIn(0, line.episodes.lastIndex))
     }
 
     fun closePlaybackMenu(returnFocus: Boolean = true) {
@@ -670,21 +730,49 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun openLineDialog() {
-        val lines = detail?.lines.orEmpty()
-        if (lines.isEmpty()) { Toast.makeText(context, "暂无可选线路", Toast.LENGTH_SHORT).show(); return }
-        lineOptions = lines.map { it.name }
+        val show = selected ?: return
+        val epIdx = if (currentEpisodeIdx >= 0) currentEpisodeIdx else data.history().firstOrNull { it.showId == show.id }?.episodeIndex ?: 0
+        val fallback = detail?.lines.orEmpty().filter { it.episodes.any { ep -> ep.index == epIdx } }.ifEmpty { detail?.lines.orEmpty() }
+        val initial = episodeLinesCache[epIdx]?.takeIf { it.isNotEmpty() } ?: fallback
+        lineDialogEpisodeIdx = epIdx
+        lineDialogLines = initial
+        lineOptions = initial.map { it.name }
+        lineDialogLoading = true
         lineDialogOpen = true
+        scope.launch {
+            try {
+                val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
+                val converted = if (options.isNotEmpty()) cacheRemoteLines(options, epIdx) else emptyList()
+                if (lineDialogOpen && lineDialogEpisodeIdx == epIdx) {
+                    if (converted.isNotEmpty()) {
+                        lineDialogLines = converted
+                        lineOptions = converted.map { it.name }
+                    }
+                    lineDialogLoading = false
+                }
+            } catch (_: Exception) {
+                if (lineDialogOpen && lineDialogEpisodeIdx == epIdx) lineDialogLoading = false
+            }
+        }
     }
 
     fun chooseLine(name: String) {
         lineDialogOpen = false
-        val line = detail?.lines?.firstOrNull { it.name == name } ?: return
+        lineDialogLoading = false
+        val line = lineDialogLines.firstOrNull { it.name == name }
+            ?: detail?.lines?.firstOrNull { it.name == name } ?: return
         selectedLine = line.name
-        val idx = currentEpisodeIdx
+        val idx = currentEpisodeIdx.takeIf { it >= 0 } ?: lineDialogEpisodeIdx
         val episode = line.episodes.firstOrNull { it.index == idx } ?: line.episodes.firstOrNull()
         if (episode == null) { status = "该线路暂无剧集"; return }
         val resume = player?.currentPosition?.takeIf { it > 0L }
         startEpisode(episode, line.name, resume)
+    }
+
+    fun enterSearchResultsFrom(control: String) {
+        if (page != "搜索" || shows.isEmpty()) return
+        searchEnterY = searchControlY[control] ?: 0f
+        searchEnterSeq += 1
     }
 
     LaunchedEffect(Unit) { loadHome() }
@@ -714,7 +802,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (!inForeground || player !== active) return@LaunchedEffect
         if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) return@LaunchedEffect
         val show = selected ?: return@LaunchedEffect
-        val episode = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx } ?: return@LaunchedEffect
+        val episode = currentEpisodeObject() ?: return@LaunchedEffect
         val resume = active.currentPosition.coerceAtLeast(0L)
         data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, currentLine, episode.index, episode.label, resume, active.duration.coerceAtLeast(0L), System.currentTimeMillis()))
         player = null
@@ -795,6 +883,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (page == "播放" && controlsVisible) playbackMenuFocus.requestFocusWithRetry()
             playbackMenuReturnPending = false
         }
+    }
+    LaunchedEffect(lineDialogOpen, lineDialogLoading, lineDialogLines) {
+        if (!lineDialogOpen || lineDialogLoading || lineDialogLines.isEmpty()) return@LaunchedEffect
+        val defaultActive = currentLine == "默认" || currentLineKey == "默认"
+        val defaultKey = lineDialogLines.firstOrNull { it.originDefault }?.lineKey
+        val target = lineDialogLines.firstOrNull {
+            it.name == currentLine || (currentLineKey.isNotBlank() && it.lineKey == currentLineKey)
+        }?.name ?: (if (defaultActive && defaultKey != null) lineDialogLines.firstOrNull { it.lineKey == defaultKey }?.name else null)
+            ?: lineDialogLines.firstOrNull { it.name == selectedLine }?.name ?: lineDialogLines.first().name
+        delay(60)
+        lineRequesterFor(target).requestFocusWithRetry()
     }
     LaunchedEffect(playing, player, controlsVisible, controlInteractionTick, showPlaybackMenu, lineDialogOpen, settingsOpen) {
         if (!playing || player == null || !controlsVisible || controlsAutoHideMs <= 0L) return@LaunchedEffect
@@ -966,6 +1065,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
                         true
                     }
+                    else if (page == "搜索" && searchInputFocused && key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        enterSearchResultsFrom("input")
+                        true
+                    }
                     else if (page == "搜索" && searchFocusInResults && searchFocusedColumn == 0 && key == KeyEvent.KEYCODE_DPAD_LEFT) {
                         searchFocusInResults = false
                         searchFocusedColumn = -1
@@ -1011,7 +1114,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         if (status.isNotBlank()) Column(Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(status, color = Ink, fontSize = 18.sp, modifier = Modifier.testTag("playback-error"))
                             if (player == null) FocusButton("重试本集", Modifier.focusRequester(retryFocus), false) {
-                                val ep = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+                                val ep = currentEpisodeObject()
                                 if (ep != null) startEpisode(ep, currentLine) else status = "请重新选择剧集"
                             }
                         }
@@ -1134,6 +1237,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             placeholder = { Text("输入片名或拼音首字母") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().focusRequester(searchInputFocus)
+                                .onGloballyPositioned { coords -> searchControlY["input"] = coords.positionInRoot().y + coords.size.height / 2f }
                                 .onFocusChanged { searchInputFocused = it.isFocused }
                                 .testTag("search-input")
                         )
@@ -1141,21 +1245,33 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM").forEach { keys ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     keys.forEach { key ->
-                                        val rowEdge = key == 'P' || (!keys.startsWith("Z") && key == keys.last())
+                                        val rowEdge = !keys.startsWith("Z") && key == keys.last()
+                                        val controlId = "key-$key"
                                         val keyModifier = Modifier.weight(1f).then(
                                             if (keys.startsWith("Q") && key == 'Q') Modifier.focusRequester(searchKeyboardFocus) else Modifier
                                         ).then(
-                                            if (rowEdge) Modifier.onPreviewKeyEvent { e ->
-                                                e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                            } else Modifier
+                                            if (rowEdge) Modifier
+                                                .onGloballyPositioned { coords -> searchControlY[controlId] = coords.positionInRoot().y + coords.size.height / 2f }
+                                                .onPreviewKeyEvent { e ->
+                                                    if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                        enterSearchResultsFrom(controlId)
+                                                        true
+                                                    } else false
+                                                }
+                                            else Modifier
                                         )
                                         FocusButton(key.toString(), keyModifier, false, compact = true) { query += key.lowercase() }
                                     }
                                     if (keys.startsWith("Z")) {
                                         FocusButton("⌫", Modifier.weight(1.2f), false, compact = true) { query = query.dropLast(1) }
-                                        FocusButton("清空", Modifier.weight(1.7f).onPreviewKeyEvent { e ->
-                                            e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                        }, false, compact = true) { query = ""; shows = emptyList(); status = "" }
+                                        FocusButton("清空", Modifier.weight(1.7f)
+                                            .onGloballyPositioned { coords -> searchControlY["clear"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                            .onPreviewKeyEvent { e ->
+                                                if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                    enterSearchResultsFrom("clear")
+                                                    true
+                                                } else false
+                                            }, false, compact = true) { query = ""; shows = emptyList(); status = "" }
                                     }
                                 }
                             }
@@ -1170,7 +1286,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FocusButton("搜索", Modifier.weight(1f).testTag("search-submit"), false) { runSearch() }
+                                FocusButton("搜索", Modifier.weight(1f).testTag("search-submit")
+                                    .onGloballyPositioned { coords -> searchControlY["submit"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                            enterSearchResultsFrom("submit")
+                                            true
+                                        } else false
+                                    }, false) { runSearch() }
                             }
                         }
                     }
@@ -1182,6 +1305,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             onFirstFocused = { searchFocusPending = false; searchFocusInResults = true; searchFocusedColumn = 0 },
                             focusIndex = searchPendingFocusIndex,
                             onFocusIndexFocused = { searchPendingFocusIndex = null; searchFocusInResults = true },
+                            enterFromY = searchEnterY,
+                            enterSeq = searchEnterSeq,
+                            onEnterHandled = { searchFocusPending = false },
                             onResultFocused = { _, column ->
                                 searchFocusInResults = true
                                 searchFocusedColumn = column
@@ -1243,12 +1369,22 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }) { Text("解码：${if (softwareDecoding) "软解" else "硬解"}") }
         } }, confirmButton = { TextButton(onClick = { closePlaybackMenu() }) { Text("关闭") } })
 
-    if (lineDialogOpen) TvDarkDialog(onDismiss = { lineDialogOpen = false }, title = "选择线路") {
-        LazyColumn(Modifier.heightIn(max = 420.dp).testTag("line-options")) {
-            items(detail?.lines.orEmpty().filter { currentEpisodeIdx < 0 || it.episodes.any { ep -> ep.index == currentEpisodeIdx } }) { line ->
-                val option = line.name
-                TextButton(onClick = { chooseLine(option) }, modifier = Modifier.fillMaxWidth().testTag("line-option-$option"), colors = ButtonDefaults.textButtonColors(contentColor = if (option == currentLine || option == selectedLine) GreenAccent else Ink)) {
-                    Text(if (option == currentLine || option == selectedLine) "✓  $option（当前）" else option)
+    if (lineDialogOpen) TvDarkDialog(onDismiss = { lineDialogOpen = false; lineDialogLoading = false }, title = "选择线路") {
+        Column(Modifier.fillMaxWidth()) {
+            if (lineDialogLoading) Text("正在获取线路…", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp).testTag("line-loading"))
+            if (lineDialogLines.isEmpty() && !lineDialogLoading) Text("暂无可选线路", color = Muted, fontSize = 15.sp)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).testTag("line-options")) {
+                items(lineDialogLines) { line ->
+                    val option = line.name
+                    val defaultActive = currentLine == "默认" || currentLineKey == "默认"
+                    val isCurrent = option == currentLine || option == selectedLine ||
+                        (currentLineKey.isNotBlank() && line.lineKey == currentLineKey) ||
+                        (defaultActive && line.originDefault)
+                    TextButton(onClick = { chooseLine(option) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(lineRequesterFor(option)).testTag("line-option-$option"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = if (isCurrent) GreenAccent else Ink)) {
+                        Text(if (isCurrent) "✓  $option（当前）" else option)
+                    }
                 }
             }
         }
@@ -1467,6 +1603,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     onFirstFocused: () -> Unit = {},
     focusIndex: Int? = null,
     onFocusIndexFocused: () -> Unit = {},
+    enterFromY: Float = 0f,
+    enterSeq: Int = 0,
+    onEnterHandled: () -> Unit = {},
     onResultFocused: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val gridKeys = shows.map { "$focusPrefix-${it.id}" }
@@ -1484,14 +1623,27 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         val index = gridKeys.indexOf(key)
         if (index >= 0) gridState.scrollToItem(index)
     }
+    var gridTop by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columnCount = if (minCellWidth != null) {
             val usable = maxWidth - 16.dp
             maxOf(1, ((usable + 12.dp) / (minCellWidth + 12.dp)).toInt())
         } else columns
+        LaunchedEffect(enterSeq) {
+            if (enterSeq <= 0) return@LaunchedEffect
+            if (shows.isNotEmpty()) {
+                val visible = gridState.layoutInfo.visibleItemsInfo.filter { it.index in shows.indices }
+                val target = visible.minByOrNull { kotlin.math.abs(gridTop + it.offset.y + it.size.height / 2f - enterFromY) }?.index ?: 0
+                if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) gridState.scrollToItem(target)
+                if (focusRequesterFor(gridKeys[target]).requestFocusWithRetry(40)) {
+                    onResultFocused(target, target % columnCount)
+                }
+            }
+            onEnterHandled()
+        }
         Column(Modifier.fillMaxSize()) {
             if (status.isNotBlank()) Text(status, color = GreenAccent, modifier = Modifier.padding(8.dp))
-            LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columnCount), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix")) {
+            LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columnCount), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix").onGloballyPositioned { gridTop = it.positionInRoot().y }) {
                 itemsIndexed(shows) { index, show ->
                     val key = "$focusPrefix-${show.id}"
                     PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = { onResultFocused(index, index % columnCount) },

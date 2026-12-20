@@ -25,7 +25,23 @@ internal data class TvShow(
 
 internal data class TvEpisode(val index: Int, val label: String, val url: String)
 
-internal data class TvLine(val name: String, val episodes: List<TvEpisode>)
+internal data class TvLine(
+    val name: String,
+    val episodes: List<TvEpisode>,
+    val lineKey: String = name,
+    val originDefault: Boolean = false,
+)
+
+/** Worker /tv/<key>/lines 返回的完整线路（含该集现成播放地址与原始 label 线路标识）。 */
+internal data class TvLineOption(
+    val label: String,
+    val lineKey: String,
+    val group: String,
+    val playUrl: String,
+    val m3u8: String? = null,
+    val mp4: String? = null,
+    val originDefault: Boolean = false,
+)
 
 internal data class TvShowDetail(val show: TvShow, val lines: List<TvLine>)
 
@@ -181,6 +197,31 @@ internal object TvMaccmsParser {
         return TvShowDetail(show, lines)
     }
 
+    fun parseLineOptions(json: JSONObject): List<TvLineOption> {
+        val arr = json.optJSONArray("options") ?: return emptyList()
+        val out = ArrayList<TvLineOption>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val label = o.optString("label").trim()
+            val key = o.optString("lineKey").trim()
+            val rawPlayUrl = o.optString("playUrl").trim()
+            if (label.isEmpty() || key.isEmpty() || rawPlayUrl.isEmpty()) continue
+            val playUrl = try { validatePlayUrl(rawPlayUrl) } catch (_: Exception) { continue }
+            out.add(
+                TvLineOption(
+                    label = label,
+                    lineKey = key,
+                    group = o.optString("group").trim(),
+                    playUrl = playUrl,
+                    m3u8 = o.optString("m3u8").trim().takeIf { it.isNotEmpty() },
+                    mp4 = o.optString("mp4").trim().takeIf { it.isNotEmpty() },
+                    originDefault = o.optBoolean("originDefault", false),
+                )
+            )
+        }
+        return out
+    }
+
     fun isHls(url: String): Boolean {
         val path = try { URI(url).path ?: url } catch (_: Exception) { url }
         return path.endsWith(".m3u8", ignoreCase = true)
@@ -218,8 +259,20 @@ internal open class TvMaccmsClient(address: String, key: String) {
             URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
         }
 
-    fun request(params: List<Pair<String, String>>): JSONObject {
-        val url = URL(apiUrl + "?" + encodeParams(params))
+    fun request(params: List<Pair<String, String>>): JSONObject =
+        requestUrl(URL(apiUrl + "?" + encodeParams(params)))
+
+    internal fun linesEndpoint(showId: String, episodeIndex: Int): String {
+        val base = apiUrl.removeSuffix(TvMaccmsParser.API_SUFFIX)
+        return "$base/lines?show=${
+            URLEncoder.encode(showId, "UTF-8").replace("+", "%20")
+        }&ep=$episodeIndex"
+    }
+
+    open fun lines(showId: String, episodeIndex: Int): List<TvLineOption> =
+        TvMaccmsParser.parseLineOptions(requestUrl(URL(linesEndpoint(showId, episodeIndex))))
+
+    private fun requestUrl(url: URL): JSONObject {
         val connection = openConnection(url)
         try {
             connection.requestMethod = "GET"
@@ -280,6 +333,8 @@ internal interface TvDataSource {
     fun search(query: String, page: Int): TvPage = search(query, page, null)
     fun search(query: String, page: Int, typeId: Int?): TvPage = list(typeId, page, query)
     fun detail(id: String): TvShowDetail
+    /** 按当前集拉取 Worker 现场解析的完整线路列表；失败抛出由界面退回详情线路。 */
+    fun lines(showId: String, episodeIndex: Int): List<TvLineOption> = emptyList()
     /** 后台预热解析该播放地址（默认线路/下一集），结果由服务端缓存；失败不影响界面。 */
     fun prefetch(url: String) {}
     fun configure(address: String, key: String): TvPage
@@ -372,6 +427,9 @@ internal class TvRepository(
     override fun detail(id: String): TvShowDetail = requireClient().detail(id).also {
         synchronized(catalogLock) { catalog[id] = it.show }
     }
+
+    override fun lines(showId: String, episodeIndex: Int): List<TvLineOption> =
+        requireClient().lines(showId, episodeIndex)
 
     override fun prefetch(url: String) {
         try {

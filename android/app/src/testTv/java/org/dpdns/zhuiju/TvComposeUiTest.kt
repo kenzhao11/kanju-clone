@@ -361,7 +361,7 @@ class TvComposeUiTest {
         rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧").not())
         rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        rule.onNodeWithText("P").assertIsFocused()
+        waitForFocusedTag("poster-search-s1")
         rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧"))

@@ -193,6 +193,29 @@ class TvDataLayerTest {
         }
     }
 
+    @Test fun clientBuildsPerEpisodeLinesRequestAndParsesFullOptions() {
+        var requested = ""
+        val client = object : TvMaccmsClient(TvMaccmsParser.DEFAULT_ADDRESS, "k1") {
+            override fun openConnection(url: URL): HttpURLConnection {
+                requested = url.toString()
+                return FakeConnection(200, """{"object":"lines","showId":"s 1","idx":3,"episodeNumber":4,"options":[
+                    {"provider":"official-a","label":"1080P-官方S","lineKey":"official-a|1080P-官方S","group":"official","m3u8":"https://media.example/a.m3u8","playUrl":"https://zhuiju.dpdns.org/tv/k1/play/s%201/3/official-a%7C1080P-%E5%AE%98%E6%96%B9S.m3u8","originDefault":true},
+                    {"provider":"hongniu","label":"红牛资源","lineKey":"hongniu|红牛资源","group":"normal","mp4":"https://media.example/b.mp4","playUrl":"https://zhuiju.dpdns.org/tv/k1/play/s%201/3/hongniu%7C%E7%BA%A2%E7%89%9B%E8%B5%84%E6%BA%90.mp4"},
+                    {"provider":"bad","label":"坏线路","lineKey":"bad|坏线路","group":"normal","playUrl":"http://insecure.example/x.m3u8"}
+                ]}""")
+            }
+        }
+        val options = client.lines("s 1", 3)
+        assertTrue(requested, requested.startsWith("https://zhuiju.dpdns.org/tv/k1/lines?show=s%201&ep=3"))
+        assertEquals(2, options.size)
+        assertEquals("1080P-官方S", options[0].label)
+        assertEquals("official-a|1080P-官方S", options[0].lineKey)
+        assertEquals("https://media.example/a.m3u8", options[0].m3u8)
+        assertTrue(options[0].originDefault)
+        assertEquals("https://media.example/b.mp4", options[1].mp4)
+        assertFalse(options[1].originDefault)
+    }
+
     @Test fun repositoryKeepsLocalHistoryProgressAndSpeedMemory() {
         val repo = TvRepository(prefs())
         assertEquals(TvMaccmsParser.DEFAULT_ADDRESS, repo.address())

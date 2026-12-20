@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）
+- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`e8b5bbfaa07b67c1fc5b6d3ea578523458bbd8bbd198ae7928d0c003500c5277`
-- 本地门禁：TV 单测 **169/169**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
+- SHA-256：`54cc3f1cdfdb92b352c12223f0b42405c8b4a9be4462ceb13aaa8a2ffb826206`
+- 本地门禁：TV 单测 **170/170**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -167,3 +167,14 @@
 - TV 单测 **169/169**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237** 通过。
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `e8b5bbfaa07b67c1fc5b6d3ea578523458bbd8bbd198ae7928d0c003500c5277`，versionName 0.1.11 / versionCode 12，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256（`ad739539…aa386`）不变；桌面仅保留这一枚 TV 包。
 - 按 Ken 指示本轮不再自测：未在模拟器或 S20 上验收六、七；仅启动过本地 `apu-test` 模拟器查看首页后已关闭，全程未触碰 S20。六与七（回退部分）待 Ken 测试；七的完整线路需 Worker 发布后测试。
+
+## 审核返修 P2（自动换线等待完整线路预取，2026-12-20）
+
+- 审核开发二指出：起播时线路列表在后台异步预取；若播放在预取完成前失败，`failoverFrom()` 会立刻从缓存或详情线路计算候选，漏掉本集完整线路，违反需求七「自动换线用完整列表」。
+- **红测**：`3c0ec87` 新增 `autoFailoverWaitsForPendingRemoteLines`（`linesGate` 挡住线路预取时立即让当前线路失败；旧实现在完整线路返回前就用详情线路创建了第二个播放器，断言失败）。
+- **修复**：`da64958`
+  1. `prefetchEpisodeLines()` 按集记录进行中的预取 `Job`（同一集不重复发起），完成/失败后清理。
+  2. `failoverFrom()` 若本集完整线路仍在预取且缓存为空，先保持「正在换线路…」并在协程里等待该 `Job` 完成（最多 6 秒），再计算下一条候选（4K 仍排最后）；等待期间若用户已换集/重试/已有新播放器则不抢跑。
+  3. 预取失败或超时（缓存仍为空）才退回详情线路；非挂起路径行为不变。
+- 验证：红测转绿；TV 单测 **170/170**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `54cc3f1cdfdb92b352c12223f0b42405c8b4a9be4462ceb13aaa8a2ffb826206`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。

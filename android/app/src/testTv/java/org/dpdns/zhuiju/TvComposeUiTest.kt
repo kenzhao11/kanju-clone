@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -53,6 +54,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 
 /** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
 internal class FakeTvData : TvDataSource {
@@ -72,6 +74,10 @@ internal class FakeTvData : TvDataSource {
     @Volatile var searchResults: List<TvShow>? = null
     @Volatile var searchPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
+    @Volatile var remoteLines: List<TvLineOption>? = null
+    @Volatile var linesFailures: Int = 0
+    @Volatile var linesGate: CountDownLatch? = null
+    val linesCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
@@ -111,6 +117,13 @@ internal class FakeTvData : TvDataSource {
 
     override fun prefetch(url: String) {
         prefetchedUrls.add(url)
+    }
+
+    override fun lines(showId: String, episodeIndex: Int): List<TvLineOption> {
+        linesCalls.add("lines show=$showId ep=$episodeIndex")
+        try { linesGate?.await() } catch (_: InterruptedException) { }
+        if (linesFailures > 0) { linesFailures -= 1; throw TvDataException("线路加载失败") }
+        return remoteLines ?: emptyList()
     }
 
     override fun detail(id: String): TvShowDetail {
@@ -1443,6 +1456,118 @@ class TvComposeUiTest {
             val value = scrollNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f
             value <= 0.5f
         }
+    }
+
+    private fun remoteSixLines(): List<TvLineOption> = listOf(
+        TvLineOption("1080P-官方S", "official-s|1080P-官方S", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-s.m3u8", m3u8 = "https://media.example/s.m3u8"),
+        TvLineOption("1080P-官方Z", "official-z|1080P-官方Z", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8", m3u8 = "https://media.example/z.m3u8"),
+        TvLineOption("高清-官方D", "official-d|高清-官方D", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-d.m3u8", m3u8 = "https://media.example/d.m3u8"),
+        TvLineOption("720P-官方A", "official-a|720P-官方A", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-a.m3u8", m3u8 = "https://media.example/a.m3u8"),
+        TvLineOption("红牛资源", "hongniu|红牛资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/s1/0/hongniu.m3u8", mp4 = "https://media.example/h.mp4"),
+        TvLineOption("新浪资源", "xinlang|新浪资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/s1/0/xinlang.m3u8"),
+    )
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchRightFromKeyboardEdgesInputAndSubmitEntersResults() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-s1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        for (key in listOf("P", "L", "清空")) {
+            rule.onNodeWithText(key).performSemanticsAction(SemanticsActions.RequestFocus)
+            rule.waitForIdle()
+            rule.onNodeWithText(key).assertIsFocused()
+            pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitForFocusedTag("poster-search-s1")
+        }
+        val input = rule.onNode(hasSetTextAction())
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+        rule.onNodeWithTag("search-submit").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithTag("search-submit").assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchRightStaysOnKeyWhenThereAreNoResults() {
+        data.searchResults = emptyList()
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("未找到相关影视").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedText("P")
+    }
+
+    @Test fun lineDialogShowsAllRemoteLinesAndFocusesCurrentLine() {
+        data.remoteLines = remoteSixLines()
+        val (players, _) = recordPlayers()
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        for (line in remoteSixLines()) rule.onNodeWithTag("line-option-${line.label}").assertExists()
+        assertTrue(rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isEmpty())
+        waitForFocusedTag("line-option-1080P-官方S")
+        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        rule.waitForIdle()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag("line-option-1080P-官方S")
+        rule.onAllNodesWithText("1080P-官方S（当前）", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun lineDialogFallsBackToDetailLinesWhenLinesApiFails() {
+        data.linesFailures = 10
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-默认").assertExists()
+        rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun lineDialogShowsLoadingWhileFetchingLines() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        try {
+            startPlayback()
+            rule.onNodeWithText("线路").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("正在获取线路…").fetchSemanticsNodes().isNotEmpty() }
+            gate.countDown()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitForIdle()
+            rule.onAllNodesWithText("正在获取线路…").assertCountEquals(0)
+        } finally {
+            gate.countDown()
+            data.linesGate = null
+        }
+    }
+
+    @Test fun autoFailoverUsesCompleteRemoteLineList() {
+        data.remoteLines = remoteSixLines()
+        val (players, _) = recordPlayers()
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        player.failPlayback()
+        rule.waitUntil(5_000) { players.size >= 3 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[1].playUrl, players.last().preparedUrls.last())
     }
 
     @Test fun posterTestTagLivesOnlyOnCardRoot() {

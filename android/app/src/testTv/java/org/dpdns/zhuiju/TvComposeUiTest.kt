@@ -1404,6 +1404,27 @@ class TvComposeUiTest {
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchInputBackThenImmediateConfirmStartsHomeWatchNotSearch() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        val input = rule.onNode(hasSetTextAction())
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        rule.runOnIdle {
+            val root = rule.activity.window.decorView
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("应打开首页当前项详情", rule.onAllNodesWithText("搜索影视").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun pressingUpFromContinueResetsHomeScrollToHeroTop() {
         data.saveProgress(TvWatchRecord("c1", "继续1", "", "默认", 0, "第1集", 120_000L, 600_000L, 1L))
         openHome()

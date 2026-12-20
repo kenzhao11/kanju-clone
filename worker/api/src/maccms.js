@@ -40,6 +40,7 @@ export function typeNameForKind(kind) {
 
 // /tv/<key>/api.php/provide/vod
 // /tv/<key>/tvbox.json
+// /tv/<key>/lines?show=<id>&ep=<idx>
 // /tv/<key>/play/<show>/<ep>/<lineKey|default>.m3u8|.mp4
 export function parseTvPath(pathname = '') {
   const parts = String(pathname).split('/')
@@ -50,6 +51,7 @@ export function parseTvPath(pathname = '') {
   // 缺密钥时仍要识别路由类型，才能按契约返回空 list / 空 sites / 403，而不是 404。
   if (rest === '/tvbox.json') return { key, kind: 'tvbox' }
   if (rest === '/api.php/provide/vod') return { key, kind: 'vod' }
+  if (rest === '/lines') return { key, kind: 'lines' }
   const hit = /^\/play\/([^/]+)\/(\d+)\/(.+)\.(m3u8|mp4)$/.exec(rest)
   if (hit) {
     let show

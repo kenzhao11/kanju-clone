@@ -77,24 +77,29 @@ internal class FakeTvData : TvDataSource {
     @Volatile var remoteLines: List<TvLineOption>? = null
     @Volatile var linesFailures: Int = 0
     @Volatile var linesGate: CountDownLatch? = null
+    @Volatile var linesGatesByShow: Map<String, CountDownLatch> = emptyMap()
+    @Volatile var remoteLinesByShow: Map<String, List<TvLineOption>> = emptyMap()
+    @Volatile var multiShow: Boolean = false
     val linesCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
+    private fun show2(): TvShow = TvShow("s2", "两京十五日", "", "全2集", "2024", "电视剧", "古装", org.json.JSONObject())
+    private fun allShows(): List<TvShow> = if (multiShow) listOf(show(), show2()) else listOf(show())
 
-    private fun lines(): List<TvLine> {
+    private fun lines(showId: String = "s1"): List<TvLine> {
         customLines?.let { return it }
         val result = ArrayList<TvLine>()
         val defaultScheme = if (invalidFirstLineUrl) "http://insecure.example" else "https://zhuiju.dpdns.org"
         result.add(TvLine("默认", listOf(
-            TvEpisode(0, "第1集", "$defaultScheme/tv/test/play/s1/0/default.m3u8"),
-            TvEpisode(1, "第2集", "$defaultScheme/tv/test/play/s1/1/default.m3u8"),
+            TvEpisode(0, "第1集", "$defaultScheme/tv/test/play/$showId/0/default.m3u8"),
+            TvEpisode(1, "第2集", "$defaultScheme/tv/test/play/$showId/1/default.m3u8"),
         )))
         listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
             val key = "line-${suffix.lowercase()}"
             result.add(TvLine("线路$suffix", listOf(
-                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/$key.m3u8"),
-                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/$key.m3u8"),
+                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/$key.m3u8"),
+                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/$showId/1/$key.m3u8"),
             )))
         }
         return result
@@ -107,7 +112,7 @@ internal class FakeTvData : TvDataSource {
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
         val listed = if (query.isNotBlank()) searchPages?.get(page) ?: searchResults ?: listOf(show())
-            else (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show())
+            else (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
         return TvPage(
             shows = listed, page = page,
             pageCount = if (query.isNotBlank()) searchPageCount else 2, total = listed.size,
@@ -121,15 +126,17 @@ internal class FakeTvData : TvDataSource {
 
     override fun lines(showId: String, episodeIndex: Int): List<TvLineOption> {
         linesCalls.add("lines show=$showId ep=$episodeIndex")
-        try { linesGate?.await() } catch (_: InterruptedException) { }
+        val gate = linesGatesByShow[showId] ?: linesGate
+        try { gate?.await() } catch (_: InterruptedException) { }
         if (linesFailures > 0) { linesFailures -= 1; throw TvDataException("线路加载失败") }
-        return remoteLines ?: emptyList()
+        return remoteLinesByShow[showId] ?: remoteLines ?: emptyList()
     }
 
     override fun detail(id: String): TvShowDetail {
         calls.add("detail id=$id")
         if (detailFailures > 0) { detailFailures -= 1; throw TvDataException("线路加载失败") }
-        return TvShowDetail(show(), lines())
+        val target = if (multiShow && id == "s2") show2() else show()
+        return TvShowDetail(target, lines(target.id))
     }
 
     override fun configure(address: String, key: String): TvPage {
@@ -1458,13 +1465,13 @@ class TvComposeUiTest {
         }
     }
 
-    private fun remoteSixLines(): List<TvLineOption> = listOf(
-        TvLineOption("1080P-官方S", "official-s|1080P-官方S", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-s.m3u8", m3u8 = "https://media.example/s.m3u8"),
-        TvLineOption("1080P-官方Z", "official-z|1080P-官方Z", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8", m3u8 = "https://media.example/z.m3u8"),
-        TvLineOption("高清-官方D", "official-d|高清-官方D", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-d.m3u8", m3u8 = "https://media.example/d.m3u8"),
-        TvLineOption("720P-官方A", "official-a|720P-官方A", "official", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-a.m3u8", m3u8 = "https://media.example/a.m3u8"),
-        TvLineOption("红牛资源", "hongniu|红牛资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/s1/0/hongniu.m3u8", mp4 = "https://media.example/h.mp4"),
-        TvLineOption("新浪资源", "xinlang|新浪资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/s1/0/xinlang.m3u8"),
+    private fun remoteSixLines(showId: String = "s1"): List<TvLineOption> = listOf(
+        TvLineOption("1080P-官方S", "official-s|1080P-官方S", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-s.m3u8", m3u8 = "https://media.example/s.m3u8"),
+        TvLineOption("1080P-官方Z", "official-z|1080P-官方Z", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-z.m3u8", m3u8 = "https://media.example/z.m3u8"),
+        TvLineOption("高清-官方D", "official-d|高清-官方D", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-d.m3u8", m3u8 = "https://media.example/d.m3u8"),
+        TvLineOption("720P-官方A", "official-a|720P-官方A", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-a.m3u8", m3u8 = "https://media.example/a.m3u8"),
+        TvLineOption("红牛资源", "hongniu|红牛资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/hongniu.m3u8", mp4 = "https://media.example/h.mp4"),
+        TvLineOption("新浪资源", "xinlang|新浪资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/xinlang.m3u8"),
     )
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -1587,6 +1594,51 @@ class TvComposeUiTest {
         } finally {
             gate.countDown()
             data.linesGate = null
+        }
+    }
+
+    @Test fun crossShowPrefetchIsNotBlockedByPreviousShowPendingLines() {
+        data.multiShow = true
+        val gate1 = CountDownLatch(1)
+        val gate2 = CountDownLatch(1)
+        data.remoteLinesByShow = mapOf(
+            "s1" to remoteSixLines("s1"),
+            "s2" to remoteSixLines("s2"),
+        )
+        data.linesGatesByShow = mapOf("s1" to gate1, "s2" to gate2)
+        val (players, _) = recordPlayers()
+        try {
+            openHome()
+            // 打开 s1 并起播，s1 第1集的线路预取挂在 gate1 上不返回。
+            rule.onNodeWithTag("poster-home-recent-s1").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { players.size == 1 && players.last().prepared > 0 }
+            rule.waitForIdle()
+            // 返回首页，打开另一部剧 s2 并起播（同为第1集）。
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            rule.waitForIdle()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-home-recent-s2")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("poster-home-recent-s2").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { players.size == 2 && players.last().prepared > 0 }
+            rule.waitForIdle()
+            // s2 当前线路失败，此时 s2 的完整线路预取仍在 gate2 上等待。
+            players.last().failPlayback()
+            rule.waitForIdle()
+            assertTrue("完整线路返回前不应抢先用详情线路，players=${players.size}", players.size < 3)
+            gate1.countDown()
+            gate2.countDown()
+            rule.waitUntil(5_000) { players.size >= 3 && players.last().preparedUrls.isNotEmpty() }
+            assertEquals(remoteSixLines("s2")[0].playUrl, players.last().preparedUrls.last())
+        } finally {
+            gate1.countDown()
+            gate2.countDown()
+            data.linesGatesByShow = emptyMap()
         }
     }
 

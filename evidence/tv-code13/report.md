@@ -22,10 +22,10 @@
 
 ## 验证
 
-- TV 单测 **182/182**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。（含审核返修新增 3 条，见下）
+- TV 单测 **183/183**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。（含审核返修新增 4 条，见下）
 - 新增 HBO 风格测试覆盖主题常量、导航展开/品牌位置、首页 16:9 续看卡与真实进度、主视觉/竖海报比例、详情演员/全文面板/分段选集、搜索 4 列与片库网格、播放控制层与磨砂弹窗、错误唯一显示。
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-maccms-debug.apk`
-  - SHA-256：`ae30d23690e6f24fb8f1ae5c420cc43fd4b11f2c65033f501cc1323d27f2e6a4`（审核返修后重打）
+  - SHA-256：`598848b068561fedbdb5beb293789252f761d6a300ba8639cbfd9b82851173c7`（审核返修后重打）
   - versionCode `13` / versionName `0.1.12`，debug 签名与包名不变。
 - 截图（静音 `apu-test` 模拟器，1920×1080）：
   - 首页：`evidence/hbo-shots/home-final.png`
@@ -47,4 +47,13 @@
 - 红测 `d82c6bc`：`tappingPlayerProgressSeeksToTappedPosition`、`draggingPlayerProgressSeeksToTappedPosition` 断言点击/拖动进度条按位置 seek 并保存进度；`detailShowsEveryConfiguredLine` 断言 13 条线路全部可滚动显示。旧实现三条均失败。
 - 修复 `e87fd04`：`HboSeekBar` 增加 `onValueChange` 与指针点击/水平拖动处理，按落点比例计算进度；控制层可见时父层不再抢走横向手势，避免双重跳转；播放器按新进度调用 `seekTo` 并保存续播位置。详情页线路行去掉 `take(8)`，弹窗打开时后台线路行从语义树隐藏，避免同名节点重复。
 - 复跑：TV 单测 **182/182**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 按修复后代码重打覆盖桌面（SHA-256 见上），版本、包名、debug 签名不变。
+- 未重跑设备截图/验收，未触碰 S20，未合 main，未部署 Worker。
+
+
+## 审核返修（拖动处理器不可达，第二轮 P1）
+
+- 审核开发二复审指出：`HboSeekBar` 的 `detectTapGestures` 与 `detectHorizontalDragGestures` 写在同一个 `pointerInput` lambda 内；`detectTapGestures` 是挂起函数，会在 `awaitPointerEventScope` 中持续监听直到抬手，其后的 `detectHorizontalDragGestures` 永远不会执行。原拖动测试 `draggingPlayerProgressSeeksToTappedPosition` 假绿——它靠 swipe 抬手瞬间的 tap 落点命中目标进度，并未走 drag 路径。
+- 红测 `3e5e50a`：`draggingPlayerProgressSeeksFollowsFingerBeforeRelease` 在手指按下并移动到 0.6 处、**尚未抬起时**断言已按落点 seek；旧实现在此刻 `seeks` 为空，`AssertionError` 失败。
+- 修复 `c253d4f`：把 `detectTapGestures` 与 `detectHorizontalDragGestures` 拆成两个各自独立的 `pointerInput` 修饰符，二者各得一份事件流——点击走 tap、拖动走 drag，互不阻塞。点击路径 `tappingPlayerProgressSeeksToTappedPosition` 与遥控器左右快进快退 `controlBarLeftRightMovesFocusButProgressStillSeeks` 保持通过。
+- 复跑：TV 单测 **183/183**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；APK 按修复后代码重打覆盖桌面（SHA-256 见上），versionCode 13 / 0.1.12、包名 `org.dpdns.zhuiju.tv`、debug 签名 `ad739539…aa386` 均不变。
 - 未重跑设备截图/验收，未触碰 S20，未合 main，未部署 Worker。

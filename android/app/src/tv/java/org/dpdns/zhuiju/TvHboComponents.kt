@@ -527,10 +527,16 @@ internal fun HboSeekBar(
             .fillMaxWidth()
             .height(if (focused) TvHboTheme.SpaceLg else TvHboTheme.SpaceMd)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) }
+            // tap 与 drag 必须是各自独立的 pointerInput：detectTapGestures 是挂起函数，
+            // 会在 awaitPointerEventScope 中持续监听直到抬手；若把 detectHorizontalDragGestures
+            // 跟在它后面（同一 pointerInput lambda），后者永远不会执行，拖动期间不会 seek。
+            // 拆成两个 pointerInput 后两者各得一份事件流：点击走 tap、拖动走 drag，互不抢占。
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     if (size.width > 0) valueChange.value((offset.x / size.width).coerceIn(0f, 1f))
                 }
+            }
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { },
                     onHorizontalDrag = { change, _ ->

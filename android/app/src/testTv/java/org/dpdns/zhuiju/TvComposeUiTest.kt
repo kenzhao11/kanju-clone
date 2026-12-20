@@ -1570,6 +1570,26 @@ class TvComposeUiTest {
         assertEquals(remoteSixLines()[1].playUrl, players.last().preparedUrls.last())
     }
 
+    @Test fun autoFailoverWaitsForPendingRemoteLines() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        val (players, _) = recordPlayers()
+        try {
+            startPlayback()
+            // 完整线路预取还在 gate 上等待时，当前线路立刻失败。
+            player.failPlayback()
+            rule.runOnIdle { }
+            assertTrue("完整线路返回前不应抢先用详情线路，players=${players.size}", players.size < 2)
+            gate.countDown()
+            rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+            assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        } finally {
+            gate.countDown()
+            data.linesGate = null
+        }
+    }
+
     @Test fun posterTestTagLivesOnlyOnCardRoot() {
         openHome()
         val nodes = rule.onAllNodes(hasTestTag("poster-home-recent-s1"), useUnmergedTree = true).fetchSemanticsNodes()

@@ -1266,6 +1266,49 @@ class TvComposeUiTest {
         rule.onNodeWithTag("search-cat-热门").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
     }
 
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchResultConfirmOpensDetail() {
+        data.searchResults = listOf(TvShow("r1", "两京十五日", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "两京十五日")))
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedTag("poster-search-r1")
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(data.calls.any { it == "detail id=r1" })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchResultConfirmWithSeparateKeyDownAndUpKeepsDetail() {
+        data.searchResults = listOf(TvShow("r1", "两京十五日", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "两京十五日")))
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedTag("poster-search-r1")
+        rule.runOnIdle {
+            val root = rule.activity.window.decorView
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            val root = rule.activity.window.decorView
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("搜索影视").assertDoesNotExist()
+        assertTrue(data.calls.any { it == "detail id=r1" })
+    }
+
     @Test fun posterTestTagLivesOnlyOnCardRoot() {
         openHome()
         val nodes = rule.onAllNodes(hasTestTag("poster-home-recent-s1"), useUnmergedTree = true).fetchSemanticsNodes()

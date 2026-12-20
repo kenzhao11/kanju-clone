@@ -193,8 +193,8 @@ internal fun firstFrameTimeoutForLine(lineName: String, configuredMs: Long): Lon
     if (isFourKLine(lineName)) maxOf(configuredMs, 12_000L) else configuredMs
 
 /** 未播放时不要把左键全局吞掉做侧栏展开；侧栏由焦点进出控制展开，左键交回 Compose 焦点系统。 */
-internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false): TvKeyAction = when (keyCode) {
-    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_RED -> if (playing) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
+internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false, onPlaybackScreen: Boolean = false): TvKeyAction = when (keyCode) {
+    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_RED -> if (playing || onPlaybackScreen) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
     KeyEvent.KEYCODE_DPAD_LEFT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
     KeyEvent.KEYCODE_DPAD_RIGHT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> TvKeyAction.TOGGLE_PLAY_PAUSE
@@ -260,6 +260,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     val playPauseFocus = remember { FocusRequester() }
     val playbackMenuFocus = remember { FocusRequester() }
     val playbackMenuFocusForDialog = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>("home-hero-watch" to homeWatchFocus) }
     fun focusRequesterFor(key: String): FocusRequester = cardFocusRequesters.getOrPut(key) { FocusRequester() }
     val focusRevealRegistry = remember { FocusRevealRegistry() }
@@ -442,9 +443,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         data.saveSoftwareDecoding(next)
         tempSoftwareFor = null
         val ep = currentEpisodeObject()
-        if (ep != null && player != null) {
+        if (ep != null && (player != null || status.isNotBlank())) {
             val resume = player?.currentPosition ?: 0L
-            startEpisode(ep, currentLine, resume, autoFailover = true)
+            failedPlaybackLines = emptySet()
+            startEpisode(ep, currentLine, resume, autoFailover = false)
         }
     }
 
@@ -687,9 +689,15 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (homeWatchFocus.requestFocusWithRetry()) homeStartFocusPending = false
         }
     }
-    LaunchedEffect(page, controlsVisible, player) {
-        if (page == "播放" && player != null) {
-            if (controlsVisible) playPauseFocus.requestFocusWithRetry() else playerScreenFocus.requestFocusWithRetry()
+    LaunchedEffect(page, controlsVisible, player, status) {
+        if (page != "播放") return@LaunchedEffect
+        when {
+            player == null && status.isNotBlank() -> {
+                delay(60)
+                retryFocus.requestFocusWithRetry()
+            }
+            controlsVisible -> playPauseFocus.requestFocusWithRetry()
+            player != null -> playerScreenFocus.requestFocusWithRetry()
         }
     }
     LaunchedEffect(page, detail?.show?.id) {
@@ -838,7 +846,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
                         )) { controlsVisible = true; fullScreen = true; true }
-                    else when (tvKeyAction(key, playing, expanded, controlsVisible, progressFocused)) {
+                    else when (tvKeyAction(key, playing, expanded, controlsVisible, progressFocused, onPlaybackScreen = page == "播放")) {
                         TvKeyAction.OPEN_PLAYBACK_MENU -> { showPlaybackMenu = true; playbackMenuReturnPending = false; true }
                         TvKeyAction.SEEK_BACK -> { player?.seekBack(); positionMs = player?.currentPosition ?: positionMs; true }
                         TvKeyAction.SEEK_FORWARD -> { player?.seekForward(); positionMs = player?.currentPosition ?: positionMs; true }
@@ -872,7 +880,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         else if (status.isBlank()) CircularProgressIndicator(color = Gold, modifier = Modifier.align(Alignment.Center))
                         if (status.isNotBlank()) Column(Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(status, color = Ink, fontSize = 18.sp, modifier = Modifier.testTag("playback-error"))
-                            if (player == null) FocusButton("重试本集", Modifier, false) {
+                            if (player == null) FocusButton("重试本集", Modifier.focusRequester(retryFocus), false) {
                                 val ep = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
                                 if (ep != null) startEpisode(ep, currentLine) else status = "请重新选择剧集"
                             }

@@ -48,6 +48,8 @@ internal object TvHboTheme {
     val NavDotSize: Dp = 7.dp
 
     val SpaceXxs: Dp = 4.dp
+    /** 焦点放大 1.08x + 阴影时为最右列预留的安全边距，避免聚焦后被屏幕右边界裁切。 */
+    val FocusClipPadding: Dp = 18.dp
     val SpaceXs: Dp = 8.dp
     val SpaceSm: Dp = 12.dp
     val SpaceMd: Dp = 16.dp

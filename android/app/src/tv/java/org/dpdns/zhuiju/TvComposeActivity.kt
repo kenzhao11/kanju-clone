@@ -69,6 +69,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +116,8 @@ class TvComposeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // TV 遥控器输入：禁止系统软键盘弹出（搜索使用屏幕软键盘按钮）。
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -1331,11 +1334,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                         if (keys.startsWith("Q") && key == 'Q') keyModifier = keyModifier.focusRequester(searchKeyboardFocus)
                                         if (rowEdge) keyModifier = keyModifier
                                             .onGloballyPositioned { coords -> searchControlY[controlId] = coords.positionInRoot().y + coords.size.height / 2f }
-                                            .onPreviewKeyEvent { e ->
-                                                if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                                                    enterSearchResultsFrom(controlId); true
-                                                } else false
-                                            }
+                                        // 键盘任意按键按右都应进入结果第 1 张（此前只有行尾键挂了处理器，中间键按右交回焦点系统）。
+                                        keyModifier = keyModifier.onPreviewKeyEvent { e ->
+                                            if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                enterSearchResultsFrom(controlId); true
+                                            } else false
+                                        }
                                         HboFocusButton(key.toString(), keyModifier, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKey, contentPadding = PaddingValues(horizontal = TvHboTheme.SpaceXxs, vertical = TvHboTheme.SpaceXxs)) { query += key.lowercase() }
                                     }
                                     if (keys.startsWith("Z")) {
@@ -1446,6 +1450,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         searchFocusInResults = false
                         searchFocusedColumn = -1
                         searchInputFocused = false
+                        // 进搜索页焦点先落屏幕软键盘 Q 键，绝不让输入框抢焦触发系统输入法。
+                        scope.launch { retryFocusRequest(40) { searchKeyboardFocus.requestFocus() } }
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
@@ -1545,6 +1551,54 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 }
 
+/**
+ * 行卡片获得焦点时，除原有逻辑外，显式把整行（含下方片名/集数）滚进父级竖向视口。
+ * 真机遥控器 DPAD 只保证焦点项本身可见，嵌套 LazyRow 时父 Column 不会上滚，
+ * 导致整行被屏幕底边裁切；这里按实测矩形直接滚动，避免 bringIntoView 在 LazyRow 上不生效。
+ */
+/** 未裁剪的 root 坐标矩形：boundsInRoot 会被视口裁剪，滚动计算必须用 positionInRoot + size。 */
+private fun androidx.compose.ui.layout.LayoutCoordinates.fullBoundsInRoot(): androidx.compose.ui.geometry.Rect {
+    val p = positionInRoot()
+    return androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + size.width, p.y + size.height)
+}
+
+@Composable private fun rememberRowFocus(
+    choose: (TvShow) -> Unit,
+    rowBounds: () -> androidx.compose.ui.geometry.Rect,
+    viewport: () -> androidx.compose.ui.geometry.Rect,
+    scrollState: androidx.compose.foundation.ScrollState,
+    margin: Float = 36f,
+): (TvShow) -> Unit {
+    val latestChoose by rememberUpdatedState(choose)
+    val latestRowBounds by rememberUpdatedState(rowBounds)
+    val latestViewport by rememberUpdatedState(viewport)
+    var revealTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(revealTick) {
+        if (revealTick == 0) return@LaunchedEffect
+        // 等 Compose 焦点系统默认 bringIntoView 完成（它会取消并发滚动），再把整行滚进视口。
+        delay(80)
+        try {
+            val b = latestRowBounds()
+            val vp = latestViewport()
+            if (vp.height > 0f && b.height > 0f) {
+                val bottomOverflow = b.bottom - vp.bottom
+                val topOverflow = vp.top - b.top
+                if (bottomOverflow > 0f) {
+                    scrollState.animateScrollTo((scrollState.value + bottomOverflow + margin).toInt())
+                } else if (topOverflow > 0f) {
+                    scrollState.animateScrollTo((scrollState.value - topOverflow - margin).toInt().coerceAtLeast(0))
+                }
+            }
+        } catch (_: Exception) { }
+    }
+    return remember(choose) {
+        { show: TvShow ->
+            latestChoose(show)
+            revealTick += 1
+        }
+    }
+}
+
 @Composable private fun HomeScreen(
     shows: List<TvShow>, selected: TvShow?, featuredShows: List<TvShow>, featuredIndex: Int,
     continueShows: List<TvShow>, continueProgress: Map<String, Float>, recentShows: List<TvShow>, shelves: Map<Int, List<TvShow>>, status: String,
@@ -1560,6 +1614,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var libraryFocused by remember { mutableStateOf(false) }
     var heroFocused by remember { mutableStateOf(false) }
     val darken by animateFloatAsState(if (homeScrollState.value > 16) 0.5f else 0f, animationSpec = tween(TvHboTheme.FocusAnimationMs), label = "homeDarken")
+    // 首页卡片按左：焦点应回到当前页侧栏入口（首页），而非交给焦点系统按位置落到「电视剧」。
+    val navLeftModifier = Modifier.onPreviewKeyEvent { e ->
+        if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            try { navHomeFocus.requestFocus() } catch (_: Exception) { }
+            true
+        } else false
+    }
     LaunchedEffect(watchFocused, libraryFocused) { onCarouselPause(watchFocused || libraryFocused) }
     LaunchedEffect(heroFocused, watchFocused) { if (heroFocused || watchFocused) homeScrollState.scrollTo(0) }
     var displayedHeroId by remember { mutableStateOf(selected?.id) }
@@ -1570,7 +1631,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         show?.let { openWithFocus(it, "home-hero-watch") }
         Unit
     }
-    Box(Modifier.fillMaxSize().background(TvHboTheme.Background)) {
+    var homeViewport by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Box(Modifier.fillMaxSize().background(TvHboTheme.Background).onGloballyPositioned { homeViewport = it.fullBoundsInRoot() }) {
         Crossfade(targetState = selected, animationSpec = tween(durationMillis = TvHboTheme.HomeHeroFadeMs), label = "heroFade") { hero ->
             val wide = hero?.backdrop.orEmpty()
             val poster = hero?.poster?.ifBlank { hero.raw.optString("vod_pic") }.orEmpty()
@@ -1598,7 +1660,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         }
         val homeHorizontalPad = if (compact) TvHboTheme.CompactScreenPadding else TvHboTheme.SpaceHeroLeft
         val homeTopPad = if (compact) TvHboTheme.SpaceSm else TvHboTheme.SpaceHeroTop
-        Column(Modifier.fillMaxSize().verticalScroll(homeScrollState).padding(start = homeHorizontalPad, end = homeHorizontalPad, top = homeTopPad, bottom = TvHboTheme.SpaceXl)) {
+        Column(Modifier.fillMaxSize().verticalScroll(homeScrollState)
+            .padding(start = homeHorizontalPad, end = homeHorizontalPad, top = homeTopPad, bottom = TvHboTheme.SpaceXl)) {
             Column(Modifier.testTag("home-hero").onFocusChanged { heroFocused = it.isFocused }.clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
                 openDisplayedHero()
             }.onPreviewKeyEvent { e ->
@@ -1652,17 +1715,19 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 val continueKeys = continueShows.map { "home-continue-${it.id}" }
                 val continueListState = rememberLazyListState()
                 val continueBring = remember { BringIntoViewRequester() }
+                var continueRowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                val continueOnFocus = rememberRowFocus(choose, { continueRowBounds }, { homeViewport }, homeScrollState)
                 RegisterFocusReveal(focusRevealRegistry, continueKeys) { key ->
                     val index = continueKeys.indexOf(key)
                     if (index >= 0) { continueListState.scrollToItem(index); continueBring.bringIntoView() }
                 }
                 Text("继续观看", color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceXl))
                 LazyRow(state = continueListState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
-                    modifier = Modifier.padding(top = TvHboTheme.SpaceXs).height(if (compact) TvHboTheme.CompactContinueRowHeight else TvHboTheme.ContinueRowHeight).testTag("home-continue-row").bringIntoViewRequester(continueBring)) {
+                    modifier = Modifier.padding(top = TvHboTheme.SpaceXs).height(if (compact) TvHboTheme.CompactContinueRowHeight else TvHboTheme.ContinueRowHeight).testTag("home-continue-row").onGloballyPositioned { continueRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(continueBring)) {
                     items(continueShows) { item ->
                         val key = "home-continue-${item.id}"
                         HboContinueCard(item, continueProgress[item.id] ?: 0f, if (compact) TvHboTheme.CompactContinueCardWidth else TvHboTheme.ContinueCardWidth, "poster-$key",
-                            onFocus = choose, onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
+                            onFocus = continueOnFocus, onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key), modifier = navLeftModifier)
                     }
                 }
             }
@@ -1670,23 +1735,25 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             val recentKeys = recentVisible.map { "home-recent-${it.id}" }
             val recentListState = rememberLazyListState()
             val recentBring = remember { BringIntoViewRequester() }
+            var recentRowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val recentOnFocus = rememberRowFocus(choose, { recentRowBounds }, { homeViewport }, homeScrollState)
             RegisterFocusReveal(focusRevealRegistry, recentKeys) { key ->
                 val index = recentKeys.indexOf(key)
                 if (index >= 0) { recentListState.scrollToItem(index); recentBring.bringIntoView() }
             }
             Text(if (status.isNotBlank()) status else "热门影视", color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceMd))
             LazyRow(state = recentListState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
-                modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactRecentRowHeight else TvHboTheme.RecentRowHeight).bringIntoViewRequester(recentBring)) {
+                modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactRecentRowHeight else TvHboTheme.RecentRowHeight).onGloballyPositioned { recentRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(recentBring)) {
                 items(recentVisible) { item ->
                     val key = "home-recent-${item.id}"
-                    HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.RecentPosterWidth, "poster-$key", onFocus = choose, onClick = { openWithFocus(item, key) },
-                        focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year })
+                    HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.RecentPosterWidth, "poster-$key", onFocus = recentOnFocus, onClick = { openWithFocus(item, key) },
+                        focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year }, modifier = navLeftModifier)
                 }
             }
             listOf(1 to "电视剧", 2 to "电影", 3 to "动漫", 4 to "综艺").forEach { (type, title) ->
                 val group = shelves[type].orEmpty()
                 if (group.isNotEmpty()) key(type) {
-                    HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose, compact)
+                    HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose, compact, navLeftModifier, homeScrollState, { homeViewport })
                 }
             }
         }
@@ -1695,23 +1762,28 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 
 @Composable private fun HomeShelfRow(
     type: Int, title: String, group: List<TvShow>, focusRevealRegistry: FocusRevealRegistry,
-    focusRequesterFor: (String) -> FocusRequester, openWithFocus: (TvShow, String) -> Unit, choose: (TvShow) -> Unit, compact: Boolean = false
+    focusRequesterFor: (String) -> FocusRequester, openWithFocus: (TvShow, String) -> Unit, choose: (TvShow) -> Unit, compact: Boolean = false,
+    cardModifier: Modifier = Modifier,
+    homeScrollState: androidx.compose.foundation.ScrollState? = null,
+    viewport: () -> androidx.compose.ui.geometry.Rect = { androidx.compose.ui.geometry.Rect.Zero },
 ) {
     val visible = group.take(12)
     val rowKeys = visible.map { "home-shelf-$type-${it.id}" }
     val listState = rememberLazyListState()
     val bring = remember { BringIntoViewRequester() }
+    var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val shelfOnFocus = if (homeScrollState != null) rememberRowFocus(choose, { rowBounds }, viewport, homeScrollState) else choose
     RegisterFocusReveal(focusRevealRegistry, rowKeys) { key ->
         val index = rowKeys.indexOf(key)
         if (index >= 0) { listState.scrollToItem(index); bring.bringIntoView() }
     }
     Text(title, color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceMd))
     LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
-        modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactShelfRowHeight else TvHboTheme.ShelfRowHeight).bringIntoViewRequester(bring)) {
+        modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactShelfRowHeight else TvHboTheme.ShelfRowHeight).onGloballyPositioned { rowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(bring)) {
         items(visible) { item ->
             val key = "home-shelf-$type-${item.id}"
-            HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.ShelfPosterWidth, "poster-$key", onFocus = choose, onClick = { openWithFocus(item, key) },
-                focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year })
+            HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.ShelfPosterWidth, "poster-$key", onFocus = shelfOnFocus, onClick = { openWithFocus(item, key) },
+                focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year }, modifier = cardModifier)
         }
     }
 }
@@ -1744,13 +1816,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val horizontalPadding = TvHboTheme.SpaceXs
         val gap = TvHboTheme.SpaceSm
-        val cellWidth = (maxWidth - horizontalPadding * 2 - gap * (columns - 1)) / columns.toFloat()
+        val cellWidth = (maxWidth - horizontalPadding * 2 - TvHboTheme.FocusClipPadding - gap * (columns - 1)) / columns.toFloat()
         LaunchedEffect(enterSeq) {
             if (enterSeq <= 0) return@LaunchedEffect
             if (shows.isNotEmpty()) {
-                val visible = gridState.layoutInfo.visibleItemsInfo.filter { it.index in shows.indices }
-                val target = visible.minByOrNull { kotlin.math.abs(gridTop + it.offset.y + it.size.height / 2f - enterFromY) }?.index ?: 0
-                if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) gridState.scrollToItem(target)
+                // 从屏幕键盘任意一行按右进入结果：统一落到第 1 张（index 0）。
+                // 旧实现按 enterFromY 找纵向最近项，会落到第一行最右一张并被裁切。
+                val target = 0
+                gridState.scrollToItem(target)
                 if (focusRequesterFor(gridKeys[target]).requestFocusWithRetry(40)) onResultFocused(target, target % columns)
             }
             onEnterHandled()
@@ -1758,7 +1831,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         Column(Modifier.fillMaxSize()) {
             if (status.isNotBlank()) Text(status, color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall, modifier = Modifier.padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceXs))
             LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = TvHboTheme.SpaceSm),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding + TvHboTheme.FocusClipPadding,
+                    top = TvHboTheme.SpaceSm,
+                    bottom = TvHboTheme.SpaceSm,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd),
                 modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix").onGloballyPositioned { gridTop = it.positionInRoot().y }) {
                 itemsIndexed(shows) { index, show ->

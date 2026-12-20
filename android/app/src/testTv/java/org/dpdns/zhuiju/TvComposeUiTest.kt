@@ -1226,7 +1226,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         waitForFocusedTag("poster-search-r1")
-        repeat(4) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(6) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
         waitForFocusedTag("poster-search-r25")
         rule.onNodeWithTag("poster-search-r25").assertIsDisplayed()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)

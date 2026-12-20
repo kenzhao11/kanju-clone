@@ -70,3 +70,12 @@
 - 模拟器验收：仅本地静音 `apu-test`（1920×1080，设备序列 `emulator-5554`），未触碰 S20。`02-continue-focused.png` 显示继续观看行三张卡片的片名和第1集完整可见；`03-recent-focused.png` 显示热门影视行多列海报及标题/更新信息完整可见；`04-nav-expanded.png` 显示侧栏展开且首页入口获得当前页高亮焦点。证据目录：`evidence/tv-code13-focus-fix/`。
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-focus-fix-maccms-debug.apk`，SHA-256 `2ea35da2cbd231d7b691c19a59cbf7907e0fc8b90b99e7e67f2b38ffd3219211`，versionCode 13 / 0.1.12，包名与 debug 签名不变。
 - 边界：未合 main，未部署 Worker，未出正式发布包，未触碰 S20。
+
+## 审核返修 P2（搜索键盘「⌫」按右导航，2026-12-21）
+
+- 审核开发二指出：搜索键盘「⌫」按钮未接入统一的 DPAD_RIGHT 处理；相邻字母键按右会进入结果第 1 张，但「⌫」仍走默认焦点移动，和键盘任意按键按右的契约不一致。
+- 红测 `d0efed4`：`rightFromKeyboardRowsFocusesFirstResult` 增加「⌫」按键覆盖；旧实现定向测试失败（`ComposeTimeoutException`，无法聚焦 `poster-search-r1`）。
+- 修复 `8452d9e`：为「⌫」按钮增加 `onGloballyPositioned` 记录入口位置，并增加 DPAD_RIGHT 的 `onPreviewKeyEvent`，统一调用 `enterSearchResultsFrom("backspace")`；删除行为保持不变。
+- 验证：定向测试通过；TV 单测 **188/188**（failures/errors/skipped=0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全通过。
+- APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-focus-fix-maccms-debug.apk`，SHA-256 `0b0e80a2bf41c01cb237d663eea0bdb1ecc9f0e89a89041d87e419044c4d6342`，versionCode 13 / 0.1.12，包名与 debug 签名不变。
+- 边界：未重跑模拟器截图/设备验收，未触碰 S20，未合 main，未部署 Worker。

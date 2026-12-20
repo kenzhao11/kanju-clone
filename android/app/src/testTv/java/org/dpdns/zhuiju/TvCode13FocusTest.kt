@@ -122,7 +122,7 @@ class TvCode13FocusTest {
         }
     }
 
-    // 问题 3：键盘 P/L/清空按右都落结果第 1 张，不是第 4 张。
+    // 问题 3：键盘 P/L/⌫/清空按右都落结果第 1 张，不是第 4 张。
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun rightFromKeyboardRowsFocusesFirstResult() {
         data.searchResults = (1..12).map { i ->
@@ -135,7 +135,7 @@ class TvCode13FocusTest {
         rule.onNodeWithTag("search-submit").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        for (key in listOf("A", "P", "L", "清空")) {
+        for (key in listOf("A", "P", "L", "⌫", "清空")) {
             rule.onNodeWithText(key).performSemanticsAction(SemanticsActions.RequestFocus)
             rule.waitForIdle()
             pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)

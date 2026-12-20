@@ -22,10 +22,10 @@
 
 ## 验证
 
-- TV 单测 **179/179**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。
+- TV 单测 **182/182**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。（含审核返修新增 3 条，见下）
 - 新增 HBO 风格测试覆盖主题常量、导航展开/品牌位置、首页 16:9 续看卡与真实进度、主视觉/竖海报比例、详情演员/全文面板/分段选集、搜索 4 列与片库网格、播放控制层与磨砂弹窗、错误唯一显示。
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-maccms-debug.apk`
-  - SHA-256：`7b3ee12ccab417910fc9623f581a3cacca6dc31c67256345ba883dd10c6c4710`
+  - SHA-256：`ae30d23690e6f24fb8f1ae5c420cc43fd4b11f2c65033f501cc1323d27f2e6a4`（审核返修后重打）
   - versionCode `13` / versionName `0.1.12`，debug 签名与包名不变。
 - 截图（静音 `apu-test` 模拟器，1920×1080）：
   - 首页：`evidence/hbo-shots/home-final.png`
@@ -39,3 +39,12 @@
   - 播放菜单：`evidence/hbo-shots/playback-menu-final.png`
   - 选线路弹窗：`evidence/hbo-shots/line-dialog-final.png`
 - 设备边界：仅在本地 `apu-test` 模拟器静音截图；未触碰 S20；未部署 Worker。
+
+
+## 审核返修（P1/P2）
+
+- 审核开发二指出两项回归：①播放进度条改造后只剩绘制与焦点修饰，丢失点击/拖动跳转（旧实现会 `seekTo` 并保存进度）；②详情页线路快捷行 `lines.take(8)` 截断，最多只显示 8 条。
+- 红测 `d82c6bc`：`tappingPlayerProgressSeeksToTappedPosition`、`draggingPlayerProgressSeeksToTappedPosition` 断言点击/拖动进度条按位置 seek 并保存进度；`detailShowsEveryConfiguredLine` 断言 13 条线路全部可滚动显示。旧实现三条均失败。
+- 修复 `e87fd04`：`HboSeekBar` 增加 `onValueChange` 与指针点击/水平拖动处理，按落点比例计算进度；控制层可见时父层不再抢走横向手势，避免双重跳转；播放器按新进度调用 `seekTo` 并保存续播位置。详情页线路行去掉 `take(8)`，弹窗打开时后台线路行从语义树隐藏，避免同名节点重复。
+- 复跑：TV 单测 **182/182**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 按修复后代码重打覆盖桌面（SHA-256 见上），版本、包名、debug 签名不变。
+- 未重跑设备截图/验收，未触碰 S20，未合 main，未部署 Worker。

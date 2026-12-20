@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -31,11 +32,14 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import org.junit.After
@@ -593,6 +597,20 @@ class TvComposeUiTest {
         rule.onNodeWithText("线路L").assertExists()
     }
 
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun detailShowsEveryConfiguredLine() {
+        data.customLines = (1..13).map { i ->
+            val name = if (i == 1) "默认" else "线路${('A'.code + i - 2).toChar()}"
+            TvLine(name, listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-$i.m3u8")))
+        }
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("detail-lines").assert(hasScrollAction())
+        rule.onNodeWithTag("detail-lines").performScrollToNode(hasText("线路L"))
+        rule.onNodeWithText("线路L").assertExists()
+        rule.onNodeWithText("线路M").assertDoesNotExist()
+    }
+
     @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
     @Test fun sidebarReachesSettingsOnShortScreens() {
         openHome()
@@ -618,6 +636,28 @@ class TvComposeUiTest {
         assertEquals(1, player.seekForwards)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         assertEquals(1, player.seekBacks)
+    }
+
+    @Test fun tappingPlayerProgressSeeksToTappedPosition() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput { click(Offset(width * 0.25f, height / 2f)) }
+        rule.waitForIdle()
+        assertTrue("seeks=${player.seeks}", player.seeks.any { it in 140_000L..160_000L })
+        assertTrue("position=${player.currentPosition}", player.currentPosition in 140_000L..160_000L)
+        assertTrue("progress not saved", data.progressSaves.any { it.positionMs in 140_000L..160_000L })
+    }
+
+    @Test fun draggingPlayerProgressSeeksToTappedPosition() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput {
+            swipe(Offset(width * 0.1f, height / 2f), Offset(width * 0.6f, height / 2f), durationMillis = 300)
+        }
+        rule.waitForIdle()
+        assertTrue("seeks=${player.seeks}", player.seeks.any { it in 340_000L..380_000L })
     }
 
     @Test fun startupTimeoutTriggersFailoverAndShowsSwitchingNotice() {

@@ -165,12 +165,13 @@ private fun RegisterFocusReveal(registry: FocusRevealRegistry, keys: List<String
 
 internal suspend fun retryFocusRequest(attempts: Int = 30, delayMs: Long = 25L, request: () -> Boolean): Boolean {
     repeat(attempts) {
-        try {
+        val granted = try {
             request()
-            return true
         } catch (_: Exception) {
-            delay(delayMs)
+            false
         }
+        if (granted) return true
+        delay(delayMs)
     }
     return false
 }

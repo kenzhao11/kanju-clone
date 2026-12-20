@@ -660,6 +660,23 @@ class TvComposeUiTest {
         assertTrue("seeks=${player.seeks}", player.seeks.any { it in 340_000L..380_000L })
     }
 
+    @Test fun draggingPlayerProgressSeeksFollowsFingerBeforeRelease() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput {
+            down(Offset(width * 0.1f, height / 2f))
+            moveTo(Offset(width * 0.6f, height / 2f))
+        }
+        rule.waitForIdle()
+        // 手指尚未抬起就必须按落点 seek；旧实现把 drag 检测器挂在挂起的
+        // detectTapGestures 之后，拖动期间不会触发，只有 up 时 tap 才 seek。
+        assertTrue("no seek while finger still down: seeks=${player.seeks}",
+            player.seeks.any { it in 340_000L..380_000L })
+        rule.onNodeWithTag("player-progress").performTouchInput { up() }
+        rule.waitForIdle()
+    }
+
     @Test fun startupTimeoutTriggersFailoverAndShowsSwitchingNotice() {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { it.state = Player.STATE_BUFFERING; players.add(it); player = it } }

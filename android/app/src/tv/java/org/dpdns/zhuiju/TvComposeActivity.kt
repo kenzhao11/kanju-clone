@@ -1126,14 +1126,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     RegisterFocusReveal(focusRevealRegistry, listOf("home-hero-watch")) { homeScrollState.scrollTo(0) }
     var watchFocused by remember { mutableStateOf(false) }
     var libraryFocused by remember { mutableStateOf(false) }
-    var watchEverFocused by remember { mutableStateOf(false) }
     LaunchedEffect(watchFocused, libraryFocused) {
-        if (watchFocused && !watchEverFocused) {
-            watchEverFocused = true
-            onCarouselPause(libraryFocused)
-        } else {
-            onCarouselPause(watchFocused || libraryFocused)
-        }
+        onCarouselPause(watchFocused || libraryFocused)
+    }
+    // 按下确认时按“已经显示在屏幕上的那一部”的 id 打开，不依赖下一次切换后的 index。
+    var displayedHeroId by remember { mutableStateOf(selected?.id) }
+    SideEffect { displayedHeroId = selected?.id }
+    val openDisplayedHero = {
+        val id = displayedHeroId
+        val show = featuredShows.firstOrNull { it.id == id } ?: selected
+        show?.let { openWithFocus(it, "home-hero-watch") }
+        Unit
     }
     Box(Modifier.fillMaxSize()) {
         Crossfade(targetState = selected, animationSpec = tween(durationMillis = 700), label = "heroFade") { hero ->
@@ -1151,7 +1154,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         }
         Column(Modifier.fillMaxSize().verticalScroll(homeScrollState).padding(20.dp)) {
             Column(Modifier.testTag("home-hero").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
-                selected?.let { openWithFocus(it, "home-hero-watch") }
+                openDisplayedHero()
             }
                 .onPreviewKeyEvent { e ->
                     if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
@@ -1159,7 +1162,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         KeyEvent.KEYCODE_DPAD_LEFT -> { switchFeatured(-1); true }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> { switchFeatured(1); true }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            selected?.let { openWithFocus(it, "home-hero-watch") }
+                            openDisplayedHero()
                             true
                         }
                         else -> false
@@ -1179,7 +1182,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 FocusButton("立即观看", Modifier.focusRequester(watchFocus).onFocusChanged { watchFocused = it.isFocused }, true) {
-                    selected?.let { openWithFocus(it, "home-hero-watch") }
+                    openDisplayedHero()
                 }
                 FocusButton("热门片库", Modifier.onFocusChanged { libraryFocused = it.isFocused }, false) { load(null, "") }
             }

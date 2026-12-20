@@ -103,6 +103,8 @@ test('maccms path parser decodes show, episode and line key', () => {
   assert.equal(parseTvPath('/tv//api.php/provide/vod').kind, 'vod')
   assert.equal(parseTvPath('/tv//tvbox.json').kind, 'tvbox')
   assert.equal(parseTvPath('/tv//play/show-1/0/default.m3u8').kind, 'play')
+  assert.equal(parseTvPath('/tv/tv-secret/lines').kind, 'lines')
+  assert.equal(parseTvPath('/tv//lines').kind, 'lines')
 })
 
 test('episode labels keep existing titles and fall back to numbered episodes', () => {
@@ -303,6 +305,86 @@ test('explicit lineKey is strict and never falls back to another line; default m
   const fallback = await request('/tv/tv-secret/play/strict-show-1/0/default.m3u8')
   assert.equal(fallback.status, 302)
   assert.equal(fallback.headers.get('location'), 'https://media.example/mandarin.mp4')
+})
+
+test('tv lines endpoint returns every resolved line with raw-label lineKey and play urls', async (t) => {
+  const rawLines = [
+    { provider_id: 'official-a', label: '1080P-官方S', url: 'https://media.example/a.m3u8' },
+    { provider_id: 'official-b', label: '4K海外-官方C', url: 'https://media.example/b.mp4' },
+    { provider_id: 'official-c', label: '1080P#粤语$线路', url: 'https://media.example/c.m3u8' },
+    { provider_id: 'official-d', label: '高清-官方D', url: 'resolve://ticket-4' },
+    { provider_id: 'hongniu', label: '红牛资源', url: 'https://media.example/e.m3u8' },
+    { provider_id: 'xinlang', label: '新浪资源', url: 'https://media.example/f.mp4' },
+  ]
+  const { sqlite, request, env, fetchLog } = fixture(t, async (input) => {
+    const url = new URL(input)
+    if (url.hostname === 'kanju32.com' && url.pathname.startsWith('/v1/playback/resolve/')) {
+      return Response.json({ current_episode: { episode_number: 2 }, line_options: rawLines })
+    }
+    return new Response(null, { status: 404 })
+  })
+  delete env.CN_RELAY_URL
+  seedShow(sqlite, 'tv-lines-show', { episode_count: 2 })
+  const response = await request('/tv/tv-secret/lines?show=tv-lines-show&ep=1')
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.object, 'lines')
+  assert.equal(body.episodeNumber, 2)
+  assert.equal(body.options.length, 6, JSON.stringify(body))
+  const byKey = new Map(body.options.map((option) => [option.lineKey, option]))
+  const cantoneseRaw = 'official-c|1080P#粤语$线路'
+  const cantonese = byKey.get(cantoneseRaw)
+  assert.ok(cantonese, 'lineKey must keep the raw label: ' + JSON.stringify(body.options.map((o) => o.lineKey)))
+  assert.equal(cantonese.label, '1080P 粤语 线路')
+  assert.equal(cantonese.group, 'official')
+  assert.equal(cantonese.provider, 'official-c')
+  assert.ok(cantonese.m3u8 === 'https://media.example/c.m3u8')
+  assert.equal(cantonese.mp4, undefined)
+  assert.ok(cantonese.playUrl.includes(`/tv/tv-secret/play/tv-lines-show/1/${encodeURIComponent(cantoneseRaw)}.m3u8`), cantonese.playUrl)
+  const parsed = parseTvPath(new URL(cantonese.playUrl).pathname)
+  assert.equal(parsed.kind, 'play')
+  assert.equal(parsed.line, cantoneseRaw)
+  const mp4 = byKey.get('official-b|4K海外-官方C')
+  assert.equal(mp4.mp4, 'https://media.example/b.mp4')
+  assert.equal(mp4.m3u8, undefined)
+  assert.ok(mp4.playUrl.endsWith('.mp4'))
+  const ticket = byKey.get('official-d|高清-官方D')
+  assert.equal(ticket.m3u8, undefined)
+  assert.equal(ticket.mp4, undefined)
+  assert.ok(ticket.playUrl.includes(encodeURIComponent('official-d|高清-官方D')))
+  const groups = body.options.map((option) => option.group)
+  const lastOfficial = groups.lastIndexOf('official')
+  const firstNormal = groups.indexOf('normal')
+  assert.ok(lastOfficial >= 0 && firstNormal > lastOfficial, 'official lines must come first: ' + groups.join(','))
+  assert.ok(fetchLog.some((url) => url.includes('/v1/playback/resolve/')))
+})
+
+test('tv lines endpoint returns empty options for a wrong key without calling upstream', async (t) => {
+  const { request, fetchLog } = fixture(t)
+  for (const prefix of ['/tv/wrong', '/tv/']) {
+    const response = await request(`${prefix}/lines?show=tv-lines-show&ep=0`)
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.deepEqual(body.options, [])
+  }
+  assert.equal(fetchLog.length, 0)
+})
+
+test('tv lines endpoint returns empty options with a note when membership or level is required', async (t) => {
+  const { sqlite, request, env } = fixture(t, async (input) => {
+    const url = new URL(input)
+    if (url.hostname === 'kanju32.com' && url.pathname.startsWith('/v1/playback/resolve/')) {
+      return Response.json({ code: 'level_required', msg: '该线路需要更高等级或会员' }, { status: 403 })
+    }
+    return new Response(null, { status: 404 })
+  })
+  delete env.CN_RELAY_URL
+  seedShow(sqlite, 'tv-lines-vip', { episode_count: 1 })
+  const response = await request('/tv/tv-secret/lines?show=tv-lines-vip&ep=0')
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.deepEqual(body.options, [])
+  assert.match(String(body.note || ''), /会员|等级/)
 })
 
 test('line keys keep the raw label while display names are cleaned and URLs encode the raw key', async (t) => {

@@ -3,6 +3,8 @@ package org.dpdns.zhuiju
 
 import android.annotation.SuppressLint
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.os.Bundle
 import android.view.KeyEvent
@@ -82,10 +84,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Night = Color(0xFF090D14)
 private val Panel = Color(0xFF151D2A)
@@ -249,6 +253,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var lineDialogLines by remember { mutableStateOf(emptyList<TvLine>()) }
     var lineDialogEpisodeIdx by remember { mutableIntStateOf(-1) }
     val episodeLinesCache = remember { mutableStateMapOf<Int, List<TvLine>>() }
+    val episodeLinesJobs = remember { mutableMapOf<Int, Job>() }
     val lineOptionRequesters = remember { mutableMapOf<String, FocusRequester>() }
     fun lineRequesterFor(name: String): FocusRequester = lineOptionRequesters.getOrPut(name) { FocusRequester() }
     var currentEpisodeIdx by remember { mutableIntStateOf(-1) }
@@ -550,12 +555,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     fun prefetchEpisodeLines(epIdx: Int) {
         val show = selected ?: return
         if (!episodeLinesCache[epIdx].isNullOrEmpty()) return
-        scope.launch {
+        if (episodeLinesJobs[epIdx]?.isActive == true) return
+        var job: Job? = null
+        job = scope.launch {
             try {
                 val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
                 if (selected?.id == show.id) cacheRemoteLines(options, epIdx)
-            } catch (_: Exception) { }
+            } catch (_: Exception) { } finally {
+                if (episodeLinesJobs[epIdx] === job) episodeLinesJobs.remove(epIdx)
+            }
         }
+        episodeLinesJobs[epIdx] = job
     }
 
     fun adjacentEpisode(offset: Int): Pair<TvEpisode, String>? {
@@ -589,23 +599,44 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (player === failedPlayer) player = null
         playing = false
         controlsVisible = true
-        val candidates = linesForEpisode(episode.index).filter {
-            it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
+        val attemptAtFailure = currentAttempt
+        val pendingLines = episodeLinesJobs[episode.index]
+        val awaitRemoteLines = pendingLines != null && pendingLines.isActive && episodeLinesCache[episode.index].isNullOrEmpty()
+        fun switchToFallback() {
+            val candidates = linesForEpisode(episode.index).filter {
+                it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
+            }
+            // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
+            val fallback = (candidates.filter { !isFourKLine(it.name) } + candidates.filter { isFourKLine(it.name) }).firstOrNull()
+            if (fallback != null) {
+                // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
+                tempSoftwareFor = null
+                playbackNotice = "正在换线路…"
+                startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
+                playbackNotice = "正在换线路…"
+                if (showToast && status.isBlank()) {
+                    val toast = "线路播放失败，已自动切换到：${fallback.name}"
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Handler(Looper.getMainLooper()).post { Toast.makeText(context, toast, Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            } else {
+                playbackNotice = ""
+                status = noFallbackStatus
+            }
         }
-        // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
-        val fallback = (candidates.filter { !isFourKLine(it.name) } + candidates.filter { isFourKLine(it.name) }).firstOrNull()
-        if (fallback != null) {
-            // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
-            tempSoftwareFor = null
+        if (awaitRemoteLines) {
+            // 完整线路还在预取：等它返回（有界）后再选下一条，避免抢先用详情里的残缺线路。
             playbackNotice = "正在换线路…"
-            startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
-            playbackNotice = "正在换线路…"
-            if (showToast && status.isBlank()) {
-                Toast.makeText(context, "线路播放失败，已自动切换到：${fallback.name}", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                withTimeoutOrNull(6_000L) { pendingLines.join() }
+                if (currentAttempt !== attemptAtFailure || player != null || selected?.id != show.id || currentEpisodeIdx != episode.index) return@launch
+                switchToFallback()
             }
         } else {
-            playbackNotice = ""
-            status = noFallbackStatus
+            switchToFallback()
         }
     }
 

@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`（基线 `844d8bd`，未合 main、未出正式包）
+- 分支：`feat/tv-redesign-jetstream`（`5ab9cad` 已合入 main `17d4f1f`；S20 验收反馈返修 `a94eda6` + `32fedc6`；审核返修 `93f7e67` + `db97bce` 待复审）
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`
-- 本地门禁：TV 单测 **155/155**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
+- SHA-256：`6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`
+- 本地门禁：TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -100,3 +100,37 @@
 - 门禁：TV 单测 **155/155**（failures/errors 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。
 - APK 已重打覆盖桌面：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`，versionCode 12 / versionName 0.1.11，包名与 debug 签名不变。
 - 设备验收证据（`task*.jpg`、`final*-log-*.txt`）来自返修前同一版本代码；本次仅收敛焦点重试判定，未重跑模拟器设备流程，未触碰 S20。
+
+
+## S20 验收反馈返修（搜索布局、加载更多、首页焦点与滚动）
+
+反馈来源：S20 验收 0.1.11/code12 的五（搜索部分）未过项与小问题。仅改 Android TV，不动线上 Worker、未出正式包、未触碰 S20。
+
+- **红测**：`a94eda6`（6 条新用例在旧实现上全部失败：搜索布局窄/6 列挤压、加载更多焦点丢失、输入框上下键出不来、进入搜索页不加载热门、搜索返回首页焦点、从继续观看按上回轮播不滚顶）。
+- **修复**：`32fedc6`。
+  1. 搜索页左栏收窄至 260dp；结果网格改为 `minCellWidth=120.dp` 自适应列数（960dp 宽、侧栏收起时为 4 列、约 126dp 卡宽），结果区占比过半，海报与片名不再被挤成细长条；片库保持 6 列不变。
+  2. 点击「加载更多」追加后把焦点滚到/落到新结果第一条（`focusIndex`），不再落到输入框，输入法不弹出；加请求序号避免初始热门与快速搜索的旧响应覆盖新结果。
+  3. 输入框记录焦点状态，遥控器 DPAD_UP/DOWN 在输入框内被预览键拦截并聚焦键盘 Q；实际设备 Q 按上也能回输入框。
+  4. 侧栏进入搜索页即按「热门」发起 `runSearch(autoFocusResult=false)`，热门高亮时立即显示内容，无需再按一次热门。
+  5. 搜索页返回首页时置 `homeStartFocusPending`，焦点回「立即观看」；「立即观看」/「热门片库」按左直接聚焦侧栏「首页」（`nav-首页`）；键盘各排最右按键/清空吞掉右移，保持原边界行为。
+  6. 首页焦点落到轮播或「立即观看」时 `homeScrollState.scrollTo(0)`，从「继续观看」按上回轮播时标题顶部完整可见。
+  7. 既有用例 `searchGridDpadReachesLastAndLoadMoreThenLeftBackReturnToKeyboard` 仅将向下次数 4→6（结果网格 6→4 列后同样走到 r25 与「加载更多」；终点断言未变），其余旧断言未删改。
+- **本地验证**：TV 单测 **161/161**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。
+- **模拟器验收**（只用 Pinky adb `-s emulator-5554`，AVD `apu-test`，`-no-audio -no-window`；`wm size 1920x1080; wm density 320`，用 `adb input keyevent` 模拟遥控器，未触碰 S20）：
+  - `s20fix-search-hot-initial.jpg`：进入搜索页「热门」已高亮且内容已加载。
+  - `s20fix-search-layout-4col.jpg`：侧栏收起后结果区 4 列、海报与片名完整。
+  - `s20fix-input-dpad-q.jpg`：输入框按上/下后焦点落键盘 Q（焦点节点实测 Q）。
+  - `s20fix-loadmore-new-result-focus.jpg`：「加载更多」确认后焦点落新结果首条；输入框未聚焦，`dumpsys input_method` 为 `mInputShown=false`。
+  - `s20fix-searchback-home-watch-focus.jpg`：搜索页返回首页焦点在「立即观看」。
+  - `s20fix-watch-left-nav-home.jpg`：「立即观看」按左焦点到侧栏「首页」。
+  - `s20fix-continue-scrolled.jpg` + `s20fix-continue-up-hero-top.jpg`：继续观看行下滚后按上回轮播，首页滚回顶部、`为你精选` 标题完整（用 `run-as` 注入一条本地测试历史露出继续观看行，仅测试夹具）。
+  - 回归：`s20fix-regress-detail-start.jpg`（详情焦点「开始播放」）、`s20fix-regress-controls-focus.jpg`（控制栏焦点「暂停」）、`s20fix-regress-playback-menu.jpg`（播放菜单焦点「选集」）；播放后 shared_prefs 仍无 `softwareDecoding` 键。
+- **APK**：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `9ed592ab34cb0b5fd93b5585844b0312da049b55a259a8694275a63edeaa1d2b`，versionName 0.1.11 / versionCode 12，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256（`ad739539…aa386`）不变。
+
+
+## 审核返修 P2（搜索返回首页立即确认的焦点交接，2026-12-20）
+
+- 审核开发二指出：搜索输入框获焦时按 Back 回首页，`searchInputFocused` 未同步清除，且 `homeStartFocusPending` 期间焦点恢复尚未完成，紧随的确认键可能被旧输入焦点吞掉或与首页焦点竞争。
+- 红测 `93f7e67`：新增 `searchInputBackThenImmediateConfirmStartsHomeWatchNotSearch`，输入框获焦后在同一帧派发 BACK + DPAD_CENTER，旧实现确认键丢失、5 秒内未打开首页当前推荐详情，测试失败。
+- 修复 `db97bce`：离开搜索页到首页时同步清除 `searchInputFocused`/搜索焦点状态，并置 `homeConfirmAfterBack`；首页焦点尚未恢复完成时收到确认键直接按当前 featured 打开详情（`detailReturnPage=首页`），焦点恢复成功后自动撤掉该窗口；根按键拦截仍限定 `page == "搜索"`。
+- 验证：上述红测转绿；TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，SHA-256 `6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`（versionCode 12 / versionName 0.1.11，包名与 debug 签名不变）。本轮未重跑模拟器设备流程、未触碰 S20、未改线上 Worker。

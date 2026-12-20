@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -69,6 +70,7 @@ internal class FakeTvData : TvDataSource {
     @Volatile var shelfOverride: Map<Int, List<TvShow>> = emptyMap()
     @Volatile var customLines: List<TvLine>? = null
     @Volatile var searchResults: List<TvShow>? = null
+    @Volatile var searchPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
@@ -98,7 +100,7 @@ internal class FakeTvData : TvDataSource {
 
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
-        val listed = if (query.isNotBlank()) searchResults ?: listOf(show())
+        val listed = if (query.isNotBlank()) searchPages?.get(page) ?: searchResults ?: listOf(show())
             else (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show())
         return TvPage(
             shows = listed, page = page,
@@ -1224,7 +1226,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         waitForFocusedTag("poster-search-r1")
-        repeat(4) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(6) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
         waitForFocusedTag("poster-search-r25")
         rule.onNodeWithTag("poster-search-r25").assertIsDisplayed()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -1307,6 +1309,140 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("搜索影视").assertDoesNotExist()
         assertTrue(data.calls.any { it == "detail id=r1" })
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchLayoutWidensResultsAndKeepsPosterCardsUnSqueezed() {
+        data.searchResults = (1..12).map { i ->
+            TvShow("r$i", "结果片名$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果片名$i"))
+        }
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Q").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.mainClock.advanceTimeBy(600L)
+        rule.waitForIdle()
+        val rootWidth = rule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val gridBounds = rule.onNodeWithTag("shelf-grid-search").fetchSemanticsNode().boundsInRoot
+        val cardBounds = rule.onNodeWithTag("poster-search-r1").fetchSemanticsNode().boundsInRoot
+        val density = rule.activity.resources.displayMetrics.density
+        val cardWidthDp = cardBounds.width / density
+        val cardHeightDp = cardBounds.height / density
+        assertTrue("results pane too narrow: ${gridBounds.width}/$rootWidth", gridBounds.width >= rootWidth * 0.55f)
+        assertTrue("poster card squeezed: ${cardWidthDp}dp x ${cardHeightDp}dp", cardWidthDp >= 110f)
+        assertTrue("poster card still thin: ${cardWidthDp}dp x ${cardHeightDp}dp", cardWidthDp >= cardHeightDp * 0.65f)
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchLoadMoreFocusesFirstNewResultInsteadOfInput() {
+        val page1 = (1..25).map { i ->
+            TvShow("r$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        val page2 = (26..30).map { i ->
+            TvShow("r$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        data.searchPages = mapOf(1 to page1, 2 to page2)
+        data.searchPageCount = 2
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag("poster-search-r1")
+        rule.onNodeWithTag("shelf-grid-search").performScrollToIndex(25)
+        rule.waitForIdle()
+        rule.onNodeWithText("加载更多").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithText("加载更多").assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r26")).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag("poster-search-r26")
+        rule.onNode(hasSetTextAction()).assertIsNotFocused()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchInputDpadUpDownMovesFocusToKeyboard() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        val input = rule.onNode(hasSetTextAction())
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitForFocusedText("Q")
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        waitForFocusedText("Q")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchInitialHotCategoryLoadsContentWithoutSecondPress() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-s1")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("calls=${data.calls}", data.calls.any { it == "list t=all pg=1 wd=" })
+        rule.onNodeWithTag("search-cat-热门").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchBackHomeFocusesWatchAndLeftGoesNavHome() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        waitForFocusedText("立即观看")
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        waitForFocusedTag("nav-首页")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchInputBackThenImmediateConfirmStartsHomeWatchNotSearch() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        val input = rule.onNode(hasSetTextAction())
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        rule.runOnIdle {
+            val root = rule.activity.window.decorView
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("应打开首页当前项详情", rule.onAllNodesWithText("搜索影视").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun pressingUpFromContinueResetsHomeScrollToHeroTop() {
+        data.saveProgress(TvWatchRecord("c1", "继续1", "", "默认", 0, "第1集", 120_000L, 600_000L, 1L))
+        openHome()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-home-continue-c1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("poster-home-continue-c1").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        val scrollNode = rule.onAllNodes(
+            hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        ).onLast()
+        scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 600f) }
+        rule.waitForIdle()
+        val scrolled = scrollNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f
+        assertTrue("could not scroll home: $scrolled", scrolled > 0f)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        rule.waitUntil(5_000) {
+            val value = scrollNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f
+            value <= 0.5f
+        }
     }
 
     @Test fun posterTestTagLivesOnlyOnCardRoot() {

@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`（`5ab9cad` 已合入 main `17d4f1f`；S20 验收反馈返修 `a94eda6` + `32fedc6`；审核返修 `93f7e67` + `db97bce` 待复审）
+- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`
-- 本地门禁：TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
+- SHA-256：`e8b5bbfaa07b67c1fc5b6d3ea578523458bbd8bbd198ae7928d0c003500c5277`
+- 本地门禁：TV 单测 **169/169**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -134,3 +134,36 @@
 - 红测 `93f7e67`：新增 `searchInputBackThenImmediateConfirmStartsHomeWatchNotSearch`，输入框获焦后在同一帧派发 BACK + DPAD_CENTER，旧实现确认键丢失、5 秒内未打开首页当前推荐详情，测试失败。
 - 修复 `db97bce`：离开搜索页到首页时同步清除 `searchInputFocused`/搜索焦点状态，并置 `homeConfirmAfterBack`；首页焦点尚未恢复完成时收到确认键直接按当前 featured 打开详情（`detailReturnPage=首页`），焦点恢复成功后自动撤掉该窗口；根按键拦截仍限定 `page == "搜索"`。
 - 验证：上述红测转绿；TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，SHA-256 `6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`（versionCode 12 / versionName 0.1.11，包名与 debug 签名不变）。本轮未重跑模拟器设备流程、未触碰 S20、未改线上 Worker。
+
+
+## 追加任务六、七（搜索右移进入结果 + 完整线路接口，2026-12-20）
+
+- 仓库与分支：
+  - TV：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`，`feat/tv-redesign-jetstream`；红测 `15678e2`，修复 `94cb39b`（含数据层线路解析用例与旧右键断言契约更新）。
+  - Worker：`C:/Users/kenzh/Documents/worktrees/kanju-maccms-api`，`feat/tv-lines-endpoint`（基于 `origin/main` `3484c12`）；红测 `65f7f92`，修复 `92ae0e5`。
+
+### 六、搜索页字母键最右侧按右进结果
+
+- 根因：`P`、`L`、`清空` 上的 `onPreviewKeyEvent` 把 DPAD_RIGHT 直接吞掉返回 true，焦点无法进入结果网格。
+- 修复：移除吞键逻辑；键盘每行最右键（P/L/清空）、输入框、「搜索」按钮记录自身纵向位置，按右时按该高度在结果网格当前可见项中选中心最近的海报（无可见项则第一条）滚入并请求焦点；无结果时不移动且吞掉按键保持原位。
+- 单测：`searchRightFromKeyboardEdgesInputAndSubmitEntersResults`（P、L、清空、输入框、搜索按钮逐个按右都进入结果）、`searchRightStaysOnKeyWhenThereAreNoResults`；旧用例 `leftKeyMovesFocusBetweenContentButtonsInsteadOfOpeningSidebar` 中 P 按右的期望由「留在 P」按需求六改为「进入搜索结果」，左移 O、侧栏不展开断言保留。
+
+### 七、切换线路完整列表（Worker + TV）
+
+- Worker 新增受 TV key 保护的 `GET/HEAD /tv/<key>/lines?show=<id>&ep=<idx>`：按集复用 `/api/lines` 同一套 `resolveEpisode + lineOptions + applyOriginDefault + orderLines` 逻辑（抽成共享 `episodeLineData`，`/api/lines` 输出保持不变）；返回 `label`、`lineKey`（`provider|原始 label`）、`group`、`originDefault`、可判断时的 `m3u8`/`mp4` 与现成 `/tv/<key>/play/<show>/<ep>/<encoded lineKey>.<ext>` 播放地址；key 不对返回 200 `options: []` 且不调上游；会员/等级不足返回 200 `options: []` + 中文 `note` 不报错。`ac=detail` 仍只读 D1，不逐集解析。
+- TV：数据层新增 `TvLineOption` 与 `lines(showId, ep)`（校验 HTTPS 与 `.m3u8/.mp4`）；详情「选线路」和播放菜单「切换线路」打开时按当前集请求接口，加载中显示「正在获取线路…」，成功后列出全部线路（官方在前）并标记/聚焦当前线路，失败或空结果保留详情页原有线路不崩不空；选中后按当前播放进度续播。播放开始时预取并缓存该集完整线路，「全部线路失败」自动换线改用该完整列表（详情线路仅作接口失败兜底）。
+- 单测：
+  - Worker：`tv lines endpoint returns every resolved line with raw-label lineKey and play urls`（mock 上游 resolve 返回 6 条，返回 6 条、raw label lineKey、官方在前、m3u8/mp4/playUrl 正确）、`tv lines endpoint returns empty options for a wrong key without calling upstream`、`tv lines endpoint returns empty options with a note when membership or level is required`、`parseTvPath` 识别 `/lines`。
+  - TV：`lineDialogShowsAllRemoteLinesAndFocusesCurrentLine`（6 条全显示、无旧详情线、焦点与打勾在当前线路）、`lineDialogFallsBackToDetailLinesWhenLinesApiFails`、`lineDialogShowsLoadingWhileFetchingLines`、`autoFailoverUsesCompleteRemoteLineList`、`clientBuildsPerEpisodeLinesRequestAndParsesFullOptions`。
+
+### 线上 Worker 发布前待批（未部署）
+
+- 改动路由：仅新增 `/tv/<key>/lines`；内部抽取 `episodeLineData` 供 `/api/lines` 复用（`/api/lines` 响应字段与行为未改）；`/tv/<key>/play/...`、`/tv/<key>/api.php/provide/vod`（ac=detail）均未改动，不影响网站和手机 App 现有接口。
+- 当前线上版本（回滚点，2026-12-20 用 wrangler deployments list 查出）：`611cc577-d7b3-41ff-9548-25bc8e1bbc6d`。
+- 尚未执行 `wrangler deploy`；等 Ken 同意后再发布，发布后记录新版本 ID 并复验线上 `/tv/<key>/lines`，再在真机/模拟器验收七的 6 条完整线路弹窗。
+
+### 本轮验证与边界
+
+- TV 单测 **169/169**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237** 通过。
+- APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `e8b5bbfaa07b67c1fc5b6d3ea578523458bbd8bbd198ae7928d0c003500c5277`，versionName 0.1.11 / versionCode 12，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256（`ad739539…aa386`）不变；桌面仅保留这一枚 TV 包。
+- 按 Ken 指示本轮不再自测：未在模拟器或 S20 上验收六、七；仅启动过本地 `apu-test` 模拟器查看首页后已关闭，全程未触碰 S20。六与七（回退部分）待 Ken 测试；七的完整线路需 Worker 发布后测试。

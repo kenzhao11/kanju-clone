@@ -68,6 +68,8 @@ internal class FakeTvData : TvDataSource {
     @Volatile var invalidFirstLineUrl: Boolean = false
     @Volatile var shelfOverride: Map<Int, List<TvShow>> = emptyMap()
     @Volatile var customLines: List<TvLine>? = null
+    @Volatile var searchResults: List<TvShow>? = null
+    @Volatile var searchPageCount: Int = 1
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
@@ -96,8 +98,11 @@ internal class FakeTvData : TvDataSource {
 
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
+        val listed = if (query.isNotBlank()) searchResults ?: listOf(show())
+            else (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show())
         return TvPage(
-            shows = (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show()), page = page, pageCount = 2, total = 1,
+            shows = listed, page = page,
+            pageCount = if (query.isNotBlank()) searchPageCount else 2, total = listed.size,
             categories = listOf(TvCategory(1, "电视剧"), TvCategory(2, "电影"), TvCategory(3, "动漫"), TvCategory(4, "综艺")),
         )
     }
@@ -1188,6 +1193,83 @@ class TvComposeUiTest {
         assertTrue(modes[2])
         assertTrue(data.savedSoftwareDecoding)
         assertTrue("urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/"))
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun homeHotLibraryOpensShelfAndBackRestoresHotLibraryFocus() {
+        openHome()
+        rule.onNodeWithText("热门片库").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("片库 · 全部").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedTag("poster-shelf-all-s1")
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assertExists()
+        waitForFocusedText("热门片库")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchGridDpadReachesLastAndLoadMoreThenLeftBackReturnToKeyboard() {
+        val results = (1..25).map { i ->
+            TvShow("r$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        data.searchResults = results
+        data.searchPageCount = 2
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { data.calls.any { it.contains("wd=s") } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedTag("poster-search-r1")
+        repeat(4) { pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        waitForFocusedTag("poster-search-r25")
+        rule.onNodeWithTag("poster-search-r25").assertIsDisplayed()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitForFocusedText("加载更多")
+        rule.onNodeWithText("加载更多").assertIsDisplayed()
+        rule.onNodeWithTag("poster-search-r25").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        waitForFocusedText("Q")
+        rule.onNodeWithTag("poster-search-r25").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithText("搜索影视").assertExists()
+        waitForFocusedText("Q")
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assertExists()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchCategoriesSendTypeWithKeywordAndHotClearsKeyword() {
+        data.searchResults = listOf(TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "", org.json.JSONObject().put("title", "三体")))
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { data.calls.any { it.contains("wd=s") } }
+        data.calls.clear()
+        rule.onNodeWithTag("search-cat-电视剧").performClick()
+        rule.waitUntil(5_000) { data.calls.any { it == "list t=1 pg=1 wd=s" } }
+        assertFalse(data.calls.any { it.contains("wd=电视剧") })
+        rule.onNodeWithTag("search-cat-电视剧").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        data.calls.clear()
+        rule.onNodeWithTag("search-cat-热门").performClick()
+        rule.waitUntil(5_000) { data.calls.any { it == "list t=all pg=1 wd=" } }
+        assertFalse(data.calls.any { it.contains("wd=电视剧") })
+        rule.onNodeWithTag("search-cat-热门").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Test fun posterTestTagLivesOnlyOnCardRoot() {
+        openHome()
+        val nodes = rule.onAllNodes(hasTestTag("poster-home-recent-s1"), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("poster testTag duplicated on image: $nodes", 1, nodes.size)
     }
 }
 

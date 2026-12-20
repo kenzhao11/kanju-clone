@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 0.1.11/code12：解码回退、轮播、失败焦点、热门片库与搜索重做（2026-12-20，分支 `feat/tv-redesign-jetstream`，未合 main）
+- **范围/提交**：仓库 `C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`。红测 `77852b2`（一~三）、修复 `db3b737`（自动回退不写 softwareDecoding、同线路临时软解后换线恢复硬解、4K 线路排后且 12 秒超时、单行 attempt 日志）；`23c6cd8`（焦点在立即观看/热门片库时暂停轮播，按显示 id 打开）；`05fe987`（失败态聚焦重试本集、菜单键随时开菜单、改解码自动重试）；红测 `b810a2d`（四、五）、修复 `0e2893b`（热门片库跳片库聚焦首张海报、返回回热门片库焦点）、`7846194`（搜索双栏/排序/分类 t 过滤/遥控可达/PosterCard 图片 modifier）、设备验收补修红测 `5b0a16a`/修复 `c9144b3`（搜索卡片确认键 DOWN/UP 分离不再重置搜索）。
+- **测试**：TV 单测 **155/155**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。旧用例仅按新需求更新 `hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware`（旧版断言自动写 softwareDecoding 属于本次要修的缺陷）和 `homeHeroRotatesAndHeroFocusSwitchesManually`（先离开立即观看再断言轮播）；未删弱其他断言。
+- **设备验收**：仅用 Pinky adb `-s emulator-5554`（AVD `apu-test` 静音），未触碰 S20；五部剧回归 attempt 日志、4K 编码（新聊斋 4K海外-官方C HEVC hvc1.1.6.L150.90 3840×1920；欢迎来龙餐馆 4K普通话 HEVC 3840×2072；判断为 4K HEVC 过重/慢而非线路坏）、轮播暂停、失败焦点/菜单键、热门片库、搜索双栏/排序/分类/遥控/返回/无结果、0.1.10 焦点回归截图均见 `evidence/tv-code12/report.md` 与同目录 jpg/txt；全程后 `shared_prefs` 无 `softwareDecoding` 键（保持默认硬解）。
+- **审核返修 P2（焦点请求返回值，2026-12-20）**：审核开发二指出 `requestFocusWithRetry` 忽略 `requestFocus()` 返回 false 仍报成功，`navigateBack()` 恢复离屏卡片焦点可能提前结束。红测 `a22ce62`（`focusRetryOnlySucceedsWhenRequestReturnsTrue` 旧实现失败），修复 `493c664`（仅在返回 true 时结束重试，false/异常继续；详情返回改用 helper）。复跑 TV 单测 **155/155**、`lintTvDebug`、`assembleTvDebug` 通过；APK 重打覆盖桌面，SHA-256 `5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`（0.1.11/code12、包名/签名不变）；未重跑模拟器设备流程、未触碰 S20，设备证据来自返修前同版本。
+- **版本/边界**：TV `0.1.11` / versionCode `12`，包名与 debug 证书不变；APK `C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`。未改线上 Worker、未合 main、未出正式包；模拟器网络波动导致部分最终包复跑超时，五部剧均有出首帧成功记录，S20/Hark 真机验收待完成。
+
 ## TV MacCMS 复审返修：完播进度与拼音首字母搜索（2026-12-19）
 - **复现/根因**：自动续播时 `startEpisode()` 会先对已经完播的旧播放器调用 `reportProgress()`，把刚清除的续播点复写；末集完播后定时保存和退出流程也可能重建记录。MacCMS 接口仅按原始 `wd=st` 返回结果，替换旧私有搜索后，界面已加载的「三体」无法再由拼音首字母找到。
 - **先行红测**：`TvComposeUiTest.automaticNextEpisodeDoesNotRestoreCompletedProgress`、`finishedLastEpisodeRemainsClearedAfterTimerAndExit`、`initialsSearchShowsChineseTitleWithRealRepository` 与 `TvDataLayerTest.repositoryMergesLoadedChineseInitialMatchesWithRemoteResultsAndClearsOnConfigure` 首轮旧代码全部失败；红测日志 `evidence/tv-maccms-r1/red.log`。

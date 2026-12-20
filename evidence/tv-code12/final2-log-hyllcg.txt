@@ -1,0 +1,7 @@
+--------- beginning of main
+12-20 16:25:24.737  6663  6663 I TvPlayback: attempt line=默认 decode=hardware reason=user result=timeout
+12-20 16:25:29.825  6663  6663 I TvPlayback: attempt line=默认 decode=software reason=fallback result=timeout
+12-20 16:25:37.645  6663  6663 I TvPlayback: format line=4K海外-官方C · 普通话 video/hevc codecs=hvc1.1.6.L150.90 3840x2072
+12-20 16:25:41.916  6663  6663 I TvPlayback: attempt line=4K海外-官方C · 普通话 decode=hardware reason=user result=timeout
+12-20 16:25:51.945  6663  6663 I TvPlayback: format line=4K海外-官方C · 普通话 video/hevc codecs=hvc1.1.6.L150.90 3840x2072
+12-20 16:25:54.187  6663  6663 I TvPlayback: attempt line=4K海外-官方C · 普通话 decode=software reason=fallback result=timeout

@@ -331,6 +331,30 @@ class TvDataLayerTest {
         assertEquals("custom99", reopened.apiKeyField())
     }
 
+    @Test fun searchRanksExactPrefixInitialsAndDeduplicatesById() {
+        val prefs = prefs()
+        prefs.edit().putString(TvRepository.KEY_SECRET, "key").commit()
+        val sanTi = TvShow("s1", "三体", "", "", "", "电视剧", "", JSONObject().put("title", "三体"))
+        val sanTiPrefix = TvShow("s2", "三体前传", "", "", "", "电视剧", "", JSONObject().put("title", "三体前传"))
+        val ljswr = TvShow("s3", "两京十五日", "", "", "", "电视剧", "", JSONObject().put("title", "两京十五日"))
+        val other = TvShow("s4", "无关剧", "", "", "", "电视剧", "", JSONObject().put("title", "无关剧"))
+        val repo = TvRepository(prefs) { address, key ->
+            object : TvMaccmsClient(address, key) {
+                override fun list(typeId: Int?, page: Int, query: String): TvPage = when {
+                    query.isBlank() -> TvPage(listOf(sanTi, sanTiPrefix, ljswr), page, 1, 3, emptyList())
+                    query == "三体" -> TvPage(listOf(other, sanTi, sanTiPrefix), page, 1, 3, emptyList())
+                    else -> TvPage(listOf(other), page, 1, 1, emptyList())
+                }
+            }
+        }
+        repo.list(1, 1, "")
+        val exact = repo.search("三体", 1)
+        assertEquals(listOf("s1", "s2", "s4"), exact.shows.map { it.id })
+        assertEquals(1, exact.shows.count { it.id == "s1" })
+        assertEquals("两京十五日", repo.search("两京", 1).shows.first().title)
+        assertEquals("两京十五日", repo.search("ljsw", 1).shows.first().title)
+    }
+
     private class FakeConnection(private val status: Int, body: String) : HttpURLConnection(URL("https://zhuiju.dpdns.org/tv/k1/api.php/provide/vod")) {
         private val response = body.toByteArray(StandardCharsets.UTF_8)
         override fun getResponseCode(): Int = status

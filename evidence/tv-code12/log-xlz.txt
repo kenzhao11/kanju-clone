@@ -1,0 +1,4 @@
+--------- beginning of main
+12-20 15:01:22.268 13571 13571 I TvPlayback: format line=默认 video/hevc codecs=hvc1.1.6.L150.90 3840x1920
+12-20 15:01:22.855 13571 13571 I TvPlayback: video line=默认 width=3840 height=1920
+12-20 15:01:22.982 13571 13571 I TvPlayback: attempt line=默认 decode=hardware reason=user result=firstFrame

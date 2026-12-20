@@ -110,4 +110,37 @@ class TvProgressTest {
         assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false))
         assertEquals(TvKeyAction.TOGGLE_PLAY_PAUSE, tvKeyAction(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, playing = false, expanded = false))
     }
+
+    @Test fun menuKeyOpensOnPlaybackScreenEvenWhenPlaybackStopped() {
+        assertEquals(TvKeyAction.OPEN_PLAYBACK_MENU, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false, onPlaybackScreen = true))
+        assertEquals(TvKeyAction.OPEN_PLAYBACK_MENU, tvKeyAction(KeyEvent.KEYCODE_PROG_RED, playing = false, expanded = false, onPlaybackScreen = true))
+        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false))
+    }
+
+    @Test fun attemptLogAndFourKTimeoutRules() {
+        assertEquals("attempt line=4K海外-官方C decode=software reason=fallback result=timeout", tvAttemptLog("4K海外-官方C", true, "fallback", "timeout"))
+        assertEquals("attempt line=默认 decode=hardware reason=user result=firstFrame", tvAttemptLog("默认", false, "user", "firstFrame"))
+        assertTrue(isFourKLine("4K海外-官方C"))
+        assertTrue(isFourKLine("4k-test"))
+        assertFalse(isFourKLine("线路A"))
+        assertEquals(12_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L))
+        assertEquals(5_000L, firstFrameTimeoutForLine("线路A", 5_000L))
+    }
+
+    @Test fun focusRetryOnlySucceedsWhenRequestReturnsTrue() = runBlocking {
+        var calls = 0
+        val ok = retryFocusRequest(attempts = 3, delayMs = 0L) {
+            calls++
+            calls == 3
+        }
+        assertTrue(ok)
+        assertEquals(3, calls)
+        var alwaysFalseCalls = 0
+        val failed = retryFocusRequest(attempts = 2, delayMs = 0L) {
+            alwaysFalseCalls++
+            false
+        }
+        assertFalse(failed)
+        assertEquals(2, alwaysFalseCalls)
+    }
 }

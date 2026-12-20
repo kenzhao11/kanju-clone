@@ -277,7 +277,8 @@ internal interface TvDataSource {
     /** 设置页密钥框显示内容：使用内置时为「已内置」，不直接回显密钥。 */
     fun apiKeyField(): String = if (usingBuiltInKey()) BUILT_IN_KEY_LABEL else apiKey()
     fun list(typeId: Int?, page: Int, query: String): TvPage
-    fun search(query: String, page: Int): TvPage = list(null, page, query)
+    fun search(query: String, page: Int): TvPage = search(query, page, null)
+    fun search(query: String, page: Int, typeId: Int?): TvPage = list(typeId, page, query)
     fun detail(id: String): TvShowDetail
     /** 后台预热解析该播放地址（默认线路/下一集），结果由服务端缓存；失败不影响界面。 */
     fun prefetch(url: String) {}
@@ -329,17 +330,43 @@ internal class TvRepository(
         }
     }
 
-    override fun search(query: String, page: Int): TvPage {
-        val remote = requireClient().list(null, page, query)
-        if (query.isBlank()) return remote
-        val initials = synchronized(catalogLock) {
-            catalog.values.filter { TvSearch.matches(it.raw, query) }
+    override fun search(query: String, page: Int, typeId: Int?): TvPage {
+        val q = query.trim()
+        val remote = requireClient().list(typeId, page, q)
+        if (q.isBlank()) return remote
+        val localMatches = synchronized(catalogLock) {
+            catalog.values.filter { show ->
+                (typeId == null || matchesType(show, typeId)) && TvSearch.matches(show.raw, q)
+            }
         }
-        if (initials.isEmpty()) return remote
-        val merged = LinkedHashMap<String, TvShow>()
-        remote.shows.forEach { merged[it.id] = it }
-        if (page == 1) initials.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
-        return remote.copy(shows = merged.values.toList())
+        val combined = LinkedHashMap<String, TvShow>()
+        remote.shows.forEach { if (!combined.containsKey(it.id)) combined[it.id] = it }
+        if (page == 1) localMatches.forEach { if (!combined.containsKey(it.id)) combined[it.id] = it }
+        val sorted = combined.values.sortedWith(compareBy { searchRank(it, q) })
+        return remote.copy(shows = sorted)
+    }
+
+    private fun matchesType(show: TvShow, typeId: Int): Boolean {
+        val rawId = show.raw.optInt("type_id", -1)
+        if (rawId > 0) return rawId == typeId
+        return when (typeId) {
+            1 -> show.category == "电视剧"
+            2 -> show.category == "电影"
+            3 -> show.category == "动漫"
+            4 -> show.category == "综艺"
+            else -> true
+        }
+    }
+
+    private fun searchRank(show: TvShow, query: String): Int {
+        val q = query.trim().lowercase()
+        val title = show.title.trim().lowercase()
+        return when {
+            title == q -> 0
+            title.startsWith(q) -> 1
+            TvSearch.initials(show.title).lowercase().contains(q) -> 2
+            else -> 3
+        }
     }
 
     override fun detail(id: String): TvShowDetail = requireClient().detail(id).also {

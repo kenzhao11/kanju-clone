@@ -29,12 +29,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.AlertDialog
@@ -62,6 +64,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -254,12 +258,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var homeStartFocusPending by remember { mutableStateOf(true) }
     var focusRestoreKey by remember { mutableStateOf<String?>(null) }
     var playbackMenuReturnPending by remember { mutableStateOf(false) }
+    var searchCategory by remember { mutableStateOf<Int?>(null) }
+    var searchFocusPending by remember { mutableStateOf(false) }
+    var searchFocusInResults by remember { mutableStateOf(false) }
+    var searchFocusedColumn by remember { mutableIntStateOf(-1) }
     var shelfFocusPending by remember { mutableStateOf(false) }
     var libraryFocusBackPending by remember { mutableStateOf(false) }
     val detailStartFocus = remember { FocusRequester() }
     val playerScreenFocus = remember { FocusRequester() }
     val homeWatchFocus = remember { FocusRequester() }
     val libraryFocus = remember { FocusRequester() }
+    val searchKeyboardFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val playbackMenuFocus = remember { FocusRequester() }
     val playbackMenuFocusForDialog = remember { FocusRequester() }
@@ -400,6 +409,37 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         status = "正在加载…"
         shelfFocusPending = true
         loadShelf(null, "")
+    }
+
+    fun runSearch(nextPage: Boolean = false) {
+        if (nextPage) {
+            if (pageCount > 0 && pageNumber >= pageCount) { status = "已加载全部"; return }
+            pageNumber += 1
+        } else {
+            pageNumber = 1
+            searchFocusPending = false
+            searchFocusInResults = false
+            searchFocusedColumn = -1
+        }
+        val targetPage = pageNumber
+        val q = query.trim()
+        val typeId = searchCategory
+        status = "正在加载…"
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { data.search(q, targetPage, typeId) }
+                if (result.categories.isNotEmpty()) categories = result.categories
+                pageCount = result.pageCount
+                shows = if (nextPage) shows + result.shows else result.shows
+                status = if (shows.isEmpty()) "未找到相关影视" else ""
+                if (page == "搜索") {
+                    if (!nextPage && shows.isNotEmpty()) searchFocusPending = true
+                    if (shows.isEmpty()) searchFocusInResults = false
+                }
+            } catch (e: Exception) {
+                status = "加载失败：${e.message ?: "网络连接异常"}，请重试或检查网络设置"
+            }
+        }
     }
 
     fun openShowInternal(show: TvShow) {
@@ -819,6 +859,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     }
                 }
             }
+            page == "搜索" -> {
+                if (searchFocusInResults) {
+                    searchFocusInResults = false
+                    searchFocusedColumn = -1
+                    try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
+                } else {
+                    page = "首页"
+                    status = ""
+                }
+            }
             page == "片库" -> {
                 page = "首页"
                 status = ""
@@ -845,7 +895,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 items(listOf("搜索", "首页", "电视剧", "电影", "动漫", "综艺", "设置")) { label ->
                     FocusButton(if (expanded) label else when (label) { "电视剧" -> "剧集"; "电影" -> "电影"; "设置" -> "设置"; else -> label.take(2) }, Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("nav-$label"), selected = page == label) {
                         when (label) {
-                            "搜索" -> { page = label; query = ""; shows = emptyList(); status = "" }
+                            "搜索" -> {
+                                page = label
+                                query = ""
+                                shows = emptyList()
+                                status = ""
+                                searchCategory = null
+                                searchFocusPending = false
+                                searchFocusInResults = false
+                                searchFocusedColumn = -1
+                            }
                             "首页" -> loadHome()
                             "电视剧", "电影", "动漫", "综艺" -> {
                                 page = "片库"
@@ -865,6 +924,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 else {
                     if (page == "播放" && controlsVisible) controlInteractionTick += 1
                     if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BACK) { navigateBack(); true }
+                    else if (page == "搜索" && searchFocusInResults && searchFocusedColumn == 0 && key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        searchFocusInResults = false
+                        searchFocusedColumn = -1
+                        try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
+                        true
+                    }
                     else if (page == "播放" && !controlsVisible && key in setOf(
                             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -1018,28 +1083,50 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         }
                     }
                 }
-                page == "搜索" -> Column(Modifier.fillMaxSize()) {
-                    Text("搜索影视", color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("输入片名或拼音首字母") }, singleLine = true)
-                    Column(Modifier.fillMaxWidth().padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM").forEach { keys ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                keys.forEach { key -> FocusButton(key.toString(), Modifier.weight(1f), false, compact = true) { query += key.lowercase() } }
-                                if (keys.startsWith("Z")) {
-                                    FocusButton("⌫", Modifier.weight(1.2f), false, compact = true) { query = query.dropLast(1) }
-                                    FocusButton("清空", Modifier.weight(1.7f), false, compact = true) { query = ""; shows = emptyList(); status = "" }
+                page == "搜索" -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.width(336.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("搜索影视", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("输入片名或拼音首字母") }, singleLine = true)
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM").forEach { keys ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    keys.forEach { key ->
+                                        val keyModifier = Modifier.weight(1f).then(
+                                            if (keys.startsWith("Q") && key == 'Q') Modifier.focusRequester(searchKeyboardFocus) else Modifier
+                                        )
+                                        FocusButton(key.toString(), keyModifier, false, compact = true) { query += key.lowercase() }
+                                    }
+                                    if (keys.startsWith("Z")) {
+                                        FocusButton("⌫", Modifier.weight(1.2f), false, compact = true) { query = query.dropLast(1) }
+                                        FocusButton("清空", Modifier.weight(1.7f), false, compact = true) { query = ""; shows = emptyList(); status = "" }
+                                    }
                                 }
                             }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("热门", "电视剧", "电影", "动漫", "综艺", "搜索").forEach { label ->
-                                FocusButton(label, Modifier.padding(2.dp).then(if (label == "搜索") Modifier.testTag("search-submit") else Modifier), false) {
-                                    if (label == "搜索") { loadShelf(null, query) } else { query = label; loadShelf(null, label) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("热门" to null, "电视剧" to 1, "电影" to 2, "动漫" to 3, "综艺" to 4).forEach { (label, typeId) ->
+                                    val isSelected = searchCategory == typeId
+                                    FocusButton(label, Modifier.weight(1f).testTag("search-cat-$label").semantics { this.selected = isSelected }, isSelected, compact = true) {
+                                        searchCategory = typeId
+                                        if (typeId == null) query = ""
+                                        runSearch()
+                                    }
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FocusButton("搜索", Modifier.weight(1f).testTag("search-submit"), false) { runSearch() }
                             }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search", loadMore = { loadShelf(null, query, true) })
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search",
+                            loadMore = { runSearch(true) },
+                            focusFirstPending = searchFocusPending,
+                            onFirstFocused = { searchFocusPending = false; searchFocusInResults = true; searchFocusedColumn = 0 },
+                            onResultFocused = { index ->
+                                searchFocusInResults = true
+                                searchFocusedColumn = if (index >= 0) index % 6 else -1
+                            })
+                    }
                 }
                 page == "片库" -> Column(Modifier.fillMaxSize()) {
                     val activeName = categories.firstOrNull { it.id == activeType }?.name ?: "全部"
@@ -1301,7 +1388,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     focusRequesterFor: (String) -> FocusRequester, focusRevealRegistry: FocusRevealRegistry,
     focusPrefix: String, loadMore: () -> Unit,
     focusFirstPending: Boolean = false,
-    onFirstFocused: () -> Unit = {}
+    onFirstFocused: () -> Unit = {},
+    onResultFocused: (Int) -> Unit = {}
 ) {
     val gridKeys = shows.map { "$focusPrefix-${it.id}" }
     val gridState = rememberLazyGridState()
@@ -1317,13 +1405,15 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
     Column(Modifier.fillMaxSize()) {
         if (status.isNotBlank()) Text(status, color = GreenAccent, modifier = Modifier.padding(8.dp))
-        LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("shelf-grid-$focusPrefix")) {
-            items(shows) { show ->
+        LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix")) {
+            itemsIndexed(shows) { index, show ->
                 val key = "$focusPrefix-${show.id}"
-                PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = {},
+                PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = { onResultFocused(index) },
                     onClick = { openWithFocus(show, key) }, focusRequester = focusRequesterFor(key))
             }
-            item { if (shows.isNotEmpty()) FocusButton("加载更多", Modifier, false, action = loadMore) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                if (shows.isNotEmpty()) FocusButton("加载更多", Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onResultFocused(-1) }, false, action = loadMore)
+            }
             if (shows.isEmpty() && status.isBlank()) item { Text("暂无内容", color = Muted) }
         }
     }
@@ -1341,7 +1431,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         .border(if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, Color(0xFF384252)), RoundedCornerShape(8.dp))
         .background(Panel, RoundedCornerShape(8.dp)).clickable { onClick(show) }.onPreviewKeyEvent { e -> if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) { onClick(show); true } else false }) {
         AsyncImage(model = tvPosterRequest(context, show.poster.ifBlank { show.raw.optString("vod_pic") }), contentDescription = show.title, contentScale = ContentScale.Crop,
-            modifier = modifier.height(116.dp).background(Panel))
+            modifier = Modifier.fillMaxWidth().height(116.dp).background(Panel))
         Text(show.title, color = Ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
         Text(show.remarks.ifBlank { show.year }, color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 7.dp, bottom = 6.dp))
     }

@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package org.dpdns.zhuiju
 
 import android.annotation.SuppressLint
@@ -29,6 +30,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,6 +133,32 @@ private fun formatSpeed(speed: Float): String {
     return "$value×"
 }
 
+private class FocusRevealEntry(
+    val keys: List<String>,
+    val reveal: suspend (String) -> Unit,
+)
+
+private class FocusRevealRegistry {
+    private val entries = mutableListOf<FocusRevealEntry>()
+    fun register(entry: FocusRevealEntry) { entries.add(entry) }
+    fun unregister(entry: FocusRevealEntry) { entries.remove(entry) }
+    suspend fun reveal(key: String): Boolean {
+        val entry = entries.firstOrNull { key in it.keys } ?: return false
+        entry.reveal(key)
+        return true
+    }
+}
+
+@Composable
+private fun RegisterFocusReveal(registry: FocusRevealRegistry, keys: List<String>, reveal: suspend (String) -> Unit) {
+    val latestReveal by rememberUpdatedState(reveal)
+    DisposableEffect(registry, keys) {
+        val entry = FocusRevealEntry(keys) { key -> latestReveal(key) }
+        registry.register(entry)
+        onDispose { registry.unregister(entry) }
+    }
+}
+
 private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, delayMs: Long = 25L): Boolean {
     repeat(attempts) {
         try {
@@ -209,6 +240,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     val playbackMenuFocusForDialog = remember { FocusRequester() }
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>("home-hero-watch" to homeWatchFocus) }
     fun focusRequesterFor(key: String): FocusRequester = cardFocusRequesters.getOrPut(key) { FocusRequester() }
+    val focusRevealRegistry = remember { FocusRevealRegistry() }
     var lastHomeBackAt by remember { mutableLongStateOf(0L) }
     val prefetchRequested = remember { mutableSetOf<String>() }
     var speed by remember { mutableStateOf(data.speed()) }
@@ -687,11 +719,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 status = ""
                 if (restoreKey != null) {
                     scope.launch {
-                        repeat(30) {
+                        var revealed = false
+                        repeat(120) {
                             if (page != restorePage) return@launch
-                            val req = cardFocusRequesters[restoreKey]
-                            if (req != null) {
-                                try { req.requestFocus(); return@launch } catch (_: Exception) { }
+                            if (!revealed) {
+                                revealed = try { focusRevealRegistry.reveal(restoreKey) } catch (_: Exception) { false }
+                            }
+                            if (revealed) {
+                                val req = cardFocusRequesters[restoreKey]
+                                if (req != null) {
+                                    try { req.requestFocus(); return@launch } catch (_: Exception) { }
+                                }
                             }
                             delay(25)
                         }
@@ -913,7 +951,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, "search") { loadShelf(null, query, true) }
+                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search") { loadShelf(null, query, true) }
                 }
                 page == "片库" -> Column(Modifier.fillMaxSize()) {
                     val activeName = categories.firstOrNull { it.id == activeType }?.name ?: "全部"
@@ -924,7 +962,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             FocusButton(cat.name, Modifier.padding(4.dp), activeType == cat.id) { loadShelf(cat.id) }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, "shelf-${activeType ?: "all"}") { loadShelf(activeType, "", true) }
+                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "shelf-${activeType ?: "all"}") { loadShelf(activeType, "", true) }
                 }
                 page == "设置" -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("设置", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -936,7 +974,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 else -> HomeScreen(
                     shows, featured, featuredShows, featuredIndex, continueShows, recentShows,
                     categoryShelves, status, { show, key -> openShowWithFocus(show, key) },
-                    { key -> focusRequesterFor(key) }, homeWatchFocus,
+                    { key -> focusRequesterFor(key) }, homeWatchFocus, focusRevealRegistry,
                     ::loadShelf, ::switchFeatured, { carouselPaused = it }
                 ) { item ->
                     featured = item
@@ -1022,10 +1060,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     shows: List<TvShow>, selected: TvShow?, featuredShows: List<TvShow>, featuredIndex: Int,
     continueShows: List<TvShow>, recentShows: List<TvShow>, shelves: Map<Int, List<TvShow>>, status: String,
     openWithFocus: (TvShow, String) -> Unit, focusRequesterFor: (String) -> FocusRequester,
-    watchFocus: FocusRequester, load: (Int?, String) -> Unit, switchFeatured: (Int) -> Unit,
+    watchFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
+    load: (Int?, String) -> Unit, switchFeatured: (Int) -> Unit,
     onCarouselPause: (Boolean) -> Unit, choose: (TvShow) -> Unit
 ) {
     val context = LocalContext.current
+    val homeScrollState = rememberScrollState()
+    RegisterFocusReveal(focusRevealRegistry, listOf("home-hero-watch")) { homeScrollState.scrollTo(0) }
     var watchFocused by remember { mutableStateOf(false) }
     var libraryFocused by remember { mutableStateOf(false) }
     var watchEverFocused by remember { mutableStateOf(false) }
@@ -1051,7 +1092,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (wide.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 42.dp).width(176.dp).height(254.dp).clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(12.dp)))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(homeScrollState).padding(20.dp)) {
             Column(Modifier.testTag("home-hero").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
                 selected?.let { openWithFocus(it, "home-hero-watch") }
             }
@@ -1086,8 +1127,18 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 FocusButton("热门片库", Modifier.onFocusChanged { libraryFocused = it.isFocused }, false) { load(null, "") }
             }
             if (continueShows.isNotEmpty()) {
+                val continueKeys = continueShows.map { "home-continue-${it.id}" }
+                val continueListState = rememberLazyListState()
+                val continueBring = remember { BringIntoViewRequester() }
+                RegisterFocusReveal(focusRevealRegistry, continueKeys) { key ->
+                    val index = continueKeys.indexOf(key)
+                    if (index >= 0) {
+                        continueListState.scrollToItem(index)
+                        continueBring.bringIntoView()
+                    }
+                }
                 Text("继续观看", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(150.dp).testTag("home-continue-row")) {
+                LazyRow(state = continueListState, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(150.dp).testTag("home-continue-row").bringIntoViewRequester(continueBring)) {
                     items(continueShows) { item ->
                         val key = "home-continue-${item.id}"
                         PosterCard(item, Modifier.width(100.dp).testTag("poster-$key"), onFocus = choose,
@@ -1095,9 +1146,20 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     }
                 }
             }
+            val recentVisible = recentShows.take(20)
+            val recentKeys = recentVisible.map { "home-recent-${it.id}" }
+            val recentListState = rememberLazyListState()
+            val recentBring = remember { BringIntoViewRequester() }
+            RegisterFocusReveal(focusRevealRegistry, recentKeys) { key ->
+                val index = recentKeys.indexOf(key)
+                if (index >= 0) {
+                    recentListState.scrollToItem(index)
+                    recentBring.bringIntoView()
+                }
+            }
             Text(if (status.isNotBlank()) status else "热门影视", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(174.dp)) {
-                items(recentShows.take(20)) { item ->
+            LazyRow(state = recentListState, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(174.dp).bringIntoViewRequester(recentBring)) {
+                items(recentVisible) { item ->
                     val key = "home-recent-${item.id}"
                     PosterCard(item, Modifier.width(112.dp).testTag("poster-$key"), onFocus = choose,
                         onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
@@ -1106,13 +1168,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             listOf(1 to "电视剧", 2 to "电影", 3 to "动漫", 4 to "综艺").forEach { (type, title) ->
                 val group = shelves[type].orEmpty()
                 if (group.isNotEmpty()) {
-                    Text(title, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(142.dp)) {
-                        items(group.take(12)) { item ->
-                            val key = "home-shelf-$type-${item.id}"
-                            PosterCard(item, Modifier.width(88.dp).testTag("poster-$key"), onFocus = choose,
-                                onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
-                        }
+                    key(type) {
+                        HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose)
                     }
                 }
             }
@@ -1120,13 +1177,45 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 }
 
+@Composable private fun HomeShelfRow(
+    type: Int, title: String, group: List<TvShow>, focusRevealRegistry: FocusRevealRegistry,
+    focusRequesterFor: (String) -> FocusRequester, openWithFocus: (TvShow, String) -> Unit, choose: (TvShow) -> Unit
+) {
+    val visible = group.take(12)
+    val rowKeys = visible.map { "home-shelf-$type-${it.id}" }
+    val listState = rememberLazyListState()
+    val bring = remember { BringIntoViewRequester() }
+    RegisterFocusReveal(focusRevealRegistry, rowKeys) { key ->
+        val index = rowKeys.indexOf(key)
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            bring.bringIntoView()
+        }
+    }
+    Text(title, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+    LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(142.dp).bringIntoViewRequester(bring)) {
+        items(visible) { item ->
+            val key = "home-shelf-$type-${item.id}"
+            PosterCard(item, Modifier.width(88.dp).testTag("poster-$key"), onFocus = choose,
+                onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
+        }
+    }
+}
+
 @Composable private fun ShelfGrid(
     shows: List<TvShow>, status: String, openWithFocus: (TvShow, String) -> Unit,
-    focusRequesterFor: (String) -> FocusRequester, focusPrefix: String, loadMore: () -> Unit
+    focusRequesterFor: (String) -> FocusRequester, focusRevealRegistry: FocusRevealRegistry,
+    focusPrefix: String, loadMore: () -> Unit
 ) {
+    val gridKeys = shows.map { "$focusPrefix-${it.id}" }
+    val gridState = rememberLazyGridState()
+    RegisterFocusReveal(focusRevealRegistry, gridKeys) { key ->
+        val index = gridKeys.indexOf(key)
+        if (index >= 0) gridState.scrollToItem(index)
+    }
     Column(Modifier.fillMaxSize()) {
         if (status.isNotBlank()) Text(status, color = GreenAccent, modifier = Modifier.padding(8.dp))
-        LazyVerticalGrid(columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("shelf-grid-$focusPrefix")) {
+        LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(6), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("shelf-grid-$focusPrefix")) {
             items(shows) { show ->
                 val key = "$focusPrefix-${show.id}"
                 PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = {},

@@ -4,6 +4,45 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
 }
 
+def tvboxProps = new Properties()
+def tvboxPropsFile = rootProject.file('local.properties')
+if (tvboxPropsFile.exists()) {
+    tvboxPropsFile.withInputStream { stream -> tvboxProps.load(stream) }
+}
+def tvboxBuiltInKey = (System.getenv('TVBOX_KEY') ?: tvboxProps.getProperty('TVBOX_KEY', '')).toString()
+def tvboxJavaStringLiteral = { String value ->
+    def out = new StringBuilder()
+    out.append((char) 0x22)
+    for (int i = 0; i < value.length(); i++) {
+        int ch = (int) value.charAt(i)
+        switch (ch) {
+            case 0x5c:
+                out.append((char) 0x5c).append((char) 0x5c); break
+            case 0x22:
+                out.append((char) 0x5c).append((char) 0x22); break
+            case 0x0a:
+                out.append((char) 0x5c).append((char) 0x6e); break
+            case 0x0d:
+                out.append((char) 0x5c).append((char) 0x72); break
+            case 0x09:
+                out.append((char) 0x5c).append((char) 0x74); break
+            case 0x08:
+                out.append((char) 0x5c).append((char) 0x62); break
+            case 0x0c:
+                out.append((char) 0x5c).append((char) 0x66); break
+            default:
+                if (ch < 0x20 || ch > 0x7e) {
+                    out.append((char) 0x5c).append('u').append(String.format('%04x', ch))
+                } else {
+                    out.append((char) ch)
+                }
+        }
+    }
+    out.append((char) 0x22)
+    out.toString()
+}
+def tvboxBuiltInKeyLiteral = tvboxJavaStringLiteral(tvboxBuiltInKey)
+
 android {
     namespace 'org.dpdns.zhuiju'
     compileSdk 35
@@ -29,8 +68,9 @@ android {
         tv {
             dimension 'device'
             applicationIdSuffix '.tv'
-            versionCode 6
-            versionName '0.1.5'
+            versionCode 11
+            versionName '0.1.10'
+            buildConfigField "String", "TVBOX_KEY", tvboxBuiltInKeyLiteral
         }
     }
 
@@ -40,7 +80,10 @@ android {
         }
     }
 
-    buildFeatures { compose true }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

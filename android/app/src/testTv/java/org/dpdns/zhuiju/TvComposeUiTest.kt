@@ -2,6 +2,8 @@ package org.dpdns.zhuiju
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.FeatureInfo
+import android.content.pm.PackageManager
 import android.view.KeyEvent
 import android.os.Looper
 import android.view.View
@@ -13,8 +15,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,13 +29,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -51,17 +58,23 @@ internal class FakeTvData : TvDataSource {
     val progressMap: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
     private val historyList: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
     @Volatile var savedSpeed: Float = 1f
+    @Volatile var savedSoftwareDecoding: Boolean = false
     @Volatile var addressValue: String = TvMaccmsParser.DEFAULT_ADDRESS
     @Volatile var keyValue: String = "test-key"
     @Volatile var detailFailures: Int = 0
+    @Volatile var builtInActive: Boolean = false
+    @Volatile var invalidFirstLineUrl: Boolean = false
+    @Volatile var shelfOverride: Map<Int, List<TvShow>> = emptyMap()
+    val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
 
     private fun lines(): List<TvLine> {
         val result = ArrayList<TvLine>()
+        val defaultScheme = if (invalidFirstLineUrl) "http://insecure.example" else "https://zhuiju.dpdns.org"
         result.add(TvLine("默认", listOf(
-            TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"),
-            TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/default.m3u8"),
+            TvEpisode(0, "第1集", "$defaultScheme/tv/test/play/s1/0/default.m3u8"),
+            TvEpisode(1, "第2集", "$defaultScheme/tv/test/play/s1/1/default.m3u8"),
         )))
         listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
             val key = "line-${suffix.lowercase()}"
@@ -75,13 +88,18 @@ internal class FakeTvData : TvDataSource {
 
     override fun address(): String = addressValue
     override fun apiKey(): String = keyValue
+    override fun usingBuiltInKey(): Boolean = builtInActive
 
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
         return TvPage(
-            shows = listOf(show()), page = page, pageCount = 2, total = 1,
+            shows = (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show()), page = page, pageCount = 2, total = 1,
             categories = listOf(TvCategory(1, "电视剧"), TvCategory(2, "电影"), TvCategory(3, "动漫"), TvCategory(4, "综艺")),
         )
+    }
+
+    override fun prefetch(url: String) {
+        prefetchedUrls.add(url)
     }
 
     override fun detail(id: String): TvShowDetail {
@@ -117,6 +135,8 @@ internal class FakeTvData : TvDataSource {
 
     override fun speed(): Float = savedSpeed
     override fun saveSpeed(speed: Float) { savedSpeed = speed }
+    override fun softwareDecoding(): Boolean = savedSoftwareDecoding
+    override fun saveSoftwareDecoding(enabled: Boolean) { savedSoftwareDecoding = enabled }
 }
 
 internal class FakeTvPlayer : TvPlayer {
@@ -125,6 +145,7 @@ internal class FakeTvPlayer : TvPlayer {
     var state = Player.STATE_READY
     var playbackSpeed = 1f
     var prepareFailures = 0
+    var autoFirstFrameOnListen = true
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
     val preparedUrls: MutableList<String> = mutableListOf()
@@ -166,7 +187,10 @@ internal class FakeTvPlayer : TvPlayer {
     override fun play() { playing = true }
     override fun pause() { playing = false; paused += 1 }
     override fun release() { released += 1 }
-    override fun addListener(listener: Player.Listener) { listeners.add(listener) }
+    override fun addListener(listener: Player.Listener) {
+        listeners.add(listener)
+        if (autoFirstFrameOnListen) listener.onRenderedFirstFrame()
+    }
     override fun createView(context: Context): View = View(context)
 
     fun failPlayback() {
@@ -184,6 +208,11 @@ internal class FakeTvPlayer : TvPlayer {
     fun signalReady() {
         state = Player.STATE_READY
         listeners.toList().forEach { it.onPlaybackStateChanged(Player.STATE_READY) }
+        listeners.toList().forEach { it.onRenderedFirstFrame() }
+    }
+
+    fun signalFirstFrame() {
+        listeners.toList().forEach { it.onRenderedFirstFrame() }
     }
 }
 
@@ -213,7 +242,7 @@ class TvComposeUiTest {
 
     private fun openDetail(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
         openHome(syncIntervalMs, controlsAutoHideMs)
-        rule.onAllNodes(hasText("继续观看") and hasClickAction()).onFirst().performClick()
+        rule.onAllNodes(hasText("立即观看") and hasClickAction()).onFirst().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
@@ -517,13 +546,106 @@ class TvComposeUiTest {
         rule.onNodeWithText("设置").assert(hasClickAction())
     }
 
-    @Test fun playbackLeftAndRightSeekInsteadOfMovingFocus() {
+    @Test fun controlBarLeftRightMovesFocusButProgressStillSeeks() {
         startPlayback()
+        rule.runOnIdle { player.signalReady() }
+        rule.waitForIdle()
         rule.onNodeWithText("暂停").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(1, player.seekBacks)
+        assertEquals(0, player.seekBacks)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(0, player.seekForwards)
+        rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertEquals(1, player.seekForwards)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals(1, player.seekBacks)
+    }
+
+    @Test fun startupTimeoutTriggersFailoverAndShowsSwitchingNotice() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { it.state = Player.STATE_BUFFERING; players.add(it); player = it } }
+        startPlayback(controlsAutoHideMs = Long.MAX_VALUE)
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(10_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertTrue(players[0].released > 0)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+        rule.onNodeWithText("正在换线路…").assertExists()
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        rule.runOnIdle { players[1].signalReady() }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("正在换线路…").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun invalidEpisodeUrlTriggersAutoFailover() {
+        data.invalidFirstLineUrl = true
+        startPlayback()
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun detailPrefetchesDefaultEpisodeAndEightyPercentPrefetchesNext() {
+        openDetail(syncIntervalMs = 40L)
+        rule.waitUntil(5_000) { data.prefetchedUrls.any { it.endsWith("/0/default.m3u8") } }
+        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        rule.runOnIdle { player.positionMs = 500_000L; player.durationMs = 600_000L }
+        rule.waitUntil(5_000) { data.prefetchedUrls.any { it.endsWith("/1/default.m3u8") } }
+    }
+
+    @Test fun backKeyCollapsesControlsThenReturnsDetailHomeAndPromptsExit() {
+        startPlayback()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").assertExists()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        rule.onNodeWithText("为你精选").assertExists()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        assertEquals("再按一次退出", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertFalse(rule.activity.isFinishing)
+    }
+
+    @Test fun homeHeroRotatesAndHeroFocusSwitchesManually() {
+        val a = TvShow("h1", "热剧一", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val b = TvShow("h2", "热剧二", "", "2026", "", "电视剧", "", org.json.JSONObject())
+        val c = TvShow("h3", "电影三", "", "2026", "", "电影", "", org.json.JSONObject())
+        data.shelfOverride = mapOf(1 to listOf(a, b), 2 to listOf(c))
+        openHome()
+        rule.onNodeWithTag("home-hero").assert(hasText("热剧一", substring = true))
+        rule.mainClock.advanceTimeBy(6_100L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("home-hero") and hasText("热剧二", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("电影三", substring = true))
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-hero").assert(hasText("热剧二", substring = true))
+    }
+
+    @Test fun stoppingActivityPausesPlaybackAndResumesOnStart() {
+        startPlayback()
+        rule.runOnIdle { player.positionMs = 123_000L; player.play() }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitForIdle()
+        assertTrue(player.paused >= 1)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        assertTrue(player.isPlaying)
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
@@ -606,6 +728,216 @@ class TvComposeUiTest {
         assertEquals(1.25f, player.playbackSpeed, 0f)
     }
 
+    @Test fun hardwareNoFirstFrameAutomaticallySwitchesToSoftware() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertTrue(data.savedSoftwareDecoding)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/default.m3u8"))
+        assertEquals("已切换软件解码", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun firstFrameTimeoutDoesNotFireWhileAppStopped() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        assertEquals(1, players.size)
+        assertFalse(data.savedSoftwareDecoding)
+        assertFalse(players[0].isPlaying)
+    }
+
+    @Test fun softwareReadyWithoutFirstFrameFailsOverAfterTimeout() {
+        val players = mutableListOf<FakeTvPlayer>()
+        data.savedSoftwareDecoding = true
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
+        startPlayback()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy(5_001L)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertTrue(players[0].released > 0)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+    }
+
+    @Test fun playbackMenuSwitchesAndRemembersDecodeMode() {
+        startPlayback()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("解码：硬解").performClick()
+        rule.waitUntil(5_000) { data.savedSoftwareDecoding }
+        rule.waitForIdle()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("解码：软解").assertExists()
+    }
+
+    @Test fun hiddenControlsOpenOnDpadUpOrDown() {
+        startPlayback(controlsAutoHideMs = 5_000L)
+        rule.mainClock.advanceTimeBy(6_000L)
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").assertExists()
+        rule.mainClock.advanceTimeBy(6_000L)
+        rule.waitForIdle()
+        assertEquals(0, rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().size)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").assertExists()
+    }
+
+    @Test fun detailDefaultsFocusToStartPlayback() {
+        openDetail()
+        rule.mainClock.advanceTimeBy(100L)
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").assertIsFocused()
+    }
+
+    private fun waitForFocusedText(text: String) {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForFocusedTag(tag: String) {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun homeStartsFocusedOnHeroWatch() {
+        openHome()
+        waitForFocusedText("立即观看")
+    }
+
+    @Test fun returningFromDetailRestoresClickedPosterFocus() {
+        openHome()
+        rule.onNodeWithTag("poster-home-recent-s1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-home-recent-s1")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun returningFromDetailRestoresOffscreenShelfGridCardFocus() {
+        val gridShows = (1..30).map { i ->
+            TvShow("g$i", "片库$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject())
+        }
+        data.shelfOverride = mapOf(1 to gridShows)
+        openHome()
+        rule.onNodeWithTag("nav-电视剧").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("poster-shelf-1-g1")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("shelf-grid-shelf-1").performScrollToIndex(29)
+        rule.waitForIdle()
+        rule.onNodeWithTag("poster-shelf-1-g30").assertIsDisplayed()
+        rule.onNodeWithTag("poster-shelf-1-g30").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-shelf-1-g30")
+        rule.onNodeWithTag("poster-shelf-1-g30").assertIsDisplayed()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun returningFromDetailRestoresOffscreenContinueCardFocus() {
+        (1..12).forEach { i ->
+            data.saveProgress(TvWatchRecord("c$i", "继续$i", "", "默认", 0, "第1集", 123_000L, 600_000L, i.toLong()))
+        }
+        openHome()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("poster-home-continue-c12")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home-continue-row")
+            .performScrollToNode(hasTestTag("poster-home-continue-c1"))
+        rule.onNodeWithTag("poster-home-continue-c1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+        waitForFocusedTag("poster-home-continue-c1")
+        rule.onNodeWithTag("poster-home-continue-c1").assertIsDisplayed()
+    }
+
+    @Test fun detailFocusIsOnStartPlaybackNotSidebar() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithTag("poster-home-recent-s1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        waitForFocusedText("开始播放")
+        rule.onNodeWithTag("nav-搜索").assertIsNotFocused()
+    }
+
+    @Test fun controlsAppearFocusedOnPauseAndPlaybackMenuOpensFromConfirm() {
+        startPlayback()
+        waitForFocusedText("暂停")
+        rule.onNodeWithText("播放菜单").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitForIdle()
+        rule.onNodeWithText("选集").assertExists()
+        waitForFocusedText("选集")
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+        waitForFocusedText("播放菜单")
+    }
+
+    @Test fun playbackMenuButtonOpensByClickAndReturnsFocus() {
+        startPlayback()
+        rule.onNodeWithText("播放菜单").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("选集").assertExists()
+        waitForFocusedText("选集")
+        rule.onNodeWithText("关闭").performClick()
+        rule.waitForIdle()
+        waitForFocusedText("播放菜单")
+    }
+
+    @Test fun controlsAutoHideResetsAfterInteraction() {
+        startPlayback(controlsAutoHideMs = 5_000L)
+        rule.mainClock.advanceTimeBy(3_000L)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        rule.mainClock.advanceTimeBy(3_000L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertExists()
+        rule.mainClock.advanceTimeBy(2_500L)
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-controls").assertDoesNotExist()
+    }
+
+    @Test fun settingsShowsBuiltInLabelAndSavesEffectiveKey() {
+        data.keyValue = "good-key"
+        data.builtInActive = true
+        openHome()
+        rule.onNodeWithTag("nav-设置").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("已内置").assertExists()
+        rule.onNodeWithText("保存并检查").performClick()
+        rule.waitUntil(5_000) {
+            data.calls.any { it == "configure address=${TvMaccmsParser.DEFAULT_ADDRESS} key=good-key" }
+        }
+        rule.waitForIdle()
+        assertEquals("good-key", data.keyValue)
+    }
+
     @Test fun settingsRejectWrongKeyAndKeepDialogOpen() {
         openHome()
         rule.onNodeWithTag("nav-设置").performClick()
@@ -637,6 +969,28 @@ class TvComposeActivityLaunchTest {
             TvComposeActivity.dataSourceOverride = null
         }
         assertFalse(TvComposeActivity.dataSourceOverride != null)
+    }
+
+    @Test fun normalLauncherAndLeanbackEntryAndOptionalFeaturesAreExported() {
+        val context = RuntimeEnvironment.getApplication()
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val launcher = pm.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0
+        )
+        assertNotNull("普通桌面 LAUNCHER 入口缺失", launcher)
+        assertEquals(TvComposeActivity::class.java.name, launcher!!.activityInfo.name)
+        val leanback = pm.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg), 0
+        )
+        assertNotNull("LEANBACK_LAUNCHER 入口缺失", leanback)
+        assertEquals(TvComposeActivity::class.java.name, leanback!!.activityInfo.name)
+        assertEquals("阿噗影视 TV", pm.getApplicationLabel(context.applicationInfo).toString())
+        val info = pm.getPackageInfo(pkg, PackageManager.GET_CONFIGURATIONS)
+        val leanbackFeature = info.reqFeatures?.firstOrNull { it.name == PackageManager.FEATURE_LEANBACK }
+        assertTrue("leanback 不能是必需特性", leanbackFeature != null && (leanbackFeature.flags and FeatureInfo.FLAG_REQUIRED) == 0)
+        val touchFeature = info.reqFeatures?.firstOrNull { it.name == PackageManager.FEATURE_TOUCHSCREEN }
+        assertTrue("touchscreen 不能是必需特性", touchFeature != null && (touchFeature.flags and FeatureInfo.FLAG_REQUIRED) == 0)
     }
 
     private fun containsComposeView(view: View): Boolean {

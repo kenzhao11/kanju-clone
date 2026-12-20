@@ -153,6 +153,7 @@ export function listRow(row) {
     vod_id: String(row.id || ''),
     vod_name: String(row.title || ''),
     vod_pic: String(row.poster || ''),
+    vod_pic_slide: String(row.backdrop || ''),
     vod_remarks: String(row.remarks || ''),
     vod_year: row.year == null ? '' : String(row.year),
     vod_area: String(row.area || ''),

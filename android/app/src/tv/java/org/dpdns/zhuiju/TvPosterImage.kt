@@ -28,6 +28,6 @@ internal fun tvPosterRequest(context: Context, imageUrl: String): ImageRequest =
         .addHeader("User-Agent", "ZhuijuTV/0.2.0")
         .crossfade(180)
         .scale(Scale.FILL)
-        .precision(Precision.INEXACT)
+        .precision(Precision.EXACT)
         .allowHardware(true)
         .build()

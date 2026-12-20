@@ -94,6 +94,15 @@ class TvProgressTest {
         assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = false, expanded = true))
     }
 
+    @Test fun playbackControlBarHandsLeftRightToFocusExceptOnProgressSlider() {
+        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = true))
+        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = true))
+        assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = true, progressFocused = true))
+        assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = true, progressFocused = true))
+        assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = false))
+        assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = false))
+    }
+
     @Test fun playbackKeysKeepSeekMenuAndPlayPauseBehavior() {
         assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false))
         assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false))

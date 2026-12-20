@@ -20,6 +20,7 @@ internal data class TvShow(
     val category: String,
     val synopsis: String,
     val raw: JSONObject = JSONObject(),
+    val backdrop: String = "",
 )
 
 internal data class TvEpisode(val index: Int, val label: String, val url: String)
@@ -51,6 +52,8 @@ internal data class TvWatchRecord(
 }
 
 internal class TvDataException(message: String) : Exception(message)
+
+internal const val BUILT_IN_KEY_LABEL = "已内置"
 
 /** 苹果CMS v10 接口地址、返回内容解析与片源校验；纯逻辑，便于单测。 */
 internal object TvMaccmsParser {
@@ -106,6 +109,7 @@ internal object TvMaccmsParser {
             category = category,
             synopsis = obj.optString("vod_content").trim(),
             raw = obj,
+            backdrop = obj.optString("vod_pic_slide").trim(),
         )
     }
 
@@ -268,9 +272,15 @@ internal open class TvMaccmsClient(address: String, key: String) {
 internal interface TvDataSource {
     fun address(): String
     fun apiKey(): String
+    /** 当前使用的是否是构建内置密钥（用户未手动保存过自定义密钥）。 */
+    fun usingBuiltInKey(): Boolean = false
+    /** 设置页密钥框显示内容：使用内置时为「已内置」，不直接回显密钥。 */
+    fun apiKeyField(): String = if (usingBuiltInKey()) BUILT_IN_KEY_LABEL else apiKey()
     fun list(typeId: Int?, page: Int, query: String): TvPage
     fun search(query: String, page: Int): TvPage = list(null, page, query)
     fun detail(id: String): TvShowDetail
+    /** 后台预热解析该播放地址（默认线路/下一集），结果由服务端缓存；失败不影响界面。 */
+    fun prefetch(url: String) {}
     fun configure(address: String, key: String): TvPage
     fun history(): List<TvWatchRecord>
     fun progressFor(showId: String, line: String, episodeIndex: Int): Long
@@ -278,20 +288,29 @@ internal interface TvDataSource {
     fun clearProgress(showId: String, line: String, episodeIndex: Int)
     fun speed(): Float
     fun saveSpeed(speed: Float)
+    /** 软解开关（默认硬解 MediaCodec）。 */
+    fun softwareDecoding(): Boolean = false
+    fun saveSoftwareDecoding(enabled: Boolean) {}
 }
 
 internal class TvRepository(
     private val prefs: SharedPreferences,
+    builtInKey: String = "",
     private val clientFactory: (String, String) -> TvMaccmsClient = { address, key -> TvMaccmsClient(address, key) },
 ) : TvDataSource {
     private val lock = Any()
     private val catalogLock = Any()
     private val catalog = LinkedHashMap<String, TvShow>()
+    private val builtIn: String = builtInKey.trim()
+    private val storedKey: String = prefs.getString(KEY_SECRET, "")?.trim().orEmpty()
+    private val customSaved: Boolean = prefs.getBoolean(KEY_CUSTOM, false)
+
+    @Volatile private var usingBuiltIn: Boolean = builtIn.isNotEmpty() && (!customSaved || storedKey.isEmpty())
 
     @Volatile private var addressValue: String =
         prefs.getString(KEY_ADDRESS, TvMaccmsParser.DEFAULT_ADDRESS) ?: TvMaccmsParser.DEFAULT_ADDRESS
 
-    @Volatile private var keyValue: String = prefs.getString(KEY_SECRET, "") ?: ""
+    @Volatile private var keyValue: String = if (usingBuiltIn) builtIn else storedKey
 
     @Volatile private var client: TvMaccmsClient? = try {
         if (keyValue.isBlank()) null else clientFactory(addressValue, keyValue)
@@ -299,6 +318,7 @@ internal class TvRepository(
 
     override fun address(): String = addressValue
     override fun apiKey(): String = keyValue
+    override fun usingBuiltInKey(): Boolean = usingBuiltIn
 
     private fun requireClient(): TvMaccmsClient =
         client ?: throw TvDataException("请先在设置中填写接口地址和密钥")
@@ -326,15 +346,46 @@ internal class TvRepository(
         synchronized(catalogLock) { catalog[id] = it.show }
     }
 
+    override fun prefetch(url: String) {
+        try {
+            val target = TvMaccmsParser.validatePlayUrl(url)
+            val connection = URL(target).openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 12_000
+                connection.readTimeout = 15_000
+                connection.setRequestProperty("User-Agent", "ZhuijuTV/0.2.0")
+                connection.requestMethod = "GET"
+                connection.connect()
+                val stream = if (connection.responseCode in 200..399) connection.inputStream else connection.errorStream
+                stream?.use { it.read() }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) { }
+    }
+
     override fun configure(address: String, key: String): TvPage {
-        val candidate = clientFactory(address.trim(), key.trim())
+        val cleanAddress = address.trim()
+        val requestedKey = key.trim()
+        val useBuiltIn = builtIn.isNotEmpty() &&
+            (requestedKey.isEmpty() || requestedKey == BUILT_IN_KEY_LABEL || requestedKey == builtIn)
+        val effectiveKey = if (useBuiltIn) builtIn else requestedKey
+        val candidate = clientFactory(cleanAddress, effectiveKey)
         val page = candidate.list(null, 1, "")
         if (page.shows.isEmpty() && page.categories.isEmpty()) {
             throw TvDataException("未获取到内容，请检查接口地址和密钥")
         }
-        prefs.edit().putString(KEY_ADDRESS, address.trim()).putString(KEY_SECRET, key.trim()).apply()
-        addressValue = address.trim()
-        keyValue = key.trim()
+        val editor = prefs.edit().putString(KEY_ADDRESS, cleanAddress)
+        if (useBuiltIn) {
+            editor.putBoolean(KEY_CUSTOM, false)
+        } else {
+            editor.putString(KEY_SECRET, effectiveKey).putBoolean(KEY_CUSTOM, true)
+        }
+        editor.apply()
+        addressValue = cleanAddress
+        keyValue = effectiveKey
+        usingBuiltIn = useBuiltIn
         client = candidate
         synchronized(catalogLock) { catalog.clear(); page.shows.forEach { catalog[it.id] = it } }
         return page
@@ -412,10 +463,18 @@ internal class TvRepository(
         prefs.edit().putFloat(KEY_SPEED, speed.coerceIn(1f, 3f)).apply()
     }
 
+    override fun softwareDecoding(): Boolean = prefs.getBoolean(KEY_SOFTWARE_DECODING, false)
+
+    override fun saveSoftwareDecoding(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SOFTWARE_DECODING, enabled).apply()
+    }
+
     companion object {
         const val KEY_ADDRESS = "apiAddress"
         const val KEY_SECRET = "apiKey"
+        const val KEY_CUSTOM = "apiKeyCustom"
         const val KEY_HISTORY = "watchHistory"
         const val KEY_SPEED = "playbackSpeed"
+        const val KEY_SOFTWARE_DECODING = "softwareDecoding"
     }
 }

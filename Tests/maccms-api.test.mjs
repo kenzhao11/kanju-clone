@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
-import { episodeLabel, maccmsTvbox, parseTvPath, secretEqual } from '../worker/api/src/maccms.js'
+import { episodeLabel, listRow, maccmsTvbox, parseTvPath, secretEqual } from '../worker/api/src/maccms.js'
 import { matchesLineKey } from '../worker/api/src/line-key.js'
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
@@ -325,4 +325,80 @@ test('line keys keep the raw label while display names are cleaned and URLs enco
   assert.equal(parsed.line, `p1|${rawLabel}`)
   assert.equal(matchesLineKey({ provider: 'p1', label: rawLabel }, parsed.line), true)
   assert.equal(fetchLog.length, 0)
+})
+test('TV explicit line hits fresh verified D1 source and skips invalidate/parse', async (t) => {
+  const { sqlite, request, env, fetchLog } = fixture(t)
+  seedShow(sqlite, 'cache-line-show', { episode_count: 1 })
+  seedSource(sqlite, { show: 'cache-line-show', ep: 0, provider: 'hongniu', label: '红牛资源', kind: 'hls', url: 'https://media.example/cache-line.m3u8' })
+  sqlite.prepare("INSERT OR REPLACE INTO sources(show_id,ep_idx,provider,label,url,kind,status,checked_at) VALUES('cache-line-show',0,'old-provider','旧线路','https://media.example/old.m3u8','hls','ok','2020-01-01 00:00:00')").run()
+  const key = encodeURIComponent(env.TVBOX_KEY)
+  const line = encodeURIComponent('hongniu|红牛资源')
+  const res = await request(`/tv/${key}/play/cache-line-show/0/${line}.m3u8`)
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), 'https://media.example/cache-line.m3u8')
+  assert.equal(fetchLog.length, 0)
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM sources WHERE show_id='cache-line-show' AND provider='old-provider'").get().n, 1)
+})
+
+test('TV explicit line full resolve caches success per line in memory', async (t) => {
+  let resolveCalls = 0
+  const { sqlite, request, env } = fixture(t, async (input) => {
+    const url = new URL(input)
+    if (url.hostname === 'kanju32.com' && url.pathname.startsWith('/v1/playback/resolve/')) {
+      resolveCalls += 1
+      return Response.json({ current_episode: { episode_number: 1 }, line_options: [{ provider_id: 'mandarin', label: '1080P-官方Z', url: 'https://media.example/mandarin.mp4' }] })
+    }
+    if (url.hostname === 'media.example') {
+      const mp4 = new Uint8Array(2048)
+      mp4.set(new TextEncoder().encode('ftyp'), 4)
+      const response = new Response(mp4, { headers: { 'access-control-allow-origin': '*', 'content-type': 'video/mp4' } })
+      Object.defineProperty(response, 'url', { value: url.href })
+      return response
+    }
+    return new Response(null, { status: 404 })
+  })
+  delete env.CN_RELAY_URL
+  seedShow(sqlite, 'memory-line-show', { episode_count: 1 })
+  const key = encodeURIComponent(env.TVBOX_KEY)
+  const line = encodeURIComponent('mandarin|1080P-官方Z')
+  const first = await request(`/tv/${key}/play/memory-line-show/0/${line}.mp4`)
+  assert.equal(first.status, 302)
+  assert.equal(resolveCalls, 1)
+  const second = await request(`/tv/${key}/play/memory-line-show/0/${line}.mp4`)
+  assert.equal(second.status, 302)
+  assert.equal(second.headers.get('location'), 'https://media.example/mandarin.mp4')
+  assert.equal(resolveCalls, 1)
+})
+
+test('TV play reports insecure_upstream reason for non-https resolved line instead of redirecting', async (t) => {
+  const { sqlite, request, env } = fixture(t, async (input) => {
+    const url = new URL(input)
+    if (url.hostname === 'kanju32.com' && url.pathname.startsWith('/v1/playback/resolve/')) {
+      return Response.json({ current_episode: { episode_number: 1 }, line_options: [{ provider_id: 'http-provider', label: 'HTTP线路', url: 'http://media.example/plain.mp4' }] })
+    }
+    if (url.hostname === 'media.example') {
+      const mp4 = new Uint8Array(2048)
+      mp4.set(new TextEncoder().encode('ftyp'), 4)
+      const response = new Response(mp4, { headers: { 'access-control-allow-origin': '*', 'content-type': 'video/mp4' } })
+      Object.defineProperty(response, 'url', { value: url.href })
+      return response
+    }
+    return new Response(null, { status: 404 })
+  })
+  delete env.CN_RELAY_URL
+  seedShow(sqlite, 'http-line-show', { episode_count: 1 })
+  const key = encodeURIComponent(env.TVBOX_KEY)
+  const line = encodeURIComponent('http-provider|HTTP线路')
+  const res = await request(`/tv/${key}/play/http-line-show/0/${line}.mp4`)
+  assert.equal(res.status, 502)
+  const body = await res.json()
+  assert.equal(body.error, 'play unavailable')
+  assert.equal(body.reason, 'insecure_upstream')
+})
+
+
+test('maccms list row exposes backdrop as vod_pic_slide', () => {
+  const row = listRow({ id: 'show-x', title: '横版测试', poster: 'https://img/poster.jpg', backdrop: 'https://img/backdrop.jpg' })
+  assert.equal(row.vod_pic_slide, 'https://img/backdrop.jpg')
+  assert.equal(listRow({ id: 'show-y', title: '无横版', poster: 'https://img/p.jpg' }).vod_pic_slide, '')
 })

@@ -1343,7 +1343,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                         HboFocusButton(key.toString(), keyModifier, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKey, contentPadding = PaddingValues(horizontal = TvHboTheme.SpaceXxs, vertical = TvHboTheme.SpaceXxs)) { query += key.lowercase() }
                                     }
                                     if (keys.startsWith("Z")) {
-                                        HboFocusButton("⌫", Modifier.weight(1.2f).height(TvHboTheme.SearchKeyHeight), HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKeySmall) { query = query.dropLast(1) }
+                                        HboFocusButton("⌫", Modifier.weight(1.2f).height(TvHboTheme.SearchKeyHeight)
+                                            .onGloballyPositioned { coords -> searchControlY["backspace"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                            .onPreviewKeyEvent { e ->
+                                                if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                    enterSearchResultsFrom("backspace"); true
+                                                } else false
+                                            }, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKeySmall) { query = query.dropLast(1) }
                                         HboFocusButton("清空", Modifier.weight(1.7f).height(TvHboTheme.SearchKeyHeight)
                                             .onGloballyPositioned { coords -> searchControlY["clear"] = coords.positionInRoot().y + coords.size.height / 2f }
                                             .onPreviewKeyEvent { e ->

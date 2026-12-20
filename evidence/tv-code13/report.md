@@ -1,0 +1,41 @@
+# TV 0.1.12 / versionCode 13 — HBO Max 风格改造
+
+- 分支：`feat/tv-hbo-style`（基于 `feat/tv-redesign-jetstream` 当前最新，含第六、七项完整线路改动）
+- commits：红测 `4ebb1ad`，主题红测 `836988c` / 主题修复 `c44e280`，共享组件 `3b5c854`，页面改版 `261bc13`，版本 `c465159`。
+- 范围：只改外观与布局，不改数据契约、播放逻辑或线上 Worker；包名 `org.dpdns.zhuiju.tv`、debug 签名不变。
+- 设计坐标：按 1920×1080 设计画布等比换算，避免不同 TV 密度下比例漂移。
+
+## 全局
+
+- 主题常量集中在 `TvHboTheme.kt`：近黑 `#08080C`、主文字纯白、次级 `#C8C8CD`、弱文字 `#96969E`、唯一暖金强调 `#FFD678`；字号/间距/圆角/边框/动效均用常量。
+- 海报/卡片聚焦统一约 1.08 倍、白色细描边、柔和阴影、150ms 动画；按钮聚焦白底黑字、非聚焦半透明白底白字，移除绿色主题。
+- 播放菜单、线路、设置、简介全文等弹窗统一深色半透明磨砂面板。
+
+## 各页
+
+- 左侧导航：96dp 线性图标栏；当前页图标白色实心并带小圆点；聚焦展开显示图标+文字并加暗色渐变层，离开收回；品牌字移到右上角一行。
+- 首页：全屏铺底海报（优先 `vod_pic_slide`），左/底渐变；“为你精选”→超大标题（按长度自动缩小）→描边徽章+年份/类型→两行简介→白色胶囊“▶ 立即观看”+“热门片库”→长条指示点；轮播淡入淡出。续看改为 16:9 横卡，卡内底部白色进度条取真实播放进度，卡片下方片名+第几集，首屏完整露出。下方分类行竖海报，焦点下移时背景平滑上推并变暗，焦点行始终在可见区。
+- 详情：整屏剧照背景+左侧渐变；片名、徽章/年份/类型/地区、主演导演一行、最多三行简介（聚焦/点击弹出全文面板）、“开始播放 / 继续观看第X集 / 选线路”。多集先显示 1–30、31–60 等分段再显示集数按钮，当前集高亮。
+- 搜索：保留左右两栏与全部已验收焦点规则；键盘加大、白字、深色半透明底、聚焦白底黑字；结果区 4 列竖海报铺满右侧，片名一行在海报下方；分类胶囊选中白底黑字。
+- 片库：顶部分类胶囊 + 竖海报网格，卡片规格与搜索结果一致。
+- 播放器：底部渐变控制层、细进度条（聚焦变粗）、左下片名+第几集、线性图标按钮；错误只在深色面板显示一次且完整不截断。
+
+## 验证
+
+- TV 单测 **179/179**（failures/errors/skipped = 0），`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。
+- 新增 HBO 风格测试覆盖主题常量、导航展开/品牌位置、首页 16:9 续看卡与真实进度、主视觉/竖海报比例、详情演员/全文面板/分段选集、搜索 4 列与片库网格、播放控制层与磨砂弹窗、错误唯一显示。
+- APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-maccms-debug.apk`
+  - SHA-256：`7b3ee12ccab417910fc9623f581a3cacca6dc31c67256345ba883dd10c6c4710`
+  - versionCode `13` / versionName `0.1.12`，debug 签名与包名不变。
+- 截图（静音 `apu-test` 模拟器，1920×1080）：
+  - 首页：`evidence/hbo-shots/home-final.png`
+  - 首页与效果图并排：`evidence/hbo-shots/home-compare.png`
+  - 导航展开：`evidence/hbo-shots/nav-expanded-final.png`
+  - 详情：`evidence/hbo-shots/detail-final.png`
+  - 详情/选集分段：`evidence/hbo-shots/detail-segments.png`
+  - 搜索：`evidence/hbo-shots/search-final.png`
+  - 片库：`evidence/hbo-shots/library-final.png`
+  - 播放控制层：`evidence/hbo-shots/player-controls-final.png`
+  - 播放菜单：`evidence/hbo-shots/playback-menu-final.png`
+  - 选线路弹窗：`evidence/hbo-shots/line-dialog-final.png`
+- 设备边界：仅在本地 `apu-test` 模拟器静音截图；未触碰 S20；未部署 Worker。

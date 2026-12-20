@@ -4,8 +4,8 @@
 - 分支：`feat/tv-redesign-jetstream`（基线 `844d8bd`，未合 main、未出正式包）
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`462a03e381fb7ee6fd3c74bdb8e94b50c7ef2dd0fffac58d759f0369de53be3e`
-- 本地门禁：TV 单测 **154/154**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
+- SHA-256：`5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`
+- 本地门禁：TV 单测 **155/155**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -91,3 +91,12 @@
 - 设备验收只用 Pinky adb 的 `emulator-5554`（AVD `apu-test`，静音 `-no-audio`、`-no-window`，截图后已 emu kill 并重置 wm size/density/rotation）；从未向 S20（`SM_G9810`）安装或发送命令。
 - 模拟器网络波动会造成 5s/12s 首帧超时，部分最终包复跑尝试未出画但 fallback 日志与偏好保持符合预期；五部剧均有出首帧成功记录（见上）。S20 真机与 Hark 验收仍待完成，本报告不宣称 S20 通过。
 - `android/app/build` 内的 build 产物与本地 `.log` 未纳入提交；证据截图压缩为 JPG 存于本目录。
+
+## 审核返修 P2（焦点请求返回值）
+
+- 审核开发二指出：`requestFocusWithRetry` 忽略 `requestFocus()` 的布尔返回值，返回 `false` 也会误报成功，导致详情返回后离屏卡片焦点恢复提前结束；`navigateBack()` 也直接调用 `requestFocus()` 而未检查结果。
+- 红测 `a22ce62`：新增 `focusRetryOnlySucceedsWhenRequestReturnsTrue`，旧实现第一次返回 false 即报告成功，测试失败。
+- 修复 `493c664`：`retryFocusRequest` 仅在 `request()` 返回 `true` 时结束重试，false 或异常都继续重试；`navigateBack()` 的卡片恢复改用 `requestFocusWithRetry()`。同一测试转绿。
+- 门禁：TV 单测 **155/155**（failures/errors 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。
+- APK 已重打覆盖桌面：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `5355c4dc6c678b558b217b18a30c807e20be9f9e1e5ee03f11cac0bb5e1a5cad`，versionCode 12 / versionName 0.1.11，包名与 debug 签名不变。
+- 设备验收证据（`task*.jpg`、`final*-log-*.txt`）来自返修前同一版本代码；本次仅收敛焦点重试判定，未重跑模拟器设备流程，未触碰 S20。

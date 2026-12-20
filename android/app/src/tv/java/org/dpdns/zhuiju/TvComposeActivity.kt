@@ -253,7 +253,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var lineDialogLines by remember { mutableStateOf(emptyList<TvLine>()) }
     var lineDialogEpisodeIdx by remember { mutableIntStateOf(-1) }
     val episodeLinesCache = remember { mutableStateMapOf<Int, List<TvLine>>() }
-    val episodeLinesJobs = remember { mutableMapOf<Int, Job>() }
+    val episodeLinesJobs = remember { mutableMapOf<String, Job>() }
     val lineOptionRequesters = remember { mutableMapOf<String, FocusRequester>() }
     fun lineRequesterFor(name: String): FocusRequester = lineOptionRequesters.getOrPut(name) { FocusRequester() }
     var currentEpisodeIdx by remember { mutableIntStateOf(-1) }
@@ -552,20 +552,23 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         return converted
     }
 
+    fun episodeLinesKey(showId: String, epIdx: Int): String = "$showId#$epIdx"
+
     fun prefetchEpisodeLines(epIdx: Int) {
         val show = selected ?: return
+        val key = episodeLinesKey(show.id, epIdx)
         if (!episodeLinesCache[epIdx].isNullOrEmpty()) return
-        if (episodeLinesJobs[epIdx]?.isActive == true) return
+        if (episodeLinesJobs[key]?.isActive == true) return
         var job: Job? = null
         job = scope.launch {
             try {
                 val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
                 if (selected?.id == show.id) cacheRemoteLines(options, epIdx)
             } catch (_: Exception) { } finally {
-                if (episodeLinesJobs[epIdx] === job) episodeLinesJobs.remove(epIdx)
+                if (episodeLinesJobs[key] === job) episodeLinesJobs.remove(key)
             }
         }
-        episodeLinesJobs[epIdx] = job
+        episodeLinesJobs[key] = job
     }
 
     fun adjacentEpisode(offset: Int): Pair<TvEpisode, String>? {
@@ -600,7 +603,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         playing = false
         controlsVisible = true
         val attemptAtFailure = currentAttempt
-        val pendingLines = episodeLinesJobs[episode.index]
+        val pendingLines = episodeLinesJobs[episodeLinesKey(show.id, episode.index)]
         val awaitRemoteLines = pendingLines != null && pendingLines.isActive && episodeLinesCache[episode.index].isNullOrEmpty()
         fun switchToFallback() {
             val candidates = linesForEpisode(episode.index).filter {

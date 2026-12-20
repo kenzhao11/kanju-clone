@@ -261,6 +261,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var resumeOnStart by remember { mutableStateOf(false) }
     var controlInteractionTick by remember { mutableIntStateOf(0) }
     var homeStartFocusPending by remember { mutableStateOf(true) }
+    var homeConfirmAfterBack by remember { mutableStateOf(false) }
     var focusRestoreKey by remember { mutableStateOf<String?>(null) }
     var playbackMenuReturnPending by remember { mutableStateOf(false) }
     var searchCategory by remember { mutableStateOf<Int?>(null) }
@@ -756,7 +757,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
     LaunchedEffect(page, featured?.id, featuredShows.size, homeStartFocusPending) {
         if (page == "首页" && homeStartFocusPending && featured != null) {
-            if (homeWatchFocus.requestFocusWithRetry()) homeStartFocusPending = false
+            if (homeWatchFocus.requestFocusWithRetry()) {
+                homeStartFocusPending = false
+                homeConfirmAfterBack = false
+            }
         }
     }
     LaunchedEffect(page, libraryFocusBackPending) {
@@ -881,9 +885,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     searchFocusedColumn = -1
                     try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
                 } else {
+                    searchInputFocused = false
+                    searchFocusInResults = false
+                    searchFocusedColumn = -1
                     page = "首页"
                     status = ""
                     homeStartFocusPending = true
+                    homeConfirmAfterBack = true
                 }
             }
             page == "片库" -> {
@@ -947,6 +955,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 else {
                     if (page == "播放" && controlsVisible) controlInteractionTick += 1
                     if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BACK) { navigateBack(); true }
+                    else if (page == "首页" && homeConfirmAfterBack && key in setOf(
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
+                        )) {
+                        homeConfirmAfterBack = false
+                        val show = featured ?: featuredShows.firstOrNull()
+                        if (show != null) { openShowWithFocus(show, "home-hero-watch"); true } else false
+                    }
                     else if (page == "搜索" && searchInputFocused && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
                         try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
                         true

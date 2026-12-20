@@ -173,6 +173,25 @@ private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, del
 
 internal enum class TvKeyAction { SEEK_BACK, SEEK_FORWARD, OPEN_PLAYBACK_MENU, TOGGLE_PLAY_PAUSE, NONE }
 
+internal fun isFourKLine(lineName: String): Boolean = lineName.contains("4K", ignoreCase = true)
+
+internal fun tvAttemptLog(line: String, software: Boolean, reason: String, result: String): String =
+    "attempt line=$line decode=${if (software) "software" else "hardware"} reason=$reason result=$result"
+
+/** 每次尝试只记录一次结果：firstFrame / timeout / error 三者之一。 */
+private class PlaybackAttempt(val line: String, val software: Boolean, val reason: String) {
+    private var logged = false
+    fun log(result: String) {
+        if (logged) return
+        logged = true
+        Log.i("TvPlayback", tvAttemptLog(line, software, reason, result))
+    }
+}
+
+/** 4K 线路首帧超时放宽到 12 秒（普通线路仍用默认 5 秒）。 */
+internal fun firstFrameTimeoutForLine(lineName: String, configuredMs: Long): Long =
+    if (isFourKLine(lineName)) maxOf(configuredMs, 12_000L) else configuredMs
+
 /** 未播放时不要把左键全局吞掉做侧栏展开；侧栏由焦点进出控制展开，左键交回 Compose 焦点系统。 */
 internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false): TvKeyAction = when (keyCode) {
     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_RED -> if (playing) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
@@ -226,6 +245,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var progressFocused by remember { mutableStateOf(false) }
     var playbackNotice by remember { mutableStateOf("") }
     var softwareDecoding by remember { mutableStateOf(data.softwareDecoding()) }
+    // 自动回退到软解只对当前这一集这一条线路生效，不写用户偏好。
+    var tempSoftwareFor by remember { mutableStateOf<String?>(null) }
+    var currentAttempt by remember { mutableStateOf<PlaybackAttempt?>(null) }
     var firstFrameRendered by remember { mutableStateOf(false) }
     var resumeOnStart by remember { mutableStateOf(false) }
     var controlInteractionTick by remember { mutableIntStateOf(0) }
@@ -274,6 +296,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 
     fun exitPlayback() {
         reportProgress()
+        tempSoftwareFor = null
         player?.release()
         player = null
         playing = false
@@ -375,6 +398,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         currentEpisodeIdx = -1
         currentEpisodeLabel = ""
         currentLine = ""
+        tempSoftwareFor = null
         status = ""
         scope.launch {
             try {
@@ -414,7 +438,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     fun switchDecodeMode(next: Boolean) {
         if (softwareDecoding == next) return
         softwareDecoding = next
+        // 只有用户在播放菜单里手动选择解码方式才写入全局偏好。
         data.saveSoftwareDecoding(next)
+        tempSoftwareFor = null
         val ep = currentEpisodeObject()
         if (ep != null && player != null) {
             val resume = player?.currentPosition ?: 0L
@@ -431,10 +457,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (player === failedPlayer) player = null
         playing = false
         controlsVisible = true
-        val fallback = detail?.lines.orEmpty().firstOrNull {
+        val candidates = detail?.lines.orEmpty().filter {
             it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
         }
+        // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
+        val fallback = (candidates.filter { !isFourKLine(it.name) } + candidates.filter { isFourKLine(it.name) }).firstOrNull()
         if (fallback != null) {
+            // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
+            tempSoftwareFor = null
             playbackNotice = "正在换线路…"
             startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
             playbackNotice = "正在换线路…"
@@ -453,7 +483,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (!autoFailover) {
                 failedPlaybackLines = emptySet()
                 playbackNotice = ""
+                tempSoftwareFor = null
             }
+            val tempKey = "$lineName|${episode.index}"
+            val attemptIsTemp = tempSoftwareFor == tempKey
+            val attemptSoftware = softwareDecoding || attemptIsTemp
+            val attemptReason = if (attemptIsTemp) "fallback" else "user"
+            val attempt = PlaybackAttempt(lineName, attemptSoftware, attemptReason)
+            currentAttempt = attempt
             reportProgress()
             player?.release()
             player = null
@@ -471,12 +508,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             val url = try {
                 TvMaccmsParser.validatePlayUrl(episode.url)
             } catch (e: Exception) {
+                attempt.log("error")
                 failoverFrom(show, episode, lineName, resumeAtMs ?: 0L, null, "无法播放：${e.message ?: "片源校验失败"}")
                 return@startEpisode
             }
             try {
-                val p = newTvPlayer(context, softwareDecoding)
-                Log.i("TvPlayback", "prepare decode=${if (softwareDecoding) "software" else "hardware"} hls=${TvMaccmsParser.isHls(url)}")
+                val p = newTvPlayer(context, attemptSoftware)
                 p.prepare(url, TvMaccmsParser.isHls(url))
                 p.setSpeed(speed)
                 val savedMs = (resumeAtMs?.takeIf { it > 0L }
@@ -490,13 +527,26 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         if (player === p) {
                             firstFrameRendered = true
                             playbackNotice = ""
-                            Log.i("TvPlayback", "onRenderedFirstFrame decode=${if (softwareDecoding) "software" else "hardware"}")
+                            attempt.log("firstFrame")
                         }
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                        if (player === p) {
+                            Log.i("TvPlayback", "video line=$lineName width=${videoSize.width} height=${videoSize.height}")
+                        }
+                    }
+
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                        if (player !== p) return
+                        val formats = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
+                            .flatMap { group -> (0 until group.length).map { i -> group.getTrackFormat(i) } }
+                            .map { f -> "${f.sampleMimeType ?: "?"} codecs=${f.codecs ?: "?"} ${f.width}x${f.height}" }
+                        if (formats.isNotEmpty()) Log.i("TvPlayback", "format line=$lineName ${formats.joinToString("; ")}")
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying) {
-                            playbackNotice = ""
                             progressSnapshot()?.let { data.saveProgress(it) }
                         }
                     }
@@ -504,7 +554,6 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     override fun onPlaybackStateChanged(state: Int) {
                         positionMs = p.currentPosition.coerceAtLeast(0L)
                         durationMs = p.duration.coerceAtLeast(0L)
-                        if (state == androidx.media3.common.Player.STATE_READY) playbackNotice = ""
                         if (state == androidx.media3.common.Player.STATE_ENDED) {
                             if (player === p) player = null
                             p.release()
@@ -520,13 +569,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         if (player !== p) return
+                        attempt.log("error")
                         val resume = p.currentPosition.coerceAtLeast(0L)
                         data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label, resume, p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
                         failoverFrom(show, episode, lineName, resume, p, "所有线路播放失败，请稍后重试或手动选择线路", showToast = true)
                     }
                 })
-                if (p.playbackState == androidx.media3.common.Player.STATE_READY) playbackNotice = ""
             } catch (e: Exception) {
+                attempt.log("error")
                 player = null
                 playing = false
                 status = "无法播放：${e.message ?: "片源校验失败"}"
@@ -576,14 +626,18 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             }
         }
     }
-    LaunchedEffect(player, startupTimeoutMs, inForeground) {
+    LaunchedEffect(player, startupTimeoutMs, firstFrameTimeoutMs, inForeground) {
         val active = player ?: return@LaunchedEffect
         if (!inForeground) return@LaunchedEffect
         if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) {
             playbackNotice = ""
             return@LaunchedEffect
         }
-        delay(startupTimeoutMs)
+        // 4K 线路首帧放宽到 12 秒，启动兜底必须晚于它，避免抢先换线。
+        val startupDelay = if (isFourKLine(currentLine))
+            maxOf(startupTimeoutMs, firstFrameTimeoutForLine(currentLine, firstFrameTimeoutMs) + 1_000L)
+        else startupTimeoutMs
+        delay(startupDelay)
         if (!inForeground || player !== active) return@LaunchedEffect
         if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) return@LaunchedEffect
         val show = selected ?: return@LaunchedEffect
@@ -595,28 +649,31 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         controlsVisible = true
         failoverFrom(show, episode, currentLine, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
     }
-    LaunchedEffect(player, softwareDecoding, firstFrameTimeoutMs, inForeground) {
+    LaunchedEffect(player, softwareDecoding, tempSoftwareFor, firstFrameTimeoutMs, inForeground) {
         val active = player ?: return@LaunchedEffect
         if (!inForeground) return@LaunchedEffect
-        delay(firstFrameTimeoutMs)
+        val line = currentLine
+        val tempKey = "$line|$currentEpisodeIdx"
+        val attemptIsTemp = tempSoftwareFor == tempKey
+        val attemptSoftware = softwareDecoding || attemptIsTemp
+        val timeoutMs = firstFrameTimeoutForLine(line, firstFrameTimeoutMs)
+        val attempt = currentAttempt
+        delay(timeoutMs)
         if (!inForeground || player !== active || firstFrameRendered) return@LaunchedEffect
         val ep = currentEpisodeObject() ?: return@LaunchedEffect
         val resume = active.currentPosition.coerceAtLeast(0L)
-        if (!softwareDecoding) {
-            softwareDecoding = true
-            data.saveSoftwareDecoding(true)
-            startEpisode(ep, currentLine, resume, autoFailover = true)
-            playbackNotice = "已切换软件解码"
-            Toast.makeText(context, "已切换软件解码", Toast.LENGTH_SHORT).show()
-            Log.i("TvPlayback", "hardware first frame timeout; switched to software")
+        attempt?.log("timeout")
+        if (!attemptSoftware) {
+            // 同线路临时试一次软解：不写全局设置，只对本集本线路生效。
+            tempSoftwareFor = tempKey
+            playbackNotice = "本集临时使用软件解码"
+            startEpisode(ep, line, resume, autoFailover = true)
         } else {
             val show = selected ?: return@LaunchedEffect
-            val line = currentLine
             player = null
             playing = false
             controlsVisible = true
             failoverFrom(show, ep, line, resume, active, "所有线路播放失败，请稍后重试或手动选择线路")
-            Log.i("TvPlayback", "software first frame timeout; failover from line=$line")
         }
     }
     LaunchedEffect(playbackNotice) {

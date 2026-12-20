@@ -2,11 +2,11 @@
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
 - 分支：`feat/tv-redesign-jetstream`（未合 main，未出正式包）
-- 红测提交：`4e82aa9`
-- 修复提交：`886ce49`
+- 红测提交：`4e82aa9`；复审红测 `ad08b3f`
+- 修复提交：`886ce49`；复审修复 `1b6f8f7`
 - 版本：`0.1.10` / versionCode `11`；包名 `org.dpdns.zhuiju.tv`；debug 签名不变（证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.10-code11-maccms-debug.apk`
-- SHA-256：`f323f58eb1cad5a2f30e7c8f0b89ba8e88712bf575921d0fb50c70dff6b2336c`
+- SHA-256：`7b6d02bd34cd2f5433c2b1c6ec9c0be17c1dbd08b196b9b54e9fe05308b00d74`（复审前 `f323f58e…` 已被替代）
 - 未改线上 Worker；Worker 仍为 code10 的 `kanju-api` 版本 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d`。
 
 ## 详情页 / 首页焦点
@@ -32,6 +32,14 @@
 - 修复后全量 TV 单测 **135/135**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug` 通过。
 - aapt：`org.dpdns.zhuiju.tv`，versionCode 11 / versionName 0.1.10；签名证书不变。
 - code10 的硬解/软解首帧自动切软解、后台门控、软解 READY 无首帧换线、预解析、播放超时等测试仍在 135 条全量中通过。
+
+## 复审返修（P2：返回时滚出视口的卡片焦点恢复）
+
+- 审核问题：`navigateBack()` 只对已注册 `FocusRequester` 重试，首页「继续观看」横排或片库网格滚出视口后卡片不在组合中，重试 30 次仍无法恢复焦点。
+- 红测 `ad08b3f`：新增 `returningFromDetailRestoresOffscreenShelfGridCardFocus`（片库第 30 张卡片滚出视口后进入详情再返回）与 `returningFromDetailRestoresOffscreenContinueCardFocus`（首页「继续观看」第 12 张卡片滚出视口后进入详情再返回），两条在 `886ce49` 上均在返回后 `waitForFocusedTag` 超时失败；采用 960×540dp TV 尺寸并补稳定列表 tag `shelf-grid-*`/`home-continue-row`。红测日志 `evidence/tv-code11-r2/red.log`。
+- 修复 `1b6f8f7`：新增 `FocusRevealRegistry`/`RegisterFocusReveal`。片库/搜索 `ShelfGrid` 用 `rememberLazyGridState` 按 key 找索引 `scrollToItem(index)`；首页「继续观看」「热门影视」与各分类横排用 `rememberLazyListState` 按索引滚动横排，并用 `BringIntoViewRequester` 把所在横排带入首页纵向视口；首页大图恢复滚回顶部。`navigateBack()` 等待目标列表注册并完成滚动/带入视口，再在卡片组合后请求焦点（最多 120×25ms 重试）。原有详情默认焦点、首页启动焦点、控制栏与菜单焦点逻辑保持不变。
+- 验证：两条定向用例修复前失败、修复后通过（`evidence/tv-code11-r2/green-targeted.log`）；完整 TV 单测 **137/137**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug` 通过（`evidence/tv-code11-r2/full-gates.log`）；`git diff --check` 通过。APK 重打覆盖桌面，`0.1.10 / versionCode 11`、包名与 debug 签名不变，SHA-256 `7b6d02bd34cd2f5433c2b1c6ec9c0be17c1dbd08b196b9b54e9fe05308b00d74`。
+- 验证边界：Pinky adb 当前无连接设备（此前仅列出的 S20 未触碰），仍无模拟器；未安装、未做 adb keyevent 遥控全流程/截图与硬解软解各一部实机首帧日志，未合 main、未出正式包、未改线上 Worker。
 
 ## 未完成验收（Pinky 模拟器阻塞）
 

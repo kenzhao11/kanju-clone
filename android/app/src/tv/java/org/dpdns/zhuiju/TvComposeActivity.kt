@@ -3,6 +3,8 @@ package org.dpdns.zhuiju
 
 import android.annotation.SuppressLint
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.os.Bundle
 import android.view.KeyEvent
@@ -13,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -52,23 +55,34 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,17 +94,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-private val Night = Color(0xFF090D14)
-private val Panel = Color(0xFF151D2A)
-private val Gold = Color(0xFF145A3B)
-private val GreenAccent = Color(0xFF72D6A0)
-private val Ink = Color(0xFFF3F5F8)
-private val Muted = Color(0xFFADB7C7)
+private val Night = TvHboTheme.Background
+private val Panel = TvHboTheme.Surface
+private val Gold = TvHboTheme.Accent
+private val GreenAccent = TvHboTheme.Accent
+private val Ink = TvHboTheme.TextPrimary
+private val Muted = TvHboTheme.TextSecondary
 
 private val SPEED_OPTIONS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
 private val CATEGORY_LABELS = listOf("电视剧" to 1, "电影" to 2, "动漫" to 3, "综艺" to 4)
@@ -100,6 +116,8 @@ class TvComposeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // TV 遥控器输入：禁止系统软键盘弹出（搜索使用屏幕软键盘按钮）。
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -212,6 +230,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 
 @SuppressLint("UnsafeOptInUsageError")
 @Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L, firstFrameTimeoutMs: Long = 5_000L) {
+    val outerDensity = LocalDensity.current
+    val outerConfiguration = LocalConfiguration.current
+    val widthPx = outerConfiguration.screenWidthDp * outerDensity.density
+    val designDensity = if (outerConfiguration.screenWidthDp >= 600) {
+        (widthPx / 1920f).coerceAtLeast(0.4f)
+    } else {
+        outerDensity.density
+    }
+    val compactUi = (widthPx / designDensity) < 600f
+    CompositionLocalProvider(LocalDensity provides Density(designDensity, outerDensity.fontScale)) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -232,6 +260,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var carouselPaused by remember { mutableStateOf(false) }
     var recentShows by remember { mutableStateOf(emptyList<TvShow>()) }
     var continueShows by remember { mutableStateOf(emptyList<TvShow>()) }
+    var continueProgress by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var synopsisOpen by remember { mutableStateOf(false) }
     var categoryShelves by remember { mutableStateOf<Map<Int, List<TvShow>>>(emptyMap()) }
     var selected by remember { mutableStateOf<TvShow?>(null) }
     var query by remember { mutableStateOf("") }
@@ -243,7 +273,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var showPlaybackMenu by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
     var lineDialogOpen by remember { mutableStateOf(false) }
+    var lineDialogLoading by remember { mutableStateOf(false) }
+    var lineDialogLines by remember { mutableStateOf(emptyList<TvLine>()) }
+    var lineDialogEpisodeIdx by remember { mutableIntStateOf(-1) }
+    val episodeLinesCache = remember { mutableStateMapOf<Int, List<TvLine>>() }
+    val episodeLinesJobs = remember { mutableMapOf<String, Job>() }
+    val lineOptionRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    fun lineRequesterFor(name: String): FocusRequester = lineOptionRequesters.getOrPut(name) { FocusRequester() }
     var currentEpisodeIdx by remember { mutableIntStateOf(-1) }
+    var currentEpisodeState by remember { mutableStateOf<TvEpisode?>(null) }
+    var currentLineKey by remember { mutableStateOf("") }
     var currentEpisodeLabel by remember { mutableStateOf("") }
     var currentLine by remember { mutableStateOf("") }
     var failedPlaybackLines by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -271,6 +310,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var searchInputFocused by remember { mutableStateOf(false) }
     var searchPendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     var searchRequestSeq by remember { mutableIntStateOf(0) }
+    var searchEnterY by remember { mutableFloatStateOf(0f) }
+    var searchEnterSeq by remember { mutableIntStateOf(0) }
+    val searchControlY = remember { mutableMapOf<String, Float>() }
     var shelfFocusPending by remember { mutableStateOf(false) }
     var libraryFocusBackPending by remember { mutableStateOf(false) }
     val detailStartFocus = remember { FocusRequester() }
@@ -328,7 +370,11 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun refreshHistory() {
-        continueShows = data.history().map { it.asShow() }
+        val history = data.history()
+        continueShows = history.map { it.asShow() }
+        continueProgress = history.associate { record ->
+            record.showId to if (record.durationMs > 0L) (record.positionMs.toFloat() / record.durationMs) else 0f
+        }
     }
 
     fun prefetchUrl(url: String, key: String = url) {
@@ -470,6 +516,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         currentEpisodeIdx = -1
         currentEpisodeLabel = ""
         currentLine = ""
+        currentLineKey = ""
+        currentEpisodeState = null
+        episodeLinesCache.clear()
+        lineDialogLines = emptyList()
+        lineDialogLoading = false
+        lineDialogEpisodeIdx = -1
         tempSoftwareFor = null
         status = ""
         scope.launch {
@@ -505,7 +557,55 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun currentEpisodeObject(): TvEpisode? =
-        detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+        currentEpisodeState?.takeIf { it.index == currentEpisodeIdx }
+            ?: detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
+
+    fun detailEpisodeLabel(idx: Int): String =
+        detail?.lines.orEmpty().flatMap { it.episodes }.firstOrNull { it.index == idx }?.label ?: "第${idx + 1}集"
+
+    fun linesForEpisode(epIdx: Int): List<TvLine> {
+        episodeLinesCache[epIdx]?.takeIf { it.isNotEmpty() }?.let { return it }
+        return detail?.lines.orEmpty().filter { line -> line.episodes.any { it.index == epIdx } }
+    }
+
+    fun convertRemoteLines(options: List<TvLineOption>, epIdx: Int): List<TvLine> {
+        val label = detailEpisodeLabel(epIdx)
+        return options.map { opt -> TvLine(opt.label, listOf(TvEpisode(epIdx, label, opt.playUrl)), lineKey = opt.lineKey, originDefault = opt.originDefault) }
+    }
+
+    fun cacheRemoteLines(options: List<TvLineOption>, epIdx: Int): List<TvLine> {
+        if (options.isEmpty()) return emptyList()
+        val converted = convertRemoteLines(options, epIdx)
+        episodeLinesCache[epIdx] = converted
+        return converted
+    }
+
+    fun episodeLinesKey(showId: String, epIdx: Int): String = "$showId#$epIdx"
+
+    fun prefetchEpisodeLines(epIdx: Int) {
+        val show = selected ?: return
+        val key = episodeLinesKey(show.id, epIdx)
+        if (!episodeLinesCache[epIdx].isNullOrEmpty()) return
+        if (episodeLinesJobs[key]?.isActive == true) return
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
+                if (selected?.id == show.id) cacheRemoteLines(options, epIdx)
+            } catch (_: Exception) { } finally {
+                if (episodeLinesJobs[key] === job) episodeLinesJobs.remove(key)
+            }
+        }
+        episodeLinesJobs[key] = job
+    }
+
+    fun adjacentEpisode(offset: Int): Pair<TvEpisode, String>? {
+        val line = detail?.lines.orEmpty().firstOrNull { it.name == currentLine } ?: detail?.lines.orEmpty().firstOrNull() ?: return null
+        val pos = line.episodes.indexOfFirst { it.index == currentEpisodeIdx }
+        if (pos < 0) return null
+        val ep = line.episodes.getOrNull(pos + offset) ?: return null
+        return ep to line.name
+    }
 
     fun switchDecodeMode(next: Boolean) {
         if (softwareDecoding == next) return
@@ -530,23 +630,44 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (player === failedPlayer) player = null
         playing = false
         controlsVisible = true
-        val candidates = detail?.lines.orEmpty().filter {
-            it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
+        val attemptAtFailure = currentAttempt
+        val pendingLines = episodeLinesJobs[episodeLinesKey(show.id, episode.index)]
+        val awaitRemoteLines = pendingLines != null && pendingLines.isActive && episodeLinesCache[episode.index].isNullOrEmpty()
+        fun switchToFallback() {
+            val candidates = linesForEpisode(episode.index).filter {
+                it.name !in failedPlaybackLines && it.episodes.any { ep -> ep.index == episode.index }
+            }
+            // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
+            val fallback = (candidates.filter { !isFourKLine(it.name) } + candidates.filter { isFourKLine(it.name) }).firstOrNull()
+            if (fallback != null) {
+                // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
+                tempSoftwareFor = null
+                playbackNotice = "正在换线路…"
+                startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
+                playbackNotice = "正在换线路…"
+                if (showToast && status.isBlank()) {
+                    val toast = "线路播放失败，已自动切换到：${fallback.name}"
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Handler(Looper.getMainLooper()).post { Toast.makeText(context, toast, Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            } else {
+                playbackNotice = ""
+                status = noFallbackStatus
+            }
         }
-        // 自动换线时把 4K 线路排到最后尝试（保持其余线路原有顺序）。
-        val fallback = (candidates.filter { !isFourKLine(it.name) } + candidates.filter { isFourKLine(it.name) }).firstOrNull()
-        if (fallback != null) {
-            // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
-            tempSoftwareFor = null
+        if (awaitRemoteLines) {
+            // 完整线路还在预取：等它返回（有界）后再选下一条，避免抢先用详情里的残缺线路。
             playbackNotice = "正在换线路…"
-            startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
-            playbackNotice = "正在换线路…"
-            if (showToast && status.isBlank()) {
-                Toast.makeText(context, "线路播放失败，已自动切换到：${fallback.name}", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                withTimeoutOrNull(6_000L) { pendingLines.join() }
+                if (currentAttempt !== attemptAtFailure || player != null || page != "播放" || selected?.id != show.id || currentEpisodeIdx != episode.index) return@launch
+                switchToFallback()
             }
         } else {
-            playbackNotice = ""
-            status = noFallbackStatus
+            switchToFallback()
         }
     }
 
@@ -575,9 +696,12 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             durationMs = 0L
             firstFrameRendered = false
             currentLine = lineName
+            currentLineKey = linesForEpisode(episode.index).firstOrNull { it.name == lineName }?.lineKey ?: lineName
             currentEpisodeIdx = episode.index
             currentEpisodeLabel = episode.label
+            currentEpisodeState = episode
             status = ""
+            prefetchEpisodeLines(episode.index)
             val url = try {
                 TvMaccmsParser.validatePlayUrl(episode.url)
             } catch (e: Exception) {
@@ -633,10 +757,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
                                 p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
                             data.clearProgress(show.id, lineName, episode.index)
-                            val eps = detail?.lines?.firstOrNull { it.name == lineName }?.episodes.orEmpty()
-                            val pos = eps.indexOfFirst { it.index == episode.index }
-                            val next = if (pos >= 0) eps.getOrNull(pos + 1) else null
-                            if (next != null) startEpisode(next, lineName) else status = "已播放完最后一集"
+                            val next = adjacentEpisode(1)
+                            if (next != null) startEpisode(next.first, next.second) else status = "已播放完最后一集"
                         }
                     }
 
@@ -658,10 +780,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun episodeAt(offset: Int): TvEpisode? {
-        val eps = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes ?: return null
-        val pos = eps.indexOfFirst { it.index == currentEpisodeIdx }
+        val line = detail?.lines.orEmpty().firstOrNull { it.name == currentLine } ?: detail?.lines.orEmpty().firstOrNull() ?: return null
+        val pos = line.episodes.indexOfFirst { it.index == currentEpisodeIdx }
         if (pos < 0) return null
-        return eps.getOrNull((pos + offset).coerceIn(0, eps.lastIndex))
+        return line.episodes.getOrNull((pos + offset).coerceIn(0, line.episodes.lastIndex))
     }
 
     fun closePlaybackMenu(returnFocus: Boolean = true) {
@@ -670,21 +792,49 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
 
     fun openLineDialog() {
-        val lines = detail?.lines.orEmpty()
-        if (lines.isEmpty()) { Toast.makeText(context, "暂无可选线路", Toast.LENGTH_SHORT).show(); return }
-        lineOptions = lines.map { it.name }
+        val show = selected ?: return
+        val epIdx = if (currentEpisodeIdx >= 0) currentEpisodeIdx else data.history().firstOrNull { it.showId == show.id }?.episodeIndex ?: 0
+        val fallback = detail?.lines.orEmpty().filter { it.episodes.any { ep -> ep.index == epIdx } }.ifEmpty { detail?.lines.orEmpty() }
+        val initial = episodeLinesCache[epIdx]?.takeIf { it.isNotEmpty() } ?: fallback
+        lineDialogEpisodeIdx = epIdx
+        lineDialogLines = initial
+        lineOptions = initial.map { it.name }
+        lineDialogLoading = true
         lineDialogOpen = true
+        scope.launch {
+            try {
+                val options = withContext(Dispatchers.IO) { data.lines(show.id, epIdx) }
+                val converted = if (options.isNotEmpty()) cacheRemoteLines(options, epIdx) else emptyList()
+                if (lineDialogOpen && lineDialogEpisodeIdx == epIdx) {
+                    if (converted.isNotEmpty()) {
+                        lineDialogLines = converted
+                        lineOptions = converted.map { it.name }
+                    }
+                    lineDialogLoading = false
+                }
+            } catch (_: Exception) {
+                if (lineDialogOpen && lineDialogEpisodeIdx == epIdx) lineDialogLoading = false
+            }
+        }
     }
 
     fun chooseLine(name: String) {
         lineDialogOpen = false
-        val line = detail?.lines?.firstOrNull { it.name == name } ?: return
+        lineDialogLoading = false
+        val line = lineDialogLines.firstOrNull { it.name == name }
+            ?: detail?.lines?.firstOrNull { it.name == name } ?: return
         selectedLine = line.name
-        val idx = currentEpisodeIdx
+        val idx = currentEpisodeIdx.takeIf { it >= 0 } ?: lineDialogEpisodeIdx
         val episode = line.episodes.firstOrNull { it.index == idx } ?: line.episodes.firstOrNull()
         if (episode == null) { status = "该线路暂无剧集"; return }
         val resume = player?.currentPosition?.takeIf { it > 0L }
         startEpisode(episode, line.name, resume)
+    }
+
+    fun enterSearchResultsFrom(control: String) {
+        if (page != "搜索" || shows.isEmpty()) return
+        searchEnterY = searchControlY[control] ?: 0f
+        searchEnterSeq += 1
     }
 
     LaunchedEffect(Unit) { loadHome() }
@@ -714,7 +864,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         if (!inForeground || player !== active) return@LaunchedEffect
         if (active.playbackState == androidx.media3.common.Player.STATE_READY && firstFrameRendered) return@LaunchedEffect
         val show = selected ?: return@LaunchedEffect
-        val episode = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx } ?: return@LaunchedEffect
+        val episode = currentEpisodeObject() ?: return@LaunchedEffect
         val resume = active.currentPosition.coerceAtLeast(0L)
         data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, currentLine, episode.index, episode.label, resume, active.duration.coerceAtLeast(0L), System.currentTimeMillis()))
         player = null
@@ -795,6 +945,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             if (page == "播放" && controlsVisible) playbackMenuFocus.requestFocusWithRetry()
             playbackMenuReturnPending = false
         }
+    }
+    LaunchedEffect(lineDialogOpen, lineDialogLoading, lineDialogLines) {
+        if (!lineDialogOpen || lineDialogLoading || lineDialogLines.isEmpty()) return@LaunchedEffect
+        val defaultActive = currentLine == "默认" || currentLineKey == "默认"
+        val defaultKey = lineDialogLines.firstOrNull { it.originDefault }?.lineKey
+        val target = lineDialogLines.firstOrNull {
+            it.name == currentLine || (currentLineKey.isNotBlank() && it.lineKey == currentLineKey)
+        }?.name ?: (if (defaultActive && defaultKey != null) lineDialogLines.firstOrNull { it.lineKey == defaultKey }?.name else null)
+            ?: lineDialogLines.firstOrNull { it.name == selectedLine }?.name ?: lineDialogLines.first().name
+        delay(60)
+        lineRequesterFor(target).requestFocusWithRetry()
     }
     LaunchedEffect(playing, player, controlsVisible, controlInteractionTick, showPlaybackMenu, lineDialogOpen, settingsOpen) {
         if (!playing || player == null || !controlsVisible || controlsAutoHideMs <= 0L) return@LaunchedEffect
@@ -913,42 +1074,14 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     }
     BackHandler(enabled = !settingsOpen && !lineDialogOpen && !showPlaybackMenu) { navigateBack() }
 
-    Row(Modifier.fillMaxSize().background(Night)) {
-        if (page != "播放" || !fullScreen) Column(Modifier.width(if (expanded) 206.dp else 82.dp).fillMaxHeight().background(Color(0xFF0D131E)).animateContentSize().onFocusChanged { expanded = it.hasFocus }.padding(10.dp)) {
-            Text("阿噗影视", color = GreenAccent, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(10.dp))
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("nav")) {
-                items(listOf("搜索", "首页", "电视剧", "电影", "动漫", "综艺", "设置")) { label ->
-                    val navModifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                        .then(if (label == "首页") Modifier.focusRequester(navHomeFocus) else Modifier)
-                        .testTag("nav-$label")
-                    FocusButton(if (expanded) label else when (label) { "电视剧" -> "剧集"; "电影" -> "电影"; "设置" -> "设置"; else -> label.take(2) }, navModifier, selected = page == label) {
-                        when (label) {
-                            "搜索" -> {
-                                page = label
-                                query = ""
-                                shows = emptyList()
-                                status = ""
-                                searchCategory = null
-                                searchFocusPending = false
-                                searchPendingFocusIndex = null
-                                searchFocusInResults = false
-                                searchFocusedColumn = -1
-                                searchInputFocused = false
-                                runSearch(autoFocusResult = false)
-                            }
-                            "首页" -> loadHome()
-                            "电视剧", "电影", "动漫", "综艺" -> {
-                                page = "片库"
-                                loadShelf(CATEGORY_LABELS.first { it.first == label }.second)
-                            }
-                            else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
-                        }
-                    }
-                }
-            }
-        }
-
-        Box(Modifier.fillMaxSize().then(if (page == "播放" && fullScreen) Modifier else Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
+    val showNav = page != "播放" || !fullScreen
+    val navWidth = if (compactUi) {
+        if (expanded) TvHboTheme.CompactNavExpandedWidth else TvHboTheme.CompactNavCollapsedWidth
+    } else {
+        if (expanded) TvHboTheme.NavExpandedWidth else TvHboTheme.NavCollapsedWidth
+    }
+    Box(Modifier.fillMaxSize().background(TvHboTheme.Background)) {
+        Box(Modifier.fillMaxSize().padding(start = if (showNav) navWidth else 0.dp)
             .onPreviewKeyEvent { event ->
                 val key = event.nativeKeyEvent.keyCode
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
@@ -964,6 +1097,10 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     }
                     else if (page == "搜索" && searchInputFocused && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
                         try { searchKeyboardFocus.requestFocus() } catch (_: Exception) { }
+                        true
+                    }
+                    else if (page == "搜索" && searchInputFocused && key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        enterSearchResultsFrom("input")
                         true
                     }
                     else if (page == "搜索" && searchFocusInResults && searchFocusedColumn == 0 && key == KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -992,8 +1129,9 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             when {
                 page == "播放" -> {
                     var dragTotal by remember { mutableFloatStateOf(0f) }
-                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").focusRequester(playerScreenFocus).focusable().pointerInput(player) {
-                        detectHorizontalDragGestures(
+                    Box(Modifier.fillMaxSize().background(Color.Black).testTag("player-screen").focusRequester(playerScreenFocus).focusable().pointerInput(player, controlsVisible) {
+                        // 控制层可见时由进度条自己处理指针拖动，避免父层抢走手势造成双重跳转。
+                        if (!controlsVisible) detectHorizontalDragGestures(
                             onDragStart = { dragTotal = 0f },
                             onHorizontalDrag = { change, amount -> change.consume(); dragTotal += amount },
                             onDragEnd = {
@@ -1003,51 +1141,79 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                                 dragTotal = 0f
                             })
                     }) {
-                    Box(Modifier.fillMaxSize().testTag("player-controls-toggle").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controlsVisible = !controlsVisible }) {
-                        if (player != null) key(player) {
-                            AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
-                        }
-                        else if (status.isBlank()) CircularProgressIndicator(color = Gold, modifier = Modifier.align(Alignment.Center))
-                        if (status.isNotBlank()) Column(Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(status, color = Ink, fontSize = 18.sp, modifier = Modifier.testTag("playback-error"))
-                            if (player == null) FocusButton("重试本集", Modifier.focusRequester(retryFocus), false) {
-                                val ep = detail?.lines?.firstOrNull { it.name == currentLine }?.episodes?.firstOrNull { it.index == currentEpisodeIdx }
-                                if (ep != null) startEpisode(ep, currentLine) else status = "请重新选择剧集"
+                        Box(Modifier.fillMaxSize().testTag("player-controls-toggle").clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controlsVisible = !controlsVisible }) {
+                            if (player != null) key(player) {
+                                AndroidView(factory = { p -> player?.createView(p) ?: android.view.View(p) }, modifier = Modifier.fillMaxSize())
                             }
-                        }
-                        if (player != null && status.isBlank() && firstFrameRendered) Text("播放中", color = GreenAccent, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
-                        else if (player != null && status.isBlank() && !firstFrameRendered) Text("正在加载画面…", color = Muted, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp))
-                        if (playbackNotice.isNotBlank()) Text(playbackNotice, color = Ink, fontSize = 16.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp).background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp).testTag("playback-notice"))
-                    }
-                    if (controlsVisible) Column(Modifier.fillMaxSize().background(Color(0xAA090D14)).padding(horizontal = 28.dp, vertical = 18.dp).testTag("player-controls"), verticalArrangement = Arrangement.SpaceBetween) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            FocusButton("返回详情", Modifier, false) { exitPlayback() }
-                            Text("${selected?.title ?: "播放"} · $currentEpisodeLabel", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FocusButton("播放菜单", Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button"), false) { showPlaybackMenu = true; playbackMenuReturnPending = false }
-                                FocusButton(if (fullScreen) "退出全屏" else "全屏", Modifier.testTag("player-fullscreen-toggle"), false) { fullScreen = !fullScreen }
-                            }
-                        }
-                        Column(Modifier.fillMaxWidth().background(Panel.copy(alpha = .96f), RoundedCornerShape(12.dp)).padding(12.dp)) {
-                            Slider(value = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
-                                onValueChange = { f -> if (durationMs > 0L) { positionMs = (durationMs * f).toLong(); player?.seekTo(positionMs); reportProgress() } },
-                                enabled = durationMs > 0L, modifier = Modifier.fillMaxWidth().testTag("player-progress").onFocusChanged { progressFocused = it.isFocused },
-                                colors = SliderDefaults.colors(thumbColor = GreenAccent, activeTrackColor = GreenAccent, inactiveTrackColor = Muted))
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = Ink, fontSize = 15.sp, modifier = Modifier.testTag("player-clock"))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                                    FocusButton(if (player?.isPlaying == true) "暂停" else "播放", Modifier.focusRequester(playPauseFocus), false) { player?.let { if (it.isPlaying) { it.pause(); reportProgress() } else it.play() } }
-                                    FocusButton("上一集", Modifier, false) { episodeAt(-1)?.let { startEpisode(it, currentLine) } }
-                                    FocusButton("下一集", Modifier, false) { episodeAt(1)?.let { startEpisode(it, currentLine) } }
-                                    FocusButton("线路", Modifier, false) { openLineDialog() }
-                                    FocusButton("倍速 ${formatSpeed(speed)}", Modifier, false) {
-                                        val idx = SPEED_OPTIONS.indexOf(speed); val next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
-                                        speed = next; data.saveSpeed(next); player?.setSpeed(next)
-                                    }
+                            else if (status.isBlank()) CircularProgressIndicator(color = Gold, modifier = Modifier.align(Alignment.Center))
+                            if (status.isNotBlank()) Column(
+                                Modifier.align(Alignment.Center).widthIn(max = TvHboTheme.ErrorMaxWidth)
+                                    .shadow(28.dp, RoundedCornerShape(TvHboTheme.RadiusLg))
+                                    .background(TvHboTheme.ErrorBackground, RoundedCornerShape(TvHboTheme.RadiusLg))
+                                    .border(TvHboTheme.BorderThin, TvHboTheme.GlassBorder, RoundedCornerShape(TvHboTheme.RadiusLg))
+                                    .padding(TvHboTheme.SpaceLg).testTag("playback-error"),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd)
+                            ) {
+                                Text(status, color = TvHboTheme.TextPrimary, style = TvHboTheme.Body, modifier = Modifier.testTag("playback-error-text"))
+                                if (player == null) HboFocusButton("重试本集", Modifier.focusRequester(retryFocus), HboButtonStyle.Primary) {
+                                    val ep = currentEpisodeObject()
+                                    if (ep != null) startEpisode(ep, currentLine) else status = "请重新选择剧集"
                                 }
                             }
+                            if (player != null && status.isBlank() && firstFrameRendered) Text("播放中", color = TvHboTheme.TextPrimary, style = TvHboTheme.Caption,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(TvHboTheme.SpaceMd).background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusPill)).padding(horizontal = TvHboTheme.SpaceSm, vertical = TvHboTheme.SpaceXxs))
+                            else if (player != null && status.isBlank() && !firstFrameRendered) Text("正在加载画面…", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(TvHboTheme.SpaceMd).background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusPill)).padding(horizontal = TvHboTheme.SpaceSm, vertical = TvHboTheme.SpaceXxs))
+                            if (playbackNotice.isNotBlank()) Text(playbackNotice, color = TvHboTheme.TextPrimary, style = TvHboTheme.MetaSmall,
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = TvHboTheme.SpaceMd)
+                                    .background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusPill))
+                                    .border(TvHboTheme.BorderThin, TvHboTheme.GlassBorder, RoundedCornerShape(TvHboTheme.RadiusPill))
+                                    .padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceXs).testTag("playback-notice"))
                         }
-                    }
+                        if (controlsVisible) Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, TvHboTheme.Background.copy(alpha = .72f), TvHboTheme.Background.copy(alpha = .97f))))
+                                .padding(start = TvHboTheme.SpaceXxl, end = TvHboTheme.SpaceXxl, top = TvHboTheme.SpaceXxl * 2, bottom = TvHboTheme.SpaceLg)
+                                .testTag("player-controls")
+                        ) {
+                            Column {
+                                HboSeekBar(
+                                    progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+                                    focused = progressFocused,
+                                    onValueChange = { f ->
+                                        if (durationMs > 0L) {
+                                            positionMs = (durationMs * f).toLong()
+                                            player?.seekTo(positionMs)
+                                            reportProgress()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("player-progress").onFocusChanged { progressFocused = it.isFocused }.focusable(),
+                                )
+                                Spacer(Modifier.height(TvHboTheme.SpaceSm))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(end = TvHboTheme.SpaceMd)) {
+                                        Text(selected?.title ?: "播放", color = TvHboTheme.TextPrimary, style = TvHboTheme.PlayerTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-title"))
+                                        Text("$currentEpisodeLabel · ${currentLine.ifBlank { "默认" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.PlayerMeta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-episode"))
+                                    }
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), verticalAlignment = Alignment.CenterVertically) {
+                                        HboPlayerActionButton("返回详情", HboControlGlyphKind.BACK, showIcon = !compactUi) { exitPlayback() }
+                                        HboPlayerActionButton(if (player?.isPlaying == true) "暂停" else "播放", if (player?.isPlaying == true) HboControlGlyphKind.PAUSE else HboControlGlyphKind.PLAY, Modifier.focusRequester(playPauseFocus), showIcon = !compactUi) {
+                                            player?.let { if (it.isPlaying) { it.pause(); reportProgress() } else it.play() }
+                                        }
+                                        HboPlayerActionButton("上一集", HboControlGlyphKind.PREV, showIcon = !compactUi) { episodeAt(-1)?.let { startEpisode(it, currentLine) } }
+                                        HboPlayerActionButton("下一集", HboControlGlyphKind.NEXT, showIcon = !compactUi) { episodeAt(1)?.let { startEpisode(it, currentLine) } }
+                                        HboPlayerActionButton("线路", HboControlGlyphKind.LIST, showIcon = !compactUi) { openLineDialog() }
+                                        HboPlayerActionButton("倍速 ${formatSpeed(speed)}", HboControlGlyphKind.SPEED, showIcon = !compactUi) {
+                                            val idx = SPEED_OPTIONS.indexOf(speed); val next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+                                            speed = next; data.saveSpeed(next); player?.setSpeed(next)
+                                        }
+                                        HboPlayerActionButton("播放菜单", HboControlGlyphKind.MENU, Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button"), showIcon = !compactUi) { showPlaybackMenu = true; playbackMenuReturnPending = false }
+                                        HboPlayerActionButton(if (fullScreen) "退出全屏" else "全屏", HboControlGlyphKind.FULLSCREEN, Modifier.testTag("player-fullscreen-toggle"), showIcon = !compactUi) { fullScreen = !fullScreen }
+                                    }
+                                }
+                                Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption, modifier = Modifier.padding(top = TvHboTheme.SpaceXxs).testTag("player-clock"))
+                            }
+                        }
                     }
                 }
                 page == "详情" -> {
@@ -1056,164 +1222,206 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         val wideImage = s.backdrop
                         val poster = s.poster.ifBlank { s.raw.optString("vod_pic") }
                         val heroImage = wideImage.ifBlank { poster }
-                        if (heroImage.isNotBlank()) AsyncImage(model = tvPosterRequest(context, heroImage), contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().padding(start = 4.dp).background(Night).blur(if (wideImage.isBlank()) 22.dp else 0.dp))
-                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .82f), Color.Transparent))))
-                        if (wideImage.isBlank() && poster.isNotBlank()) {
-                            AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
-                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 48.dp).width(180.dp).height(260.dp)
-                                    .clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(12.dp)))
-                        }
-                        Column(Modifier.fillMaxSize().padding(28.dp).verticalScroll(rememberScrollState())) {
-                            Text(s.title, color = Ink, fontSize = 38.sp, fontWeight = FontWeight.Bold)
-                            Text(listOf(s.year, s.category, s.remarks).filter { it.isNotBlank() }.joinToString(" · "), color = GreenAccent, fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
-                            Text(s.synopsis.ifBlank { "暂无剧情简介" }, color = Ink, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.widthIn(max = 660.dp).padding(top = 12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
-                                FocusButton("开始播放", Modifier.focusRequester(detailStartFocus), false) {
-                                    val line = detail?.lines?.firstOrNull { it.name == selectedLine } ?: detail?.lines?.firstOrNull()
-                                    val ep = line?.episodes?.firstOrNull()
-                                    if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
+                        Box(Modifier.fillMaxSize().testTag("detail-backdrop")) {
+                            if (heroImage.isNotBlank()) AsyncImage(model = tvPosterRequest(context, heroImage), contentDescription = null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().background(TvHboTheme.Background).blur(if (wideImage.isBlank()) 22.dp else 0.dp))
+                            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(TvHboTheme.Background.copy(alpha = .96f), TvHboTheme.Background.copy(alpha = .8f), TvHboTheme.Background.copy(alpha = .28f), Color.Transparent))))
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(TvHboTheme.Background.copy(alpha = .25f), Color.Transparent, TvHboTheme.Background.copy(alpha = .9f)))))
+                            if (wideImage.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = TvHboTheme.SpaceXxl).width(180.dp).height(260.dp).clip(RoundedCornerShape(TvHboTheme.RadiusLg)).border(TvHboTheme.BorderThin, TvHboTheme.Outline, RoundedCornerShape(TvHboTheme.RadiusLg)))
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = TvHboTheme.ScreenPaddingHorizontal, end = TvHboTheme.ScreenPaddingHorizontal, top = TvHboTheme.SpaceXxl, bottom = TvHboTheme.SpaceXl)) {
+                                Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 880.dp).testTag("detail-title"))
+                                Row(Modifier.padding(top = TvHboTheme.SpaceSm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+                                    if (s.remarks.isNotBlank()) HboBadge(s.remarks)
+                                    Text(listOf(s.year, s.category, s.raw.optString("vod_area").trim()).filter { it.isNotBlank() }.joinToString(" · "), color = TvHboTheme.TextSecondary, style = TvHboTheme.Meta)
                                 }
-                                FocusButton("继续观看", Modifier, false) {
-                                    val record = data.history().firstOrNull { it.showId == s.id }
-                                    if (record != null) {
-                                        val line = detail?.lines?.firstOrNull { it.name == record.line } ?: detail?.lines?.firstOrNull()
-                                        val ep = line?.episodes?.firstOrNull { it.index == record.episodeIndex }
-                                            ?: line?.episodes?.firstOrNull { it.label == record.episodeLabel }
-                                            ?: line?.episodes?.firstOrNull()
-                                        if (line != null && ep != null) startEpisode(ep, line.name, record.positionMs)
-                                        else status = "暂无可播放线路"
-                                    } else {
+                                val actor = s.raw.optString("vod_actor").trim()
+                                val director = s.raw.optString("vod_director").trim()
+                                Text("主演：${actor.ifBlank { "暂无" }}  ·  导演：${director.ifBlank { "暂无" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = TvHboTheme.SpaceXs).widthIn(max = 860.dp).testTag("detail-cast"))
+                                Box(Modifier.padding(top = TvHboTheme.SpaceSm).widthIn(max = 780.dp).focusable().clickable { synopsisOpen = true }.testTag("detail-synopsis")) {
+                                    Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                                Row(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+                                    HboFocusButton("开始播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
                                         val line = detail?.lines?.firstOrNull { it.name == selectedLine } ?: detail?.lines?.firstOrNull()
                                         val ep = line?.episodes?.firstOrNull()
                                         if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
                                     }
+                                    val historyRecord = data.history().firstOrNull { it.showId == s.id }
+                                    val continueLabel = "继续观看${historyRecord?.episodeLabel?.takeIf { it.isNotBlank() } ?: "第1集"}"
+                                    HboFocusButton(continueLabel, Modifier, HboButtonStyle.Secondary) {
+                                        if (historyRecord != null) {
+                                            val line = detail?.lines?.firstOrNull { it.name == historyRecord.line } ?: detail?.lines?.firstOrNull()
+                                            val ep = line?.episodes?.firstOrNull { it.index == historyRecord.episodeIndex }
+                                                ?: line?.episodes?.firstOrNull { it.label == historyRecord.episodeLabel }
+                                                ?: line?.episodes?.firstOrNull()
+                                            if (line != null && ep != null) startEpisode(ep, line.name, historyRecord.positionMs)
+                                            else status = "暂无可播放线路"
+                                        } else {
+                                            val line = detail?.lines?.firstOrNull { it.name == selectedLine } ?: detail?.lines?.firstOrNull()
+                                            val ep = line?.episodes?.firstOrNull()
+                                            if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
+                                        }
+                                    }
+                                    HboFocusButton("选线路", Modifier, HboButtonStyle.Secondary) { openLineDialog() }
                                 }
-                                FocusButton("选线路", Modifier, false) { openLineDialog() }
-                            }
-                            val lines = detail?.lines.orEmpty()
-                            if (lines.isNotEmpty()) {
-                                Text("播放线路", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp).testTag("detail-lines")) {
-                                    items(lines) { line ->
-                                        FocusButton(line.name, Modifier.widthIn(min = 104.dp), selected = line.name == selectedLine) {
-                                            selectedLine = line.name
+                                val lines = detail?.lines.orEmpty()
+                                if (lines.isNotEmpty()) {
+                                    Text("播放线路", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")
+                                        .then(if (lineDialogOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
+                                        items(lines) { line ->
+                                            HboFocusButton(line.name, Modifier.widthIn(min = 96.dp), HboButtonStyle.Category, selected = line.name == selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
+                                                selectedLine = line.name
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Text("选择剧集", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-                            val eps = lines.firstOrNull { it.name == selectedLine }?.episodes
-                                ?: lines.firstOrNull()?.episodes.orEmpty()
-                            if (eps.isEmpty()) Text(if (status.isBlank()) "暂无剧集" else status, color = Muted, modifier = Modifier.padding(top = 6.dp))
-                            else if (eps.size > 50) eps.chunked(50).forEachIndexed { n, group ->
-                                Text("${n * 50 + 1}–${n * 50 + group.size} 集", color = GreenAccent, modifier = Modifier.padding(top = 4.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(group) { ep ->
-                                        FocusButton(ep.label, Modifier.widthIn(min = 104.dp), false) {
-                                            startEpisode(ep, selectedLine)
+                                Text("选择剧集", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
+                                val eps = lines.firstOrNull { it.name == selectedLine }?.episodes ?: lines.firstOrNull()?.episodes.orEmpty()
+                                if (eps.isEmpty()) Text(if (status.isBlank()) "暂无剧集" else status, color = TvHboTheme.TextSecondary, modifier = Modifier.padding(top = TvHboTheme.SpaceSm))
+                                else {
+                                    val historyIdx = data.history().firstOrNull { it.showId == s.id }?.episodeIndex
+                                    val activeIdx = if (currentEpisodeIdx >= 0 && currentLine.isNotBlank()) currentEpisodeIdx else historyIdx ?: 0
+                                    val groups = if (eps.size > 30) eps.chunked(30) else listOf(eps)
+                                    var segment by remember(selectedLine, eps.size, activeIdx) {
+                                        mutableIntStateOf((activeIdx / 30).coerceIn(0, groups.lastIndex))
+                                    }
+                                    if (eps.size > 30) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("episode-segments")) {
+                                            items(groups.size) { gi ->
+                                                val first = groups[gi].first().index + 1
+                                                val last = groups[gi].last().index + 1
+                                                HboFocusButton("$first–$last 集", Modifier.testTag("episode-segment-$gi"), HboButtonStyle.Category, selected = gi == segment, compact = true, textStyle = TvHboTheme.ButtonCompact) { segment = gi }
+                                            }
                                         }
                                     }
-                                }
-                            } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                items(eps) { ep ->
-                                    FocusButton(ep.label, Modifier.widthIn(min = 104.dp), false) {
-                                        startEpisode(ep, selectedLine)
+                                    val shownEps = groups.getOrElse(segment) { groups.first() }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("episode-list")) {
+                                        items(shownEps) { ep ->
+                                            HboFocusButton(ep.label, Modifier.widthIn(min = 96.dp).testTag("detail-ep-${ep.index}").semantics { this.selected = ep.index == activeIdx }, HboButtonStyle.Category, selected = ep.index == activeIdx, compact = true, textStyle = TvHboTheme.ButtonCompact) {
+                                                startEpisode(ep, selectedLine)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                page == "搜索" -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(260.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("搜索影视", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                page == "搜索" -> Row(Modifier.fillMaxSize().padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd)) {
+                    Column(Modifier.width(TvHboTheme.SearchColumnWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs)) {
+                        Text("搜索影视", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceSm))
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("输入片名或拼音首字母") },
+                            placeholder = { Text("输入片名或拼音首字母", color = TvHboTheme.TextTertiary) },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchInputFocus)
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchInputFocus).background(TvHboTheme.SurfaceElevated, RoundedCornerShape(TvHboTheme.RadiusMd))
+                                .onGloballyPositioned { coords -> searchControlY["input"] = coords.positionInRoot().y + coords.size.height / 2f }
                                 .onFocusChanged { searchInputFocused = it.isFocused }
                                 .testTag("search-input")
                         )
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
                             listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM").forEach { keys ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
                                     keys.forEach { key ->
-                                        val rowEdge = key == 'P' || (!keys.startsWith("Z") && key == keys.last())
-                                        val keyModifier = Modifier.weight(1f).then(
-                                            if (keys.startsWith("Q") && key == 'Q') Modifier.focusRequester(searchKeyboardFocus) else Modifier
-                                        ).then(
-                                            if (rowEdge) Modifier.onPreviewKeyEvent { e ->
-                                                e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                            } else Modifier
-                                        )
-                                        FocusButton(key.toString(), keyModifier, false, compact = true) { query += key.lowercase() }
+                                        val rowEdge = key == keys.last()
+                                        val controlId = "key-$key"
+                                        var keyModifier = Modifier.weight(1f).height(TvHboTheme.SearchKeyHeight).testTag("search-key-$key")
+                                        if (keys.startsWith("Q") && key == 'Q') keyModifier = keyModifier.focusRequester(searchKeyboardFocus)
+                                        if (rowEdge) keyModifier = keyModifier
+                                            .onGloballyPositioned { coords -> searchControlY[controlId] = coords.positionInRoot().y + coords.size.height / 2f }
+                                        // 键盘任意按键按右都应进入结果第 1 张（此前只有行尾键挂了处理器，中间键按右交回焦点系统）。
+                                        keyModifier = keyModifier.onPreviewKeyEvent { e ->
+                                            if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                enterSearchResultsFrom(controlId); true
+                                            } else false
+                                        }
+                                        HboFocusButton(key.toString(), keyModifier, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKey, contentPadding = PaddingValues(horizontal = TvHboTheme.SpaceXxs, vertical = TvHboTheme.SpaceXxs)) { query += key.lowercase() }
                                     }
                                     if (keys.startsWith("Z")) {
-                                        FocusButton("⌫", Modifier.weight(1.2f), false, compact = true) { query = query.dropLast(1) }
-                                        FocusButton("清空", Modifier.weight(1.7f).onPreviewKeyEvent { e ->
-                                            e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                        }, false, compact = true) { query = ""; shows = emptyList(); status = "" }
+                                        HboFocusButton("⌫", Modifier.weight(1.2f).height(TvHboTheme.SearchKeyHeight)
+                                            .onGloballyPositioned { coords -> searchControlY["backspace"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                            .onPreviewKeyEvent { e ->
+                                                if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                    enterSearchResultsFrom("backspace"); true
+                                                } else false
+                                            }, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKeySmall) { query = query.dropLast(1) }
+                                        HboFocusButton("清空", Modifier.weight(1.7f).height(TvHboTheme.SearchKeyHeight)
+                                            .onGloballyPositioned { coords -> searchControlY["clear"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                            .onPreviewKeyEvent { e ->
+                                                if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                                    enterSearchResultsFrom("clear"); true
+                                                } else false
+                                            }, HboButtonStyle.Key, compact = true, textStyle = TvHboTheme.SearchKeySmall) { query = ""; shows = emptyList(); status = "" }
                                     }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
                                 listOf("热门" to null, "电视剧" to 1, "电影" to 2, "动漫" to 3, "综艺" to 4).forEach { (label, typeId) ->
                                     val isSelected = searchCategory == typeId
-                                    FocusButton(label, Modifier.weight(1f).testTag("search-cat-$label").semantics { this.selected = isSelected }, isSelected, compact = true) {
+                                    HboFocusButton(label, Modifier.weight(1f).testTag("search-cat-$label").semantics { this.selected = isSelected }, HboButtonStyle.Category, selected = isSelected, compact = true, textStyle = TvHboTheme.SearchKeySmall) {
                                         searchCategory = typeId
                                         if (typeId == null) query = ""
                                         runSearch()
                                     }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FocusButton("搜索", Modifier.weight(1f).testTag("search-submit"), false) { runSearch() }
-                            }
+                            HboFocusButton("搜索", Modifier.fillMaxWidth().height(TvHboTheme.SearchKeyHeight + TvHboTheme.SpaceXxs).testTag("search-submit")
+                                .onGloballyPositioned { coords -> searchControlY["submit"] = coords.positionInRoot().y + coords.size.height / 2f }
+                                .onPreviewKeyEvent { e ->
+                                    if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                        enterSearchResultsFrom("submit"); true
+                                    } else false
+                                }, HboButtonStyle.Secondary, compact = true, textStyle = TvHboTheme.ButtonCompact) { runSearch() }
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search",
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(top = TvHboTheme.SearchGridTopPadding)) {
+                        HboShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "search",
                             loadMore = { runSearch(true) },
-                            minCellWidth = 120.dp,
+                            columns = 4,
                             focusFirstPending = searchFocusPending,
                             onFirstFocused = { searchFocusPending = false; searchFocusInResults = true; searchFocusedColumn = 0 },
                             focusIndex = searchPendingFocusIndex,
                             onFocusIndexFocused = { searchPendingFocusIndex = null; searchFocusInResults = true },
-                            onResultFocused = { _, column ->
-                                searchFocusInResults = true
-                                searchFocusedColumn = column
-                            })
+                            enterFromY = searchEnterY,
+                            enterSeq = searchEnterSeq,
+                            onEnterHandled = { searchFocusPending = false },
+                            onResultFocused = { _, column -> searchFocusInResults = true; searchFocusedColumn = column })
                     }
                 }
-                page == "片库" -> Column(Modifier.fillMaxSize()) {
+                page == "片库" -> Column(Modifier.fillMaxSize().padding(top = TvHboTheme.SpaceLg)) {
                     val activeName = categories.firstOrNull { it.id == activeType }?.name ?: "全部"
-                    Text("片库 · $activeName", color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Row {
-                        FocusButton("全部", Modifier.padding(4.dp), activeType == null) { loadShelf(null) }
+                    Text("片库 · $activeName", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(horizontal = TvHboTheme.SpaceLg).testTag("library-title"))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = TvHboTheme.SpaceLg, vertical = TvHboTheme.SpaceSm), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs)) {
+                        HboFocusButton("全部", Modifier.testTag("library-cat-all").semantics { this.selected = activeType == null }, HboButtonStyle.Category, selected = activeType == null, compact = true, textStyle = TvHboTheme.ButtonCompact) { loadShelf(null) }
                         categories.forEach { cat ->
-                            FocusButton(cat.name, Modifier.padding(4.dp), activeType == cat.id) { loadShelf(cat.id) }
+                            HboFocusButton(cat.name, Modifier.testTag("library-cat-${cat.id}").semantics { this.selected = activeType == cat.id }, HboButtonStyle.Category, selected = activeType == cat.id, compact = true, textStyle = TvHboTheme.ButtonCompact) { loadShelf(cat.id) }
                         }
                     }
-                    ShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "shelf-${activeType ?: "all"}",
-                        loadMore = { loadShelf(activeType, "", true) },
-                        focusFirstPending = shelfFocusPending,
-                        onFirstFocused = { shelfFocusPending = false })
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        HboShelfGrid(shows, status, { show, key -> openShowWithFocus(show, key) }, { key -> focusRequesterFor(key) }, focusRevealRegistry, "shelf-${activeType ?: "all"}",
+                            loadMore = { loadShelf(activeType, "", true) },
+                            columns = 6,
+                            focusFirstPending = shelfFocusPending,
+                            onFirstFocused = { shelfFocusPending = false })
+                    }
                 }
-                page == "设置" -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("设置", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                    FocusButton("接口地址与密钥", Modifier, true) { addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
-                    Text("当前接口：${data.address()}", color = Muted)
-                    Text("关于阿噗影视 TV", color = Muted)
-                    Text("界面改编自 Google JetStreamCompose，Apache-2.0 许可。播放器：Media3 ExoPlayer；图片：Coil。", color = Muted)
+                page == "设置" -> Column(Modifier.fillMaxSize().padding(TvHboTheme.ScreenPaddingHorizontal), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd)) {
+                    Text("设置", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
+                    HboFocusButton("接口地址与密钥", Modifier, HboButtonStyle.Secondary) { addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
+                    Text("当前接口：${data.address()}", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
+                    Text("关于阿噗影视 TV", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
+                    Text("界面改编自 Google JetStreamCompose，Apache-2.0 许可。播放器：Media3 ExoPlayer；图片：Coil。", color = TvHboTheme.TextTertiary, style = TvHboTheme.Caption)
                 }
                 else -> HomeScreen(
-                    shows, featured, featuredShows, featuredIndex, continueShows, recentShows,
+                    shows, featured, featuredShows, featuredIndex, continueShows, continueProgress, recentShows,
                     categoryShelves, status, { show, key -> openShowWithFocus(show, key) },
                     { key -> focusRequesterFor(key) }, homeWatchFocus, libraryFocus, navHomeFocus, focusRevealRegistry,
-                    ::openLibrary, ::switchFeatured, { carouselPaused = it }
+                    ::openLibrary, ::switchFeatured, { carouselPaused = it }, compactUi
                 ) { item ->
                     featured = item
                     val idx = featuredShows.indexOfFirst { it.id == item.id }
@@ -1226,81 +1434,184 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                     }
                 }
             }
-            if (status.isNotBlank() && !playing && page != "详情" && page != "片库" && page != "搜索") Text(status, color = GreenAccent, modifier = Modifier.align(Alignment.BottomStart).background(Panel).padding(12.dp))
+            if (status.isNotBlank() && !playing && page != "详情" && page != "片库" && page != "搜索" && page != "播放") Text(status, color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall,
+                modifier = Modifier.align(Alignment.BottomStart).padding(TvHboTheme.SpaceMd).background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusMd)).padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceXs))
+        }
+        if (showNav) HboNavRail(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            page = page,
+            homeFocusRequester = navHomeFocus,
+            compact = compactUi,
+            onSelect = { label ->
+                when (label) {
+                    "搜索" -> {
+                        page = label
+                        query = ""
+                        shows = emptyList()
+                        status = ""
+                        searchCategory = null
+                        searchFocusPending = false
+                        searchPendingFocusIndex = null
+                        searchFocusInResults = false
+                        searchFocusedColumn = -1
+                        searchInputFocused = false
+                        // 进搜索页焦点先落屏幕软键盘 Q 键，绝不让输入框抢焦触发系统输入法。
+                        scope.launch { retryFocusRequest(40) { searchKeyboardFocus.requestFocus() } }
+                        runSearch(autoFocusResult = false)
+                    }
+                    "首页" -> loadHome()
+                    "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
+                    else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
+                }
+            },
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        if (page != "播放") HboBrandTopRight(Modifier.align(Alignment.TopEnd).padding(top = TvHboTheme.BrandTopPadding, end = TvHboTheme.BrandEndPadding))
+    }
+
+    if (synopsisOpen && selected != null) HboGlassDialog(onDismiss = { synopsisOpen = false }, title = "简介全文") {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(selected?.synopsis?.ifBlank { "暂无剧情简介" } ?: "", color = TvHboTheme.TextPrimary, style = TvHboTheme.Body)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.End) {
+                HboFocusButton("关闭", Modifier.testTag("synopsis-close"), HboButtonStyle.Secondary) { synopsisOpen = false }
+            }
         }
     }
 
-    if (showPlaybackMenu) AlertDialog(onDismissRequest = { closePlaybackMenu() }, title = { Text("播放菜单") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { closePlaybackMenu(false); exitPlayback() }, modifier = Modifier.focusRequester(playbackMenuFocusForDialog).testTag("playback-menu-first")) { Text("选集") }
-            TextButton(onClick = {
-                closePlaybackMenu(false)
-                openLineDialog()
-            }) { Text("切换线路") }
-            TextButton(onClick = {
-                closePlaybackMenu()
-                switchDecodeMode(!softwareDecoding)
-            }) { Text("解码：${if (softwareDecoding) "软解" else "硬解"}") }
-        } }, confirmButton = { TextButton(onClick = { closePlaybackMenu() }) { Text("关闭") } })
+    if (showPlaybackMenu) HboGlassDialog(onDismiss = { closePlaybackMenu() }, title = "播放菜单") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+            HboFocusButton("选集", Modifier.fillMaxWidth().focusRequester(playbackMenuFocusForDialog).testTag("playback-menu-first"), HboButtonStyle.DialogOption) {
+                closePlaybackMenu(false); exitPlayback()
+            }
+            HboFocusButton("切换线路", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
+                closePlaybackMenu(false); openLineDialog()
+            }
+            HboFocusButton("解码：${if (softwareDecoding) "软解" else "硬解"}", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
+                closePlaybackMenu(); switchDecodeMode(!softwareDecoding)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                HboFocusButton("关闭", Modifier, HboButtonStyle.Secondary) { closePlaybackMenu() }
+            }
+        }
+    }
 
-    if (lineDialogOpen) TvDarkDialog(onDismiss = { lineDialogOpen = false }, title = "选择线路") {
-        LazyColumn(Modifier.heightIn(max = 420.dp).testTag("line-options")) {
-            items(detail?.lines.orEmpty().filter { currentEpisodeIdx < 0 || it.episodes.any { ep -> ep.index == currentEpisodeIdx } }) { line ->
-                val option = line.name
-                TextButton(onClick = { chooseLine(option) }, modifier = Modifier.fillMaxWidth().testTag("line-option-$option"), colors = ButtonDefaults.textButtonColors(contentColor = if (option == currentLine || option == selectedLine) GreenAccent else Ink)) {
-                    Text(if (option == currentLine || option == selectedLine) "✓  $option（当前）" else option)
+    if (lineDialogOpen) HboGlassDialog(onDismiss = { lineDialogOpen = false; lineDialogLoading = false }, title = "选择线路") {
+        Column(Modifier.fillMaxWidth()) {
+            if (lineDialogLoading) Text("正在获取线路…", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall, modifier = Modifier.padding(bottom = TvHboTheme.SpaceXs).testTag("line-loading"))
+            if (lineDialogLines.isEmpty() && !lineDialogLoading) Text("暂无可选线路", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = TvHboTheme.LineListMaxHeight).testTag("line-options"), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
+                items(lineDialogLines) { line ->
+                    val option = line.name
+                    val isCurrent = when {
+                        currentLine.isNotBlank() -> option == currentLine ||
+                            (currentLineKey.isNotBlank() && line.lineKey == currentLineKey && option == currentLine)
+                        selectedLine.isNotBlank() -> if (selectedLine == "默认") line.originDefault || option == "默认" else option == selectedLine
+                        else -> false
+                    }
+                    HboFocusButton(
+                        label = if (isCurrent) "✓  $option（当前）" else option,
+                        modifier = Modifier.fillMaxWidth().focusRequester(lineRequesterFor(option)).testTag("line-option-$option"),
+                        style = HboButtonStyle.DialogOption,
+                        selected = isCurrent,
+                        textStyle = TvHboTheme.LineOption,
+                        contentPadding = PaddingValues(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceXs),
+                    ) { chooseLine(option) }
                 }
             }
         }
     }
 
-    if (settingsOpen) AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("接口设置") },
-        text = { Column {
+    if (settingsOpen) HboGlassDialog(onDismiss = { settingsOpen = false }, title = "接口设置") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
             OutlinedTextField(addressField, { addressField = it }, label = { Text("苹果CMS 接口地址") }, singleLine = true)
             OutlinedTextField(keyField, { keyField = it }, label = { Text("密钥") }, singleLine = true,
                 placeholder = { Text(BUILT_IN_KEY_LABEL) },
                 visualTransformation = if (keyField == BUILT_IN_KEY_LABEL && data.usingBuiltInKey()) VisualTransformation.None else PasswordVisualTransformation())
-            Text("默认地址：${TvMaccmsParser.DEFAULT_ADDRESS}", color = Muted, fontSize = 12.sp)
-            if (settingsError.isNotBlank()) Text("保存失败：$settingsError", color = GreenAccent, fontSize = 13.sp)
-        } },
-        confirmButton = { TextButton(onClick = {
-            scope.launch {
-                try {
-                    val submittedKey = if (data.usingBuiltInKey() && keyField == BUILT_IN_KEY_LABEL) data.apiKey() else keyField
-                    val result = withContext(Dispatchers.IO) { data.configure(addressField, submittedKey) }
-                    addressField = data.address()
-                    keyField = data.apiKeyField()
-                    settingsError = ""
-                    settingsOpen = false
-                    status = "连接成功，共 ${result.total} 部影视"
-                    loadHome()
-                } catch (e: Exception) {
-                    settingsError = e.message ?: "连接失败"
+            Text("默认地址：${TvMaccmsParser.DEFAULT_ADDRESS}", color = TvHboTheme.TextTertiary, style = TvHboTheme.Caption)
+            if (settingsError.isNotBlank()) Text("保存失败：$settingsError", color = TvHboTheme.Accent, style = TvHboTheme.Caption)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                HboFocusButton("取消", Modifier, HboButtonStyle.Secondary) { settingsOpen = false; settingsError = "" }
+                Spacer(Modifier.width(TvHboTheme.SpaceSm))
+                HboFocusButton("保存并检查", Modifier, HboButtonStyle.Primary) {
+                    scope.launch {
+                        try {
+                            val submittedKey = if (data.usingBuiltInKey() && keyField == BUILT_IN_KEY_LABEL) data.apiKey() else keyField
+                            val result = withContext(Dispatchers.IO) { data.configure(addressField, submittedKey) }
+                            addressField = data.address()
+                            keyField = data.apiKeyField()
+                            settingsError = ""
+                            settingsOpen = false
+                            status = "连接成功，共 ${result.total} 部影视"
+                            loadHome()
+                        } catch (e: Exception) {
+                            settingsError = e.message ?: "连接失败"
+                        }
+                    }
                 }
             }
-        }) { Text("保存并检查") } }, dismissButton = { TextButton(onClick = { settingsOpen = false; settingsError = "" }) { Text("取消") } })
-
+        }
+    }
+    }
 }
 
-@Composable private fun TvDarkDialog(onDismiss: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-            Column(Modifier.width(520.dp).heightIn(max = 480.dp).background(Panel, RoundedCornerShape(12.dp))
-                .border(1.dp, Gold, RoundedCornerShape(12.dp)).padding(20.dp).testTag("tv-dark-dialog")) {
-                Text(title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
-                content()
+/**
+ * 行卡片获得焦点时，除原有逻辑外，显式把整行（含下方片名/集数）滚进父级竖向视口。
+ * 真机遥控器 DPAD 只保证焦点项本身可见，嵌套 LazyRow 时父 Column 不会上滚，
+ * 导致整行被屏幕底边裁切；这里按实测矩形直接滚动，避免 bringIntoView 在 LazyRow 上不生效。
+ */
+/** 未裁剪的 root 坐标矩形：boundsInRoot 会被视口裁剪，滚动计算必须用 positionInRoot + size。 */
+private fun androidx.compose.ui.layout.LayoutCoordinates.fullBoundsInRoot(): androidx.compose.ui.geometry.Rect {
+    val p = positionInRoot()
+    return androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + size.width, p.y + size.height)
+}
+
+@Composable private fun rememberRowFocus(
+    choose: (TvShow) -> Unit,
+    rowBounds: () -> androidx.compose.ui.geometry.Rect,
+    viewport: () -> androidx.compose.ui.geometry.Rect,
+    scrollState: androidx.compose.foundation.ScrollState,
+    margin: Float = 36f,
+): (TvShow) -> Unit {
+    val latestChoose by rememberUpdatedState(choose)
+    val latestRowBounds by rememberUpdatedState(rowBounds)
+    val latestViewport by rememberUpdatedState(viewport)
+    var revealTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(revealTick) {
+        if (revealTick == 0) return@LaunchedEffect
+        // 等 Compose 焦点系统默认 bringIntoView 完成（它会取消并发滚动），再把整行滚进视口。
+        delay(80)
+        try {
+            val b = latestRowBounds()
+            val vp = latestViewport()
+            if (vp.height > 0f && b.height > 0f) {
+                val bottomOverflow = b.bottom - vp.bottom
+                val topOverflow = vp.top - b.top
+                if (bottomOverflow > 0f) {
+                    scrollState.animateScrollTo((scrollState.value + bottomOverflow + margin).toInt())
+                } else if (topOverflow > 0f) {
+                    scrollState.animateScrollTo((scrollState.value - topOverflow - margin).toInt().coerceAtLeast(0))
+                }
             }
+        } catch (_: Exception) { }
+    }
+    return remember(choose) {
+        { show: TvShow ->
+            latestChoose(show)
+            revealTick += 1
         }
     }
 }
 
 @Composable private fun HomeScreen(
     shows: List<TvShow>, selected: TvShow?, featuredShows: List<TvShow>, featuredIndex: Int,
-    continueShows: List<TvShow>, recentShows: List<TvShow>, shelves: Map<Int, List<TvShow>>, status: String,
+    continueShows: List<TvShow>, continueProgress: Map<String, Float>, recentShows: List<TvShow>, shelves: Map<Int, List<TvShow>>, status: String,
     openWithFocus: (TvShow, String) -> Unit, focusRequesterFor: (String) -> FocusRequester,
     watchFocus: FocusRequester, libraryFocus: FocusRequester, navHomeFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
     openLibrary: () -> Unit, switchFeatured: (Int) -> Unit,
-    onCarouselPause: (Boolean) -> Unit, choose: (TvShow) -> Unit
+    onCarouselPause: (Boolean) -> Unit, compact: Boolean = false, choose: (TvShow) -> Unit
 ) {
     val context = LocalContext.current
     val homeScrollState = rememberScrollState()
@@ -1308,13 +1619,16 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
     var watchFocused by remember { mutableStateOf(false) }
     var libraryFocused by remember { mutableStateOf(false) }
     var heroFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(watchFocused, libraryFocused) {
-        onCarouselPause(watchFocused || libraryFocused)
+    val darken by animateFloatAsState(if (homeScrollState.value > 16) 0.5f else 0f, animationSpec = tween(TvHboTheme.FocusAnimationMs), label = "homeDarken")
+    // 首页卡片按左：焦点应回到当前页侧栏入口（首页），而非交给焦点系统按位置落到「电视剧」。
+    val navLeftModifier = Modifier.onPreviewKeyEvent { e ->
+        if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            try { navHomeFocus.requestFocus() } catch (_: Exception) { }
+            true
+        } else false
     }
-    LaunchedEffect(heroFocused, watchFocused) {
-        if (heroFocused || watchFocused) homeScrollState.scrollTo(0)
-    }
-    // 按下确认时按“已经显示在屏幕上的那一部”的 id 打开，不依赖下一次切换后的 index。
+    LaunchedEffect(watchFocused, libraryFocused) { onCarouselPause(watchFocused || libraryFocused) }
+    LaunchedEffect(heroFocused, watchFocused) { if (heroFocused || watchFocused) homeScrollState.scrollTo(0) }
     var displayedHeroId by remember { mutableStateOf(selected?.id) }
     SideEffect { displayedHeroId = selected?.id }
     val openDisplayedHero = {
@@ -1323,81 +1637,103 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         show?.let { openWithFocus(it, "home-hero-watch") }
         Unit
     }
-    Box(Modifier.fillMaxSize()) {
-        Crossfade(targetState = selected, animationSpec = tween(durationMillis = 700), label = "heroFade") { hero ->
+    var homeViewport by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Box(Modifier.fillMaxSize().background(TvHboTheme.Background).onGloballyPositioned { homeViewport = it.fullBoundsInRoot() }) {
+        Crossfade(targetState = selected, animationSpec = tween(durationMillis = TvHboTheme.HomeHeroFadeMs), label = "heroFade") { hero ->
             val wide = hero?.backdrop.orEmpty()
             val poster = hero?.poster?.ifBlank { hero.raw.optString("vod_pic") }.orEmpty()
             val url = wide.ifBlank { poster }
-            if (url.isNotBlank()) AsyncImage(model = tvPosterRequest(context, url), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(if (wide.isBlank()) 22.dp else 0.dp))
+            if (url.isNotBlank()) AsyncImage(model = tvPosterRequest(context, url), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1.06f
+                    scaleY = 1.06f
+                    translationY = -homeScrollState.value * 0.22f
+                }.blur(if (wide.isBlank()) 22.dp else 0.dp))
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Night.copy(alpha = .1f), Night.copy(alpha = .35f), Night))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
+            TvHboTheme.Background.copy(alpha = .96f), TvHboTheme.Background.copy(alpha = .72f),
+            TvHboTheme.Background.copy(alpha = .2f), Color.Transparent,
+        ))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+            TvHboTheme.Background.copy(alpha = .42f), Color.Transparent, TvHboTheme.Background.copy(alpha = .58f), TvHboTheme.Background.copy(alpha = .98f),
+        ))))
+        Box(Modifier.fillMaxSize().background(TvHboTheme.Background.copy(alpha = darken)))
         selected?.let { hero ->
             val wide = hero.backdrop
             val poster = hero.poster.ifBlank { hero.raw.optString("vod_pic") }
             if (wide.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 42.dp).width(176.dp).height(254.dp).clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, Color(0x66FFFFFF)), RoundedCornerShape(12.dp)))
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = TvHboTheme.SpaceXxl).width(176.dp).height(254.dp).clip(RoundedCornerShape(TvHboTheme.RadiusLg)).border(TvHboTheme.BorderThin, TvHboTheme.Outline, RoundedCornerShape(TvHboTheme.RadiusLg)))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(homeScrollState).padding(20.dp)) {
+        val homeHorizontalPad = if (compact) TvHboTheme.CompactScreenPadding else TvHboTheme.SpaceHeroLeft
+        val homeTopPad = if (compact) TvHboTheme.SpaceSm else TvHboTheme.SpaceHeroTop
+        Column(Modifier.fillMaxSize().verticalScroll(homeScrollState)
+            .padding(start = homeHorizontalPad, end = homeHorizontalPad, top = homeTopPad, bottom = TvHboTheme.SpaceXl)) {
             Column(Modifier.testTag("home-hero").onFocusChanged { heroFocused = it.isFocused }.clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
                 openDisplayedHero()
-            }
-                .onPreviewKeyEvent { e ->
-                    if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
-                    else when (e.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> { switchFeatured(-1); true }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> { switchFeatured(1); true }
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            openDisplayedHero()
-                            true
-                        }
-                        else -> false
-                    }
-                }.padding(4.dp)) {
-                Text("为你精选", color = GreenAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(selected?.title ?: "欢迎来到阿噗影视", color = Ink, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                Text(selected?.let { listOf(it.year, it.category, it.remarks).filter(String::isNotBlank).joinToString(" · ") } ?: "精选影视 · 大屏畅看", color = GreenAccent, fontSize = 17.sp)
-                Text(selected?.synopsis ?: "", color = Ink, fontSize = 16.sp, maxLines = 2, modifier = Modifier.widthIn(max = 660.dp).padding(top = 6.dp))
-                if (featuredShows.size > 1) {
-                    Row(Modifier.padding(top = 8.dp).testTag("hero-dots"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        featuredShows.indices.forEach { i ->
-                            Box(Modifier.size(8.dp).background(if (i == featuredIndex) GreenAccent else Muted, RoundedCornerShape(50)).testTag("hero-dot-$i"))
-                        }
-                    }
+            }.onPreviewKeyEvent { e ->
+                if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
+                else when (e.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { switchFeatured(-1); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { switchFeatured(1); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { openDisplayedHero(); true }
+                    else -> false
                 }
+            }.padding(TvHboTheme.SpaceXxs)) {
+                Text("为你精选", color = TvHboTheme.Accent, style = TvHboTheme.Meta, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("home-hero-label"))
+                val heroTitle = selected?.title ?: "欢迎来到阿噗影视"
+                val titleStyle = if (compact) TvHboTheme.CompactHeroTitle else when {
+                    heroTitle.length > 12 -> TvHboTheme.HeroTitleXLong
+                    heroTitle.length > 7 -> TvHboTheme.HeroTitleLong
+                    else -> TvHboTheme.HeroTitle
+                }
+                Text(heroTitle, color = TvHboTheme.TextPrimary, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 820.dp).padding(top = TvHboTheme.SpaceXxs).testTag("home-hero-title"))
+                Row(Modifier.padding(top = TvHboTheme.SpaceSm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+                    if (selected?.remarks?.isNotBlank() == true) HboBadge(selected!!.remarks, Modifier.testTag("home-hero-badge"))
+                    Text(selected?.let { listOf(it.year, it.category).filter(String::isNotBlank).joinToString(" · ") } ?: "精选影视 · 大屏畅看", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
+                }
+                Text(selected?.synopsis.orEmpty(), color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 760.dp).padding(top = TvHboTheme.SpaceLg).testTag("home-hero-synopsis"))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                FocusButton("立即观看", Modifier.focusRequester(watchFocus).onFocusChanged { watchFocused = it.isFocused }.onPreviewKeyEvent { e ->
+            Row(Modifier.padding(top = TvHboTheme.SpaceLg), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceLg), verticalAlignment = Alignment.CenterVertically) {
+                HboFocusButton("立即观看", Modifier.focusRequester(watchFocus).onFocusChanged { watchFocused = it.isFocused }.onPreviewKeyEvent { e ->
                     if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         try { navHomeFocus.requestFocus() } catch (_: Exception) { }
                         true
                     } else false
-                }, true) {
-                    openDisplayedHero()
-                }
-                FocusButton("热门片库", Modifier.focusRequester(libraryFocus).onFocusChanged { libraryFocused = it.isFocused }.onPreviewKeyEvent { e ->
+                }, HboButtonStyle.Primary, leading = { HboPlayGlyph() }) { openDisplayedHero() }
+                HboFocusButton("热门片库", Modifier.focusRequester(libraryFocus).onFocusChanged { libraryFocused = it.isFocused }.onPreviewKeyEvent { e ->
                     if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         try { navHomeFocus.requestFocus() } catch (_: Exception) { }
                         true
                     } else false
-                }, false) { openLibrary() }
+                }, HboButtonStyle.Secondary) { openLibrary() }
+            }
+            if (featuredShows.size > 1) Row(Modifier.padding(top = TvHboTheme.SpaceLg).testTag("hero-dots"), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), verticalAlignment = Alignment.CenterVertically) {
+                featuredShows.indices.forEach { i ->
+                    Box(Modifier.width(if (i == featuredIndex) TvHboTheme.DotActiveWidth else TvHboTheme.DotInactiveWidth).height(TvHboTheme.DotHeight)
+                        .clip(RoundedCornerShape(TvHboTheme.RadiusPill))
+                        .background(if (i == featuredIndex) TvHboTheme.TextPrimary else TvHboTheme.TextTertiary.copy(alpha = .6f))
+                        .testTag("hero-dot-$i"))
+                }
             }
             if (continueShows.isNotEmpty()) {
                 val continueKeys = continueShows.map { "home-continue-${it.id}" }
                 val continueListState = rememberLazyListState()
                 val continueBring = remember { BringIntoViewRequester() }
+                var continueRowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                val continueOnFocus = rememberRowFocus(choose, { continueRowBounds }, { homeViewport }, homeScrollState)
                 RegisterFocusReveal(focusRevealRegistry, continueKeys) { key ->
                     val index = continueKeys.indexOf(key)
-                    if (index >= 0) {
-                        continueListState.scrollToItem(index)
-                        continueBring.bringIntoView()
-                    }
+                    if (index >= 0) { continueListState.scrollToItem(index); continueBring.bringIntoView() }
                 }
-                Text("继续观看", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                LazyRow(state = continueListState, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(150.dp).testTag("home-continue-row").bringIntoViewRequester(continueBring)) {
+                Text("继续观看", color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceXl))
+                LazyRow(state = continueListState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
+                    modifier = Modifier.padding(top = TvHboTheme.SpaceXs).height(if (compact) TvHboTheme.CompactContinueRowHeight else TvHboTheme.ContinueRowHeight).testTag("home-continue-row").onGloballyPositioned { continueRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(continueBring)) {
                     items(continueShows) { item ->
                         val key = "home-continue-${item.id}"
-                        PosterCard(item, Modifier.width(100.dp).testTag("poster-$key"), onFocus = choose,
-                            onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
+                        HboContinueCard(item, continueProgress[item.id] ?: 0f, if (compact) TvHboTheme.CompactContinueCardWidth else TvHboTheme.ContinueCardWidth, "poster-$key",
+                            onFocus = continueOnFocus, onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key), modifier = navLeftModifier)
                     }
                 }
             }
@@ -1405,27 +1741,25 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             val recentKeys = recentVisible.map { "home-recent-${it.id}" }
             val recentListState = rememberLazyListState()
             val recentBring = remember { BringIntoViewRequester() }
+            var recentRowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val recentOnFocus = rememberRowFocus(choose, { recentRowBounds }, { homeViewport }, homeScrollState)
             RegisterFocusReveal(focusRevealRegistry, recentKeys) { key ->
                 val index = recentKeys.indexOf(key)
-                if (index >= 0) {
-                    recentListState.scrollToItem(index)
-                    recentBring.bringIntoView()
-                }
+                if (index >= 0) { recentListState.scrollToItem(index); recentBring.bringIntoView() }
             }
-            Text(if (status.isNotBlank()) status else "热门影视", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            LazyRow(state = recentListState, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(174.dp).bringIntoViewRequester(recentBring)) {
+            Text(if (status.isNotBlank()) status else "热门影视", color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceMd))
+            LazyRow(state = recentListState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
+                modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactRecentRowHeight else TvHboTheme.RecentRowHeight).onGloballyPositioned { recentRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(recentBring)) {
                 items(recentVisible) { item ->
                     val key = "home-recent-${item.id}"
-                    PosterCard(item, Modifier.width(112.dp).testTag("poster-$key"), onFocus = choose,
-                        onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
+                    HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.RecentPosterWidth, "poster-$key", onFocus = recentOnFocus, onClick = { openWithFocus(item, key) },
+                        focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year }, modifier = navLeftModifier)
                 }
             }
             listOf(1 to "电视剧", 2 to "电影", 3 to "动漫", 4 to "综艺").forEach { (type, title) ->
                 val group = shelves[type].orEmpty()
-                if (group.isNotEmpty()) {
-                    key(type) {
-                        HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose)
-                    }
+                if (group.isNotEmpty()) key(type) {
+                    HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose, compact, navLeftModifier, homeScrollState, { homeViewport })
                 }
             }
         }
@@ -1434,39 +1768,39 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
 
 @Composable private fun HomeShelfRow(
     type: Int, title: String, group: List<TvShow>, focusRevealRegistry: FocusRevealRegistry,
-    focusRequesterFor: (String) -> FocusRequester, openWithFocus: (TvShow, String) -> Unit, choose: (TvShow) -> Unit
+    focusRequesterFor: (String) -> FocusRequester, openWithFocus: (TvShow, String) -> Unit, choose: (TvShow) -> Unit, compact: Boolean = false,
+    cardModifier: Modifier = Modifier,
+    homeScrollState: androidx.compose.foundation.ScrollState? = null,
+    viewport: () -> androidx.compose.ui.geometry.Rect = { androidx.compose.ui.geometry.Rect.Zero },
 ) {
     val visible = group.take(12)
     val rowKeys = visible.map { "home-shelf-$type-${it.id}" }
     val listState = rememberLazyListState()
     val bring = remember { BringIntoViewRequester() }
+    var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val shelfOnFocus = if (homeScrollState != null) rememberRowFocus(choose, { rowBounds }, viewport, homeScrollState) else choose
     RegisterFocusReveal(focusRevealRegistry, rowKeys) { key ->
         val index = rowKeys.indexOf(key)
-        if (index >= 0) {
-            listState.scrollToItem(index)
-            bring.bringIntoView()
-        }
+        if (index >= 0) { listState.scrollToItem(index); bring.bringIntoView() }
     }
-    Text(title, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-    LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(142.dp).bringIntoViewRequester(bring)) {
+    Text(title, color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceMd))
+    LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
+        modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactShelfRowHeight else TvHboTheme.ShelfRowHeight).onGloballyPositioned { rowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(bring)) {
         items(visible) { item ->
             val key = "home-shelf-$type-${item.id}"
-            PosterCard(item, Modifier.width(88.dp).testTag("poster-$key"), onFocus = choose,
-                onClick = { openWithFocus(item, key) }, focusRequester = focusRequesterFor(key))
+            HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.ShelfPosterWidth, "poster-$key", onFocus = shelfOnFocus, onClick = { openWithFocus(item, key) },
+                focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year }, modifier = cardModifier)
         }
     }
 }
 
-@Composable private fun ShelfGrid(
+@Composable private fun HboShelfGrid(
     shows: List<TvShow>, status: String, openWithFocus: (TvShow, String) -> Unit,
     focusRequesterFor: (String) -> FocusRequester, focusRevealRegistry: FocusRevealRegistry,
-    focusPrefix: String, loadMore: () -> Unit,
-    columns: Int = 6,
-    minCellWidth: Dp? = null,
-    focusFirstPending: Boolean = false,
-    onFirstFocused: () -> Unit = {},
-    focusIndex: Int? = null,
-    onFocusIndexFocused: () -> Unit = {},
+    focusPrefix: String, loadMore: () -> Unit, columns: Int = 4,
+    focusFirstPending: Boolean = false, onFirstFocused: () -> Unit = {},
+    focusIndex: Int? = null, onFocusIndexFocused: () -> Unit = {},
+    enterFromY: Float = 0f, enterSeq: Int = 0, onEnterHandled: () -> Unit = {},
     onResultFocused: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val gridKeys = shows.map { "$focusPrefix-${it.id}" }
@@ -1484,59 +1818,43 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         val index = gridKeys.indexOf(key)
         if (index >= 0) gridState.scrollToItem(index)
     }
+    var gridTop by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columnCount = if (minCellWidth != null) {
-            val usable = maxWidth - 16.dp
-            maxOf(1, ((usable + 12.dp) / (minCellWidth + 12.dp)).toInt())
-        } else columns
+        val horizontalPadding = TvHboTheme.SpaceXs
+        val gap = TvHboTheme.SpaceSm
+        val cellWidth = (maxWidth - horizontalPadding * 2 - TvHboTheme.FocusClipPadding - gap * (columns - 1)) / columns.toFloat()
+        LaunchedEffect(enterSeq) {
+            if (enterSeq <= 0) return@LaunchedEffect
+            if (shows.isNotEmpty()) {
+                // 从屏幕键盘任意一行按右进入结果：统一落到第 1 张（index 0）。
+                // 旧实现按 enterFromY 找纵向最近项，会落到第一行最右一张并被裁切。
+                val target = 0
+                gridState.scrollToItem(target)
+                if (focusRequesterFor(gridKeys[target]).requestFocusWithRetry(40)) onResultFocused(target, target % columns)
+            }
+            onEnterHandled()
+        }
         Column(Modifier.fillMaxSize()) {
-            if (status.isNotBlank()) Text(status, color = GreenAccent, modifier = Modifier.padding(8.dp))
-            LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columnCount), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix")) {
+            if (status.isNotBlank()) Text(status, color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall, modifier = Modifier.padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceXs))
+            LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding + TvHboTheme.FocusClipPadding,
+                    top = TvHboTheme.SpaceSm,
+                    bottom = TvHboTheme.SpaceSm,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd),
+                modifier = Modifier.fillMaxSize().testTag("shelf-grid-$focusPrefix").onGloballyPositioned { gridTop = it.positionInRoot().y }) {
                 itemsIndexed(shows) { index, show ->
                     val key = "$focusPrefix-${show.id}"
-                    PosterCard(show, Modifier.fillMaxWidth().testTag("poster-$key"), onFocus = { onResultFocused(index, index % columnCount) },
-                        onClick = { openWithFocus(show, key) }, focusRequester = focusRequesterFor(key))
+                    HboPosterCard(show, cellWidth, "poster-$key", onFocus = { onResultFocused(index, index % columns) },
+                        onClick = { openWithFocus(show, key) }, focusRequester = focusRequesterFor(key), meta = show.remarks.ifBlank { show.year })
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    if (shows.isNotEmpty()) FocusButton("加载更多", Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onResultFocused(-1, -1) }, false, action = loadMore)
+                    if (shows.isNotEmpty()) HboFocusButton("加载更多", Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onResultFocused(-1, -1) }, HboButtonStyle.Secondary, compact = true) { loadMore() }
                 }
-                if (shows.isEmpty() && status.isBlank()) item { Text("暂无内容", color = Muted) }
+                if (shows.isEmpty() && status.isBlank()) item { Text("暂无内容", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall) }
             }
         }
-    }
-}
-
-@Composable private fun PosterCard(
-    show: TvShow, modifier: Modifier, onFocus: (TvShow) -> Unit, onClick: (TvShow) -> Unit,
-    focusRequester: FocusRequester? = null
-) {
-    val context = LocalContext.current
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "posterFocus")
-    val focusModifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
-    Column(modifier.then(focusModifier).scale(scale).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus(show) }
-        .border(if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, Color(0xFF384252)), RoundedCornerShape(8.dp))
-        .background(Panel, RoundedCornerShape(8.dp)).clickable { onClick(show) }) {
-        AsyncImage(model = tvPosterRequest(context, show.poster.ifBlank { show.raw.optString("vod_pic") }), contentDescription = show.title, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().height(116.dp).background(Panel))
-        Text(show.title, color = Ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
-        Text(show.remarks.ifBlank { show.year }, color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 7.dp, bottom = 6.dp))
-    }
-}
-
-@Composable private fun FocusButton(label: String, modifier: Modifier, selected: Boolean, compact: Boolean = false, action: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "focusScale")
-    Button(onClick = action, modifier = modifier.defaultMinSize(minWidth = 0.dp, minHeight = 0.dp).scale(scale).onFocusChanged { focused = it.isFocused },
-        colors = ButtonDefaults.buttonColors(
-            backgroundColor = if (focused) Color(0xFF1F6B54) else if (selected) Gold else Panel,
-            contentColor = if (focused) Color.White else Ink
-        ),
-        border = if (focused) BorderStroke(3.dp, GreenAccent)
-            else if (selected) BorderStroke(1.dp, GreenAccent.copy(alpha = 0.55f)) else null,
-        shape = RoundedCornerShape(9.dp),
-        contentPadding = PaddingValues(horizontal = if (compact) 0.dp else 14.dp, vertical = if (compact) 5.dp else 8.dp)) {
-        Text(label, fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = if (compact) 12.sp else 15.sp, maxLines = 1, color = if (focused) Color.White else Ink)
     }
 }

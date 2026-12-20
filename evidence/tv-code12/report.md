@@ -1,11 +1,11 @@
 # 阿噗影视 TV 0.1.11 / versionCode 12
 
 - 仓库：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`
-- 分支：`feat/tv-redesign-jetstream`（`5ab9cad` 已合入 main `17d4f1f`；S20 验收反馈返修 `a94eda6` + `32fedc6`；审核返修 `93f7e67` + `db97bce` 待复审）
+- 分支：`feat/tv-redesign-jetstream`；追加六、七项红测 `15678e2` / 修复 `94cb39b`，Worker 接口在 `feat/tv-lines-endpoint`（红测 `65f7f92` / 修复 `92ae0e5`）；审核返修 P2 红测 `3c0ec87` / 修复 `da64958`；P2 第二轮（跨剧预取 key）红测 `7666873` / 修复 `a849843`；P2 第三轮（离开播放页后待执行换线）红测 `b4cbecf` / 修复 `0ded635`
 - 版本：`0.1.11` / versionCode `12`；包名 `org.dpdns.zhuiju.tv`；debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386`（与 0.1.10 一致）
 - APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`
-- SHA-256：`6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`
-- 本地门禁：TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）。
+- SHA-256：`fdf6722664b1d9dd63f5c9702a5ffacf9357295f198b343c88c309a8c830a948`
+- 本地门禁：TV 单测 **172/172**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237**。日志见 `evidence/tv-code12-final-full-test.log`、`evidence/tv-code12-final-lint.log`、`evidence/tv-code12-final-assemble.log`（本地 `.log` 被 `.gitignore` 忽略）；P2 返修日志 `evidence/tv-code12-p2-red.log`、`evidence/tv-code12-p2-targeted.log`、`evidence/tv-code12-p2-full.log`；P2 第二轮日志 `evidence/tv-code12-p2r2-red.log`、`evidence/tv-code12-p2r2-targeted.log`、`evidence/tv-code12-p2r2-full.log`；P2 第三轮全量/门禁日志 `evidence/tv-code12-p2r3-full.log`、`evidence/tv-code12-p2r3-lint-assemble.log`。
 - 未动线上 Worker：本轮没有任何部署或线上配置修改。
 
 ## 提交对应
@@ -134,3 +134,66 @@
 - 红测 `93f7e67`：新增 `searchInputBackThenImmediateConfirmStartsHomeWatchNotSearch`，输入框获焦后在同一帧派发 BACK + DPAD_CENTER，旧实现确认键丢失、5 秒内未打开首页当前推荐详情，测试失败。
 - 修复 `db97bce`：离开搜索页到首页时同步清除 `searchInputFocused`/搜索焦点状态，并置 `homeConfirmAfterBack`；首页焦点尚未恢复完成时收到确认键直接按当前 featured 打开详情（`detailReturnPage=首页`），焦点恢复成功后自动撤掉该窗口；根按键拦截仍限定 `page == "搜索"`。
 - 验证：上述红测转绿；TV 单测 **162/162**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，SHA-256 `6667b1a70174951d1ef8b341ab1c51d02ab0e052335ed8f57635032abe3b3afc`（versionCode 12 / versionName 0.1.11，包名与 debug 签名不变）。本轮未重跑模拟器设备流程、未触碰 S20、未改线上 Worker。
+
+
+## 追加任务六、七（搜索右移进入结果 + 完整线路接口，2026-12-20）
+
+- 仓库与分支：
+  - TV：`C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`，`feat/tv-redesign-jetstream`；红测 `15678e2`，修复 `94cb39b`（含数据层线路解析用例与旧右键断言契约更新）。
+  - Worker：`C:/Users/kenzh/Documents/worktrees/kanju-maccms-api`，`feat/tv-lines-endpoint`（基于 `origin/main` `3484c12`）；红测 `65f7f92`，修复 `92ae0e5`。
+
+### 六、搜索页字母键最右侧按右进结果
+
+- 根因：`P`、`L`、`清空` 上的 `onPreviewKeyEvent` 把 DPAD_RIGHT 直接吞掉返回 true，焦点无法进入结果网格。
+- 修复：移除吞键逻辑；键盘每行最右键（P/L/清空）、输入框、「搜索」按钮记录自身纵向位置，按右时按该高度在结果网格当前可见项中选中心最近的海报（无可见项则第一条）滚入并请求焦点；无结果时不移动且吞掉按键保持原位。
+- 单测：`searchRightFromKeyboardEdgesInputAndSubmitEntersResults`（P、L、清空、输入框、搜索按钮逐个按右都进入结果）、`searchRightStaysOnKeyWhenThereAreNoResults`；旧用例 `leftKeyMovesFocusBetweenContentButtonsInsteadOfOpeningSidebar` 中 P 按右的期望由「留在 P」按需求六改为「进入搜索结果」，左移 O、侧栏不展开断言保留。
+
+### 七、切换线路完整列表（Worker + TV）
+
+- Worker 新增受 TV key 保护的 `GET/HEAD /tv/<key>/lines?show=<id>&ep=<idx>`：按集复用 `/api/lines` 同一套 `resolveEpisode + lineOptions + applyOriginDefault + orderLines` 逻辑（抽成共享 `episodeLineData`，`/api/lines` 输出保持不变）；返回 `label`、`lineKey`（`provider|原始 label`）、`group`、`originDefault`、可判断时的 `m3u8`/`mp4` 与现成 `/tv/<key>/play/<show>/<ep>/<encoded lineKey>.<ext>` 播放地址；key 不对返回 200 `options: []` 且不调上游；会员/等级不足返回 200 `options: []` + 中文 `note` 不报错。`ac=detail` 仍只读 D1，不逐集解析。
+- TV：数据层新增 `TvLineOption` 与 `lines(showId, ep)`（校验 HTTPS 与 `.m3u8/.mp4`）；详情「选线路」和播放菜单「切换线路」打开时按当前集请求接口，加载中显示「正在获取线路…」，成功后列出全部线路（官方在前）并标记/聚焦当前线路，失败或空结果保留详情页原有线路不崩不空；选中后按当前播放进度续播。播放开始时预取并缓存该集完整线路，「全部线路失败」自动换线改用该完整列表（详情线路仅作接口失败兜底）。
+- 单测：
+  - Worker：`tv lines endpoint returns every resolved line with raw-label lineKey and play urls`（mock 上游 resolve 返回 6 条，返回 6 条、raw label lineKey、官方在前、m3u8/mp4/playUrl 正确）、`tv lines endpoint returns empty options for a wrong key without calling upstream`、`tv lines endpoint returns empty options with a note when membership or level is required`、`parseTvPath` 识别 `/lines`。
+  - TV：`lineDialogShowsAllRemoteLinesAndFocusesCurrentLine`（6 条全显示、无旧详情线、焦点与打勾在当前线路）、`lineDialogFallsBackToDetailLinesWhenLinesApiFails`、`lineDialogShowsLoadingWhileFetchingLines`、`autoFailoverUsesCompleteRemoteLineList`、`clientBuildsPerEpisodeLinesRequestAndParsesFullOptions`。
+
+### 线上 Worker 发布前待批（未部署）
+
+- 改动路由：仅新增 `/tv/<key>/lines`；内部抽取 `episodeLineData` 供 `/api/lines` 复用（`/api/lines` 响应字段与行为未改）；`/tv/<key>/play/...`、`/tv/<key>/api.php/provide/vod`（ac=detail）均未改动，不影响网站和手机 App 现有接口。
+- 当前线上版本（回滚点，2026-12-20 用 wrangler deployments list 查出）：`611cc577-d7b3-41ff-9548-25bc8e1bbc6d`。
+- 尚未执行 `wrangler deploy`；等 Ken 同意后再发布，发布后记录新版本 ID 并复验线上 `/tv/<key>/lines`，再在真机/模拟器验收七的 6 条完整线路弹窗。
+
+### 本轮验证与边界
+
+- TV 单测 **169/169**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过；Worker Node 全量 **237/237** 通过。
+- APK：`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `e8b5bbfaa07b67c1fc5b6d3ea578523458bbd8bbd198ae7928d0c003500c5277`，versionName 0.1.11 / versionCode 12，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256（`ad739539…aa386`）不变；桌面仅保留这一枚 TV 包。
+- 按 Ken 指示本轮不再自测：未在模拟器或 S20 上验收六、七；仅启动过本地 `apu-test` 模拟器查看首页后已关闭，全程未触碰 S20。六与七（回退部分）待 Ken 测试；七的完整线路需 Worker 发布后测试。
+
+## 审核返修 P2（自动换线等待完整线路预取，2026-12-20）
+
+- 审核开发二指出：起播时线路列表在后台异步预取；若播放在预取完成前失败，`failoverFrom()` 会立刻从缓存或详情线路计算候选，漏掉本集完整线路，违反需求七「自动换线用完整列表」。
+- **红测**：`3c0ec87` 新增 `autoFailoverWaitsForPendingRemoteLines`（`linesGate` 挡住线路预取时立即让当前线路失败；旧实现在完整线路返回前就用详情线路创建了第二个播放器，断言失败）。
+- **修复**：`da64958`
+  1. `prefetchEpisodeLines()` 按集记录进行中的预取 `Job`（同一集不重复发起），完成/失败后清理。
+  2. `failoverFrom()` 若本集完整线路仍在预取且缓存为空，先保持「正在换线路…」并在协程里等待该 `Job` 完成（最多 6 秒），再计算下一条候选（4K 仍排最后）；等待期间若用户已换集/重试/已有新播放器则不抢跑。
+  3. 预取失败或超时（缓存仍为空）才退回详情线路；非挂起路径行为不变。
+- 验证：红测转绿；TV 单测 **170/170**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `54cc3f1cdfdb92b352c12223f0b42405c8b4a9be4462ceb13aaa8a2ffb826206`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。
+
+## 审核返修 P2 第二轮（跨剧线路预取任务隔离，2026-12-20）
+
+- 审核开发二指出：`episodeLinesJobs` 只按集序号作 key；打开另一部剧虽清空线路缓存，却没有区分旧预取 Job。若旧剧第 N 集的请求仍在运行，新剧第 N 集的 `prefetchEpisodeLines()` 会因该 Job 活跃而直接返回；旧请求完成时又因剧目 ID 不同而不写缓存，导致失败恢复退回不完整详情线路。
+- **红测**：`7666873` 新增 `crossShowPrefetchIsNotBlockedByPreviousShowPendingLines`（s1 第 1 集线路预取挂在 gate1 上不返回，返回首页打开 s2 并起播同为第 1 集，s2 失败后释放两个 gate；旧实现换线落到详情「线路A」而不是 s2 完整线路，断言失败）。
+- **修复**：`a849843`
+  1. 线路预取任务 key 改为 `showId#epIdx`（新增 `episodeLinesKey`），不同剧同集序号互不阻塞、各自清理自己的 Job。
+  2. `failoverFrom()` 按 `show.id + episode.index` 读取本集进行中的预取任务，仍保持「最多等 6 秒、失败/超时退回详情线路、换集/重试/新播放器后不抢跑」。
+- 验证：红测转绿；TV 单测 **171/171**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `bfab477609ef5cae3e5cb3ae02ca3f1fc61b1d44fe4120b4d9e2757ac2dc3cca`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539…aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 仍待 Ken 同意后发布（回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变）。
+
+
+## 审核返修 P2 第三轮（离开播放页后不恢复待执行换线，2026-12-20）
+
+- 审核开发二指出：等待线路预取期间用户返回详情后，挂起换线恢复只检查尝试、播放器、剧目和集数，没有确认仍在播放页；线路返回后会在详情页后台重新调用 `switchToFallback()` 起播。
+- **红测**：`b4cbecf` 新增 `failoverWaitingForLinesDoesNotRestartAfterReturningToDetail`（线路预取被 gate 挡住时当前线路失败，用户按返回回详情，再释放 gate；旧实现创建第二个播放器，断言 `players=2 expected 1` 失败）。
+- **修复**：`0ded635` 在挂起换线恢复前增加 `page == "播放"` 门控；返回详情后不再恢复自动换线，换集/重试/新播放器原有门控保留。
+- 验证：红测转绿；TV 单测 **172/172**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug` 通过；APK 已重打覆盖桌面，`C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.11-code12-maccms-debug.apk`，SHA-256 `fdf6722664b1d9dd63f5c9702a5ffacf9357295f198b343c88c309a8c830a948`，versionCode 12 / versionName 0.1.11，包名 `org.dpdns.zhuiju.tv` 与 debug 证书 SHA-256 `ad739539e14fc0008ee4ab6075365ae36080fe2d9c50ff35595a02f9752aa386` 不变。
+- 未重跑设备验收，未触碰 S20，未合 main；Worker 未部署，回滚点 `611cc577-d7b3-41ff-9548-25bc8e1bbc6d` 不变。

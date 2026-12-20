@@ -9,11 +9,13 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -30,11 +32,14 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import org.junit.After
@@ -53,6 +58,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 
 /** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
 internal class FakeTvData : TvDataSource {
@@ -72,23 +78,32 @@ internal class FakeTvData : TvDataSource {
     @Volatile var searchResults: List<TvShow>? = null
     @Volatile var searchPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
+    @Volatile var remoteLines: List<TvLineOption>? = null
+    @Volatile var linesFailures: Int = 0
+    @Volatile var linesGate: CountDownLatch? = null
+    @Volatile var linesGatesByShow: Map<String, CountDownLatch> = emptyMap()
+    @Volatile var remoteLinesByShow: Map<String, List<TvLineOption>> = emptyMap()
+    @Volatile var multiShow: Boolean = false
+    val linesCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val prefetchedUrls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun show(): TvShow = TvShow("s1", "三体", "", "全2集", "2024", "电视剧", "地球往事", org.json.JSONObject())
+    private fun show2(): TvShow = TvShow("s2", "两京十五日", "", "全2集", "2024", "电视剧", "古装", org.json.JSONObject())
+    private fun allShows(): List<TvShow> = if (multiShow) listOf(show(), show2()) else listOf(show())
 
-    private fun lines(): List<TvLine> {
+    private fun lines(showId: String = "s1"): List<TvLine> {
         customLines?.let { return it }
         val result = ArrayList<TvLine>()
         val defaultScheme = if (invalidFirstLineUrl) "http://insecure.example" else "https://zhuiju.dpdns.org"
         result.add(TvLine("默认", listOf(
-            TvEpisode(0, "第1集", "$defaultScheme/tv/test/play/s1/0/default.m3u8"),
-            TvEpisode(1, "第2集", "$defaultScheme/tv/test/play/s1/1/default.m3u8"),
+            TvEpisode(0, "第1集", "$defaultScheme/tv/test/play/$showId/0/default.m3u8"),
+            TvEpisode(1, "第2集", "$defaultScheme/tv/test/play/$showId/1/default.m3u8"),
         )))
         listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L").forEach { suffix ->
             val key = "line-${suffix.lowercase()}"
             result.add(TvLine("线路$suffix", listOf(
-                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/$key.m3u8"),
-                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/$key.m3u8"),
+                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/$key.m3u8"),
+                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/$showId/1/$key.m3u8"),
             )))
         }
         return result
@@ -101,7 +116,7 @@ internal class FakeTvData : TvDataSource {
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
         val listed = if (query.isNotBlank()) searchPages?.get(page) ?: searchResults ?: listOf(show())
-            else (if (typeId != null) shelfOverride[typeId] else null) ?: listOf(show())
+            else (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
         return TvPage(
             shows = listed, page = page,
             pageCount = if (query.isNotBlank()) searchPageCount else 2, total = listed.size,
@@ -113,10 +128,19 @@ internal class FakeTvData : TvDataSource {
         prefetchedUrls.add(url)
     }
 
+    override fun lines(showId: String, episodeIndex: Int): List<TvLineOption> {
+        linesCalls.add("lines show=$showId ep=$episodeIndex")
+        val gate = linesGatesByShow[showId] ?: linesGate
+        try { gate?.await() } catch (_: InterruptedException) { }
+        if (linesFailures > 0) { linesFailures -= 1; throw TvDataException("线路加载失败") }
+        return remoteLinesByShow[showId] ?: remoteLines ?: emptyList()
+    }
+
     override fun detail(id: String): TvShowDetail {
         calls.add("detail id=$id")
         if (detailFailures > 0) { detailFailures -= 1; throw TvDataException("线路加载失败") }
-        return TvShowDetail(show(), lines())
+        val target = if (multiShow && id == "s2") show2() else show()
+        return TvShowDetail(target, lines(target.id))
     }
 
     override fun configure(address: String, key: String): TvPage {
@@ -348,7 +372,7 @@ class TvComposeUiTest {
         rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧").not())
         rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        rule.onNodeWithText("P").assertIsFocused()
+        waitForFocusedTag("poster-search-s1")
         rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.onNodeWithTag("nav-电视剧").assert(hasText("电视剧"))
@@ -573,6 +597,20 @@ class TvComposeUiTest {
         rule.onNodeWithText("线路L").assertExists()
     }
 
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun detailShowsEveryConfiguredLine() {
+        data.customLines = (1..13).map { i ->
+            val name = if (i == 1) "默认" else "线路${('A'.code + i - 2).toChar()}"
+            TvLine(name, listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-$i.m3u8")))
+        }
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("detail-lines").assert(hasScrollAction())
+        rule.onNodeWithTag("detail-lines").performScrollToNode(hasText("线路L"))
+        rule.onNodeWithText("线路L").assertExists()
+        rule.onNodeWithText("线路M").assertDoesNotExist()
+    }
+
     @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
     @Test fun sidebarReachesSettingsOnShortScreens() {
         openHome()
@@ -598,6 +636,45 @@ class TvComposeUiTest {
         assertEquals(1, player.seekForwards)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         assertEquals(1, player.seekBacks)
+    }
+
+    @Test fun tappingPlayerProgressSeeksToTappedPosition() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput { click(Offset(width * 0.25f, height / 2f)) }
+        rule.waitForIdle()
+        assertTrue("seeks=${player.seeks}", player.seeks.any { it in 140_000L..160_000L })
+        assertTrue("position=${player.currentPosition}", player.currentPosition in 140_000L..160_000L)
+        assertTrue("progress not saved", data.progressSaves.any { it.positionMs in 140_000L..160_000L })
+    }
+
+    @Test fun draggingPlayerProgressSeeksToTappedPosition() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput {
+            swipe(Offset(width * 0.1f, height / 2f), Offset(width * 0.6f, height / 2f), durationMillis = 300)
+        }
+        rule.waitForIdle()
+        assertTrue("seeks=${player.seeks}", player.seeks.any { it in 340_000L..380_000L })
+    }
+
+    @Test fun draggingPlayerProgressSeeksFollowsFingerBeforeRelease() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady(); player.positionMs = 0L }
+        rule.waitForIdle()
+        rule.onNodeWithTag("player-progress").performTouchInput {
+            down(Offset(width * 0.1f, height / 2f))
+            moveTo(Offset(width * 0.6f, height / 2f))
+        }
+        rule.waitForIdle()
+        // 手指尚未抬起就必须按落点 seek；旧实现把 drag 检测器挂在挂起的
+        // detectTapGestures 之后，拖动期间不会触发，只有 up 时 tap 才 seek。
+        assertTrue("no seek while finger still down: seeks=${player.seeks}",
+            player.seeks.any { it in 340_000L..380_000L })
+        rule.onNodeWithTag("player-progress").performTouchInput { up() }
+        rule.waitForIdle()
     }
 
     @Test fun startupTimeoutTriggersFailoverAndShowsSwitchingNotice() {
@@ -1442,6 +1519,207 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) {
             val value = scrollNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f
             value <= 0.5f
+        }
+    }
+
+    private fun remoteSixLines(showId: String = "s1"): List<TvLineOption> = listOf(
+        TvLineOption("1080P-官方S", "official-s|1080P-官方S", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-s.m3u8", m3u8 = "https://media.example/s.m3u8"),
+        TvLineOption("1080P-官方Z", "official-z|1080P-官方Z", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-z.m3u8", m3u8 = "https://media.example/z.m3u8"),
+        TvLineOption("高清-官方D", "official-d|高清-官方D", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-d.m3u8", m3u8 = "https://media.example/d.m3u8"),
+        TvLineOption("720P-官方A", "official-a|720P-官方A", "official", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/official-a.m3u8", m3u8 = "https://media.example/a.m3u8"),
+        TvLineOption("红牛资源", "hongniu|红牛资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/hongniu.m3u8", mp4 = "https://media.example/h.mp4"),
+        TvLineOption("新浪资源", "xinlang|新浪资源", "normal", "https://zhuiju.dpdns.org/tv/test/play/$showId/0/xinlang.m3u8"),
+    )
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchRightFromKeyboardEdgesInputAndSubmitEntersResults() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-s1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        for (key in listOf("P", "L", "清空")) {
+            rule.onNodeWithText(key).performSemanticsAction(SemanticsActions.RequestFocus)
+            rule.waitForIdle()
+            rule.onNodeWithText(key).assertIsFocused()
+            pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitForFocusedTag("poster-search-s1")
+        }
+        val input = rule.onNode(hasSetTextAction())
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        input.assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+        rule.onNodeWithTag("search-submit").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.onNodeWithTag("search-submit").assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchRightStaysOnKeyWhenThereAreNoResults() {
+        data.searchResults = emptyList()
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("未找到相关影视").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedText("P")
+    }
+
+    @Test fun lineDialogShowsAllRemoteLinesAndFocusesCurrentLine() {
+        data.remoteLines = remoteSixLines()
+        val (players, _) = recordPlayers()
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        for (line in remoteSixLines()) rule.onNodeWithTag("line-option-${line.label}").assertExists()
+        assertTrue(rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isEmpty())
+        waitForFocusedTag("line-option-1080P-官方S")
+        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        rule.waitForIdle()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag("line-option-1080P-官方S")
+        rule.onAllNodesWithText("1080P-官方S（当前）", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun lineDialogFallsBackToDetailLinesWhenLinesApiFails() {
+        data.linesFailures = 10
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-默认").assertExists()
+        rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
+    }
+
+    @Test fun lineDialogShowsLoadingWhileFetchingLines() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        try {
+            startPlayback()
+            rule.onNodeWithText("线路").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("正在获取线路…").fetchSemanticsNodes().isNotEmpty() }
+            gate.countDown()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitForIdle()
+            rule.onAllNodesWithText("正在获取线路…").assertCountEquals(0)
+        } finally {
+            gate.countDown()
+            data.linesGate = null
+        }
+    }
+
+    @Test fun autoFailoverUsesCompleteRemoteLineList() {
+        data.remoteLines = remoteSixLines()
+        val (players, _) = recordPlayers()
+        startPlayback()
+        rule.onNodeWithText("线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        player.failPlayback()
+        rule.waitUntil(5_000) { players.size >= 3 && players.last().preparedUrls.isNotEmpty() }
+        assertEquals(remoteSixLines()[1].playUrl, players.last().preparedUrls.last())
+    }
+
+    @Test fun autoFailoverWaitsForPendingRemoteLines() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        val (players, _) = recordPlayers()
+        try {
+            startPlayback()
+            // 完整线路预取还在 gate 上等待时，当前线路立刻失败。
+            player.failPlayback()
+            rule.runOnIdle { }
+            assertTrue("完整线路返回前不应抢先用详情线路，players=${players.size}", players.size < 2)
+            gate.countDown()
+            rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
+            assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
+        } finally {
+            gate.countDown()
+            data.linesGate = null
+        }
+    }
+
+    @Test fun crossShowPrefetchIsNotBlockedByPreviousShowPendingLines() {
+        data.multiShow = true
+        val gate1 = CountDownLatch(1)
+        val gate2 = CountDownLatch(1)
+        data.remoteLinesByShow = mapOf(
+            "s1" to remoteSixLines("s1"),
+            "s2" to remoteSixLines("s2"),
+        )
+        data.linesGatesByShow = mapOf("s1" to gate1, "s2" to gate2)
+        val (players, _) = recordPlayers()
+        try {
+            openHome()
+            // 打开 s1 并起播，s1 第1集的线路预取挂在 gate1 上不返回。
+            rule.onNodeWithTag("poster-home-recent-s1").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { players.size == 1 && players.last().prepared > 0 }
+            rule.waitForIdle()
+            // 返回首页，打开另一部剧 s2 并起播（同为第1集）。
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            rule.waitForIdle()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-home-recent-s2")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("poster-home-recent-s2").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { players.size == 2 && players.last().prepared > 0 }
+            rule.waitForIdle()
+            // s2 当前线路失败，此时 s2 的完整线路预取仍在 gate2 上等待。
+            players.last().failPlayback()
+            rule.waitForIdle()
+            assertTrue("完整线路返回前不应抢先用详情线路，players=${players.size}", players.size < 3)
+            gate1.countDown()
+            gate2.countDown()
+            rule.waitUntil(5_000) { players.size >= 3 && players.last().preparedUrls.isNotEmpty() }
+            assertEquals(remoteSixLines("s2")[0].playUrl, players.last().preparedUrls.last())
+        } finally {
+            gate1.countDown()
+            gate2.countDown()
+            data.linesGatesByShow = emptyMap()
+        }
+    }
+
+    @Test fun failoverWaitingForLinesDoesNotRestartAfterReturningToDetail() {
+        data.remoteLines = remoteSixLines()
+        val gate = CountDownLatch(1)
+        data.linesGate = gate
+        val (players, _) = recordPlayers()
+        try {
+            startPlayback()
+            player.failPlayback()
+            rule.runOnIdle { }
+            // 自动换线正在等待完整线路时，用户返回详情页。
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            pressHardwareKey(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            gate.countDown()
+            // 旧实现会在线路返回后从详情页后台重新起播；留出窗口捕获该竞态。
+            try { rule.waitUntil(750) { players.size >= 2 } } catch (_: Throwable) { }
+            assertEquals("完整线路返回后不应在详情页后台重新起播，players=${players.size}", 1, players.size)
+            assertTrue("不应重新进入播放页", rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        } finally {
+            gate.countDown()
+            data.linesGate = null
         }
     }
 

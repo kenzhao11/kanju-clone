@@ -1,0 +1,89 @@
+{
+  "instructionLimit": 18590,
+  "warnThreshold": 18000,
+  "max": {
+    "className": "TvComposeActivityKt$TvApp$1",
+    "method": "invoke",
+    "instructions": 10636
+  },
+  "remaining": 7954,
+  "top": [
+    {
+      "className": "TvComposeActivityKt$TvApp$1",
+      "method": "invoke",
+      "instructions": 10636
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HomeScreen",
+      "instructions": 4971
+    },
+    {
+      "className": "TvSearchPageKt",
+      "method": "SearchPage",
+      "instructions": 3367
+    },
+    {
+      "className": "TvDetailPageKt",
+      "method": "DetailPage",
+      "instructions": 2889
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboLineIcon_ww6aTOc$lambda$13$lambda$12",
+      "instructions": 1574
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboControlGlyph_FNF3uiM$lambda$72$lambda$71",
+      "instructions": 1571
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboNavRail",
+      "instructions": 1531
+    },
+    {
+      "className": "TvHboTheme",
+      "method": "getCompactDetailTitle",
+      "instructions": 1323
+    },
+    {
+      "className": "TvCatalogPageKt",
+      "method": "CatalogPage",
+      "instructions": 1281
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "UR9CgXA",
+      "instructions": 1161
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "Ezs",
+      "instructions": 1105
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboFocusButton",
+      "instructions": 1071
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HboShelfGrid",
+      "instructions": 971
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HomeShelfRow",
+      "instructions": 890
+    },
+    {
+      "className": "TvComposeActivityKt$TvApp$1$26",
+      "method": "invoke",
+      "instructions": 846
+    }
+  ],
+  "ok": true,
+  "errors": []
+}

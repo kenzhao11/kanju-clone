@@ -1,0 +1,241 @@
+{
+  "baseline": {
+    "tests": 205,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "apk_bytes": 13892970,
+    "apk_sha256": "8067600e38f8e74a570673b4c5284b4bb42b55befa4e048445563b1b34765d6c"
+  },
+  "suites": [
+    {
+      "file": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvActivityTest.xml",
+      "tests": 42,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvApiClientTest.xml",
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvCode13FocusTest.xml",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvComposeActivityLaunchTest.xml",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvComposeUiTest.xml",
+      "tests": 90,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvDataLayerTest.xml",
+      "tests": 15,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvDialogHostTest.xml",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvFocusCoordinatorTest.xml",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvHboStyleFitTest.xml",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvHboStyleUiTest.xml",
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvPageStateTest.xml",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvPlaybackRulesTest.xml",
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvPlaybackValidationTest.xml",
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvProgressTest.xml",
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "file": "TEST-org.dpdns.zhuiju.TvSearchTest.xml",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "after": {
+    "tests": 153,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "apk_bytes": 13911733,
+    "apk_sha256": "49a355f6b017963c1621f2d1732e86b28d686d5e5fcf7b5630038bfddd5fc792",
+    "suites": [
+      {
+        "file": "TEST-org.dpdns.zhuiju.PlaybackSpeedsTest.xml",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvApiClientTest.xml",
+        "tests": 10,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvCode13FocusTest.xml",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvComposeActivityLaunchTest.xml",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvComposeUiTest.xml",
+        "tests": 90,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvDataLayerTest.xml",
+        "tests": 15,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvDialogHostTest.xml",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvFocusCoordinatorTest.xml",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvHboStyleFitTest.xml",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvHboStyleUiTest.xml",
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvPageStateTest.xml",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvPlaybackRulesTest.xml",
+        "tests": 11,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvProgressTest.xml",
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "file": "TEST-org.dpdns.zhuiju.TvSearchTest.xml",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ]
+  },
+  "delta": {
+    "tests_removed": 52,
+    "apk_bytes_delta": 18761,
+    "clean_apk_bytes_delta": -16418
+  },
+  "after_clean": {
+    "apk_bytes": 13876552,
+    "apk_sha256": "0d5add9b1162996d8a0ece7bec1a0db91e4d2599e80cd2b40f128b55949059ef"
+  }
+}

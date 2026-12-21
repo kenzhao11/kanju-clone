@@ -1,0 +1,54 @@
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:mergeTvDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:generateTvDebugBuildConfig
+> Task :app:generateTvDebugResValues
+> Task :app:mapTvDebugSourceSetPaths
+> Task :app:generateTvDebugResources
+> Task :app:checkTvDebugAarMetadata
+> Task :app:packageTvDebugResources
+> Task :app:createTvDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksTvDebug
+> Task :app:parseTvDebugLocalResources
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:processTvDebugManifestForPackage
+> Task :app:javaPreCompileTvDebug
+> Task :app:mergeTvDebugShaders
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets
+> Task :app:compressTvDebugAssets
+> Task :app:desugarTvDebugFileDependencies
+> Task :app:mergeTvDebugJniLibFolders
+> Task :app:validateSigningTvDebug
+> Task :app:writeTvDebugAppMetadata
+> Task :app:mergeTvDebugNativeLibs
+> Task :app:writeTvDebugSigningConfigVersions
+
+> Task :app:stripTvDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+
+> Task :app:checkTvDebugDuplicateClasses
+> Task :app:mergeLibDexTvDebug
+> Task :app:mergeTvDebugResources
+> Task :app:processTvDebugResources
+> Task :app:mergeExtDexTvDebug
+
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac
+> Task :app:dexBuilderTvDebug
+> Task :app:processTvDebugJavaRes
+> Task :app:mergeProjectDexTvDebug
+> Task :app:mergeTvDebugGlobalSynthetics
+> Task :app:mergeTvDebugJavaResource
+> Task :app:packageTvDebug
+> Task :app:createTvDebugApkListingFileRedirect
+> Task :app:assembleTvDebug
+
+BUILD SUCCESSFUL in 57s
+37 actionable tasks: 37 executed

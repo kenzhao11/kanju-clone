@@ -1,0 +1,244 @@
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\AndroidManifest.xml:6: Warning: Attribute windowLayoutInDisplayCutoutMode is only used in API level 27 and higher (current min is 23) [UnusedAttribute]
+        <activity android:name=".TvComposeActivity" android:exported="true" android:screenOrientation="landscape" android:windowLayoutInDisplayCutoutMode="shortEdges">
+                                                                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UnusedAttribute":
+   This check finds attributes set in XML files that were introduced in a
+   version newer than the oldest version targeted by your application (with
+   the minSdkVersion attribute).
+
+   This is not an error; the application will simply ignore the attribute.
+   However, if the attribute is important to the appearance or functionality
+   of your application, you should consider finding an alternative way to
+   achieve the same result with only available attributes, and then you can
+   optionally create a copy of the layout in a layout-vNN folder which will be
+   used on API NN or higher where you can take advantage of the newer
+   attribute.
+
+   Note: This check does not only apply to attributes. For example, some tags
+   can be unused too, such as the new <tag> element in layouts introduced in
+   API 21.
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvPlayer.kt:97: Warning: Avoid passing null as the view root (needed to resolve layout parameters on the inflated layout's root element) [InflateParams]
+        val view = LayoutInflater.from(context).inflate(R.layout.tv_player_view, null) as PlayerView
+                                                                                 ~~~~
+
+   Explanation for issues of type "InflateParams":
+   When inflating a layout, avoid passing in null as the parent view, since
+   otherwise any layout parameters on the root of the inflated layout will be
+   ignored.
+
+   https://www.bignerdranch.com/blog/understanding-androids-layoutinflater-inflate/
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:3: Warning: A newer version of org.jetbrains.kotlin.android than 2.0.21 is available: 2.1.20 [GradleDependency]
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+                                              ~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:4: Warning: A newer version of org.jetbrains.kotlin.plugin.compose than 2.0.21 is available: 2.1.20 [GradleDependency]
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
+                                                     ~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:102: Warning: A newer version of androidx.compose:compose-bom than 2024.12.01 is available: 2025.04.01 [GradleDependency]
+    tvImplementation platform('androidx.compose:compose-bom:2024.12.01')
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:103: Warning: A newer version of androidx.activity:activity-compose than 1.10.0 is available: 1.10.1 [GradleDependency]
+    tvImplementation 'androidx.activity:activity-compose:1.10.0'
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:109: Warning: A newer version of org.jetbrains.kotlinx:kotlinx-coroutines-android than 1.9.0 is available: 1.10.2 [GradleDependency]
+    tvImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:112: Warning: A newer version of androidx.annotation:annotation than 1.9.1 is available: 1.10.0 [GradleDependency]
+    implementation 'androidx.annotation:annotation:1.9.1'
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:113: Warning: A newer version of androidx.webkit:webkit than 1.12.1 is available: 1.17.1 [GradleDependency]
+    implementation 'androidx.webkit:webkit:1.12.1'
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\build.gradle:114: Warning: A newer version of androidx.media3:media3-exoplayer than 1.5.1 is available: 1.6.1 [GradleDependency]
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "GradleDependency":
+   This detector looks for usages of libraries where the version you are using
+   is not the current stable release. Using older versions is fine, and there
+   are cases where you deliberately want to stick with an older version.
+   However, you may simply not be aware that a more recent version is
+   available, and that is what this lint check helps find.
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvComposeActivity.kt:150: Warning: Using Configuration.screenWidthDp instead of LocalWindowInfo.current.containerSize [ConfigurationScreenWidthHeight from androidx.compose.ui]
+    val widthPx = outerConfiguration.screenWidthDp * outerDensity.density
+                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvComposeActivity.kt:151: Warning: Using Configuration.screenWidthDp instead of LocalWindowInfo.current.containerSize [ConfigurationScreenWidthHeight from androidx.compose.ui]
+    val designDensity = if (outerConfiguration.screenWidthDp >= 600) {
+                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "ConfigurationScreenWidthHeight":
+   Configuration.screenWidthDp and Configuration.screenHeightDp have different
+   insets behaviour depending on target SDK version, and are rounded to the
+   nearest Dp. This means that using these values in composition to size a
+   layout can result in issues, as these values do not accurately represent
+   the actual available window size. Instead it is recommended to use
+   WindowInfo.containerSize which accurately represents the window size.
+
+   Vendor: Jetpack Compose
+   Identifier: androidx.compose.ui
+   Feedback: https://issuetracker.google.com/issues/new?component=612128
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvHboComponents.kt:337: Warning: Modifier parameter should be the first optional parameter [ModifierParameter from androidx.compose.ui]
+    modifier: Modifier = Modifier,
+    ~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvHboComponents.kt:404: Warning: Modifier parameter should be the first optional parameter [ModifierParameter from androidx.compose.ui]
+    modifier: Modifier = Modifier,
+    ~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvHboComponents.kt:681: Warning: Modifier parameter should be the first optional parameter [ModifierParameter from androidx.compose.ui]
+internal fun HboPlayGlyph(color: Color = TvHboTheme.FocusedText, modifier: Modifier = Modifier) {
+                                                                 ~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvHomePage.kt:273: Warning: Modifier parameter should be named modifier [ModifierParameter from androidx.compose.ui]
+    cardModifier: Modifier = Modifier,
+    ~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvHomePage.kt:273: Warning: Modifier parameter should be the first optional parameter [ModifierParameter from androidx.compose.ui]
+    cardModifier: Modifier = Modifier,
+    ~~~~~~~~~~~~
+
+   Explanation for issues of type "ModifierParameter":
+   The first (or only) Modifier parameter in a Composable function should
+   follow the following rules:
+   - Be named modifier
+   - Have a type of Modifier
+   - Either have no default value, or have a default value of Modifier
+   - If optional, be the first optional parameter in the parameter list
+
+   Vendor: Jetpack Compose
+   Identifier: androidx.compose.ui
+   Feedback: https://issuetracker.google.com/issues/new?component=612128
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\AndroidManifest.xml:5: Warning: Should not restrict activity to fixed orientation. This may not be suitable for different form factors, causing the app to be letterboxed. [DiscouragedApi]
+        <activity android:name=".TvActivity" android:exported="false" android:screenOrientation="landscape" />
+                                                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\AndroidManifest.xml:6: Warning: Should not restrict activity to fixed orientation. This may not be suitable for different form factors, causing the app to be letterboxed. [DiscouragedApi]
+        <activity android:name=".TvComposeActivity" android:exported="true" android:screenOrientation="landscape" android:windowLayoutInDisplayCutoutMode="shortEdges">
+                                                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "DiscouragedApi":
+   Discouraged APIs are allowed and are not deprecated, but they may be unfit
+   for common use (e.g. due to slow performance or subtle behavior).
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\main\AndroidManifest.xml:4: Warning: The attribute android:allowBackup is deprecated from Android 12 and higher and may be removed in future versions. Consider adding the attribute android:dataExtractionRules specifying an @xml resource which configures cloud backups and device transfers on Android 12 and higher. [DataExtractionRules]
+        android:allowBackup="false"
+                             ~~~~~
+
+   Explanation for issues of type "DataExtractionRules":
+   Before Android 12, the attributes android:allowBackup and
+   android:fullBackupContent were used to configure all forms of backup,
+   including cloud backups, device-to-device transfers and adb backup.
+
+   In Android 12 and higher, these attributes have been deprecated and will
+   only apply to cloud backups. You should instead use the attribute
+   android:dataExtractionRules, specifying an @xml resource that configures
+   which files to back up, for cloud backups and for device-to-device
+   transfers, separately. If your minSdkVersion supports older versions,
+   you'll still want to specify an android:fullBackupContent resource if the
+   default behavior is not right for your app.
+
+   https://developer.android.com/about/versions/12/backup-restore#xml-changes
+   https://goo.gle/DataExtractionRules
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvComposeActivity.kt:225: Information: Prefer mutableFloatStateOf instead of mutableStateOf [AutoboxingStateCreation from androidx.compose.runtime]
+    var speed by remember { mutableStateOf(data.speed()) }
+                            ~~~~~~~~~~~~~~
+
+   Explanation for issues of type "AutoboxingStateCreation":
+   Calling mutableStateOf<T>() when T is either backed by a primitive type on
+   the JVM or is a value class results in a state implementation that requires
+   all state values to be boxed. This usually causes an additional allocation
+   for each state write, and adds some additional work to auto-unbox values
+   when reading the value of the state. Instead, prefer to use a specialized
+   primitive state implementation for Int, Long, Float, and Double when the
+   state does not need to track null values and does not override the default
+   SnapshotMutationPolicy. See mutableIntStateOf(), mutableLongStateOf(),
+   mutableFloatStateOf(), and mutableDoubleStateOf() for more information.
+
+   Vendor: Jetpack Compose
+   Identifier: androidx.compose.runtime
+   Feedback: https://issuetracker.google.com/issues/new?component=612128
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\drawable\tv_banner.xml:1: Warning: The resource R.drawable.tv_banner appears to be unused [UnusedResources]
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+^
+
+   Explanation for issues of type "UnusedResources":
+   Unused resources make applications larger and slow down builds.
+
+
+   The unused resource check can ignore tests. If you want to include
+   resources that are only referenced from tests, consider packaging them in a
+   test source set instead.
+
+   You can include test sources in the unused resource check by setting the
+   system property lint.unused-resources.include-tests =true, and to exclude
+   them (usually for performance reasons), use
+   lint.unused-resources.exclude-tests =true.
+   ,
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-hdpi\ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-mdpi\ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-xhdpi\ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-xxhdpi\ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-xxxhdpi\ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+
+   Explanation for issues of type "IconLauncherShape":
+   According to the Android Design Guide
+   (https://d.android.com/r/studio-ui/designer/material/iconography) your
+   launcher icons should "use a distinct silhouette", a "three-dimensional,
+   front view, with a slight perspective as if viewed from above, so that
+   users perceive some depth."
+
+   The unique silhouette implies that your launcher icon should not be a
+   filled square.
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-anydpi-v26\ic_launcher.xml:2: Warning: The application adaptive icon is missing a monochrome tag [MonochromeLauncherIcon]
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+^
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\res\mipmap-anydpi-v26\ic_launcher_round.xml:2: Warning: The application adaptive roundIcon is missing a monochrome tag [MonochromeLauncherIcon]
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+^
+
+   Explanation for issues of type "MonochromeLauncherIcon":
+   If android:roundIcon and android:icon are both in your manifest, you must
+   either remove the reference to android:roundIcon if it is not needed; or,
+   supply the monochrome icon in the drawable defined by the android:roundIcon
+   and android:icon attribute.
+
+   For example, if android:roundIcon and android:icon are both in the
+   manifest, a launcher might choose to use android:roundIcon over
+   android:icon to display the adaptive app icon. Therefore, your themed
+   application iconwill not show if your monochrome attribute is not also
+   specified in android:roundIcon.
+
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java:267: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+                    if (status != null) status.setText("请求失败：" + error.getMessage() + "\n可重新加载，或打开网络设置检查连接。");
+                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java:503: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+            loading.setText("正在缓冲 · " + result.optString("line", "自动"));
+                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java:528: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+                    if (state == Player.STATE_READY) loading.setText("正在播放 · " + result.optString("line", "自动"));
+                                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java:546: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        if (playbackStatus != null) playbackStatus.setText("该线路播放失败（" + code + "），可重试本集或切换线路。不会自动跳到其它集。");
+                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java:570: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+                    if (speedButton != null) speedButton.setText("倍速 " + playbackSpeed + "×");
+                                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetTextI18n":
+   When calling TextView#setText
+   * Never call Number#toString() to format numbers; it will not handle
+   fraction separators and locale-specific digits properly. Consider using
+   String#format with proper format specifications (%d or %f) instead.
+   * Do not pass a string literal (e.g. "Hello") to display text. Hardcoded
+   text can not be properly translated to other languages. Consider using
+   Android resource strings instead.
+   * Do not build messages by concatenating text chunks. Such messages can not
+   be properly translated.
+
+   https://developer.android.com/guide/topics/resources/localization.html
+
+0 errors, 33 warnings

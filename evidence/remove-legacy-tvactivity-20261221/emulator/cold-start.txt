@@ -1,0 +1,7 @@
+Starting: Intent { cmp=org.dpdns.zhuiju.tv/org.dpdns.zhuiju.TvComposeActivity }
+Status: ok
+LaunchState: COLD
+Activity: org.dpdns.zhuiju.tv/org.dpdns.zhuiju.TvComposeActivity
+TotalTime: 13792
+WaitTime: 14010
+Complete

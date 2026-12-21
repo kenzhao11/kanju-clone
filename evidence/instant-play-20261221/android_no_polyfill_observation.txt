@@ -39,7 +39,7 @@ $ nl -ba android/app/src/phone/assets/app-bootstrap.js | sed -n "8,26p"
     17	    unsupportedStyle.textContent = '[data-pw-act="dl"],#ppDownload,[data-ios-act="open-native-library"],[data-ios-act="play-local"],[data-ios-act="open-in-player"]{display:none!important}';
     18	    (document.head || document.documentElement).appendChild(unsupportedStyle);
     19	  }
-    20	
+    20
     21	  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout !== 'function') {
     22	    AbortSignal.timeout = function (milliseconds) {
     23	      var controller = new AbortController();

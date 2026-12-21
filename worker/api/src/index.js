@@ -1073,9 +1073,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 只给首片校验一个很短的宽限期（350ms），超时先返回未验证地址，客户端 3s 自动换线兜底；
   // 首片校验留在后台跑完并落库，下次请求直接吃已验证缓存。最多 4 条候选并发，首条有 500ms 优先窗口。
   if (fastRequested) {
-    const FAST_PROBE_GRACE_MS = 350
-    const FAST_HEADSTART_MS = 500
+    const FAST_PROBE_GRACE_MS = 250
+    const FAST_HEADSTART_MS = 250
     const FAST_CONCURRENCY = 4
+    const FAST_TICKET_TIMEOUT_MS = 1100
+    const FAST_RACE_BUDGET_MS = 1500
     let ordered = (requestedLine ? [requestedHit].filter(Boolean) : lines).filter((line) =>
       line && !['dup', 'member'].includes(health.get(line.provider)?.verdict))
     if (!requestedLine && preferred) {
@@ -1097,7 +1099,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         let url = line.url || ''
         if (!url && line.ticket) {
           try {
-            url = await resolveTicket(env, line.ticket, controller.signal, 1, budget, guestOwner)
+            const ticketSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.any([controller.signal, AbortSignal.timeout(FAST_TICKET_TIMEOUT_MS)])
+              : controller.signal
+            url = await resolveTicket(env, line.ticket, ticketSignal, 0, budget, guestOwner)
           } catch (error) {
             const body = String(error?.body || error?.message || '')
             const member = /playback_user_session_required|login_required/.test(body)
@@ -1172,13 +1177,21 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         if (at >= 0) pending.splice(at, 1)
       }
       // 其余候选并发补齐；每完成一条，成功立即返回，失败立刻补下一条。
+      // 硬截止：超过预算立刻结束等待，避免嵌套 service binding 被平台按长请求掐断（502）。
+      const raceDeadline = Date.now() + FAST_RACE_BUDGET_MS
       while (!winner && (pending.length > 0 || nextIndex < ordered.length)) {
         while (pending.length < FAST_CONCURRENCY && nextIndex < ordered.length) launchOne()
         if (!pending.length) break
-        const outcome = await Promise.race(pending)
-        const at = pending.indexOf(outcome)
+        const remaining = raceDeadline - Date.now()
+        if (remaining <= 0) break
+        const outcome = await Promise.race([
+          ...pending.map((p) => p.then((value) => ({ value }))),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+        ])
+        if (outcome.timeout) break
+        const at = pending.indexOf(outcome.value)
         if (at >= 0) pending.splice(at, 1)
-        classify(outcome.item)
+        classify(outcome.value.item)
       }
     }
     if (!winner && fallbackTentative.length) winner = fallbackTentative[0]
@@ -1226,6 +1239,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       }
       return value
     }
+    for (const c of controllers) { try { c.abort() } catch {} }
     if (requestedLine) {
       const reason = triedFast[0]?.reason || 'unavailable'
       throw new Error(reason === 'member' ? '该线路需要登录或会员，匿名无法播放' : `所选线路暂不可用（${reason}）`)

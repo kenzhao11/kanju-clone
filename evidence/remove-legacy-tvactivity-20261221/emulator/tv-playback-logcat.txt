@@ -1,0 +1,12 @@
+--------- beginning of main
+12-21 23:11:09.610 11961 11961 I TvPlayback: retry line=默认 mode=progressive
+12-21 23:11:11.808 11961 11961 I TvPlayback: format line=默认 video/avc codecs=avc1.640028 1920x960
+12-21 23:11:13.612 11961 11961 I TvPlayback: video line=默认 width=1920 height=960
+12-21 23:11:13.620 11961 11961 I TvPlayback: attempt line=默认 decode=hardware reason=user result=firstFrame
+12-21 23:14:20.971 11961 11961 I TvPlayback: retry line=1080P-官方V mode=progressive
+12-21 23:14:22.897 11961 11961 I TvPlayback: format line=1080P-官方V video/avc codecs=avc1.640028 1920x960
+12-21 23:14:25.405 11961 11961 I TvPlayback: video line=1080P-官方V width=1920 height=960
+12-21 23:14:25.408 11961 11961 I TvPlayback: attempt line=1080P-官方V decode=hardware reason=user result=firstFrame
+12-21 23:15:25.317 11961 11961 I TvPlayback: format line=1080P-官方V video/avc codecs=avc1.640028 1920x960
+12-21 23:15:27.340 11961 11961 I TvPlayback: video line=1080P-官方V width=1920 height=960
+12-21 23:15:27.423 11961 11961 I TvPlayback: attempt line=1080P-官方V decode=hardware reason=user result=firstFrame

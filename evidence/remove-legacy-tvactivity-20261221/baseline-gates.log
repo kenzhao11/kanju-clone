@@ -1,0 +1,80 @@
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:generateTvDebugBuildConfig
+> Task :app:generateTvDebugResValues
+> Task :app:mapTvDebugSourceSetPaths
+> Task :app:generateTvDebugResources
+> Task :app:checkTvDebugAarMetadata
+> Task :app:packageTvDebugResources
+> Task :app:mergeTvDebugResources
+> Task :app:createTvDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksTvDebug
+> Task :app:parseTvDebugLocalResources
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:preTvDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebug
+> Task :app:javaPreCompileTvDebugUnitTest
+> Task :app:processTvDebugManifestForPackage
+> Task :app:mergeTvDebugShaders
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets
+> Task :app:preTvDebugAndroidTestBuild SKIPPED
+> Task :app:generateTvDebugAndroidTestResValues
+> Task :app:extractProguardFiles
+> Task :app:mergeTvDebugNativeDebugMetadata NO-SOURCE
+> Task :app:compressTvDebugAssets
+> Task :app:checkTvDebugDuplicateClasses
+> Task :app:processTvDebugResources
+> Task :app:desugarTvDebugFileDependencies
+> Task :app:packageTvDebugUnitTestForUnitTest
+> Task :app:generateTvDebugUnitTestConfig
+> Task :app:mergeTvDebugJniLibFolders
+> Task :app:mergeLibDexTvDebug
+> Task :app:mergeTvDebugNativeLibs
+> Task :app:validateSigningTvDebug
+> Task :app:writeTvDebugAppMetadata
+> Task :app:writeTvDebugSigningConfigVersions
+
+> Task :app:stripTvDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+
+> Task :app:mergeExtDexTvDebug
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac
+注: C:\Users\kenzh\Documents\worktrees\kanju-remove-legacy-tvactivity\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:processTvDebugJavaRes
+> Task :app:bundleTvDebugClassesToCompileJar
+> Task :app:bundleTvDebugClassesToRuntimeJar
+> Task :app:generateTvDebugLintReportModel
+> Task :app:generateTvDebugAndroidTestLintModel
+> Task :app:generateTvDebugUnitTestLintModel
+> Task :app:dexBuilderTvDebug
+> Task :app:mergeTvDebugGlobalSynthetics
+> Task :app:mergeProjectDexTvDebug
+> Task :app:compileTvDebugUnitTestKotlin
+> Task :app:lintAnalyzeTvDebug
+> Task :app:lintAnalyzeTvDebugAndroidTest
+> Task :app:lintAnalyzeTvDebugUnitTest
+> Task :app:compileTvDebugUnitTestJavaWithJavac
+> Task :app:processTvDebugUnitTestJavaRes
+> Task :app:mergeTvDebugJavaResource
+> Task :app:testTvDebugUnitTest
+
+> Task :app:lintReportTvDebug
+Wrote HTML report to file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/build/reports/lint-results-tvDebug.html
+
+> Task :app:lintTvDebug
+> Task :app:packageTvDebug
+> Task :app:createTvDebugApkListingFileRedirect
+> Task :app:assembleTvDebug
+
+BUILD SUCCESSFUL in 3m 59s
+56 actionable tasks: 56 executed

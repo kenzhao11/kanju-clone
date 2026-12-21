@@ -11,7 +11,7 @@ TV 已更新至 0.1.2（versionCode=3），以下旧版说明由本条覆盖。�
 - `phone`：`org.dpdns.zhuiju`，使用全屏 WebView 承载 `https://zhuiju.dpdns.org/`，支持站点登录、播放器全屏和返回键。
 - `tv`：`org.dpdns.zhuiju.tv`，独立横屏原生界面，使用 Media3/ExoPlayer 播放，支持账号密码登录、搜索、分类、选集、线路切换、下一集和云端续播。
 
-TV 端只接受本站接口返回的 HTTPS 片源。播放前会同时校验 `showId`、`idx`、`verified` 和集数，避免出现选中第 19 集却播放其它集的问题。接口地址集中在 `TvActivity.java` 的 `API` 常量。
+TV 端只接受本站接口返回的 HTTPS 片源。播放前会同时校验 `showId`、`idx`、`verified` 和集数，避免出现选中第 19 集却播放其它集的问题。接口地址与密钥在 TV 端「接口设置」中配置并保存到设备 SharedPreferences（默认接口地址为 `https://zhuiju.dpdns.org/tv/{key}/api.php/provide/vod`；构建内置密钥通过构建环境变量 `TVBOX_KEY` 或 `android/local.properties` 的 `TVBOX_KEY` 注入，不在代码中写死密钥值）。
 
 ## 构建
 

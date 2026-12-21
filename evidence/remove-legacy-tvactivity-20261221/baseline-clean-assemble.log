@@ -1,0 +1,57 @@
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:mergeTvDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:generateTvDebugBuildConfig
+> Task :app:generateTvDebugResValues
+> Task :app:checkTvDebugAarMetadata
+> Task :app:mapTvDebugSourceSetPaths
+> Task :app:generateTvDebugResources
+> Task :app:packageTvDebugResources
+> Task :app:createTvDebugCompatibleScreenManifests
+> Task :app:parseTvDebugLocalResources
+> Task :app:extractDeepLinksTvDebug
+> Task :app:mergeTvDebugResources
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:javaPreCompileTvDebug
+> Task :app:mergeTvDebugShaders
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets
+> Task :app:compressTvDebugAssets
+> Task :app:checkTvDebugDuplicateClasses
+> Task :app:desugarTvDebugFileDependencies
+> Task :app:mergeTvDebugJniLibFolders
+> Task :app:mergeLibDexTvDebug
+> Task :app:validateSigningTvDebug
+> Task :app:writeTvDebugAppMetadata
+> Task :app:writeTvDebugSigningConfigVersions
+> Task :app:processTvDebugManifestForPackage
+> Task :app:mergeTvDebugNativeLibs
+
+> Task :app:stripTvDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+
+> Task :app:processTvDebugResources
+> Task :app:mergeExtDexTvDebug
+
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/AppData/Local/Temp/kanju-tv-modular-main/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/AppData/Local/Temp/kanju-tv-modular-main/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac
+注: C:\Users\kenzh\AppData\Local\Temp\kanju-tv-modular-main\android\app\src\tv\java\org\dpdns\zhuiju\TvActivity.java使用或覆盖了已过时的 API。
+注: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+
+> Task :app:dexBuilderTvDebug
+> Task :app:processTvDebugJavaRes
+> Task :app:mergeTvDebugGlobalSynthetics
+> Task :app:mergeProjectDexTvDebug
+> Task :app:mergeTvDebugJavaResource
+> Task :app:packageTvDebug
+> Task :app:createTvDebugApkListingFileRedirect
+> Task :app:assembleTvDebug
+
+BUILD SUCCESSFUL in 34s
+37 actionable tasks: 37 executed

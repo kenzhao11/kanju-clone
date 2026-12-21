@@ -1,0 +1,6 @@
+max method: TvComposeActivityKt$TvApp$1.invoke = 6441 instructions (limit 18590, remaining 12149)
+  6441	TvComposeActivityKt$TvApp$1.invoke
+  4986	TvHomePageKt.HomeScreen
+  3420	TvPlayerPageKt.PlayerPage
+  3367	TvSearchPageKt.SearchPage
+  2868	TvDetailPageKt.DetailPage

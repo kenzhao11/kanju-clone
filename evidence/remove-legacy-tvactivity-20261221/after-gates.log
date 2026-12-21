@@ -1,0 +1,75 @@
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:generateTvDebugBuildConfig UP-TO-DATE
+> Task :app:checkTvDebugAarMetadata UP-TO-DATE
+> Task :app:generateTvDebugResValues UP-TO-DATE
+> Task :app:mapTvDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateTvDebugResources UP-TO-DATE
+> Task :app:mergeTvDebugResources UP-TO-DATE
+> Task :app:packageTvDebugResources UP-TO-DATE
+> Task :app:parseTvDebugLocalResources UP-TO-DATE
+> Task :app:createTvDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksTvDebug UP-TO-DATE
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:javaPreCompileTvDebug UP-TO-DATE
+> Task :app:preTvDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebugUnitTest UP-TO-DATE
+> Task :app:mergeTvDebugShaders UP-TO-DATE
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets UP-TO-DATE
+> Task :app:preTvDebugAndroidTestBuild SKIPPED
+> Task :app:generateTvDebugAndroidTestResValues UP-TO-DATE
+> Task :app:extractProguardFiles UP-TO-DATE
+> Task :app:mergeTvDebugNativeDebugMetadata NO-SOURCE
+> Task :app:compressTvDebugAssets UP-TO-DATE
+> Task :app:checkTvDebugDuplicateClasses UP-TO-DATE
+> Task :app:desugarTvDebugFileDependencies UP-TO-DATE
+> Task :app:mergeExtDexTvDebug UP-TO-DATE
+> Task :app:mergeLibDexTvDebug UP-TO-DATE
+> Task :app:mergeTvDebugJniLibFolders UP-TO-DATE
+> Task :app:mergeTvDebugNativeLibs UP-TO-DATE
+> Task :app:stripTvDebugDebugSymbols UP-TO-DATE
+> Task :app:validateSigningTvDebug UP-TO-DATE
+> Task :app:writeTvDebugAppMetadata UP-TO-DATE
+> Task :app:writeTvDebugSigningConfigVersions UP-TO-DATE
+> Task :app:processTvDebugManifestForPackage
+> Task :app:processTvDebugResources
+> Task :app:packageTvDebugUnitTestForUnitTest
+> Task :app:generateTvDebugUnitTestConfig
+
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac UP-TO-DATE
+> Task :app:processTvDebugJavaRes UP-TO-DATE
+> Task :app:bundleTvDebugClassesToRuntimeJar
+> Task :app:bundleTvDebugClassesToCompileJar
+> Task :app:generateTvDebugLintReportModel
+> Task :app:generateTvDebugAndroidTestLintModel
+> Task :app:generateTvDebugUnitTestLintModel
+> Task :app:dexBuilderTvDebug
+> Task :app:mergeTvDebugGlobalSynthetics UP-TO-DATE
+> Task :app:mergeTvDebugJavaResource UP-TO-DATE
+> Task :app:mergeProjectDexTvDebug
+> Task :app:packageTvDebug
+> Task :app:createTvDebugApkListingFileRedirect UP-TO-DATE
+> Task :app:assembleTvDebug
+> Task :app:compileTvDebugUnitTestKotlin
+> Task :app:compileTvDebugUnitTestJavaWithJavac UP-TO-DATE
+> Task :app:processTvDebugUnitTestJavaRes UP-TO-DATE
+> Task :app:lintAnalyzeTvDebugAndroidTest
+> Task :app:lintAnalyzeTvDebugUnitTest
+> Task :app:lintAnalyzeTvDebug
+> Task :app:testTvDebugUnitTest
+
+> Task :app:lintReportTvDebug
+Wrote HTML report to file:///C:/Users/kenzh/Documents/worktrees/kanju-remove-legacy-tvactivity/android/app/build/reports/lint-results-tvDebug.html
+
+> Task :app:lintTvDebug
+
+BUILD SUCCESSFUL in 1m 40s
+56 actionable tasks: 22 executed, 34 up-to-date

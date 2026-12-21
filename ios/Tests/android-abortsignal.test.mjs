@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { installAbortSignalAny } from '../src/compat.js'
+import { installAbortSignalAny } from '../../src/compat.js'
 
 class FakeSignal {
   constructor() { this.aborted = false; this.reason = undefined; this.listeners = [] }
@@ -38,7 +38,7 @@ test('AbortSignal.any polyfill immediately mirrors an already-aborted signal', (
 
 test('runtime loads the compatibility shim before using AbortSignal.any', async () => {
   const fs = await import('node:fs')
-  const runtime = fs.readFileSync(new URL('../src/runtime.js', import.meta.url), 'utf8')
+  const runtime = fs.readFileSync(new URL('../../src/runtime.js', import.meta.url), 'utf8')
   assert.match(runtime, /import ['"]\.\/compat\.js['"]/, 'runtime must import its shim before playback calls')
   assert.match(runtime, /AbortSignal\.any\(\[signal, timeout\]\)/)
 })

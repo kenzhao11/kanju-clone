@@ -144,7 +144,15 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
 }
 
 @SuppressLint("UnsafeOptInUsageError")
-@Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L, firstFrameTimeoutMs: Long = 5_000L) {
+@Composable internal fun TvApp(
+    data: TvDataSource,
+    syncIntervalMs: Long = 5_000L,
+    controlsAutoHideMs: Long = 5_000L,
+    startupTimeoutMs: Long = 10_000L,
+    firstFrameTimeoutMs: Long = 5_000L,
+    account: TvAccountService? = null,
+    accountSyncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS,
+) {
     val outerDensity = LocalDensity.current
     val outerConfiguration = LocalConfiguration.current
     val widthPx = outerConfiguration.screenWidthDp * outerDensity.density
@@ -159,6 +167,18 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val preferences = remember { context.getSharedPreferences("TvComposeActivity", android.content.Context.MODE_PRIVATE) }
+    val accountService = remember(account, preferences) { account ?: TvAccountManager(preferences) }
+
+    var accountUser by remember { mutableStateOf(accountService.currentUser()) }
+    var accountUsername by remember { mutableStateOf("") }
+    var accountPassword by remember { mutableStateOf("") }
+    var accountField by remember { mutableStateOf(AccountField.USERNAME) }
+    var accountShift by remember { mutableStateOf(false) }
+    var accountLoading by remember { mutableStateOf(false) }
+    var accountError by remember { mutableStateOf("") }
+    val accountUsernameFocus = remember { FocusRequester() }
+    val accountPasswordFocus = remember { FocusRequester() }
+    val accountLoginFocus = remember { FocusRequester() }
 
     var page by remember { mutableStateOf("首页") }
     var detailReturnPage by remember { mutableStateOf("首页") }
@@ -243,11 +263,15 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 if (Looper.myLooper() == Looper.getMainLooper()) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 else Handler(Looper.getMainLooper()).post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
             }
+            override fun onAccountSessionInvalidated() {
+                accountUser = accountService.currentUser()
+            }
         }
         PlaybackCoordinator(
             scope = scope, context = context, data = data, host = host,
             speedProvider = { speed }, startupTimeoutMs = startupTimeoutMs,
             firstFrameTimeoutMs = firstFrameTimeoutMs, syncIntervalMs = syncIntervalMs,
+            account = accountService, accountSyncIntervalMs = accountSyncIntervalMs,
         )
     }
     val playbackUi = playback.uiState
@@ -420,6 +444,69 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) =
         playback.startEpisode(episode, lineName, resumeAtMs, autoFailover)
 
+    fun handleAccountAction(action: AccountAction) {
+        when (action) {
+            is AccountAction.Append -> if (!accountLoading && accountUser == null) {
+                if (accountField == AccountField.USERNAME) {
+                    if (accountUsername.length < 64) accountUsername += action.text
+                } else if (accountPassword.length < 128) {
+                    accountPassword += action.text
+                }
+            }
+            AccountAction.Backspace -> {
+                if (accountField == AccountField.USERNAME) accountUsername = accountUsername.dropLast(1)
+                else accountPassword = accountPassword.dropLast(1)
+            }
+            AccountAction.ClearField -> {
+                if (accountField == AccountField.USERNAME) accountUsername = ""
+                else accountPassword = ""
+            }
+            is AccountAction.SelectField -> {
+                accountField = action.field
+                accountError = ""
+            }
+            AccountAction.ToggleShift -> accountShift = !accountShift
+            AccountAction.Submit -> {
+                if (!accountLoading) {
+                    val submittedUser = accountUsername.trim()
+                    val submittedPassword = accountPassword
+                    if (submittedUser.isEmpty() || submittedPassword.isEmpty()) {
+                        accountError = "请输入账号和密码"
+                    } else {
+                        accountPassword = ""
+                        accountLoading = true
+                        accountError = ""
+                        scope.launch {
+                            try {
+                                val logged = withContext(Dispatchers.IO) { accountService.login(submittedUser, submittedPassword) }
+                                accountUser = logged
+                                accountError = ""
+                            } catch (e: TvAuthException) {
+                                accountError = e.message ?: "登录失败，请稍后重试"
+                            } catch (_: Exception) {
+                                accountError = "登录失败，请稍后重试"
+                            } finally {
+                                accountLoading = false
+                            }
+                        }
+                    }
+                }
+            }
+            AccountAction.Logout -> if (!accountLoading) {
+                accountLoading = true
+                accountError = ""
+                scope.launch {
+                    withContext(Dispatchers.IO) { accountService.logout() }
+                    accountUser = null
+                    accountUsername = ""
+                    accountPassword = ""
+                    accountLoading = false
+                    accountError = ""
+                }
+            }
+        }
+    }
+
     fun episodeAt(offset: Int): TvEpisode? = playback.episodeAt(offset)
 
     fun closePlaybackMenu(returnFocus: Boolean = true) {
@@ -462,6 +549,22 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     fun switchDecodeMode(next: Boolean) = playback.selectDecodeMode(next)
 
     LaunchedEffect(Unit) { loadHome() }
+    LaunchedEffect(accountService) {
+        if (accountService.isLoggedIn()) {
+            val restored = withContext(Dispatchers.IO) { accountService.restoreSession() }
+            accountUser = restored
+            if (restored == null) {
+                accountUsername = ""
+                accountPassword = ""
+            }
+        }
+    }
+    LaunchedEffect(page) {
+        if (page == "登录账号") {
+            delay(60)
+            if (accountUser == null) runCatching { accountUsernameFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(page, featuredShows, carouselPaused) {
         if (page != "首页" || carouselPaused || featuredShows.size <= 1) return@LaunchedEffect
         while (true) {
@@ -802,6 +905,21 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     focusRequesterFor = { key -> focus.requesterFor(key) },
                     focusRevealRegistry = focus.revealRegistry,
                 )
+                page == "登录账号" -> AccountPage(
+                    state = AccountUiState(
+                        user = accountUser,
+                        username = accountUsername,
+                        password = accountPassword,
+                        activeField = accountField,
+                        shift = accountShift,
+                        loading = accountLoading,
+                        error = accountError,
+                    ),
+                    onAction = ::handleAccountAction,
+                    usernameFocus = accountUsernameFocus,
+                    passwordFocus = accountPasswordFocus,
+                    loginFocus = accountLoginFocus,
+                )
                 page == "设置" -> Column(Modifier.fillMaxSize().padding(TvHboTheme.ScreenPaddingHorizontal), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd)) {
                     Text("设置", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
                     HboFocusButton("接口地址与密钥", Modifier, HboButtonStyle.Secondary) { addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
@@ -853,6 +971,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
+                    "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
                 }

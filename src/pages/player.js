@@ -10,7 +10,7 @@ import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMedia
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
-import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
+import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, detectCodecSupport, FIRST_FRAME_WAIT_MS } from '../player-policy.js'
 import {
   FILL_MODES,
   clampRate,
@@ -20,6 +20,7 @@ import {
   setSetting,
 } from '../settings.js'
 
+const deviceCapabilities = detectCodecSupport()
 const id = new URLSearchParams(location.search).get('id')
 const resumeParams = new URLSearchParams(location.search)
 // 没带 ep 参数时是 null，不能被 Number(null) 变成第 0 集，否则默认集会因「假续播」被跳过。
@@ -120,6 +121,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
 
         <div class="pl-picture">
           <video id="video" playsinline preload="metadata" poster="${show.poster || ''}"></video>
+          <video id="probeVideo" playsinline muted preload="auto" aria-hidden="true" tabindex="-1" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
           <div class="dm-layer" id="dmLayer"></div>
           <button class="pl-bigplay" id="bigPlay" type="button" aria-label="播放">${icon('play', 30)}</button>
           <button class="pl-epov" id="epOverlay" type="button">≡▷ <span id="playerLabel">${epLabel(startIdx)}</span> ›</button>
@@ -300,6 +302,7 @@ bindShell()
 const $ = (sel) => document.querySelector(sel)
 const player = document.getElementById('player')
 const video = document.getElementById('video')
+const probeVideo = document.getElementById('probeVideo')
 const label = document.getElementById('playerLabel')
 const playStatus = document.getElementById('playStatus')
 const dmLayer = document.getElementById('dmLayer')
@@ -1647,6 +1650,295 @@ function scheduleStallCheck(generation) {
   }, 1_000)
 }
 
+
+/* ---------------- 阶段 1：3 秒首帧窗口的并发自动换线 ---------------- */
+let instantRace = null
+let probeHls = null
+
+function playLog(kind, data = {}) {
+  try {
+    window.__playLog = window.__playLog || []
+    window.__playLog.push({ t: Date.now(), kind, ...data })
+    console.info('[instant-play]', kind, data)
+  } catch {}
+}
+
+function stopProbeVideo() {
+  if (probeHls) {
+    try { probeHls.destroy() } catch {}
+    probeHls = null
+  }
+  if (!probeVideo) return
+  try {
+    probeVideo.pause()
+    probeVideo.removeAttribute('src')
+    probeVideo.load()
+  } catch {}
+}
+
+function cleanupInstantRace(race = instantRace) {
+  if (!race) return
+  race.active = false
+  for (const timer of [race.frameTimer, race.deadlineTimer, race.probeTimer]) {
+    if (timer) clearTimeout(timer)
+  }
+  race.frameTimer = race.deadlineTimer = race.probeTimer = null
+  if (race.candidate?.controller) {
+    try { race.candidate.controller.abort() } catch {}
+  }
+  stopProbeVideo()
+  if (instantRace === race) instantRace = null
+}
+
+function startInstantRace(generation, primary) {
+  cleanupInstantRace()
+  const race = {
+    generation, active: true, primary, failed: new Set([primary.key]),
+    primaryFailed: false, switching: false, candidate: null,
+    frameTimer: null, deadlineTimer: null, probeTimer: null,
+    optionsRefreshed: false, phase: 'primary',
+  }
+  instantRace = race
+  // 拿到播放地址（并已 attach）后 3 秒还没出首帧：保留当前线，同时开始试下一条。
+  race.frameTimer = setTimeout(() => {
+    if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
+      beginInstantCandidate(generation, 'no-frame-3s')
+    }
+  }, FIRST_FRAME_WAIT_MS)
+  race.deadlineTimer = setTimeout(() => {
+    if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
+  }, 12000)
+}
+
+function finishPrimaryFrame(generation) {
+  const race = instantRace
+  if (!race || race.generation !== generation || race.phase !== 'primary') return
+  const wasSwitching = race.switching
+  cleanupInstantRace(race)
+  switchingAutomatically = false
+  switchingGeneration = null
+  playLog('played', { winner: 'primary', provider: currentProvider, line: currentSource.label || currentProvider, afterWatchdog: wasSwitching })
+  if (wasSwitching) clearPlayStatus()
+}
+
+function handlePrimaryFailed(generation, reason, attempt = null) {
+  const race = instantRace
+  if (!race || race.generation !== generation || race.phase !== 'primary' || race.primaryFailed || mediaStarted) return
+  if (attempt != null && attempt !== playbackAttemptId) return
+  race.primaryFailed = true
+  race.failed.add(race.primary.key)
+  playLog('primary-failed', { provider: race.primary.provider, line: race.primary.label, reason })
+  if (!playbackAttemptResultSent) {
+    playbackAttemptResultSent = true
+    void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
+  }
+  // 停掉当前线（不触发下一轮 error -> 旧串行换线）
+  if (hls) { try { hls.destroy() } catch {}; hls = null }
+  playbackAttemptId++
+  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
+  if (race.candidate) return // 备用线已经在探测，等它结果
+  beginInstantCandidate(generation, reason)
+}
+
+function beginInstantCandidate(generation, reason) {
+  const race = instantRace
+  if (!race || race.generation !== generation || !race.active || mediaStarted || race.candidate || race.phase === 'commit') return
+  if (generation !== playGeneration || !playbackWanted) return
+  const epIdx = currentEpIdx()
+  const options = lineOptions(epIdx)
+  const candidates = rankPlayableLines(
+    autoSwitchCandidates(options, { currentKey: race.primary.key, currentProvider: race.primary.provider, failed: race.failed, manualKey: manualLineKey }),
+    { preferred: lastSuccessfulProvider, targetQuality: actualQuality || 1080, canHevc: deviceCapabilities.hevc, failed: race.failed }
+  )
+  const next = candidates[0]
+  if (!next) {
+    const partial = Boolean(lineListState.get(Number(epIdx))?.partial)
+    if (partial && !race.optionsRefreshed) {
+      race.optionsRefreshed = true
+      race.switching = true
+      switchingAutomatically = true
+      switchingGeneration = generation
+      sayPlayStatus('正在切换线路')
+      void refreshLineList(epIdx).then(() => {
+        if (race.active && race.generation === playGeneration && !mediaStarted && !race.candidate) beginInstantCandidate(generation, 'after-refresh')
+      })
+      return
+    }
+    if (race.primaryFailed) failAllLines(generation)
+    // 当前线还活着：留给它的首帧或总时限；期间不再启动新线。
+    return
+  }
+  race.switching = true
+  switchingAutomatically = true
+  switchingGeneration = generation
+  sayPlayStatus('正在切换线路')
+  const controller = new AbortController()
+  const cand = { key: lineKeyOf(next), provider: next.provider, label: next.label, controller, startedAt: Date.now() }
+  race.candidate = cand
+  race.failed.add(cand.key)
+  playLog('auto-select', { source: 'watchdog-or-error', reason, provider: next.provider, line: next.label })
+  ;(async () => {
+    const result = await resolvePlay(show.id, epIdx, cand.key, {
+      quality: actualQuality, strict: true, signal: controller.signal, capabilities: deviceCapabilities,
+    }).catch(() => null)
+    if (!race.active || race.generation !== generation || race.candidate !== cand || mediaStarted) return
+    if (!result?.url || result.error || result.provider !== next.provider) {
+      race.candidate = null
+      playLog('candidate-resolve-failed', { provider: next.provider, line: next.label, error: result?.error || 'unavailable' })
+      if (generation === playGeneration) beginInstantCandidate(generation, 'resolve-failed')
+      return
+    }
+    playLog('candidate-selected', { provider: result.provider, line: result.line || next.label, probeMs: Date.now() - cand.startedAt })
+    let settled = false
+    const onPlaying = () => finish(true)
+    const onData = () => { if (probeVideo.readyState >= 2) finish(true) }
+    const onErr = () => finish(false, 'probe-error')
+    const cleanupProbeListeners = () => {
+      probeVideo.removeEventListener('playing', onPlaying)
+      probeVideo.removeEventListener('loadeddata', onData)
+      probeVideo.removeEventListener('error', onErr)
+    }
+    const finish = (ok, why = '') => {
+      if (settled) return
+      settled = true
+      clearTimeout(race.probeTimer)
+      cleanupProbeListeners()
+      if (!ok) {
+        stopProbeVideo()
+        if (race.candidate === cand) race.candidate = null
+        playLog('candidate-failed', { provider: next.provider, line: next.label, reason: why })
+        if (race.active && !mediaStarted) beginInstantCandidate(generation, why || 'candidate-failed')
+        return
+      }
+      commitInstantCandidate(generation, race, cand, next, result)
+    }
+    probeVideo.addEventListener('playing', onPlaying)
+    probeVideo.addEventListener('loadeddata', onData)
+    probeVideo.addEventListener('error', onErr)
+    race.probeTimer = setTimeout(() => finish(false, 'probe-timeout'), 6000)
+    attachProbeMedia(result.url, result.kind, () => finish(false, 'probe-fatal'))
+    try {
+      const p = probeVideo.play()
+      if (p?.catch) p.catch(() => {})
+    } catch {}
+  })()
+}
+
+function attachProbeMedia(url, kind, onFatal) {
+  stopProbeVideo()
+  try { probeVideo.muted = true } catch {}
+  const isHlsSource = kind === 'hls' || isHlsUrl(url)
+  const canPlayNativeHls = isHlsSource && !!probeVideo.canPlayType('application/vnd.apple.mpegurl')
+  if (isHlsSource && shouldPreferHlsJs({
+    hasMediaSource: typeof window.MediaSource !== 'undefined',
+    hasManagedMediaSource: typeof window.ManagedMediaSource !== 'undefined',
+    userAgent: navigator.userAgent || '',
+  })) {
+    loadHls().then((Hls) => {
+      if (!Hls?.isSupported()) throw new Error('HLS unsupported')
+      const instance = new Hls({ maxBufferLength: 8 })
+      probeHls = instance
+      instance.on(Hls.Events.ERROR, (_e, data) => { if (probeHls === instance && data?.fatal) onFatal() })
+      instance.loadSource(url)
+      instance.attachMedia(probeVideo)
+    }).catch(() => {
+      if (canPlayNativeHls) { probeVideo.src = url; probeVideo.load() } else onFatal()
+    })
+    return
+  }
+  probeVideo.src = url
+  probeVideo.load()
+}
+
+function commitInstantCandidate(generation, race, cand, option, result) {
+  if (!race.active || race.generation !== generation || generation !== playGeneration || !playbackWanted) return
+  stopProbeVideo()
+  race.candidate = null
+  race.phase = 'commit'
+  race.switching = true
+  race.failed.add(cand.key)
+  // 停掉旧主视频
+  if (hls) { try { hls.destroy() } catch {}; hls = null }
+  playbackAttemptId++
+  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
+  currentProvider = result.provider || option.provider
+  currentLineKey = `${currentProvider}|${result.line ?? option.label}`
+  currentSource = { url: result.url, kind: result.kind || '', label: option.label || result.line || '' }
+  activeAttemptId = result.attemptId || ''
+  actualQuality = Number(result.quality || 0)
+  mergeLineOptions(currentEpIdx(), result.options)
+  if (result.skip) skipInfo = result.skip
+  updateQuality()
+  renderLineList()
+  playbackAttemptResultSent = false
+  pending = true
+  sayPlayStatus('正在切换线路')
+  playLog('candidate-frame', { provider: currentProvider, line: option.label, probeMs: Date.now() - cand.startedAt })
+  const sourceAttempt = playbackAttemptId + 1
+  let committed = false
+  const onPlaying = () => {
+    if (committed || generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
+    committed = true
+    clearTimeout(race.probeTimer)
+    mediaStarted = true
+    pending = false
+    clearPlayStatus()
+    switchingAutomatically = false
+    switchingGeneration = null
+    if (!playbackAttemptResultSent) {
+      playbackAttemptResultSent = true
+      void reportPlaybackResult(show.id, currentProvider, true, activeAttemptId)
+    }
+    lastSuccessfulProvider = currentProvider
+    actualQuality = Number(video.videoHeight || result.quality || 0)
+    try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
+    updateQuality()
+    renderLineList()
+    resetStallCheck()
+    scheduleStallCheck(generation)
+    playLog('played', { winner: 'candidate', provider: currentProvider, line: currentSource.label, switched: true, probeMs: Date.now() - cand.startedAt })
+    cleanupInstantRace(race)
+  }
+  const onCommitError = () => {
+    if (committed || generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
+    clearTimeout(race.probeTimer)
+    playLog('committed-failed', { provider: currentProvider, line: currentSource.label })
+    if (race.active && !mediaStarted) {
+      race.phase = 'race'
+      race.primaryFailed = true
+      beginInstantCandidate(generation, 'committed-error')
+    }
+  }
+  video.addEventListener('playing', onPlaying, { once: true })
+  video.addEventListener('error', onCommitError, { once: true })
+  race.probeTimer = setTimeout(() => {
+    if (!committed && generation === playGeneration && sourceAttempt === playbackAttemptId) onCommitError()
+  }, 3000)
+  attach(result.url, result.kind, onCommitError, () => {
+    if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
+    pending = false
+    startPlayback()
+  })
+  startPlayback()
+}
+
+function failAllLines(generation) {
+  const race = instantRace
+  if (!race || race.generation !== generation) return
+  playLog('all-lines-failed', { tried: [...race.failed] })
+  cleanupInstantRace(race)
+  switchingAutomatically = false
+  switchingGeneration = null
+  mediaStarted = false
+  pending = false
+  if (hls) { try { hls.destroy() } catch {}; hls = null }
+  playbackAttemptId++
+  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
+  renderLineList()
+  sayPlayStatus('当前线路都不可用，请从线路列表中选择其他线路')
+  if (linePop && linePop.hidden) togglePop(linePop)
+}
+
 async function switchToNextLine(generation = playGeneration, { afterRefresh = false } = {}) {
   if (generation !== playGeneration || switchingAutomatically || !playbackWanted ||
       document.visibilityState === 'hidden' || video.seeking || dragging || document.pictureInPictureElement) return
@@ -1717,7 +2009,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       if (generation !== playGeneration || !playbackWanted) return
       const controller = new AbortController()
       playRequest = controller
-      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: actualQuality, strict: true, signal: controller.signal }).catch(() => null)
+      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: actualQuality, strict: true, signal: controller.signal, capabilities: deviceCapabilities }).catch(() => null)
       if (playRequest === controller) playRequest = null
       if (generation !== playGeneration || !playbackWanted) return
       if (!result?.url || result.error || result.provider !== candidate.provider || !requestedProviders.has(result.provider)) {
@@ -1792,7 +2084,8 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       skipInfo = result.skip || skipInfo
       resetStallCheck()
       if (wasPlaying) startPlayback()
-      sayPlayStatus(`已自动切换到 ${candidate.label} 线路`)
+      clearPlayStatus()
+      playLog('played', { winner: 'candidate', provider: currentProvider, line: candidate.label, switched: true })
       return
     }
     if (scheduleRetryAfterRefresh()) {
@@ -1856,6 +2149,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     quality: fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080,
     preferred,
     signal: requestSignal,
+    capabilities: deviceCapabilities,
   }).catch(() => null)
   if (generation !== playGeneration) return
   if (playRequest?.signal === requestSignal) playRequest = null
@@ -1908,10 +2202,16 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   renderLineList()
   clearPlayStatus()
   const sourceAttempt = playbackAttemptId + 1
+  playLog('selected', { source: requestedLine ? 'manual' : 'auto-probe', provider: fresh.provider, line: fresh.line, verified: fresh.verified, fastInstant: !!fresh.fastInstant, originDefaultStatus: fresh.originDefaultStatus || null, quickMs: fresh.timings?.totalMs ?? null })
+  const primaryInfo = { key: currentLineKey || `${fresh.provider}|${fresh.line || ''}`, provider: fresh.provider, label: fresh.line || '', url, kind: fresh.kind || '' }
   attach(url, fresh.kind, () => {
     if (generation === playGeneration) {
-      failedLines.add(currentLineKey || `${currentProvider}|`)
-      void switchToNextLine(generation)
+      const race = instantRace
+      if (!mediaStarted && race && race.generation === generation && race.phase === 'primary') handlePrimaryFailed(generation, 'fatal', sourceAttempt)
+      else {
+        failedLines.add(currentLineKey || `${currentProvider}|`)
+        void switchToNextLine(generation)
+      }
     }
   }, () => {
     if (generation !== playGeneration) return
@@ -1919,28 +2219,23 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     if (autoplay) startPlayback()
     else resetStallCheck()
   })
-  const markPlaybackFailure = () => {
-    if (generation !== playGeneration || sourceAttempt !== playbackAttemptId || mediaStarted || !playbackWanted || playbackAttemptResultSent) return
-    playbackAttemptResultSent = true
-    void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
-  }
-  const startFailureTimer = setTimeout(() => {
-    markPlaybackFailure()
-    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
-  }, 12_000)
+  if (autoplay) startInstantRace(generation, primaryInfo)
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
-    clearTimeout(startFailureTimer)
     if (!playbackWanted) {
       video.pause()
       return
     }
     mediaStarted = true
     remember(ep.idx)
+    if (instantRace && instantRace.generation === generation && instantRace.phase === 'primary' && instantRace.primary.key === primaryInfo.key) {
+      finishPrimaryFrame(generation)
+    }
     if (!playbackAttemptResultSent) {
       playbackAttemptResultSent = true
       void reportPlaybackResult(show.id, currentProvider, true, activeAttemptId)
     }
+    playLog('played', { winner: 'primary', provider: currentProvider, line: currentSource.label, afterWatchdog: false })
     lastSuccessfulProvider = fresh.provider || currentProvider
     actualQuality = Number(video.videoHeight || fresh.quality || 0)
     try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
@@ -1972,20 +2267,34 @@ function startPlayback() {
   if (!p || typeof p.catch !== 'function') return
   p.catch((error) => {
     if (generation !== playGeneration || attempt !== playbackAttemptId || error?.name === 'AbortError') return
-    if (error?.name !== 'NotAllowedError') {
-      failedLines.add(currentLineKey || `${currentProvider}|`)
-      if (!playbackAttemptResultSent) {
-        playbackAttemptResultSent = true
-        void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
-      }
-      void switchToNextLine(generation)
+    if (error?.name === 'NotAllowedError') {
+      sayPlayStatus('播放器没有开始播放（NotAllowedError），请点一下画面重试或选择其他线路。')
+      return
     }
-    sayPlayStatus('播放器没有开始播放（' + (error?.name || 'Error') + '），请点一下画面重试或选择其他线路。')
+    const race = instantRace
+    if (!mediaStarted && race && race.generation === generation && race.phase === 'primary') {
+      handlePrimaryFailed(generation, 'play-reject', attempt)
+      return
+    }
+    failedLines.add(currentLineKey || `${currentProvider}|`)
+    if (!playbackAttemptResultSent) {
+      playbackAttemptResultSent = true
+      void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
+    }
+    void switchToNextLine(generation)
+    sayPlayStatus('正在切换线路')
   })
 }
 
 video.addEventListener('error', () => {
-  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED || !video.currentSrc || switchingAutomatically) return
+  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED) return
+  const race = instantRace
+  if (!mediaStarted && race && race.generation === playGeneration && race.phase === 'commit') return
+  if (!mediaStarted && race && race.generation === playGeneration && race.phase === 'primary') {
+    handlePrimaryFailed(playGeneration, 'video-error', playbackAttemptId)
+    return
+  }
+  if (!video.currentSrc || switchingAutomatically) return
   if (!mediaStarted && playbackWanted && !playbackAttemptResultSent) {
     playbackAttemptResultSent = true
     void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)

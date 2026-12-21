@@ -1,3 +1,6 @@
+import './compat.js'
+import { capabilityParams } from './player-policy.js'
+
 // 片源服务（本地 node server/proxy.mjs）探测与现场解析
 // 静态站点上的视频直链会过期，播放时优先向本地片源服务换一条新的。
 // Cloudflare Worker 后端（D1），线上默认走它；本机 8899 仅作本地开发兜底
@@ -44,14 +47,15 @@ export async function reportPlaybackResult(showId, provider, ok, attemptId) {
   }
 }
 
-export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal } = {}) {
+export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal, capabilities } = {}) {
   if (!PROXY) return null
   const attempt = async () => {
-    const params = new URLSearchParams({ show: showId, ep: String(idx) })
+    const params = new URLSearchParams({ show: showId, ep: String(idx), fast: '1' })
     if (line) params.set('line', line)
     if (strict) params.set('strict', '1')
     if (Number(quality) > 0) params.set('quality', String(Number(quality)))
     if (preferred) params.set('preferred', preferred)
+    for (const [key, value] of Object.entries(capabilityParams(capabilities))) params.set(key, value)
     // Official line tickets may need a second upstream request.
     const timeout = AbortSignal.timeout(45_000)
     const token = localStorage.getItem('kj-auth-token') || ''

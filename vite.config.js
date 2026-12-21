@@ -11,7 +11,8 @@ export default defineConfig({
     emptyOutDir: true,
     // 这台机器的沙箱不允许删除系统 Temp 目录里的文件，esbuild 的
     // transpile/minify 会因此报 "Access is denied"，改为走 rollup 原生输出。
-    target: 'esnext',
+    // 安卓手机版 WebView 113 仍在线（旧机型更老）：语法与 API 兼容目标固定到 Chrome 100 左右。
+    target: ['chrome100', 'safari15'],
     minify: false,
     cssMinify: false,
     rollupOptions: {

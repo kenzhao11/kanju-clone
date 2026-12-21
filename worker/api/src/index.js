@@ -3,7 +3,7 @@ import { syncOnce } from './sync.js'
 import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
-import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
+import { isSoftProbeFailure, lineNeedsHevc, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
 import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
 import { orderLines, qualityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
@@ -640,7 +640,7 @@ async function localSkipSettings(env, showId, idx) {
   }
 }
 
-async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
+async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '', avoidHevc = false) {
   if (!showId) return null
   // 有界读取：这一集最多 40 条记录、一次查完；命中路径总共不超过 4 次 D1 查询、0 次上游请求。
   const rows = await dbAll(env, `SELECT provider,label,url,kind,segments,duration,quality,status,checked_at FROM sources
@@ -654,6 +654,7 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   // 否则可能把普通话直链当成粤语默认线返回。
   const usable = fresh.filter((row) => String(row.label || '').trim() !== ''
     && String(row.status || 'ok') === 'ok'
+    && !(avoidHevc && lineNeedsHevc({ label: row.label, provider: row.provider }))
     && !['dup', 'member'].includes(String(health.get(row.provider)?.verdict || '')))
   if (!usable.length) return null
   const originDefault = await loadOriginDefault(env, showId)
@@ -680,7 +681,7 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   const bestKnown = candidates.reduce((best, line) => Math.max(best, Number(line.quality) || 0), 0)
   const defaultDecides = !preferred && candidates.some((line) => line.originDefault)
   if (!defaultDecides && target > 0 && bestKnown < target) return null
-  const chosen = selectPlayable(candidates, { preferred, targetQuality: target })
+  const chosen = selectPlayable(candidates, { preferred, targetQuality: target, avoidHevc })
   if (!chosen) return null
   // 选中的线路排到换源列表最前，前端按顺序换源时先试它。
   const ordered = [chosen, ...candidates.filter((item) => item !== chosen)]
@@ -817,14 +818,25 @@ async function invalidateExpiredSources(env, showId, idx) {
   }
 }
 
-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, avoidHevc = false) {
+async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, avoidHevc = false, fastRequested = false) {
   const playStartedAt = Date.now()
   const timings = {}
   const mark = (name) => { timings[name] = Date.now() - playStartedAt }
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
-  const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
+  const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}#${avoidHevc ? 'avc' : 'any'}#${fastRequested ? 'fast' : 'std'}`
   const useFastRequestedLine = fastRequestedLine && !!requestedLine
+  const edgeCache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null
+  const edgeKey = fastRequested ? `https://kanju-api.cache.invalid/play?show=${encodeURIComponent(showId)}&ep=${Number(idx)}&q=${requestedQuality}&p=${encodeURIComponent(preferred)}&l=${encodeURIComponent(requestedLine)}&av=${avoidHevc ? 1 : 0}` : ''
+  if (edgeKey && edgeCache && !strictLine) {
+    try {
+      const cached = await edgeCache.match(new Request(edgeKey))
+      if (cached) {
+        const value = await cached.json()
+        if (value && value.url) return { ...value, cached: true, edgeCached: true, timings: { ...(value.timings || {}), edgeCache: true } }
+      }
+    } catch { /* Cache API 不可用时保持冷路径 */ }
+  }
   const hit = playCache.get(key)
   // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
   // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
@@ -849,7 +861,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
 
   // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
   if (!requestedLine && !strictLine) {
-    const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
+    const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred, avoidHevc).catch(() => null)
     mark('sourceLookupMs')
     if (fast) {
       playCache.set(key, { at: Date.now(), value: fast })
@@ -920,15 +932,22 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 片头片尾设置不在探测前现拉 /v1/catalog（完整路径在选好线路后才加载，快速路径只读本地 D1）：
   // 这次多余的上游请求是完整路径的固定延迟与 CPU 浪费，且可能挡在快速返回之前。
   let skip = null
-  const lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
+  let lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
     ...line,
     quality: 0,
     stats: successfulProviders.get(line.provider),
   })), successfulProviders).filter((line) => health.get(line.provider)?.verdict !== 'dup')
+  if (avoidHevc) {
+    // 设备解不了 HEVC/4K：稳定地把这些线排到后面，默认线也不例外。
+    const h264 = lines.filter((line) => !lineNeedsHevc(line))
+    const hevc = lines.filter((line) => lineNeedsHevc(line))
+    lines = [...h264, ...hevc]
+  }
   const requestedHit = requestedLine ? lines.find((line) => matchesLineKey(line, requestedLine)) : null
   if (!requestedLine) {
     const at = lines.findIndex((line) => line.originDefault)
-    if (at > 0) lines.unshift(lines.splice(at, 1)[0])
+    // 设备解不了 HEVC 时，原站默认若是 4K/HEVC 也不能抢回第一位。
+    if (at > 0 && !(avoidHevc && lineNeedsHevc(lines[at]))) lines.unshift(lines.splice(at, 1)[0])
   }
   if (requestedLine) {
     if (!requestedHit) throw new Error('所选线路在本集不可用')
@@ -1048,6 +1067,172 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     tried: extra.tried || [],
     timings: { ...timings, totalMs: Date.now() - playStartedAt },
   })
+
+  // ---------- 阶段 1：点开就能播快路径（fast=1）----------
+  // 生产分段测量显示慢在「等首片探测」（3~10s）和默认线串行解析。这里解析到地址后
+  // 只给首片校验一个很短的宽限期（350ms），超时先返回未验证地址，客户端 3s 自动换线兜底；
+  // 首片校验留在后台跑完并落库，下次请求直接吃已验证缓存。最多 4 条候选并发，首条有 500ms 优先窗口。
+  if (fastRequested) {
+    const FAST_PROBE_GRACE_MS = 350
+    const FAST_HEADSTART_MS = 500
+    const FAST_CONCURRENCY = 4
+    let ordered = (requestedLine ? [requestedHit].filter(Boolean) : lines).filter((line) =>
+      line && !['dup', 'member'].includes(health.get(line.provider)?.verdict))
+    if (!requestedLine && preferred) {
+      const pref = ordered.filter((line) => line.provider === preferred)
+      if (pref.length) ordered = [...pref, ...ordered.filter((line) => line.provider !== preferred)]
+    }
+    const triedFast = []
+    const fallbackTentative = []
+    const controllers = []
+    let finishedCount = 0
+    const guessKind = (url) => (/\.m3u8(\?|$)/i.test(url) ? 'hls' : /\.mp4(\?|$)/i.test(url) ? 'mp4' : '')
+    let winner = null
+
+    const runFastLine = (line) => {
+      const controller = new AbortController()
+      controllers.push(controller)
+      const startedAt = Date.now()
+      const promise = (async () => {
+        let url = line.url || ''
+        if (!url && line.ticket) {
+          try {
+            url = await resolveTicket(env, line.ticket, controller.signal, 1, budget, guestOwner)
+          } catch (error) {
+            const body = String(error?.body || error?.message || '')
+            const member = /playback_user_session_required|login_required/.test(body)
+            const detail = member ? 'member' : (error?.status ? `resolve_http_${error.status}${error.code ? `_${error.code}` : ''}` : `resolve_${String(error?.message || 'failed').slice(0, 40)}`)
+            timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
+            return { line, ok: false, url: '', kind: '', error: detail, controller }
+          }
+        }
+        timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
+        if (!url) return { line, ok: false, url: '', kind: '', error: 'no_url', controller }
+        const kindGuess = guessKind(url)
+        const inspectPromise = inspectSource(url, controller.signal, budget)
+          .then((info) => info)
+          .catch(() => ({ ok: false, kind: kindGuess, error: 'fetch_failed' }))
+        let graceTimer = null
+        const inspectOutcome = await Promise.race([
+          inspectPromise.then((info) => ({ done: true, info })),
+          new Promise((resolve) => { graceTimer = setTimeout(() => resolve({ done: false }), FAST_PROBE_GRACE_MS) }),
+        ])
+        if (graceTimer) clearTimeout(graceTimer)
+        if (inspectOutcome.done) {
+          const info = inspectOutcome.info
+          if (info.ok) {
+            return { line, ok: true, url, mediaUrl: url, ...info, controller }
+          }
+          if (isSoftProbeFailure(info.error, info)) {
+            return { line, ok: false, url, ...info, tentative: true, unverified: true, controller }
+          }
+          return { line, ok: false, url, ...info, error: info.error || 'unavailable', controller }
+        }
+        // 首片校验超过宽限期：先返回地址，后台继续跑完并落库。
+        const background = inspectPromise.then(async (info) => {
+          if (!info?.ok) return
+          await saveSource(env, showId, Number(idx), {
+            provider: line.provider, label: line.label, url: info.mediaUrl || url, kind: info.kind || kindGuess,
+            fingerprint: info.fingerprint, segments: info.segments, duration: info.duration,
+            quality: Number(info.height) || null, status: 'ok',
+          }).catch(() => {})
+        })
+        if (ctx?.waitUntil) ctx.waitUntil(background.catch(() => {}))
+        else background.catch(() => {})
+        return { line, ok: true, url, mediaUrl: url, kind: kindGuess, unverified: true, tentative: true, error: 'probe_timeout', controller }
+      })()
+      return { promise, controller }
+    }
+
+    if (ordered.length) {
+      let nextIndex = 0
+      const pending = []
+      const launchOne = () => {
+        const i = nextIndex++
+        const started = runFastLine(ordered[i])
+        const entry = started.promise.then((item) => ({ item }))
+        pending.push(entry)
+        return entry
+      }
+      const classify = (item) => {
+        if (!item) return
+        if (item.ok) { if (!winner) winner = item; return }
+        if (item.tentative && item.url) { fallbackTentative.push(item); return }
+        triedFast.push({ label: item.line?.label || '', provider: item.line?.provider || '', reason: item.error || 'unavailable', quality: qualityRank(item.line?.label || '') || 0 })
+      }
+      // 首条候选优先窗口：500ms 内它的结果优先；超时则接受其他候选的结果。
+      const first = launchOne()
+      const firstOutcome = await Promise.race([
+        first,
+        new Promise((resolve) => setTimeout(() => resolve(null), FAST_HEADSTART_MS)),
+      ])
+      if (firstOutcome) {
+        classify(firstOutcome.item)
+        const at = pending.indexOf(first)
+        if (at >= 0) pending.splice(at, 1)
+      }
+      // 其余候选并发补齐；每完成一条，成功立即返回，失败立刻补下一条。
+      while (!winner && (pending.length > 0 || nextIndex < ordered.length)) {
+        while (pending.length < FAST_CONCURRENCY && nextIndex < ordered.length) launchOne()
+        if (!pending.length) break
+        const outcome = await Promise.race(pending)
+        const at = pending.indexOf(outcome)
+        if (at >= 0) pending.splice(at, 1)
+        classify(outcome.item)
+      }
+    }
+    if (!winner && fallbackTentative.length) winner = fallbackTentative[0]
+    if (winner) {
+      for (const c of controllers) {
+        if (c !== winner.controller) { try { c.abort() } catch {} }
+      }
+      const line = winner.line
+      const url = winner.mediaUrl || winner.url
+      const kind = winner.kind || guessKind(url)
+      const verified = !winner.tentative && !!winner.ok
+      const [{ skip: localSkip }] = await Promise.all([
+        localSkipSettings(env, showId, idx),
+        verified ? saveSource(env, showId, Number(idx), {
+          provider: line.provider, label: line.label, url, kind, fingerprint: winner.fingerprint,
+          segments: winner.segments, duration: winner.duration, quality: Number(winner.height) || null, status: 'ok',
+        }).catch(() => {}) : Promise.resolve(),
+      ])
+      const value = buildFastPlayValue(line, url, kind, {
+        verified,
+        probeDegraded: !verified,
+        chosenStatus: verified ? probeStatus(winner) : 'unknown',
+        fingerprint: winner.fingerprint,
+        segments: winner.segments,
+        duration: winner.duration,
+        width: winner.width || 0,
+        quality: Number(winner.height || winner.variantHeight) || qualityRank(line.label) || 0,
+        qualitySource: winner.qualitySource || 'unknown',
+        firstSegmentMs: winner.firstSegmentMs ?? null,
+        fromCache: winner.fromCache,
+        skip: localSkip,
+        originDefaultStatus: line.originDefault ? (verified ? 'ok' : 'probe_timeout') : 'not_in_lines',
+        tried: triedFast,
+        optionStatuses: { [`${line.provider}|${line.label}`]: verified ? 'ok' : 'unknown' },
+      })
+      value.fastInstant = true
+      value.timings = { ...timings, totalMs: Date.now() - playStartedAt }
+      playCache.set(key, { at: Date.now(), value })
+      if (edgeKey && edgeCache && !strictLine) {
+        try {
+          await edgeCache.put(new Request(edgeKey), new Response(JSON.stringify(value), {
+            headers: { 'content-type': 'application/json', 'cache-control': 'max-age=30' },
+          }))
+        } catch {}
+      }
+      return value
+    }
+    if (requestedLine) {
+      const reason = triedFast[0]?.reason || 'unavailable'
+      throw new Error(reason === 'member' ? '该线路需要登录或会员，匿名无法播放' : `所选线路暂不可用（${reason}）`)
+    }
+    throw new Error(`线路解析失败：${triedFast.map((t) => `${t.label}:${t.reason}`).slice(0, 6).join(' / ') || '没有可用线路'}`)
+  }
+
   let originTicketAttempted = false
   // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
   // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
@@ -1068,7 +1253,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       ])
     } finally { clearTimeout(timer) }
   }
-  if (!requestedLine && !preferred && !strictLine) {
+  if (!fastRequested && !requestedLine && !preferred && !strictLine) {
     const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
     if (defLine) {
       originTicketAttempted = true
@@ -1121,7 +1306,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
   // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
   // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线在上面失败后也落到这里（限时重探另一批线）。
-  if (!requestedLine && !preferred && !strictLine) {
+  if (!fastRequested && !requestedLine && !preferred && !strictLine) {
     // 提前返回块内的探测顺序：原站默认 > 官方线（标签含「官方」或 official 组）> 高清标签 > 其余，
     // 同档保持既有排序。有些官方线 provider_id 不是 official/bytevod（如 dong=1080P-官方D），
     // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
@@ -1259,7 +1444,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   }
 
   // 快速路径已用完总预算仍全失败：直接回可重试错误，不落回全量重探（会把慢线超时再吃一遍）。
-  if (!requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
+  if (!fastRequested && !requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
     const err = new Error('线路探测超时，请稍后重试')
     err.status = 502
     err.retryable = true
@@ -1298,10 +1483,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     ? mediaCandidates.find((item) => item.originDefault && item.tentative && item.url)
     : null
   const chosen = requestedLine
-    ? mediaCandidates.find((item) => matchesLineKey(item, requestedLine) && item.ok) || selectPlayable(mediaCandidates.filter((item) => !matchesLineKey(item, requestedLine)), { preferred, targetQuality: requestedQuality })
+    ? mediaCandidates.find((item) => matchesLineKey(item, requestedLine) && item.ok) || selectPlayable(mediaCandidates.filter((item) => !matchesLineKey(item, requestedLine)), { preferred, targetQuality: requestedQuality, avoidHevc })
     : tentativeDefault
       ? { ...tentativeDefault, ok: true, kind: tentativeDefault.kind || (/\.m3u8(\?|$)/i.test(tentativeDefault.url) ? 'hls' : 'mp4'), mediaUrl: tentativeDefault.url, quality: 0 }
-      : selectPlayable(mediaCandidates, { preferred, targetQuality: requestedQuality })
+      : selectPlayable(mediaCandidates, { preferred, targetQuality: requestedQuality, avoidHevc })
   // 原站默认线路到底怎么了，要明确告诉前端：限流/出口探测失败不是「线路死了」。
   const defaultItem = mediaCandidates.find((item) => item.originDefault)
   const defaultUnverified = !!defaultItem && !defaultItem.ok && isSoftProbeFailure(defaultItem.error, defaultItem)
@@ -2064,9 +2249,11 @@ export default {
         const strictLine = u.searchParams.get('strict') === '1'
         const preferred = u.searchParams.get('preferred') || ''
         const quality = Number(u.searchParams.get('quality')) || 0
+        const fastRequested = u.searchParams.get('fast') === '1'
+        const avoidHevc = u.searchParams.get('hevc') === '0'
         // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
         const user = await authenticate(request, env)
-        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
+        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx, false, avoidHevc, fastRequested)
         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
         return json({ object: 'play', ...out, attemptId })
       }

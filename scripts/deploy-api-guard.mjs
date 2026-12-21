@@ -188,7 +188,10 @@ function main() {
       for (const e of guard.errors) console.error(' - ' + e)
       process.exit(1)
     }
-    console.log(`[deploy-api-guard] 门禁通过：HEAD ${guard.shortHead} (${guard.branch || 'detached'}) == origin/main ${shortSha(guard.originMain)}`)
+    const relation = guard.head === guard.originMain
+      ? `== origin/main ${shortSha(guard.originMain)}`
+      : `是 origin/main ${shortSha(guard.originMain)} 的后代且已推送`
+    console.log(`[deploy-api-guard] 门禁通过：HEAD ${guard.shortHead} (${guard.branch || 'detached'}) ${relation}`)
     process.exit(0)
   }
 

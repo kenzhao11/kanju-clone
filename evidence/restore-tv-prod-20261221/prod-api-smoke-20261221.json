@@ -1,0 +1,62 @@
+{
+  "checked_at": "2026-12-21 19:58:25 +0800",
+  "base": "https://kanju-api.kenzhao123.workers.dev",
+  "results": [
+    {
+      "name": "api_health",
+      "status": 200,
+      "ms": 885
+    },
+    {
+      "name": "api_list",
+      "status": 200,
+      "ms": 247
+    },
+    {
+      "name": "api_play",
+      "status": 200,
+      "ms": 1005
+    },
+    {
+      "name": "anon_progress_get",
+      "status": 401,
+      "ms": 219
+    },
+    {
+      "name": "anon_progress_post",
+      "status": 401,
+      "ms": 229
+    },
+    {
+      "name": "anon_progress_put",
+      "status": 401,
+      "ms": 231
+    },
+    {
+      "name": "register",
+      "status": 201,
+      "ms": 635
+    },
+    {
+      "name": "user_progress_put",
+      "status": 200,
+      "ms": 358
+    },
+    {
+      "name": "user_progress_get",
+      "status": 200,
+      "ms": 358
+    },
+    {
+      "name": "user_progress_delete",
+      "status": 200,
+      "ms": 368
+    },
+    {
+      "name": "logout",
+      "status": 200,
+      "ms": 797
+    }
+  ],
+  "failures": []
+}

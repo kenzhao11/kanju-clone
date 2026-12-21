@@ -1922,3 +1922,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**（`Tests/web-play-fast.test.mjs`「CN relay 开启时快路径预算按 relay 往返放宽…」，14c962e 先红）：relay 每趟固定 2600ms（建访客+resolve+resolveTicket 三趟已超旧总额度），旧逻辑默认官方线失败/换线；修复后官方线成功返回且只解析 1 次。直连「慢默认线只探一次 <5s」用例仍过（关 relay 预算不变）。
 - **结果**：全套 `node --test Tests/*.test.mjs` **186 通过 / 0 失败**。staging（84ca8800）验收：热门 30 部第 1 集、不重试、清 sources 第1集缓存后一次成功 **30/30**，官方线 30/30，1102=0，裸 500=0；中位 4968ms、最慢 9129ms（放宽后慢线由可重试错误变为慢成功，前端自动重试语义不变）；抽样直链 Range 复核 200/206。
 - **状态**：只上 staging，交审核开发复审；通过后等 Ken 点头再上正式，本班未部署正式。
+
+## TV-PROD-RESTORE-001 kanju-api 误部署 fix/progress-auth 导致 /tv/* 404，恢复丢失的 MacCMS/TV 线上提交
+
+- **现象**：2026-12-21 17:15 `kanju-api` 从 `fix/progress-auth`（`447bbde`）部署版本 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`，该分支自旧基线 `73d7d84` 切出，不含 MacCMS/TV 路由与 12-19 以来已上线的若干提交，线上 `/tv/<key>/tvbox.json`、`/tv/<key>/api.php/provide/vod` 返回 404。
+- **部署审计**：`wrangler deployments list` 12-19 至今 11 次部署逐条对照分支/提交与 main，表见 `evidence/restore-tv-prod-20261221/deployments-20261219-20261221.md`；12-19 22:30 的 TV 0.1.7 `6591355` 与 12-20 00:33 的 TV 0.1.9 `e53a7b9` 均已在 origin/main；缺失的是 relay 预算修复 `5929cae`/`52b0ad9`、错密钥统一 401 `6e73abc`、`/tv/<key>/lines` `6468a80`/`25156b4`。
+- **修复**：从 origin/main `b8c8230` 拉 `fix/restore-tv-prod`，合入上述缺失提交（冲突两边功能保留：`1a848b8`、`42acfec`、`d2c369f`、`fa5f622`、`ada2c97`、`28c80b9`）；补 `/tv/<key>/lines` 错密钥契约测试（先红 `426eb2d`，修复 `cf3dbb7`，错密钥返回 401 `{"error":"unauthorized"}`）。审核开发二复审通过 `0d6f757`。
+- **测试**：`maccms-api` 18/18、`maccms-web-gate`、`web-play-fast`、`progress-auth` 全绿；Node 全量 `Tests/*.test.mjs` 242/242 通过。
+- **正式部署（2026-12-21 19:34 +08，Ken 批准审核通过后直接上线）**：`kanju-api` 版本 `c9375272-280c-477f-a535-59d0bf5ea6bc`（message 含 `0d6f757`）；回滚点 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`（回滚：`cd worker/api && npx wrangler rollback 97e8a303-989e-4d3c-97d5-b3f5c6119dc9`）；`zhuiju-web` 未改动未部署。
+- **线上复验（脱敏）**：`zhuiju.dpdns.org` 19 项全过：tvbox.json 200、`ac=list`/`detail`/`wd` 200、`/lines` 200 且 options 非空带 lineKey/playUrl、`/play` 302 到 https、错密钥与短密钥全 401、未登录 `/api/progress` 401、首页 200。`kanju-api` 正式 Worker 端点 11 项全过：`/api/health`、`/api/list`、`/api/play` 200；匿名 `/api/progress` GET/POST/PUT 401 `{"error":"请先登录"}`；一次性测试账号登录态 `/api/user/progress` PUT/GET/DELETE 200 且读回一致，测后已清理账号/会话/进度。边界：站点 `/api/*` 有访问密码门，本次未持站点 cookie，API 检查在正式 Worker 端点完成。证据：`evidence/restore-tv-prod-20261221/`。
+- **合并**：`fix/restore-tv-prod` 合入 main 并推送，线上代码与 origin/main 一致。

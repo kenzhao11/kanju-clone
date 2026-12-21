@@ -49,9 +49,10 @@ def hdrs(r):
 
 results = []
 failures = []
+skipped = []
 
 def finish():
-    out = {"checked_at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "base": BASE, "results": clean(results), "failures": failures}
+    out = {"checked_at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "base": BASE, "results": clean(results), "failures": failures, "skipped": skipped}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("SUMMARY", len(results), "checks; failures:", len(failures), "| evidence:", OUT.name, flush=True)
     sys.exit(1 if failures else 0)
@@ -224,7 +225,7 @@ if COOKIE:
         check(r.status_code == 200, name + " 200")
 else:
     print("SKIP: ZHUJU_COOKIE not set; /api/health,/api/list,/api/play and logged-in progress checks not run", flush=True)
-    failures.append("ZHUJU_COOKIE not set")
+    skipped.append("ZHUJU_COOKIE not set")
 if BEARER:
     headers = {"Authorization": f"Bearer {BEARER}", "content-type": "application/json", "User-Agent": "apu-tv-prod-smoke/1.0"}
     if COOKIE:
@@ -240,6 +241,6 @@ if BEARER:
     check(r.status_code == 200 and any(abs(float(x.get("position", -1)) - payload["position"]) < 0.01 for x in items), "user progress GET 200 readback")
 else:
     print("SKIP: ZHUJU_BEARER not set; logged-in /api/user/progress checks not run", flush=True)
-    failures.append("ZHUJU_BEARER not set")
+    skipped.append("ZHUJU_BEARER not set")
 
 finish()

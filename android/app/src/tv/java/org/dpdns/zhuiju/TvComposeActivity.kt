@@ -201,6 +201,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var query by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<TvShowDetail?>(null) }
+    var detailProgress by remember { mutableStateOf<TvResolvedProgress?>(null) }
     var selectedLine by remember { mutableStateOf("") }
     var showPlaybackMenu by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
@@ -407,6 +408,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         detailReturnPage = if (page == "首页" || page == "片库" || page == "搜索") page else "首页"
         selected = show
         detail = null
+        detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
         page = "详情"
         selectedLine = ""
         playback.resetForDetail()
@@ -421,8 +423,14 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 selected = loaded.show
                 selectedLine = loaded.lines.firstOrNull()?.name.orEmpty()
                 status = if (loaded.lines.isEmpty()) "暂无可播放线路" else ""
+                val localRecord = data.history().firstOrNull { it.showId == show.id }
+                val remoteRecord = if (accountService.isLoggedIn()) {
+                    withContext(Dispatchers.IO) { runCatching { accountService.fetchProgress(show.id) }.getOrNull() }
+                } else null
+                val resolved = TvAccountRules.resolveProgress(localRecord, remoteRecord)
+                if (selected?.id == show.id) detailProgress = resolved
                 val defaultLine = loaded.lines.firstOrNull { it.name == "默认" } ?: loaded.lines.firstOrNull()
-                val historyIdx = data.history().firstOrNull { it.showId == show.id }?.episodeIndex
+                val historyIdx = localRecord?.episodeIndex
                 val currentEp = defaultLine?.episodes?.firstOrNull { it.index == historyIdx } ?: defaultLine?.episodes?.firstOrNull()
                 if (currentEp != null) playback.prefetchUrl(currentEp.url)
             } catch (e: Exception) {
@@ -805,6 +813,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         status = status,
                         lineDialogOpen = lineDialogOpen,
                         historyRecord = selected?.let { s -> data.history().firstOrNull { it.showId == s.id } },
+                        resolvedProgress = detailProgress,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -816,7 +825,17 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             DetailAction.ContinueWatching -> {
                                 val s = selected
                                 val historyRecord = s?.let { st -> data.history().firstOrNull { it.showId == st.id } }
-                                if (historyRecord != null) {
+                                val resolved = detailProgress
+                                val lineByLocalRule = detail?.lines?.firstOrNull { it.name == historyRecord?.line }
+                                    ?: detail?.lines?.firstOrNull { it.name == selectedLine }
+                                    ?: detail?.lines?.firstOrNull()
+                                if (resolved != null && lineByLocalRule != null) {
+                                    val ep = lineByLocalRule.episodes.firstOrNull { it.index == resolved.idx }
+                                        ?: lineByLocalRule.episodes.firstOrNull { it.label == historyRecord?.episodeLabel }
+                                        ?: lineByLocalRule.episodes.firstOrNull()
+                                    if (ep != null) startEpisode(ep, lineByLocalRule.name, resolved.positionMs)
+                                    else status = "暂无可播放线路"
+                                } else if (historyRecord != null) {
                                     val line = detail?.lines?.firstOrNull { it.name == historyRecord.line } ?: detail?.lines?.firstOrNull()
                                     val ep = line?.episodes?.firstOrNull { it.index == historyRecord.episodeIndex }
                                         ?: line?.episodes?.firstOrNull { it.label == historyRecord.episodeLabel }

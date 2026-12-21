@@ -333,4 +333,64 @@ class TvAccountUiTest {
         assertTrue(ShadowLog.getLogs().none { it.msg?.contains("token-1") == true })
         assertTrue(ShadowLog.getLogs().none { it.msg?.contains("pw123") == true })
     }
+
+    private fun openDetailFromHome() {
+        rule.onAllNodes(hasText("立即观看") and androidx.compose.ui.test.hasClickAction()).onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+    }
+
+    @Test fun newerAccountProgressDrivesContinueWithLocalLine() {
+        data.saveProgress(TvWatchRecord("s1", "三体", "", "默认", 0, "第1集", 60_000L, 600_000L, 1_000L))
+        account.startLoggedIn()
+        account.remoteProgress = TvAccountProgress("s1", 1, 185_000L, 2_400_000L, 5_000L)
+        openHome()
+        openDetailFromHome()
+        rule.waitUntil(5_000) { account.fetchCalls.contains("s1") }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("继续观看 第2集 03:05").fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(DetailUiState::class.java.declaredFields.any { it.type == TvPlayer::class.java })
+        rule.onNodeWithText("继续观看 第2集 03:05").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.single().contains("/1/default.m3u8"))
+        assertTrue("seeks=${player.seeks}", player.seeks.contains(185_000L))
+    }
+
+    @Test fun localProgressNewerThanAccountStillWins() {
+        data.saveProgress(TvWatchRecord("s1", "三体", "", "默认", 0, "第1集", 60_000L, 600_000L, 9_000L))
+        account.startLoggedIn()
+        account.remoteProgress = TvAccountProgress("s1", 1, 185_000L, 2_400_000L, 5_000L)
+        openHome()
+        openDetailFromHome()
+        rule.waitUntil(5_000) { account.fetchCalls.contains("s1") }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("继续观看 第1集 01:00").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("继续观看 第1集 01:00").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.single().contains("/0/default.m3u8"))
+        assertTrue("seeks=${player.seeks}", player.seeks.contains(60_000L))
+    }
+
+    @Test fun accountProgressWithoutLocalHistoryUsesLocalDefaultLine() {
+        account.startLoggedIn()
+        account.remoteProgress = TvAccountProgress("s1", 1, 185_000L, 2_400_000L, 5_000L)
+        openHome()
+        openDetailFromHome()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("继续观看 第2集 03:05").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("继续观看 第2集 03:05").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("urls=${player.preparedUrls}", player.preparedUrls.single().contains("/1/default.m3u8"))
+        assertTrue("seeks=${player.seeks}", player.seeks.contains(185_000L))
+    }
+
+    @Test fun loggedOutDetailUsesLocalProgressAndMakesNoAccountRequest() {
+        data.saveProgress(TvWatchRecord("s1", "三体", "", "默认", 0, "第1集", 60_000L, 600_000L, 1_000L))
+        openHome()
+        openDetailFromHome()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("继续观看 第1集 01:00").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(account.fetchCalls.isEmpty())
+        assertEquals(0, account.requestCount)
+        rule.onNodeWithText("继续观看 第1集 01:00").performClick()
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        assertTrue("seeks=${player.seeks}", player.seeks.contains(60_000L))
+        assertEquals(0, account.requestCount)
+    }
 }

@@ -54,6 +54,7 @@ internal data class DetailUiState(
     val status: String = "",
     val lineDialogOpen: Boolean = false,
     val historyRecord: TvWatchRecord? = null,
+    val resolvedProgress: TvResolvedProgress? = null,
 )
 
 internal sealed interface DetailAction {
@@ -102,8 +103,8 @@ internal fun DetailPage(
                     onAction(DetailAction.StartPrimary)
                 }
                 val historyRecord = state.historyRecord
-                val continueLabel = "继续观看${historyRecord?.episodeLabel?.takeIf { it.isNotBlank() } ?: "第1集"}"
-                HboFocusButton(continueLabel, Modifier, HboButtonStyle.Secondary) {
+                val continueLabel = TvAccountRules.continueLabel(state.detail, state.resolvedProgress) ?: "继续观看"
+                HboFocusButton(continueLabel, Modifier.testTag("detail-continue"), HboButtonStyle.Secondary) {
                     onAction(DetailAction.ContinueWatching)
                 }
                 HboFocusButton("选线路", Modifier, HboButtonStyle.Secondary) { onAction(DetailAction.OpenLineDialog) }

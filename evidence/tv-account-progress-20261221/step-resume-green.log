@@ -1,0 +1,45 @@
+WARNING: The following problems were found when resolving the SDK location:
+Where: ANDROID_SDK_ROOT environment variable. Problem: Set with empty value
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:generateTvDebugBuildConfig UP-TO-DATE
+> Task :app:checkTvDebugAarMetadata UP-TO-DATE
+> Task :app:generateTvDebugResValues UP-TO-DATE
+> Task :app:mapTvDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateTvDebugResources UP-TO-DATE
+> Task :app:mergeTvDebugResources UP-TO-DATE
+> Task :app:packageTvDebugResources UP-TO-DATE
+> Task :app:parseTvDebugLocalResources UP-TO-DATE
+> Task :app:createTvDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksTvDebug UP-TO-DATE
+> Task :app:processTvDebugMainManifest UP-TO-DATE
+> Task :app:processTvDebugManifest UP-TO-DATE
+> Task :app:processTvDebugManifestForPackage UP-TO-DATE
+> Task :app:processTvDebugResources UP-TO-DATE
+> Task :app:javaPreCompileTvDebug UP-TO-DATE
+> Task :app:preTvDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebugUnitTest UP-TO-DATE
+> Task :app:mergeTvDebugShaders UP-TO-DATE
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets UP-TO-DATE
+> Task :app:packageTvDebugUnitTestForUnitTest UP-TO-DATE
+> Task :app:generateTvDebugUnitTestConfig UP-TO-DATE
+
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac UP-TO-DATE
+> Task :app:processTvDebugJavaRes UP-TO-DATE
+> Task :app:bundleTvDebugClassesToRuntimeJar
+> Task :app:bundleTvDebugClassesToCompileJar
+> Task :app:compileTvDebugUnitTestKotlin
+> Task :app:compileTvDebugUnitTestJavaWithJavac UP-TO-DATE
+> Task :app:processTvDebugUnitTestJavaRes UP-TO-DATE
+> Task :app:testTvDebugUnitTest
+
+BUILD SUCCESSFUL in 1m 33s
+29 actionable tasks: 5 executed, 24 up-to-date

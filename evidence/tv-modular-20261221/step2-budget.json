@@ -1,0 +1,89 @@
+{
+  "instructionLimit": 18590,
+  "warnThreshold": 18000,
+  "max": {
+    "className": "TvComposeActivityKt$TvApp$1",
+    "method": "invoke",
+    "instructions": 17206
+  },
+  "remaining": 1384,
+  "top": [
+    {
+      "className": "TvComposeActivityKt$TvApp$1",
+      "method": "invoke",
+      "instructions": 17206
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HomeScreen",
+      "instructions": 4971
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboLineIcon_ww6aTOc$lambda$13$lambda$12",
+      "instructions": 1574
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboControlGlyph_FNF3uiM$lambda$72$lambda$71",
+      "instructions": 1571
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboNavRail",
+      "instructions": 1531
+    },
+    {
+      "className": "TvHboTheme",
+      "method": "getCompactDetailTitle",
+      "instructions": 1323
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "UR9CgXA",
+      "instructions": 1161
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "Ezs",
+      "instructions": 1105
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboFocusButton",
+      "instructions": 1071
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HboShelfGrid",
+      "instructions": 950
+    },
+    {
+      "className": "TvComposeActivityKt",
+      "method": "HomeShelfRow",
+      "instructions": 890
+    },
+    {
+      "className": "TvComposeActivityKt$TvApp$1$26",
+      "method": "invoke",
+      "instructions": 846
+    },
+    {
+      "className": "TvComposeActivityKt$TvApp$1$22",
+      "method": "invoke",
+      "instructions": 768
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboSeekBar",
+      "instructions": 768
+    },
+    {
+      "className": "TvComposeActivityKt$TvApp$1$20",
+      "method": "invoke",
+      "instructions": 739
+    }
+  ],
+  "ok": true,
+  "errors": []
+}

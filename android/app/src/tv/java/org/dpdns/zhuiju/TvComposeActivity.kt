@@ -198,54 +198,8 @@ internal suspend fun retryFocusRequest(attempts: Int = 30, delayMs: Long = 25L, 
 private suspend fun FocusRequester.requestFocusWithRetry(attempts: Int = 30, delayMs: Long = 25L): Boolean =
     retryFocusRequest(attempts, delayMs) { requestFocus() }
 
-internal enum class TvKeyAction { SEEK_BACK, SEEK_FORWARD, OPEN_PLAYBACK_MENU, TOGGLE_PLAY_PAUSE, NONE }
-
-internal fun isFourKLine(lineName: String): Boolean = lineName.contains("4K", ignoreCase = true)
-
-internal fun tvAttemptLog(line: String, software: Boolean, reason: String, result: String): String =
-    "attempt line=$line decode=${if (software) "software" else "hardware"} reason=$reason result=$result"
-
-/** 每次尝试只记录一次结果：firstFrame / timeout / error 三者之一。 */
-private class PlaybackAttempt(val line: String, val software: Boolean, val reason: String) {
-    private var logged = false
-    fun log(result: String) {
-        if (logged) return
-        logged = true
-        Log.i("TvPlayback", tvAttemptLog(line, software, reason, result))
-    }
-}
-
-/** 用户手动选线时至少等 15 秒；自动换线沿用配置超时，4K 至少 12 秒。 */
-internal fun firstFrameTimeoutForLine(lineName: String, configuredMs: Long, userSelected: Boolean = false): Long {
-    val base = if (isFourKLine(lineName)) maxOf(configuredMs, 12_000L) else configuredMs
-    return if (userSelected) maxOf(base, 15_000L) else base
-}
-
-/** 自动换线候选：官方线路优先（官方 4K 也排在普通线路之前），最多返回 maximum 条。 */
-internal fun playbackFallbackCandidates(lines: List<String>, failed: Set<String>, maximum: Int = 5): List<String> =
-    (lines.filter { it !in failed && isOfficialLine(it) && !isFourKLine(it) } +
-        lines.filter { it !in failed && isOfficialLine(it) && isFourKLine(it) } +
-        lines.filter { it !in failed && !isOfficialLine(it) && !isFourKLine(it) } +
-        lines.filter { it !in failed && !isOfficialLine(it) && isFourKLine(it) })
-        .distinct().take(maximum.coerceAtLeast(0))
-
-internal fun exhaustedPlaybackStatus(): String = "本集线路都在失败"
-private fun isOfficialLine(name: String): Boolean = name.contains("官方", ignoreCase = true)
-
-/** /tv/<key>/lines 的 playUrl 固定以 .m3u8 结尾，但部分官方线路实际返回 MP4；识别 HLS 解析失败以便同线路改用渐进式重试。 */
-private fun isMalformedHlsError(error: Throwable): Boolean =
-    generateSequence(error) { it.cause }.any { cause ->
-        cause.message?.contains("EXTM3U", ignoreCase = true) == true ||
-            cause.message?.contains("UnrecognizedInputFormatException", ignoreCase = true) == true
-    }
-
-/** 未播放时不要把左键全局吞掉做侧栏展开；侧栏由焦点进出控制展开，左键交回 Compose 焦点系统。 */
-internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false, onPlaybackScreen: Boolean = false): TvKeyAction = when (keyCode) {
-    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_RED -> if (playing || onPlaybackScreen) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
-    KeyEvent.KEYCODE_DPAD_LEFT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
-    KeyEvent.KEYCODE_DPAD_RIGHT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
-    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> TvKeyAction.TOGGLE_PLAY_PAUSE
-    else -> TvKeyAction.NONE
+private fun PlaybackAttempt.logToLogcat(result: String) {
+    log(result)?.let { Log.i("TvPlayback", it) }
 }
 
 @SuppressLint("UnsafeOptInUsageError")
@@ -368,9 +322,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         val show = selected ?: return null
         val idx = currentEpisodeIdx
         if (idx < 0) return null
-        val position = p.currentPosition
-        if (position <= 0L) return null
-        if (p.playbackState != androidx.media3.common.Player.STATE_READY && position <= 0L) return null
+        val position = progressPosition(p.currentPosition) ?: return null
         return TvWatchRecord(
             showId = show.id, title = show.title, poster = show.poster,
             line = currentLine, episodeIndex = idx, episodeLabel = currentEpisodeLabel,
@@ -663,8 +615,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 it.name !in failedNow && it.episodes.any { ep -> ep.index == episode.index }
             }
             // 自动换线最多试 5 条（含已失败的当前线路），官方线路优先；不要在后台继续轮询所有线路。
-            val fallback = playbackFallbackCandidates(candidates.map { it.name }, failedNow, maximum = 5 - failedNow.size)
-                .firstOrNull()?.let { name -> candidates.firstOrNull { it.name == name } }
+            val fallback = chooseFallbackLine(candidates.map { it.name }, failedNow, failedCount = failedNow.size)
+                ?.let { name -> candidates.firstOrNull { it.name == name } }
             if (fallback != null) {
                 manualLineSelectionKey = null
                 // 换线后恢复用户选择的解码方式；临时软解不得跟随到新线路。
@@ -710,11 +662,8 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                 tempSoftwareFor = null
                 progressiveRetryUrls = emptySet()
             }
-            val tempKey = "$lineName|${episode.index}"
-            val attemptIsTemp = tempSoftwareFor == tempKey
-            val attemptSoftware = softwareDecoding || attemptIsTemp
-            val attemptReason = if (attemptIsTemp) "fallback" else "user"
-            val attempt = PlaybackAttempt(lineName, attemptSoftware, attemptReason)
+            val decode = decodeAttempt(lineName, episode.index, softwareDecoding, tempSoftwareFor)
+            val attempt = PlaybackAttempt(lineName, decode.software, decode.reason, show.id, episode.index)
             currentAttempt = attempt
             reportProgress()
             player?.release()
@@ -736,17 +685,15 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
             val url = try {
                 TvMaccmsParser.validatePlayUrl(episode.url)
             } catch (e: Exception) {
-                attempt.log("error")
+                attempt.logToLogcat("error")
                 failoverFrom(show, episode, lineName, resumeAtMs ?: 0L, null, "无法播放：${e.message ?: "片源校验失败"}")
                 return@startEpisode
             }
             try {
-                val p = newTvPlayer(context, attemptSoftware)
+                val p = newTvPlayer(context, decode.software)
                 p.prepare(url, TvMaccmsParser.isHls(url) && url !in progressiveRetryUrls)
                 p.setSpeed(speed)
-                val savedMs = (resumeAtMs?.takeIf { it > 0L }
-                    ?: data.progressFor(show.id, lineName, episode.index))
-                    .coerceIn(0L, TvProgress.MAX_POSITION_SECONDS * 1000L)
+                val savedMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, lineName, episode.index))
                 if (savedMs > 0L) p.seekTo(savedMs)
                 p.setPlayWhenReady(true)
                 player = p
@@ -755,7 +702,7 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                         if (player === p) {
                             firstFrameRendered = true
                             playbackNotice = ""
-                            attempt.log("firstFrame")
+                            attempt.logToLogcat("firstFrame")
                         }
                     }
 
@@ -802,13 +749,13 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
                             startEpisode(episode, lineName, resume, autoFailover = true)
                             return
                         }
-                        attempt.log("error")
+                        attempt.logToLogcat("error")
                         data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label, resume, p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
                         failoverFrom(show, episode, lineName, resume, p, "所有线路播放失败，请稍后重试或手动选择线路", showToast = true)
                     }
                 })
             } catch (e: Exception) {
-                attempt.log("error")
+                attempt.logToLogcat("error")
                 player = null
                 playing = false
                 playbackNotice = ""
@@ -916,18 +863,17 @@ internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, cont
         val active = player ?: return@LaunchedEffect
         if (!inForeground) return@LaunchedEffect
         val line = currentLine
-        val tempKey = "$line|$currentEpisodeIdx"
-        val attemptIsTemp = tempSoftwareFor == tempKey
-        val attemptSoftware = softwareDecoding || attemptIsTemp
+        val tempKey = tempSoftwareKey(line, currentEpisodeIdx)
+        val decode = decodeAttempt(line, currentEpisodeIdx, softwareDecoding, tempSoftwareFor)
         val timeoutMs = firstFrameTimeoutForLine(line, firstFrameTimeoutMs,
-            userSelected = manualLineSelectionKey == "$line|$currentEpisodeIdx")
+            userSelected = manualLineSelectionKey == tempSoftwareKey(line, currentEpisodeIdx))
         val attempt = currentAttempt
         delay(timeoutMs)
         if (!inForeground || player !== active || firstFrameRendered) return@LaunchedEffect
         val ep = currentEpisodeObject() ?: return@LaunchedEffect
         val resume = active.currentPosition.coerceAtLeast(0L)
-        attempt?.log("timeout")
-        if (!attemptSoftware) {
+        attempt?.logToLogcat("timeout")
+        if (firstFrameTimeoutAction(decode.software) == FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE) {
             // 同线路临时试一次软解：不写全局设置，只对本集本线路生效。
             tempSoftwareFor = tempKey
             playbackNotice = "本集临时使用软件解码"

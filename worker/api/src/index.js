@@ -167,10 +167,10 @@ async function handleTvRequest(request, env, ctx, u, tv) {
   }
   if (tv.kind === 'lines') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     const showId = String(u.searchParams.get('show') || '').trim()
     const rawEp = Number(u.searchParams.get('ep') || 0)
     const idx = Number.isInteger(rawEp) && rawEp >= 0 ? rawEp : 0
-    if (!keyOk) return json({ object: 'lines', showId, idx, episodeNumber: 0, options: [] })
     if (!showId || !Number.isInteger(rawEp) || rawEp < 0) return json({ error: 'bad lines query' }, 400)
     try {
       const data = await episodeLineData(env, request, showId, idx, '')

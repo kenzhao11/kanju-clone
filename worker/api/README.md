@@ -16,7 +16,8 @@ wrangler d1 execute kanju-db --remote --command="PRAGMA table_info(sources)"
 wrangler d1 execute kanju-db --remote --file=migrate-v7.sql  # 仅当 quality 列不存在
 wrangler d1 execute kanju-db --remote --file=migrate-v8.sql
 wrangler d1 execute kanju-db --remote --file=schema.sql
-wrangler deploy
+# 部署必须经仓库根目录 scripts/deploy-api-guard.mjs 门禁；禁止直接运行 npx wrangler deploy。
+npm run deploy
 '<上游签名密钥>' | wrangler secret put KJ_SECRET   # 加密 Secret，不是明文 var
 ```
 

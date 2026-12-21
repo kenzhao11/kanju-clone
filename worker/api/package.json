@@ -1,0 +1,8 @@
+{
+  "name": "kanju-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "node ../../scripts/deploy-api-guard.mjs"
+  }
+}

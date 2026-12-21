@@ -1,5 +1,10 @@
 # Android 回归记录
 
+## TV 播放失败回退与手选线路等待（2026-12-21，分支 `feat/tv-hbo-style`）
+- **复现/根因**：手选线路与自动回退共用首帧超时，官方线路排序与候选上限不明确；线路全部失败后焦点也可能停留在错误控件。补充 `TvProgressTest.attemptLogAndFourKTimeoutRules` 手选线路 15 秒超时、`fallbackCandidatesPreferOfficialLinesAndCapAtFive` 官方优先/最多 5 条/全失败状态断言。旧实现定向测试 **12 项中 2 项失败**（新 API 缺失），修复后定向 **12/12**。
+- **修复**：手选线最低等待 15 秒；自动回退官方线优先并最多尝试 5 条；全失败显示明确状态并将焦点交回线路选择；对伪装为 `.m3u8` 的 MP4 重试渐进式播放，并显式设置媒体 MIME；改善首页继续观看行可视范围与键盘/搜索结果焦点。
+- **验证**：TV JVM 全量、`lintTvDebug`、`assembleTvDebug` 通过；Node 全量 **254/254**；定向 TV Progress **12/12**。不做后端部署或正式包；`evidence/tv-code13-regression/` 为未提交的大证据目录，排除在提交外。
+
 ## TV 0.1.11/code12：解码回退、轮播、失败焦点、热门片库与搜索重做（2026-12-20，分支 `feat/tv-redesign-jetstream`，未合 main）
 - **范围/提交**：仓库 `C:/Users/kenzh/Documents/worktrees/kanju-tv-redesign`。红测 `77852b2`（一~三）、修复 `db3b737`（自动回退不写 softwareDecoding、同线路临时软解后换线恢复硬解、4K 线路排后且 12 秒超时、单行 attempt 日志）；`23c6cd8`（焦点在立即观看/热门片库时暂停轮播，按显示 id 打开）；`05fe987`（失败态聚焦重试本集、菜单键随时开菜单、改解码自动重试）；红测 `b810a2d`（四、五）、修复 `0e2893b`（热门片库跳片库聚焦首张海报、返回回热门片库焦点）、`7846194`（搜索双栏/排序/分类 t 过滤/遥控可达/PosterCard 图片 modifier）、设备验收补修红测 `5b0a16a`/修复 `c9144b3`（搜索卡片确认键 DOWN/UP 分离不再重置搜索）。
 - **测试**：TV 单测 **155/155**（failures/errors/skipped 0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 全过。旧用例仅按新需求更新 `hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware`（旧版断言自动写 softwareDecoding 属于本次要修的缺陷）和 `homeHeroRotatesAndHeroFocusSwitchesManually`（先离开立即观看再断言轮播）；未删弱其他断言。

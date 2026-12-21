@@ -1890,3 +1890,53 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **TV 0.1.5/code6 服务端复核（2026-12-19）**：正式 Worker 版本未变（`kanju-api` `4ecaa810-6739-430b-b275-e300eda6166f`、`zhuiju-web` `b5c54104-31da-455f-9087-af1cf776ac7b`），`CN_RELAY_URL`/`CN_RELAY_KEY` secret 名称仍在，代码含 `5929cae`/`52b0ad9` relay 预算修复。`/tv/` 逐线路探测 8 条：4 条 302、4 条 502（`play unavailable`，4–10s）；通过站点 cookie 调 `/api/play` 对失败线路返回 `所选线路在本集不可用`（`retryable:true`），默认线路 302 正常，属线路级可用性/超时而非本次鉴权部署或中转丢失，未回滚。TV 客户端 0.1.5/code6 修复见 `android/REGRESSIONS.md`；模拟器未在 Pinky adb 列出，验收待续。
 
 - **TVBOX_KEY 换短密钥（2026-12-19）**：正式 `kanju-api`、`zhuiju-web` 的 `TVBOX_KEY` 已换为 8 位短密钥（仓库/提交/日志/报告不写明文），桌面密钥文件已更新；回滚 Worker 版本 `kanju-api` `4ecaa810-6739-430b-b275-e300eda6166f`、`zhuiju-web` `b5c54104-31da-455f-9087-af1cf776ac7b`。生产验证：新密钥片单 200（5750 部/60 条）、`tvbox.json` 200；旧密钥 401；网站首页 200，手机 `/api/*` 仍为登录门 401（非 5xx）。TV 客户端 0.1.6/code7 内置密钥与普通启动入口见 `android/REGRESSIONS.md`，未合 main。
+## WEB-SEC-001 匿名 /api/progress 越权读写（安全扫描中危）
+
+- **现象**：未登录请求 `/api/progress?device=xxx` 可按 `device` 字符串读取他人播放进度；
+  `POST /api/progress` 可不带登录覆盖任意 `device` 进度，缺省还写入共用的 `"web"`，可无限写 D1。
+- **客户端审计**：检查 kanju-clone 当前客户端 `src/`、`ios/`、`android/`（含 TV）及
+  `fix/android-download-b33` 分支，所有进度调用走 `/api/user/progress` 或 `/api/user/progress/bulk`，
+  未发现客户端调用匿名 `/api/progress`；`src/runtime.js` 的 `device: 'web'` 属弹幕请求。
+- **修复**：`worker/api/src/index.js` 匿名 `/api/progress`（GET/POST/PUT）统一返回
+  `401 {"error":"请先登录"}`，删除基于请求 `device` 的读写与共用 `"web"` 默认值；
+  登录分支及 `/api/user/progress` 未改。基于 `fix/kenzhao-cn-relay`（73d7d84）切 `fix/progress-auth`。
+- **测试**：`Tests/progress-auth.test.mjs` 4 条（匿名 GET 显式/默认 device 均 401、匿名 POST 不写库、
+  登录后 `/api/progress` 与 `/api/user/progress` 读写正常）；修复前 2 条匿名测试失败，修复后
+  全套 `Tests/*.test.mjs` 189/189 通过。独立审核开发通过。
+- **提交**：测试 `9238ac8`，修复 `abd2de7`。
+- **staging 验证**：kanju-api-staging 版本 `f3b78c44-9189-4a57-95df-f324efb87240`；未登录 GET
+  `?device=web`、不带 device 及 POST 均 401 `{"error":"请先登录"}`，旧 `progress` 表无新增写入；
+  临时账号登录后 `/api/progress` GET/POST 与 `/api/user/progress` 正常读写，测后已删除临时账号数据。
+- **正式上线（2026-12-21，Ken 批准审核通过后直接上线）**：`kanju-api` 部署 `fix/progress-auth`（`447bbde`）
+  版本 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`。复测：未登录 GET（不带 device / `?device=web` /
+  `?device=victim-device`）、POST、PUT `/api/progress` 均 401 `{"error":"请先登录"}`；临时账号登录后
+  `/api/user/progress` PUT/GET 200、`/api/progress?show=...` GET 200，读写正常（网页和 iOS 进度均走
+  `/api/user/progress`），测后已从 D1 删除临时账号及进度数据。`/api/health` 200。
+
+## WEB-REG-009 CN relay 开启后「线路探测超时」大面积出现：快路径 4.8s 预算未按 relay 往返放宽（fix/relay-probe-budget）
+
+- **现象**：正式版 e70a23b0（来自 `fix/kenzhao-cn-relay` 73d7d84）开 CN_RELAY 后，Hark 2026-12-16 12:45 对正式 kanju-api 跑 t2 热门 30 部第 1 集：一次成功只有 11/30，其余 19 部约 4.9 秒返回 502「线路探测超时」，只有命中缓存的约 0.2 秒成功。
+- **根因**：relay 开启后每趟 `signedFetch` 多一趟美国 Worker ↔ 阿里云 FC（深圳）往返，但快路径总预算仍是直连时代的 `FAST_PLAY_TOTAL_MS=4800`，默认线界按剩余预算收缩、第二线门槛与提前返回块 deadline 都从它算，预算先用完。
+- **staging 实测分步耗时**（kanju-api-staging，73d7d84 基线，临时计时日志冷测《欢迎来龙餐馆》第1集）：集数 DB 查询 61ms；`resolveEpisode`（线路列表，冷）约 1273ms；探测前并行 D1 读取约 46ms；每条 `resolveTicket` 经 FC 0.47~1.28s；`inspectSource` 好线 384ms、慢线可达约 6s（fetch_failed）。对照：`GET /api/show` 外部约 0.8s，`strict=1` 全量路径 7.7~13.8s（不走快路径预算所以能成），命中直链缓存约 0.5~1.1s。
+- **修复**：从 73d7d84 开 `fix/relay-probe-budget`。首选「整套解析在 FC 内一趟做完」需改 FC 侧代码（通用转发代理不在本仓），做不到，退而按任务口径放宽预算：`probe-budget.js` 新增 `fastPlayBudgets(relayOn)`——relay 开时总额度 12000ms、默认线上限 7500ms（预留 1800ms）、第二线门槛 8000ms/上限 4000ms、提前返回单线超时 10000ms、resolveTicket 单趟超时 10000ms；关 relay 全部保持原值（4800/3400/3400/1800/7000/7000），WEB-REG-007 直连语义不变。线路探测仍是既有 4 并发，子请求仍由 44 上限管住，不增加请求数、不触发 1102；下载直连规则未动，视频不经 FC。
+- **复现测试**（`Tests/web-play-fast.test.mjs`「CN relay 开启时快路径预算按 relay 往返放宽…」，14c962e 先红）：relay 每趟固定 2600ms（建访客+resolve+resolveTicket 三趟已超旧总额度），旧逻辑默认官方线失败/换线；修复后官方线成功返回且只解析 1 次。直连「慢默认线只探一次 <5s」用例仍过（关 relay 预算不变）。
+- **结果**：全套 `node --test Tests/*.test.mjs` **186 通过 / 0 失败**。staging（84ca8800）验收：热门 30 部第 1 集、不重试、清 sources 第1集缓存后一次成功 **30/30**，官方线 30/30，1102=0，裸 500=0；中位 4968ms、最慢 9129ms（放宽后慢线由可重试错误变为慢成功，前端自动重试语义不变）；抽样直链 Range 复核 200/206。
+- **状态**：只上 staging，交审核开发复审；通过后等 Ken 点头再上正式，本班未部署正式。
+
+## TV-PROD-RESTORE-001 kanju-api 误部署 fix/progress-auth 导致 /tv/* 404，恢复丢失的 MacCMS/TV 线上提交
+
+- **现象**：2026-12-21 17:15 `kanju-api` 从 `fix/progress-auth`（`447bbde`）部署版本 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`，该分支自旧基线 `73d7d84` 切出，不含 MacCMS/TV 路由与 12-19 以来已上线的若干提交，线上 `/tv/<key>/tvbox.json`、`/tv/<key>/api.php/provide/vod` 返回 404。
+- **部署审计**：`wrangler deployments list` 12-19 至今 11 次部署逐条对照分支/提交与 main，表见 `evidence/restore-tv-prod-20261221/deployments-20261219-20261221.md`；12-19 22:30 的 TV 0.1.7 `6591355` 与 12-20 00:33 的 TV 0.1.9 `e53a7b9` 均已在 origin/main；缺失的是 relay 预算修复 `5929cae`/`52b0ad9`、错密钥统一 401 `6e73abc`、`/tv/<key>/lines` `6468a80`/`25156b4`。
+- **修复**：从 origin/main `b8c8230` 拉 `fix/restore-tv-prod`，合入上述缺失提交（冲突两边功能保留：`1a848b8`、`42acfec`、`d2c369f`、`fa5f622`、`ada2c97`、`28c80b9`）；补 `/tv/<key>/lines` 错密钥契约测试（先红 `426eb2d`，修复 `cf3dbb7`，错密钥返回 401 `{"error":"unauthorized"}`）。审核开发二复审通过 `0d6f757`。
+- **测试**：`maccms-api` 18/18、`maccms-web-gate`、`web-play-fast`、`progress-auth` 全绿；Node 全量 `Tests/*.test.mjs` 242/242 通过。
+- **正式部署（2026-12-21 19:34 +08，Ken 批准审核通过后直接上线）**：`kanju-api` 版本 `c9375272-280c-477f-a535-59d0bf5ea6bc`（message 含 `0d6f757`）；回滚点 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`（回滚：`cd worker/api && npx wrangler rollback 97e8a303-989e-4d3c-97d5-b3f5c6119dc9`）；`zhuiju-web` 未改动未部署。
+- **线上复验（脱敏）**：`zhuiju.dpdns.org` 19 项全过：tvbox.json 200、`ac=list`/`detail`/`wd` 200、`/lines` 200 且 options 非空带 lineKey/playUrl、`/play` 302 到 https、错密钥与短密钥全 401、未登录 `/api/progress` 401、首页 200。`kanju-api` 正式 Worker 端点 11 项全过：`/api/health`、`/api/list`、`/api/play` 200；匿名 `/api/progress` GET/POST/PUT 401 `{"error":"请先登录"}`；一次性测试账号登录态 `/api/user/progress` PUT/GET/DELETE 200 且读回一致，测后已清理账号/会话/进度。边界：站点 `/api/*` 有访问密码门，本次未持站点 cookie，API 检查在正式 Worker 端点完成。证据：`evidence/restore-tv-prod-20261221/`。
+- **合并**：`fix/restore-tv-prod` 合入 main 并推送，线上代码与 origin/main 一致。
+
+## DEPLOY-API-GUARD-001 kanju-api 部署门禁（feat/deploy-api-guard，2026-12-21）
+
+- **背景**：2026-12-21 17:15 从 `fix/progress-auth` 分支直接部署 `kanju-api` 覆盖了线上 MacCMS/TV 路由；见 `TV-PROD-RESTORE-001`。
+- **实现**：新增 `scripts/deploy-api-guard.mjs`：部署前检查工作区干净、`HEAD` 等于 `origin/main`（或为 `origin/main` 的后代且已推送到 origin），拒绝 `deploy/*`、`fix/*` 分支；部署 message 自动包含 commit 号；部署前记录当前 100% 版本作为回滚点；部署后自动运行阶段 0 线上烟测（`evidence/restore-tv-prod-20261221/smoke-prod.py`），失败时打印回滚命令 `cd worker/api && npx wrangler rollback <版本ID>`。`--check` 仅检查门禁。
+- **规矩**：README 已写明后端只从 `main` 部署，禁止从 `deploy/*` 或 `fix/*` 分支直接部署。
+- **测试**：`Tests/deploy-api-guard.test.mjs` 先红后绿 9/9；Node 全量 `Tests/*.test.mjs` 251/251 通过；CLI 脏工作区拒绝、干净已推送提交 `--check` 通过。证据：`evidence/deploy-api-guard-20261221/`。
+- **提交**：`2f9237b`、`c4f50ad`。

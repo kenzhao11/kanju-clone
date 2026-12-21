@@ -381,12 +381,7 @@ export default {
       try { key = decodeURIComponent(parts[2] || '') } catch { key = '' }
       const rest = '/' + parts.slice(3).join('/')
       const kind = tvPathKind(rest)
-      if (!(await tvKeyValid(env, key))) {
-        if (kind === 'vod') return jsonResponse(200, TV_EMPTY_VOD)
-        if (kind === 'tvbox') return jsonResponse(200, { sites: [] })
-        if (kind === 'play') return jsonResponse(403, { error: 'forbidden' })
-        return jsonResponse(404, { error: 'not_found' })
-      }
+      if (!(await tvKeyValid(env, key))) return jsonResponse(401, { error: 'unauthorized' })
       return forwardApi(request, env, { quietError: true })
     }
 

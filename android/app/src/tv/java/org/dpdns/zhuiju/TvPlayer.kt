@@ -72,8 +72,10 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
     override val isPlaying: Boolean get() = exoPlayer.isPlaying
 
     override fun prepare(url: String, hls: Boolean) {
+        // 显式指定 MIME：/tv/<key>/play 的地址即使实际返回 MP4 也常以 .m3u8 结尾，
+        // 不能依赖 URI 后缀让 Media3 自行猜测。
         val media = MediaItem.Builder().setUri(url)
-        if (hls) media.setMimeType(MimeTypes.APPLICATION_M3U8)
+            .setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MP4)
         exoPlayer.setMediaItem(media.build())
         exoPlayer.prepare()
     }

@@ -37,10 +37,11 @@
 
 ## 门禁与证据
 
-- TV JVM 全量：`testTvDebugUnitTest` **204/204**（failures/errors/skipped 0），日志 `step4-final-test.log`
+- TV JVM 全量：`testTvDebugUnitTest` **205/205**（failures/errors/skipped 0，含审核返修新增暂停态左右键回归），日志 `step4-review-gated.log`（返修前 204/204 见 `step4-final-test.log`）
 - `lintTvDebug`、`assembleTvDebug`：通过，日志 `step4-lintTvDebug.log`、`step4-assembleTvDebug.log`
-- Node 全量：**256/256**，日志 `step4-node-full.log`
+- Node 全量：**256/256**，日志 `step4-review-node-full.log`（返修前 `step4-node-full.log`）
 - `git diff --check`：通过
+- 审核返修：红测 `step4-review-paused-seek-red.log` → 修复 `TvComposeActivity.kt` 改用 `playbackUi.isPlaying` → 门禁全绿（`step4-review-gated.log`、`step4-review-node-full.log`、`step4-review-budget.log`）
 - 指令预算：`node scripts/check-tv-method-budget.mjs` 通过，`step4-budget.json` / `step4-budget.log`（上限 18590；达到 18000 即报错）
 - 行为回归覆盖：首页/搜索/详情/播放/设置返回、遥控器焦点进入/返回/边界、首帧超时与硬解切软解、线路失败不重复起播、离开播放页后旧任务不恢复播放，均由既有及新增 TV 测试覆盖。
 - 阶段 0 烟测脚本仍使用 `evidence/restore-tv-prod-20261221/smoke-prod.py`，未被破坏。

@@ -633,7 +633,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
                         )) { controlsVisible = true; fullScreen = true; true }
-                    else when (tvKeyAction(key, playbackUi.hasPlayer, expanded, controlsVisible, progressFocused, onPlaybackScreen = page == "播放")) {
+                    else when (tvKeyAction(key, playbackUi.isPlaying, expanded, controlsVisible, progressFocused, onPlaybackScreen = page == "播放")) {
                         TvKeyAction.OPEN_PLAYBACK_MENU -> { showPlaybackMenu = true; playbackMenuReturnPending = false; true }
                         TvKeyAction.SEEK_BACK -> { playback.seekBack(); true }
                         TvKeyAction.SEEK_FORWARD -> { playback.seekForward(); true }

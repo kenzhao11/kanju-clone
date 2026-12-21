@@ -266,6 +266,7 @@ test('wrong or missing key returns 401 and never calls upstream', async (t) => {
       `${prefix}/api.php/provide/vod?ac=list`,
       `${prefix}/tvbox.json`,
       `${prefix}/play/show-1/0/default.m3u8`,
+      `${prefix}/lines?show=tv-lines-show&ep=0`,
     ]) {
       const response = await request(path)
       assert.equal(response.status, 401)
@@ -359,13 +360,12 @@ test('tv lines endpoint returns every resolved line with raw-label lineKey and p
   assert.ok(fetchLog.some((url) => url.includes('/v1/playback/resolve/')))
 })
 
-test('tv lines endpoint returns empty options for a wrong key without calling upstream', async (t) => {
+test('tv lines endpoint returns 401 for a wrong key without calling upstream', async (t) => {
   const { request, fetchLog } = fixture(t)
   for (const prefix of ['/tv/wrong', '/tv/']) {
     const response = await request(`${prefix}/lines?show=tv-lines-show&ep=0`)
-    assert.equal(response.status, 200)
-    const body = await response.json()
-    assert.deepEqual(body.options, [])
+    assert.equal(response.status, 401)
+    assert.deepEqual(await response.json(), { error: 'unauthorized' })
   }
   assert.equal(fetchLog.length, 0)
 })

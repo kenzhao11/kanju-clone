@@ -96,7 +96,7 @@ function readCurrentVersion(cwd, exec, npx) {
   try {
     const data = JSON.parse(r.stdout)
     const versions = Array.isArray(data.versions) ? data.versions : []
-    const current = versions.find((v) => Number(v.percentage) === 100) || versions[0]
+    const current = versions.find((v) => Number(v.percentage) === 100)
     if (!current || !current.version_id) return { ok: false, error: '未找到 100% 版本' }
     return { ok: true, versionId: current.version_id }
   } catch {

@@ -71,13 +71,13 @@ test('deploy message always includes the commit id', () => {
   assert.match(buildMessage(HEAD, ''), /abcdef1/)
 })
 
-function fakeExec({ deployStatus = 0, smokeStatus = 0 } = {}) {
+function fakeExec({ deployStatus = 0, smokeStatus = 0, statusVersions = [{ version_id: 'prev-version-id', percentage: 100 }] } = {}) {
   const calls = []
   const exec = (cmd, args, opts = {}) => {
     calls.push({ cmd, args, opts })
     const joined = args.join(' ')
     if (joined.includes('deployments status')) {
-      return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: 'prev-version-id', percentage: 100 }] }), stderr: '' }
+      return { status: 0, stdout: JSON.stringify({ versions: statusVersions }), stderr: '' }
     }
     if (args.includes('deploy')) return { status: deployStatus, stdout: 'deployed', stderr: deployStatus ? 'deploy failed' : '' }
     if (args[0] && args[0].endsWith('smoke-prod.py')) return { status: smokeStatus, stdout: smokeStatus ? 'FAIL: tv_lines' : 'SUMMARY 19 checks; failures: 0', stderr: '' }
@@ -100,6 +100,24 @@ test('deploy guard writes commit into wrangler message and runs smoke after depl
   assert.ok(smokeCall)
   assert.ok(smokeCall.opts.env.SMOKE_OUT)
   assert.equal(r.prevVersion, 'prev-version-id')
+})
+
+test('deploy guard refuses to deploy when no 100% version exists for rollback', () => {
+  const { git } = fakeGit()
+  const { exec, calls } = fakeExec({
+    statusVersions: [
+      { version_id: 'wrong-first-version', percentage: 50 },
+      { version_id: 'other-version', percentage: 50 },
+    ],
+  })
+  const r = deployWithGuard({ cwd: '/repo', git, exec, smokeScript: '/repo/evidence/restore-tv-prod-20261221/smoke-prod.py', npx: 'npx', python: 'python' })
+  assert.equal(r.ok, false)
+  assert.equal(r.stage, 'status')
+  assert.match(r.errors.join('\n'), /100% 版本/)
+  assert.equal(r.prevVersion, undefined)
+  assert.equal(r.message, undefined)
+  assert.equal(calls.some((c) => c.args.includes('deploy')), false)
+  assert.equal(calls.some((c) => c.args[0] && c.args[0].endsWith('smoke-prod.py')), false)
 })
 
 test('deploy guard skips smoke when deploy fails', () => {

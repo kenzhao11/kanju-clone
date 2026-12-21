@@ -63,12 +63,12 @@ internal object TvProgress {
 }
 
 /** 发起一次后台保存，不阻塞 UI，也不随界面销毁取消。 */
-internal fun launchProgressSave(client: TvApiClient, snapshot: TvProgress.Snapshot, onError: () -> Unit) {
+internal fun launchProgressSave(client: TvApiClient, snapshot: TvProgress.Snapshot, onError: (Exception) -> Unit) {
     tvProgressScope.launch {
         try {
             TvProgress.save(client, snapshot)
-        } catch (_: Exception) {
-            onError()
+        } catch (e: Exception) {
+            onError(e)
         }
     }
 }

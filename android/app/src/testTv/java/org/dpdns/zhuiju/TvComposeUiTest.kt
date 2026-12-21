@@ -386,6 +386,21 @@ class TvComposeUiTest {
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun leftFromLeftmostSearchResultReturnsFocusToKeyboard() {
+        data.searchResults = (1..8).map { i ->
+            TvShow("left$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-left1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("poster-search-left1").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        waitForFocusedTag("search-key-Q")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun leftKeyMovesFocusBetweenContentButtonsInsteadOfOpeningSidebar() {
         openHome()
         rule.onNodeWithTag("nav-搜索").performClick()

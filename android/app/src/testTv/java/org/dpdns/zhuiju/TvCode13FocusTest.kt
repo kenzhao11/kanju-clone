@@ -135,7 +135,11 @@ class TvCode13FocusTest {
         rule.onNodeWithTag("search-submit").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        for (key in listOf("A", "P", "L", "⌫", "清空")) {
+        rule.onNodeWithText("A").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("S").assertIsFocused()
+        for (key in listOf("P", "L", "⌫", "清空")) {
             rule.onNodeWithText(key).performSemanticsAction(SemanticsActions.RequestFocus)
             rule.waitForIdle()
             pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)

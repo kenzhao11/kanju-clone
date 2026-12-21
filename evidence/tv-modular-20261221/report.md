@@ -10,7 +10,7 @@
 | TV 主源码 `.kt` 总行数 | 3615 | 4702（拆出 Coordinator/页面文件） |
 | `TvApp$1.invoke` 字节码指令数 | 17204（上限 18590，余 1386） | 6463（余 12127） |
 | 最大方法指令数 | 17204 `TvApp$1.invoke` | 6463 `TvApp$1.invoke`（`HomeScreen` 5040、`PlayerPage` 3454、`SearchPage` 3379、`DetailPage` 2889） |
-| TV JVM 全量测试 | 196/196 | 204/204 |
+| TV JVM 全量测试 | 196/196 | 205/205（含审核返修新增 1 条） |
 
 基线 Compose compiler metrics：totalComposables 99、totalGroups 160、totalArguments 1878、totalLambdas 187。
 
@@ -33,7 +33,10 @@
 1. `6bb5a98` test(tv): lock Compose bytecode budget with baseline metrics（基线 + 预算脚本锁；先红后绿）
 2. `48ad976` refactor(tv): extract pure playback rules into TvPlaybackRules（先红后绿）
 3. `161abd2` refactor(tv): split catalog, search and detail pages behind immutable UiState（先红后绿）
-4. 阶段 4 提交：PlaybackCoordinator / FocusCoordinator / DialogHost / 首页与播放页文件拆分（见最终汇报）
+4. `438d531` refactor(tv): extract playback, focus and dialog coordinators with dedicated pages（先红后绿）
+5. `8844c05` docs(evidence): record TV debug emulator remote-control walkthrough
+6. `4697ef1` test(tv): reproduce dpad seek while playback is paused（审核返修红测）
+7. `c05fa37` fix(tv): gate seek keys on actual playback state（审核返修修复）
 
 ## 门禁与证据
 

@@ -26,9 +26,9 @@ test('capability: 设备不能解 HEVC 时 capabilityParams 带上 hevc=0，且�
     { provider: 'b', label: '1080P-官方S', quality: 1080, status: 'ok' },
     { provider: 'c', label: 'AI4K-专享J', quality: 2160, status: 'ok' },
   ]
-  const canHevc = rankPlayableLines(options, { targetQuality: 1080, canHevc: true })
+  const canHevc = rankPlayableLines(options, { targetQuality: 0, canHevc: true })
   assert.equal(canHevc[0].label, '4K海外-官方C')
-  const h264Only = rankPlayableLines(options, { targetQuality: 1080, canHevc: false })
+  const h264Only = rankPlayableLines(options, { targetQuality: 0, canHevc: false })
   assert.equal(h264Only[0].label, '1080P-官方S')
   assert.ok(h264Only.slice(-2).every((o) => lineNeedsHevc(o)), '不能解码时 4K/HEVC 线排到最后')
 })

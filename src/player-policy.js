@@ -9,6 +9,36 @@ export function qualityRank(label = '') {
 
 // 线路标识：provider|label。同一 provider 会有多个语言版本
 // （如 1080P-官方Z 与 1080P-官方Z · 粤语），只看 provider 会把它们当成同一条线路。
+// 4K / HEVC 标签（含「AI4K」「2160P」和带 -4k 的 provider）：没有硬件/软解能力的设备排到最后。
+export function lineNeedsHevc(line = {}) {
+  const text = `${line.label || ''} ${line.provider || ''}`
+  return /(^|[^a-z0-9])(4k|ai4k|uhd|2160p?|hevc|h\.?265|hdr)([^a-z0-9]|$)/i.test(text)
+}
+
+// 设备能不能解 HEVC：Chrome/安卓 WebView 用 MediaSource.isTypeSupported，拿不到就按不能解码处理。
+export function detectCodecSupport({ isTypeSupported } = {}) {
+  const check = typeof isTypeSupported === 'function'
+    ? isTypeSupported
+    : (typeof MediaSource !== 'undefined' && typeof MediaSource.isTypeSupported === 'function'
+      ? (type) => MediaSource.isTypeSupported(type)
+      : () => false)
+  let hevc = false
+  try {
+    hevc = Boolean(check('video/mp4; codecs="hvc1.1.6.L93.B0"') || check('video/mp4; codecs="hev1.1.6.L93.B0"'))
+  } catch {}
+  return { hevc }
+}
+
+// 把解码能力带进 /api/play：不能解 HEVC/4K 时让后端把 4K/HEVC 线路排后并优先 H.264。
+export function capabilityParams(capabilities = {}) {
+  if (capabilities && capabilities.hevc === true) return {}
+  return { hevc: '0', maxHeight: '1080' }
+}
+
+// 拿到播放地址后等首帧的窗口：3 秒还没画面就保留当前线、并行试下一条；同时最多 2 条。
+export const FIRST_FRAME_WAIT_MS = 3000
+export const MAX_CONCURRENT_ATTEMPTS = 2
+
 export function lineKeyOfOption(option) {
   if (option?.key) return option.key
   return `${option?.provider || ''}|${option?.label ?? ''}`
@@ -70,11 +100,16 @@ export function pickStartEpisode(episodes, { resumeIdx = null, originDefaultIdx 
   return list[0]?.idx ?? 0
 }
 
-export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080 } = {}) {
+export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080, canHevc = true } = {}) {
   return [...options]
     .filter((option) => option.provider && !failed.has(option.provider) && !failed.has(lineKeyOfOption(option)))
     .filter((option) => !['dead', 'dup', 'member'].includes(option.status))
     .sort((a, b) => {
+      if (!canHevc) {
+        const aHevc = lineNeedsHevc(a)
+        const bHevc = lineNeedsHevc(b)
+        if (aHevc !== bHevc) return aHevc ? 1 : -1
+      }
       const aRank = Number(a.quality) || 0
       const bRank = Number(b.quality) || 0
       if ((aRank === targetQuality) !== (bRank === targetQuality)) return aRank === targetQuality ? -1 : 1

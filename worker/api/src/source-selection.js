@@ -35,7 +35,13 @@ export function isSoftProbeFailure(error, item) {
     || (/^resolve_/.test(code) && !/^resolve_http_4\d\d/.test(code))
 }
 
+export function lineNeedsHevc(line = {}) {
+  const text = `${line.label || ''} ${line.provider || ''}`
+  return /(^|[^a-z0-9])(4k|ai4k|uhd|2160p?|hevc|h\.?265|hdr)([^a-z0-9]|$)/i.test(text)
+}
+
 export function probeStatus(item) {
+  if (item.unverified) return 'unknown'
   if (item.ok) return 'ok'
   if (item.error === 'member') return 'member'
   if (item.deferred || isSoftProbeFailure(item.error, item) || item.error === 'resolve_failed') return 'unknown'
@@ -79,15 +85,21 @@ export async function probeCandidates(lines, probe, { concurrency = 4, timeoutMs
   return results
 }
 
-export function selectPlayable(results, { preferred = '', targetQuality = 0 } = {}) {
+export function selectPlayable(results, { preferred = '', targetQuality = 0, avoidHevc = false } = {}) {
   const candidates = results.filter((line) => line.ok)
   // 用户没手动选过线路时，默认用对照表记录的原站默认线路，与原站保持一致。
   // 只认 originDefault 标记（对照表命中），上游 selected 不参与。
+  // 设备解不了 HEVC/4K 时（avoidHevc），即使它是原站默认也要让位给 H.264 线路。
   if (!preferred) {
-    const originDefault = candidates.find((line) => line.originDefault)
+    const originDefault = candidates.find((line) => line.originDefault && !(avoidHevc && lineNeedsHevc(line)))
     if (originDefault) return originDefault
   }
   candidates.sort((a, b) => {
+    if (avoidHevc) {
+      const aHevc = lineNeedsHevc(a)
+      const bHevc = lineNeedsHevc(b)
+      if (aHevc !== bHevc) return aHevc ? 1 : -1
+    }
     const qa = Number(a.quality) || 0
     const qb = Number(b.quality) || 0
     const target = Number(targetQuality) || 1080

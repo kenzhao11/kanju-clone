@@ -1813,3 +1813,22 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     只规范化已存在的父目录再拼文件名段。复现与验证：WSL Ubuntu + Linux Node，把 TMPDIR 指向
     一个符号链接别名目录，修前 8/9（正是 CI 的 `null` vs 期望对象）、修后别名与普通 TMPDIR
     均 9/9。产品代码 `MediaDownloader.coverURL` 未动。
+
+## WEB-SEC-001 匿名 /api/progress 越权读写（安全扫描中危）
+
+- **现象**：未登录请求 `/api/progress?device=xxx` 可按 `device` 字符串读取他人播放进度；
+  `POST /api/progress` 可不带登录覆盖任意 `device` 进度，缺省还写入共用的 `"web"`，可无限写 D1。
+- **客户端审计**：检查 kanju-clone 当前客户端 `src/`、`ios/`、`android/`（含 TV）及
+  `fix/android-download-b33` 分支，所有进度调用走 `/api/user/progress` 或 `/api/user/progress/bulk`，
+  未发现客户端调用匿名 `/api/progress`；`src/runtime.js` 的 `device: 'web'` 属弹幕请求。
+- **修复**：`worker/api/src/index.js` 匿名 `/api/progress`（GET/POST/PUT）统一返回
+  `401 {"error":"请先登录"}`，删除基于请求 `device` 的读写与共用 `"web"` 默认值；
+  登录分支及 `/api/user/progress` 未改。基于 `fix/kenzhao-cn-relay`（73d7d84）切 `fix/progress-auth`。
+- **测试**：`Tests/progress-auth.test.mjs` 4 条（匿名 GET 显式/默认 device 均 401、匿名 POST 不写库、
+  登录后 `/api/progress` 与 `/api/user/progress` 读写正常）；修复前 2 条匿名测试失败，修复后
+  全套 `Tests/*.test.mjs` 189/189 通过。独立审核开发通过。
+- **提交**：测试 `9238ac8`，修复 `abd2de7`。
+- **staging 验证**：kanju-api-staging 版本 `f3b78c44-9189-4a57-95df-f324efb87240`；未登录 GET
+  `?device=web`、不带 device 及 POST 均 401 `{"error":"请先登录"}`，旧 `progress` 表无新增写入；
+  临时账号登录后 `/api/progress` GET/POST 与 `/api/user/progress` 正常读写，测后已删除临时账号数据。
+- **验证边界**：正式环境部署待指挥同意；正式后需复测未登录 401、登录后网页和 iOS「继续观看」进度正常。

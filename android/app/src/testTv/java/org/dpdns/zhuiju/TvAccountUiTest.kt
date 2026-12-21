@@ -39,6 +39,7 @@ internal class FakeTvAccount : TvAccountService {
     @Volatile var uploadError: Exception = IOException("offline")
     @Volatile var fetchError: Exception? = null
     @Volatile var remoteProgress: TvAccountProgress? = null
+    private var sessionInvalidatedListener: () -> Unit = { }
     var loginCalls = 0
     var logoutCalls = 0
     var restoreCalls = 0
@@ -96,6 +97,7 @@ internal class FakeTvAccount : TvAccountService {
             if (it is TvApiClient.ApiException && it.status == 401) {
                 token = null
                 user = null
+                sessionInvalidatedListener()
             }
             throw it
         }
@@ -107,6 +109,10 @@ internal class FakeTvAccount : TvAccountService {
         requestCount += 1
         uploads.add(snapshot)
         if (failUploads) onError(uploadError)
+    }
+
+    override fun setSessionInvalidatedListener(listener: () -> Unit) {
+        sessionInvalidatedListener = listener
     }
 }
 
@@ -251,6 +257,10 @@ class TvAccountUiTest {
         account.startLoggedIn("alice", "expired-token")
         account.fetchError = TvApiClient.ApiException(401, "请先登录", false)
         openHome()
+        openAccountPage()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("account-username").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-首页").performClick()
+        rule.waitForIdle()
         openDetailFromHome()
         rule.waitUntil(5_000) { account.fetchCalls.contains("s1") && !account.isLoggedIn() }
         rule.waitForIdle()

@@ -238,8 +238,12 @@ class TvAccountTest {
         val expiredStore = MemoryStore("tok-exp", "alice")
         val expiredApi = FakeApi()
         expiredApi.handler = { _, _, _, _ -> throw TvApiClient.ApiException(401, "请先登录", false) }
-        assertNull(TvAccountManager(expiredStore, expiredApi).fetchProgress("av_1"))
+        val expiredManager = TvAccountManager(expiredStore, expiredApi)
+        var invalidationCount = 0
+        expiredManager.setSessionInvalidatedListener { invalidationCount++ }
+        assertNull(expiredManager.fetchProgress("av_1"))
         assertNull(expiredStore.token)
+        assertEquals("progress 401 must notify UI to clear account state", 1, invalidationCount)
     }
 
     @Test fun uploadUsesExistingProgressEndpointAndFailureReportsError() {

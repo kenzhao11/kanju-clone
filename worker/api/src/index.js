@@ -2013,24 +2013,7 @@ export default {
           })
           return json({ object: 'progress', items })
         }
-        if (request.method === 'POST') {
-          const b = await request.json().catch(() => ({}))
-          await dbRun(
-            env,
-            `INSERT INTO progress(device,show_id,idx,position,duration,updated) VALUES(?,?,?,?,?,datetime('now'))
-             ON CONFLICT(device,show_id) DO UPDATE SET idx=excluded.idx,position=excluded.position,duration=excluded.duration,updated=excluded.updated`,
-            b.device || 'web',
-            b.showId,
-            Number(b.idx || 0),
-            Number(b.position || 0),
-            b.duration ?? null
-          )
-          return json({ ok: true })
-        }
-        const device = String(u.searchParams.get('device') || '').trim()
-        if (!device) return json({ object: 'progress', items: [] })
-        const rows = await dbAll(env, 'SELECT * FROM progress WHERE device=? ORDER BY updated DESC LIMIT 30', device)
-        return json({ object: 'progress', items: rows })
+        return json({ error: '请先登录' }, 401)
       }
 
       // 弹幕：按 剧 + 集 存取

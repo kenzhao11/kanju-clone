@@ -184,6 +184,7 @@ internal class FakeTvPlayer : TvPlayer {
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
     val preparedUrls: MutableList<String> = mutableListOf()
+    val preparedHls: MutableList<Boolean> = mutableListOf()
     var prepareAttempts = 0
     var seekBacks = 0
     var seekForwards = 0
@@ -201,6 +202,7 @@ internal class FakeTvPlayer : TvPlayer {
         prepareAttempts += 1
         if (prepareFailures > 0) { prepareFailures -= 1; throw TvDataException("片源校验失败") }
         preparedUrls.add(url)
+        preparedHls.add(hls)
     }
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         playing = playWhenReady
@@ -232,6 +234,14 @@ internal class FakeTvPlayer : TvPlayer {
         playing = false
         state = Player.STATE_IDLE
         val error = androidx.media3.common.PlaybackException("HTTP 502 play unavailable", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        listeners.toList().forEach { it.onPlayerError(error) }
+    }
+
+    fun failMalformedHls() {
+        playing = false
+        state = Player.STATE_IDLE
+        val cause = IllegalStateException("Input does not start with the #EXTM3U header.")
+        val error = androidx.media3.common.PlaybackException("Source error", cause, androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
         listeners.toList().forEach { it.onPlayerError(error) }
     }
 
@@ -551,6 +561,31 @@ class TvComposeUiTest {
         assertEquals(listOf(false, true), modes)
         assertTrue("software retry stays on selected line: urls=${players[1].preparedUrls}",
             players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun malformedHlsOnTvPlayLineRetriesSameLineAsProgressiveWithoutFailover() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
+            TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
+        )
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
+        rule.waitUntil(5_000) { players.size == 1 }
+        rule.waitForIdle()
+        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
+        assertEquals(listOf(true), players[0].preparedHls)
+        rule.runOnIdle { players[0].failMalformedHls() }
+        rule.waitUntil(5_000) { players.size == 2 }
+        rule.waitForIdle()
+        assertTrue("retry stays on selected line: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
+        assertEquals("retry must use progressive parser", listOf(false), players[1].preparedHls)
+        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isEmpty())
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")

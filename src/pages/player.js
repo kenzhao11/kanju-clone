@@ -1696,7 +1696,7 @@ function startInstantRace(generation, primary) {
     generation, active: true, primary, failed: new Set([primary.key]),
     primaryFailed: false, switching: false, candidate: null,
     frameTimer: null, deadlineTimer: null, probeTimer: null,
-    optionsRefreshed: false, phase: 'primary',
+    optionsRefreshed: false, phase: 'primary', tried: new Set(),
   }
   instantRace = race
   // 拿到播放地址（并已 attach）后 3 秒还没出首帧：保留当前线，同时开始试下一条。
@@ -1750,7 +1750,13 @@ function beginInstantCandidate(generation, reason) {
     autoSwitchCandidates(options, { currentKey: race.primary.key, currentProvider: race.primary.provider, failed: race.failed, manualKey: manualLineKey }),
     { preferred: lastSuccessfulProvider, targetQuality: actualQuality || 1080, canHevc: deviceCapabilities.hevc, failed: race.failed }
   )
-  const next = candidates[0]
+  const MAX_RACE_CANDIDATES = 4
+  if (race.tried.size >= MAX_RACE_CANDIDATES) {
+    if (race.primaryFailed) failAllLines(generation)
+    return
+  }
+  const next = candidates.find((option) => !race.tried.has(lineKeyOf(option))) || null
+  if (next) race.tried.add(lineKeyOf(next))
   if (!next) {
     const partial = Boolean(lineListState.get(Number(epIdx))?.partial)
     if (partial && !race.optionsRefreshed) {

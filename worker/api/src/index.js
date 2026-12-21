@@ -1074,9 +1074,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 首片校验留在后台跑完并落库，下次请求直接吃已验证缓存。最多 4 条候选并发，首条有 500ms 优先窗口。
   if (fastRequested) {
     const FAST_PROBE_GRACE_MS = 250
-    const FAST_HEADSTART_MS = 250
-    const FAST_CONCURRENCY = 4
-    const FAST_TICKET_TIMEOUT_MS = 1100
+    const FAST_HEADSTART_MS = 300
+    const FAST_CONCURRENCY = 2
+    const FAST_TICKET_TIMEOUT_MS = 900
     const FAST_RACE_BUDGET_MS = 1500
     let ordered = (requestedLine ? [requestedHit].filter(Boolean) : lines).filter((line) =>
       line && !['dup', 'member'].includes(health.get(line.provider)?.verdict))
@@ -1106,9 +1106,19 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
           } catch (error) {
             const body = String(error?.body || error?.message || '')
             const member = /playback_user_session_required|login_required/.test(body)
+            const rateLimited = error?.status === 429 || error?.code === 'playback_token_insufficient'
             const detail = member ? 'member' : (error?.status ? `resolve_http_${error.status}${error.code ? `_${error.code}` : ''}` : `resolve_${String(error?.message || 'failed').slice(0, 40)}`)
-            timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
-            return { line, ok: false, url: '', kind: '', error: detail, controller }
+            if (rateLimited) {
+              const cached = await cachedSourceUrl(env, showId, idx, line).catch(() => '')
+              if (cached) {
+                timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
+                url = cached
+              }
+            }
+            if (!url) {
+              timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
+              return { line, ok: false, url: '', kind: '', error: detail, controller }
+            }
           }
         }
         timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)

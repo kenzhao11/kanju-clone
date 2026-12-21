@@ -176,6 +176,18 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var accountShift by remember { mutableStateOf(false) }
     var accountLoading by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf("") }
+    val accountSessionInvalidationCallback: () -> Unit = remember(accountService) {
+        {
+            val update = { accountUser = accountService.currentUser() }
+            if (Looper.myLooper() == Looper.getMainLooper()) update()
+            else Handler(Looper.getMainLooper()).post(update)
+            Unit
+        }
+    }
+    DisposableEffect(accountService, accountSessionInvalidationCallback) {
+        accountService.setSessionInvalidatedListener(accountSessionInvalidationCallback)
+        onDispose { accountService.setSessionInvalidatedListener { } }
+    }
     val accountUsernameFocus = remember { FocusRequester() }
     val accountPasswordFocus = remember { FocusRequester() }
     val accountLoginFocus = remember { FocusRequester() }
@@ -264,11 +276,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 if (Looper.myLooper() == Looper.getMainLooper()) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 else Handler(Looper.getMainLooper()).post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
             }
-            override fun onAccountSessionInvalidated() {
-                val update = { accountUser = accountService.currentUser() }
-                if (Looper.myLooper() == Looper.getMainLooper()) update()
-                else Handler(Looper.getMainLooper()).post(update)
-            }
+            override fun onAccountSessionInvalidated() { accountSessionInvalidationCallback() }
         }
         PlaybackCoordinator(
             scope = scope, context = context, data = data, host = host,

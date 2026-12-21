@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## TV 账号失效监听器注册与页面即时清理（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：服务虽然定义了 `setSessionInvalidatedListener`，但 Compose 未注册监听器；原 UI 测试在导航时重新读取 `currentUser()`，即使监听没注册也可能绿。审核开发二指出这条测试无法证明当前界面响应会话失效。
+- **回归测试**：`TvAccountUiTest.sessionInvalidationListenerIsRegisteredAndClearsAccountUiFromBackground` 先展示已登录账号页，再由后台线程只触发会话失效通知，断言不经导航即显示登录表单并移除旧用户名。覆盖 Compose 注册链路及后台回调线程。
+- **修复**：`TvApp` 在账号服务/Composable 生命周期内通过 `DisposableEffect` 注册静默失效回调，销毁时替换为空监听；回调从非主线程派发到主线程，更新 Compose 状态。
+- **验证**：新用例在未注册监听器的基线源码上失败（等待登录表单超时），恢复修复后定向通过；TV JVM 全量 **182/182**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、方法预算（最大 7323 / 上限 18590）、`git diff --check` 通过。Node **440/448**；8 项既有非 TV 失败为 bootstrap sync patch anchor 漂移 1 项、旧 iOS HLS package 用例 1 项、Windows 符号链接权限不足 5 项、下载删除键编辑模式断言 1 项；未归因于本次改动。未连接模拟器/设备，跨端走查未验证；未改后端、未部署、未出正式包。
+
 ## TV 进度上传 401 后主线程同步清账号 UI（2026-12-22，分支 `feat/tv-account-progress`）
 - **复现/根因**：上传请求从 `Dispatchers.IO` 回调 401；失效监听器会直接写 Compose 状态，可能在非主线程更新账号 UI。审核开发指出该上传失败路径缺少主线程状态更新保障。
 - **回归测试**：`TvAccountUiTest.upload401InvalidatesAccountUiFromBackgroundCallback` 用后台线程触发上传 401，验证播放页退出后账号页已回到登录表单且不显示旧用户名。当前 Robolectric 环境下此用例在加入显式主线程派发前也通过，不能作为旧实现必红的证据；为覆盖上传 401 UI 行为仍保留。

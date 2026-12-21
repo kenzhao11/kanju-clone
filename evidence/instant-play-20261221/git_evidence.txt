@@ -1,0 +1,63 @@
+# 阶段0 Git 复核证据（采集时 HEAD = a84099f）
+
+- 当前分支：perf/instant-play
+- HEAD：a84099fe660d1bff4e73c52ff6550cb80edf3b3f
+- 基线（启动时 origin/main）：c246c312d382eb10329ec18b060a0aa6d4d06bf0
+- 采集时间：2026-12-21T15:23:10Z
+
+```
+$ git branch --show-current
+perf/instant-play
+$ git rev-parse HEAD
+a84099fe660d1bff4e73c52ff6550cb80edf3b3f
+$ git status --short
+(exit 0; 输出为空表示工作区干净)
+$ git ls-remote origin refs/heads/main refs/heads/perf/instant-play
+ea4ba68bbac9790082c2055e83718116a9c45e64	refs/heads/main
+a84099fe660d1bff4e73c52ff6550cb80edf3b3f	refs/heads/perf/instant-play
+$ git merge-base --is-ancestor c246c312d382eb10329ec18b060a0aa6d4d06bf0 HEAD; echo $?
+0
+$ git log --oneline c246c312d382eb10329ec18b060a0aa6d4d06bf0..HEAD
+a84099f docs: include android run log and git evidence
+230a1fb docs: add phase 0 git evidence and clean whitespace
+a3f2fd2 docs: complete instant-play phase 0 per-item evidence and corrected stats
+b57406c docs: add instant-play phase 0 baseline and proposal
+$ git diff --name-status c246c312d382eb10329ec18b060a0aa6d4d06bf0..HEAD
+A	evidence/instant-play-20261221/android_no_polyfill_observation.txt
+A	evidence/instant-play-20261221/android_run.log
+A	evidence/instant-play-20261221/derive_report.cjs
+A	evidence/instant-play-20261221/git_evidence.txt
+A	evidence/instant-play-20261221/measure_android.json
+A	evidence/instant-play-20261221/measure_surface.cjs
+A	evidence/instant-play-20261221/measure_tv.json
+A	evidence/instant-play-20261221/measure_tv.py
+A	evidence/instant-play-20261221/measure_web.json
+A	evidence/instant-play-20261221/per_item_tables.md
+A	evidence/instant-play-20261221/playlist.json
+A	evidence/instant-play-20261221/summary.md
+A	evidence/instant-play-20261221/tables.md
+M	"\351\230\266\346\256\2650.md"
+$ git diff --stat c246c312d382eb10329ec18b060a0aa6d4d06bf0..HEAD
+ .../android_no_polyfill_observation.txt            |   51 +
+ evidence/instant-play-20261221/android_run.log     |   60 +
+ evidence/instant-play-20261221/derive_report.cjs   |  316 +
+ evidence/instant-play-20261221/git_evidence.txt    |   51 +
+ .../instant-play-20261221/measure_android.json     | 6933 ++++++++++++++++++
+ evidence/instant-play-20261221/measure_surface.cjs |  268 +
+ evidence/instant-play-20261221/measure_tv.json     | 1683 +++++
+ evidence/instant-play-20261221/measure_tv.py       |  230 +
+ evidence/instant-play-20261221/measure_web.json    | 7471 ++++++++++++++++++++
+ evidence/instant-play-20261221/per_item_tables.md  |  130 +
+ evidence/instant-play-20261221/playlist.json       |  182 +
+ evidence/instant-play-20261221/summary.md          |   16 +
+ evidence/instant-play-20261221/tables.md           |  130 +
+ "\351\230\266\346\256\2650.md"                     |  356 +-
+ 14 files changed, 17783 insertions(+), 94 deletions(-)
+$ git show --stat --oneline HEAD
+a84099f docs: include android run log and git evidence
+ evidence/instant-play-20261221/android_run.log  | 60 +++++++++++++++++++++++++
+ evidence/instant-play-20261221/git_evidence.txt |  2 +-
+ 2 files changed, 61 insertions(+), 1 deletion(-)
+```
+
+说明：以上输出采集于 HEAD=a84099f 且工作区干净时。完整变更清单仅含 `阶段0.md` 与 `evidence/instant-play-20261221/`，无任何业务代码改动。随后仅提交本 git 证据文件，不改变测量内容。

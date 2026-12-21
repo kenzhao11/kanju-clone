@@ -1,0 +1,60 @@
+cookie set {"success":true}
+skip done 1 新聊斋
+
+=== [android] 2/20 云初令 ep=9 ===
+{"n":2,"title":"云初令","success":true,"totalMs":38116,"neededSwitch":true,"playCount":2,"firstLine":"4K海外-官方C","firstProvider":"bytevod-cloudflare-4k","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方S","status":"已自动切换到 1080P-官方S 线路","failReason":null,"timeline":{"apiEnd":14093,"m3u8End":16730,"segEnd":null,"frame":38116}}
+
+=== [android] 3/20 此刻的生活 ep=14 ===
+{"n":3,"title":"此刻的生活","success":true,"totalMs":4070,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方S","firstProvider":"bytevod-lv3","firstError":null,"finalLine":"1080P-官方S","status":"","failReason":null,"timeline":{"apiEnd":1798,"m3u8End":null,"segEnd":null,"frame":4070}}
+
+=== [android] 4/20 老友记 第1季 ep=5 ===
+{"n":4,"title":"老友记 第1季","success":true,"totalMs":5491,"neededSwitch":false,"playCount":1,"firstLine":"AI4K-专享J","firstProvider":"official-mj-hls","firstError":null,"finalLine":"AI4K-专享J","status":"","failReason":null,"timeline":{"apiEnd":2574,"m3u8End":null,"segEnd":null,"frame":5491}}
+
+=== [android] 5/20 西游记 ep=10 ===
+{"n":5,"title":"西游记","success":true,"totalMs":14522,"neededSwitch":false,"playCount":1,"firstLine":"西瓜资源","firstProvider":"xigua","firstError":null,"finalLine":"西瓜资源","status":"","failReason":null,"timeline":{"apiEnd":11628,"m3u8End":11969,"segEnd":null,"frame":14522}}
+
+=== [android] 6/20 复仇者联盟5 ep=0 ===
+{"n":6,"title":"复仇者联盟5","success":true,"totalMs":32896,"neededSwitch":true,"playCount":4,"firstLine":"高清-官方B","firstProvider":"bytedance","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方D · 英语","status":"已自动切换到 1080P-官方D · 英语 线路","failReason":null,"timeline":{"apiEnd":13328,"m3u8End":25716,"segEnd":null,"frame":32896}}
+
+=== [android] 7/20 欢迎来龙餐馆 ep=0 ===
+{"n":7,"title":"欢迎来龙餐馆","success":true,"totalMs":6343,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方V · 普通话","firstProvider":"official-v","firstError":null,"finalLine":"1080P-官方V · 普通话","status":"","failReason":null,"timeline":{"apiEnd":1365,"m3u8End":null,"segEnd":null,"frame":6343}}
+
+=== [android] 8/20 沙丘3 ep=0 ===
+{"n":8,"title":"沙丘3","success":true,"totalMs":16740,"neededSwitch":true,"playCount":2,"firstLine":"1080zyk · 英语","firstProvider":"yyzy1080","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方D · 英语","status":"已自动切换到 1080P-官方D · 英语 线路","failReason":null,"timeline":{"apiEnd":5849,"m3u8End":8152,"segEnd":null,"frame":16740}}
+
+=== [android] 9/20 指环王3:王者无敌 ep=0 ===
+{"n":9,"title":"指环王3:王者无敌","success":true,"totalMs":10066,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方D · 英语","firstProvider":"dong","firstError":null,"finalLine":"1080P-官方D · 英语","status":"","failReason":null,"timeline":{"apiEnd":5097,"m3u8End":null,"segEnd":null,"frame":10066}}
+
+=== [android] 10/20 教父 ep=0 ===
+{"n":10,"title":"教父","success":true,"totalMs":11319,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方D","firstProvider":"dong","firstError":null,"finalLine":"1080P-官方D","status":"","failReason":null,"timeline":{"apiEnd":9248,"m3u8End":null,"segEnd":null,"frame":11319}}
+
+=== [android] 11/20 现在就出发 第4季 ep=0 ===
+{"n":11,"title":"现在就出发 第4季","success":true,"totalMs":17601,"neededSwitch":true,"playCount":3,"firstLine":"高清-官方B","firstProvider":"bytedance","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方Z","status":"已自动切换到 1080P-官方Z 线路","failReason":null,"timeline":{"apiEnd":6756,"m3u8End":null,"segEnd":null,"frame":17601}}
+
+=== [android] 12/20 喜人奇妙夜 第3季 ep=25 ===
+{"n":12,"title":"喜人奇妙夜 第3季","success":true,"totalMs":30433,"neededSwitch":true,"playCount":2,"firstLine":"茅台资源","firstProvider":"maotai","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方D","status":"已自动切换到 1080P-官方D 线路","failReason":null,"timeline":{"apiEnd":10331,"m3u8End":15355,"segEnd":null,"frame":30433}}
+
+=== [android] 13/20 后会友期 ep=30 ===
+{"n":13,"title":"后会友期","success":false,"totalMs":null,"neededSwitch":true,"playCount":8,"firstLine":"高清-官方B","firstProvider":"bytedance","firstError":"first_line_failed_media_or_timeout","finalLine":"iqiyi资源","status":"当前集所有可用线路均播放失败，请手动选择线路。","failReason":"video_error_4","timeline":{"apiEnd":2732,"m3u8End":12526,"segEnd":null,"frame":null}}
+
+=== [android] 14/20 快乐大本营 ep=1 ===
+{"n":14,"title":"快乐大本营","success":true,"totalMs":10421,"neededSwitch":false,"playCount":1,"firstLine":"西瓜资源","firstProvider":"xigua","firstError":null,"finalLine":"西瓜资源","status":"","failReason":null,"timeline":{"apiEnd":7331,"m3u8End":7881,"segEnd":null,"frame":10421}}
+
+=== [android] 15/20 极限挑战 第1季 ep=6 ===
+{"n":15,"title":"极限挑战 第1季","success":true,"totalMs":37348,"neededSwitch":true,"playCount":2,"firstLine":"无水印资源","firstProvider":"wsyzy","firstError":"first_line_failed_media_or_timeout","finalLine":"魔都资源","status":"已自动切换到 魔都资源 线路","failReason":null,"timeline":{"apiEnd":8118,"m3u8End":12615,"segEnd":null,"frame":37348}}
+
+=== [android] 16/20 凡人修仙传 ep=0 ===
+{"n":16,"title":"凡人修仙传","success":true,"totalMs":16563,"neededSwitch":true,"playCount":2,"firstLine":"1080P-官方R","firstProvider":"official-r","firstError":"first_line_failed_media_or_timeout","finalLine":"1080P-官方S","status":"已自动切换到 1080P-官方S 线路","failReason":null,"timeline":{"apiEnd":1442,"m3u8End":2571,"segEnd":null,"frame":16563}}
+
+=== [android] 17/20 仙逆 ep=60 ===
+{"n":17,"title":"仙逆","success":true,"totalMs":3979,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方S","firstProvider":"bytevod-lv3","firstError":null,"finalLine":"1080P-官方S","status":"","failReason":null,"timeline":{"apiEnd":1903,"m3u8End":null,"segEnd":null,"frame":3979}}
+
+=== [android] 18/20 沧元图 ep=30 ===
+{"n":18,"title":"沧元图","success":true,"totalMs":4282,"neededSwitch":false,"playCount":1,"firstLine":"1080P-官方Z","firstProvider":"bytevod-lv2","firstError":null,"finalLine":"1080P-官方Z","status":"","failReason":null,"timeline":{"apiEnd":1657,"m3u8End":null,"segEnd":null,"frame":4282}}
+
+=== [android] 19/20 七龙珠 ep=1 ===
+{"n":19,"title":"七龙珠","success":true,"totalMs":30319,"neededSwitch":true,"playCount":2,"firstLine":"1080zyk","firstProvider":"yyzy1080","firstError":"first_line_failed_media_or_timeout","finalLine":"红牛资源","status":"已自动切换到 红牛资源 线路","failReason":null,"timeline":{"apiEnd":13390,"m3u8End":17101,"segEnd":null,"frame":30319}}
+
+=== [android] 20/20 哆啦A梦 ep=1 ===
+{"n":20,"title":"哆啦A梦","success":true,"totalMs":19748,"neededSwitch":false,"playCount":1,"firstLine":"无水印资源","firstProvider":"wsyzy","firstError":null,"finalLine":"无水印资源","status":"","failReason":null,"timeline":{"apiEnd":4978,"m3u8End":10913,"segEnd":null,"frame":19748}}
+DONE android 20

@@ -1932,3 +1932,11 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **正式部署（2026-12-21 19:34 +08，Ken 批准审核通过后直接上线）**：`kanju-api` 版本 `c9375272-280c-477f-a535-59d0bf5ea6bc`（message 含 `0d6f757`）；回滚点 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`（回滚：`cd worker/api && npx wrangler rollback 97e8a303-989e-4d3c-97d5-b3f5c6119dc9`）；`zhuiju-web` 未改动未部署。
 - **线上复验（脱敏）**：`zhuiju.dpdns.org` 19 项全过：tvbox.json 200、`ac=list`/`detail`/`wd` 200、`/lines` 200 且 options 非空带 lineKey/playUrl、`/play` 302 到 https、错密钥与短密钥全 401、未登录 `/api/progress` 401、首页 200。`kanju-api` 正式 Worker 端点 11 项全过：`/api/health`、`/api/list`、`/api/play` 200；匿名 `/api/progress` GET/POST/PUT 401 `{"error":"请先登录"}`；一次性测试账号登录态 `/api/user/progress` PUT/GET/DELETE 200 且读回一致，测后已清理账号/会话/进度。边界：站点 `/api/*` 有访问密码门，本次未持站点 cookie，API 检查在正式 Worker 端点完成。证据：`evidence/restore-tv-prod-20261221/`。
 - **合并**：`fix/restore-tv-prod` 合入 main 并推送，线上代码与 origin/main 一致。
+
+## DEPLOY-API-GUARD-001 kanju-api 部署门禁（feat/deploy-api-guard，2026-12-21）
+
+- **背景**：2026-12-21 17:15 从 `fix/progress-auth` 分支直接部署 `kanju-api` 覆盖了线上 MacCMS/TV 路由；见 `TV-PROD-RESTORE-001`。
+- **实现**：新增 `scripts/deploy-api-guard.mjs`：部署前检查工作区干净、`HEAD` 等于 `origin/main`（或为 `origin/main` 的后代且已推送到 origin），拒绝 `deploy/*`、`fix/*` 分支；部署 message 自动包含 commit 号；部署前记录当前 100% 版本作为回滚点；部署后自动运行阶段 0 线上烟测（`evidence/restore-tv-prod-20261221/smoke-prod.py`），失败时打印回滚命令 `cd worker/api && npx wrangler rollback <版本ID>`。`--check` 仅检查门禁。
+- **规矩**：README 已写明后端只从 `main` 部署，禁止从 `deploy/*` 或 `fix/*` 分支直接部署。
+- **测试**：`Tests/deploy-api-guard.test.mjs` 先红后绿 9/9；Node 全量 `Tests/*.test.mjs` 251/251 通过；CLI 脏工作区拒绝、干净已推送提交 `--check` 通过。证据：`evidence/deploy-api-guard-20261221/`。
+- **提交**：`2f9237b`、`c4f50ad`。

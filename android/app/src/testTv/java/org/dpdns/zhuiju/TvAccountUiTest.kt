@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +22,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.Collections
@@ -157,6 +161,17 @@ class TvAccountUiTest {
         rule.waitForIdle()
     }
 
+    private fun startPlaybackWithAccount(intervalMs: Long = 60L) {
+        openHome(syncIntervalMs = 40L, accountSyncIntervalMs = intervalMs)
+        rule.onAllNodes(hasText("立即观看") and androidx.compose.ui.test.hasClickAction()).onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { player.prepared > 0 }
+        rule.waitForIdle()
+    }
+
     @Test fun loginSuccessShowsUsernameMasksPasswordAndLogsOut() {
         openHome()
         assertTrue(account.restoreCalls == 0)
@@ -244,5 +259,78 @@ class TvAccountUiTest {
         assertEquals("raw", state.password)
         assertEquals("", copy.password)
         assertEquals("alice", copy.username)
+    }
+
+    @Test fun accountProgressUploadsPeriodicallyAndOnPauseEpisodeExitAndBackground() {
+        account.startLoggedIn()
+        startPlaybackWithAccount(intervalMs = 60L)
+        assertTrue(account.isLoggedIn())
+        assertTrue(player.isPlaying)
+        rule.runOnIdle { player.positionMs = 185_000L }
+        rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.any { it.positionMs == 185_000L } } }
+        val periodic = synchronized(account.uploads) { account.uploads.first { it.positionMs == 185_000L } }
+        assertEquals("s1", periodic.showId)
+        assertEquals(0, periodic.idx)
+        assertEquals(185_000L, periodic.positionMs)
+        assertEquals("token-1", periodic.token)
+
+        val beforePause = synchronized(account.uploads) { account.uploads.size }
+        rule.onNodeWithText("暂停").performClick()
+        rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.size > beforePause } }
+
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+        rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.any { it.idx == 0 && it.positionMs == 185_000L } } }
+        rule.runOnIdle { player.positionMs = 240_000L }
+        val beforeExit = synchronized(account.uploads) { account.uploads.size }
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.size > beforeExit } }
+        assertTrue(synchronized(account.uploads) { account.uploads.any { it.idx == 1 && it.positionMs == 240_000L } })
+
+        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { player.prepared >= 3 }
+        rule.runOnIdle { player.positionMs = 300_000L }
+        val beforeBackground = synchronized(account.uploads) { account.uploads.size }
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.size > beforeBackground } }
+        assertEquals("ON_PAUSE+ON_STOP should upload once", beforeBackground + 1, synchronized(account.uploads) { account.uploads.size })
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+    }
+
+    @Test fun loggedOutPlaybackMakesNoAccountRequests() {
+        startPlaybackWithAccount(intervalMs = 60L)
+        rule.runOnIdle { player.positionMs = 185_000L }
+        rule.waitForIdle()
+        rule.onNodeWithText("暂停").performClick()
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitUntil(5_000) { player.prepared >= 2 }
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        assertEquals(0, account.requestCount)
+        assertTrue(account.uploads.isEmpty())
+        assertTrue(account.fetchCalls.isEmpty())
+        assertTrue(data.progressSaves.isNotEmpty())
+    }
+
+    @Test fun uploadFailureNeverBreaksPlaybackAndNotifiesAtMostOnce() {
+        ShadowLog.clear()
+        ShadowToast.reset()
+        account.startLoggedIn()
+        account.failUploads = true
+        startPlaybackWithAccount(intervalMs = 60L)
+        rule.runOnIdle { player.positionMs = 185_000L }
+        rule.onNodeWithText("暂停").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("播放").performClick()
+        rule.runOnIdle { player.positionMs = 240_000L }
+        rule.onNodeWithText("暂停").performClick()
+        rule.waitForIdle()
+        assertTrue("playback must survive upload failures", player.prepared >= 1)
+        assertEquals("at most one sync-failure toast", 1, ShadowToast.shownToastCount())
+        assertTrue(ShadowLog.getLogs().none { it.msg?.contains("token-1") == true })
+        assertTrue(ShadowLog.getLogs().none { it.msg?.contains("pw123") == true })
     }
 }

@@ -144,7 +144,7 @@ internal class PlaybackCoordinator(
         val show = uiState.show ?: host.currentShow() ?: return null
         val idx = uiState.episodeIndex
         if (idx < 0) return null
-        val position = progressPosition(active.currentPosition) ?: return null
+        val position = active.currentPosition.coerceAtLeast(0L)
         return TvProgress.Snapshot(show.id, idx, position, active.duration.coerceAtLeast(0L), token)
     }
 

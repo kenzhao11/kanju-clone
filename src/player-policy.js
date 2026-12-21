@@ -26,7 +26,12 @@ export function detectCodecSupport({ isTypeSupported } = {}) {
   try {
     hevc = Boolean(check('video/mp4; codecs="hvc1.1.6.L93.B0"') || check('video/mp4; codecs="hev1.1.6.L93.B0"'))
   } catch {}
-  return { hevc }
+  // Chromium 的 isTypeSupported 对 HEVC/4K 会按系统解码器乐观回报 true，但阶段0 真实
+  // 播放中 Chrome 113/126 与安卓 WebView 的默认 4K/HEVC 线全部 NotSupportedError。
+  // 自动起播保守走 H.264/1080；用户手选 4K 仍可播（Apple 原生 HLS 保留原行为）。
+  const chromium = /Chrome|Chromium|Android|CriOS/i.test(typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '')
+  if (chromium) hevc = false
+  return { hevc, chromium }
 }
 
 // 把解码能力带进 /api/play：不能解 HEVC/4K 时让后端把 4K/HEVC 线路排后并优先 H.264。

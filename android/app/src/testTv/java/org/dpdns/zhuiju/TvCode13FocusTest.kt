@@ -98,11 +98,15 @@ class TvCode13FocusTest {
         val row = rule.onNodeWithTag("home-continue-row", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val title = rule.onAllNodes(hasText("继续1"), useUnmergedTree = true).fetchSemanticsNodes()
             .firstOrNull()?.boundsInRoot
-        val msg = "row=$row title=$title root=$root beforeRow=$beforeRow beforeScroll=$beforeScroll afterScroll=$afterScroll"
+        val caption = rule.onAllNodes(hasText("第1集"), useUnmergedTree = true).fetchSemanticsNodes()
+            .firstOrNull()?.boundsInRoot
+        val msg = "row=$row title=$title caption=$caption root=$root beforeRow=$beforeRow beforeScroll=$beforeScroll afterScroll=$afterScroll"
         println("CODE13_DIAG $msg")
         assertTrue("continue row must be fully visible: $msg", row.top >= -1f && row.bottom <= root.bottom + 1f)
         assertTrue("continue card title must be fully visible: $msg",
             title != null && title.top >= -1f && title.bottom <= root.bottom + 1f)
+        assertTrue("continue card episode caption must be inside the row and fully visible with bottom margin: $msg",
+            caption != null && caption.top >= row.top - 1f && caption.bottom <= row.bottom + 1f && caption.bottom <= root.bottom - 24f)
     }
 
     // 问题 2：进搜索页焦点落软键盘 Q，输入框不获焦。
@@ -122,7 +126,7 @@ class TvCode13FocusTest {
         }
     }
 
-    // 问题 3：键盘 P/L/⌫/清空按右都落结果第 1 张，不是第 4 张。
+    // 问题 3：键盘内左右逐个移动；只有每行最右的 P/L/清空、综艺、搜索按钮按右进结果第 1 张。
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun rightFromKeyboardRowsFocusesFirstResult() {
         data.searchResults = (1..12).map { i ->
@@ -139,12 +143,24 @@ class TvCode13FocusTest {
         rule.waitForIdle()
         pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         rule.onNodeWithText("S").assertIsFocused()
-        for (key in listOf("P", "L", "⌫", "清空")) {
+        rule.onNodeWithText("⌫").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("清空").assertIsFocused()
+        for (key in listOf("P", "L", "清空")) {
             rule.onNodeWithText(key).performSemanticsAction(SemanticsActions.RequestFocus)
             rule.waitForIdle()
             pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
             waitForFocusedTag("poster-search-r1")
         }
+        rule.onNodeWithTag("search-cat-综艺").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-r1")
+        rule.onNodeWithTag("search-submit").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-r1")
     }
 
     // 问题 3b：最右列放大后不得被屏幕右边界裁切，且不得压到右上角品牌字。

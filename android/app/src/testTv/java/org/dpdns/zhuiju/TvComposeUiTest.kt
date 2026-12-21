@@ -374,13 +374,17 @@ class TvComposeUiTest {
         rule.onNodeWithText("Z").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         rule.onNodeWithText("X").assertIsFocused()
+        rule.onNodeWithText("M").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("⌫").assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("清空").assertIsFocused()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
         rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         waitForFocusedTag("poster-search-s1")
         rule.onNodeWithText("L").performSemanticsAction(SemanticsActions.RequestFocus)
-        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        waitForFocusedTag("poster-search-s1")
-        rule.onNodeWithText("清空").performSemanticsAction(SemanticsActions.RequestFocus)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         waitForFocusedTag("poster-search-s1")
     }
@@ -396,6 +400,24 @@ class TvComposeUiTest {
         rule.onNodeWithTag("search-submit").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-left1")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("poster-search-left1").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        waitForFocusedTag("search-key-Q")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun leftFromLeftmostSearchResultAfterKeyboardEntryReturnsToKeyboard() {
+        data.searchResults = (1..8).map { i ->
+            TvShow("flow$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-flow1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-flow1")
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
         waitForFocusedTag("search-key-Q")
     }
@@ -479,16 +501,87 @@ class TvComposeUiTest {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         startPlayback()
-        repeat(13) { index ->
+        repeat(4) { index ->
             rule.waitUntil(5_000) { players.size > index }
             rule.runOnIdle { players[index].failPlayback() }
             rule.waitForIdle()
         }
-        assertEquals(13, players.size)
+        rule.waitUntil(5_000) { players.size == 5 }
+        rule.runOnIdle { players[4].failPlayback() }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(5, players.size)
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
-        assertTrue(rule.onAllNodesWithText("所有线路播放失败，请稍后重试或手动选择线路").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
+        waitForFocusedTag("line-picker")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun manualSelectedLineWaitsFifteenSecondsShowsLoadingAndDoesNotSwapAtFiveSeconds() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
+            TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
+            TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
+        )
+        val (players, modes) = recordPlayers(autoFirstFrame = false)
+        openDetail()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
+        rule.waitUntil(5_000) { players.size == 1 }
+        rule.waitForIdle()
+        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
+        assertTrue("manual line selection must show loading notice",
+            rule.onAllNodesWithText("正在加载…").fetchSemanticsNodes().isNotEmpty())
+        val startedAt = rule.mainClock.currentTime
+        rule.mainClock.advanceTimeBy(5_100L)
+        rule.waitForIdle()
+        assertEquals("manual selection must not be replaced at 5s", 1, players.size)
+        assertTrue("still on selected line: urls=${players[0].preparedUrls}",
+            players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
+        rule.mainClock.advanceTimeBy((startedAt + 9_900L - rule.mainClock.currentTime).coerceAtLeast(0L))
+        rule.waitForIdle()
+        assertEquals("manual selection still waiting before 15s", 1, players.size)
+        rule.mainClock.advanceTimeBy((startedAt + 15_100L - rule.mainClock.currentTime).coerceAtLeast(0L))
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { players.size == 2 }
+        assertEquals(listOf(false, true), modes)
+        assertTrue("software retry stays on selected line: urls=${players[1].preparedUrls}",
+            players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun autoFailoverTriesOfficialLinesFirstStopsAfterFiveAndFocusesLinePicker() {
+        data.customLines = listOf(
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
+            TvLine("资源A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/res-a.m3u8"))),
+            TvLine("1080P-官方S", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-s.m3u8"))),
+            TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
+            TvLine("资源B", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/res-b.m3u8"))),
+            TvLine("4K海外-官方C", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-4k.m3u8"))),
+            TvLine("资源C", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/res-c.m3u8"))),
+        )
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        startPlayback()
+        repeat(4) { index ->
+            rule.waitUntil(5_000) { players.size > index }
+            rule.runOnIdle { players[index].failPlayback() }
+            rule.waitForIdle()
+        }
+        rule.waitUntil(5_000) { players.size == 5 }
+        assertTrue("official S first: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-s.m3u8"))
+        assertTrue("official Z second: urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/official-z.m3u8"))
+        assertTrue("official 4K before normal lines: urls=${players[3].preparedUrls}", players[3].preparedUrls.single().contains("/0/official-4k.m3u8"))
+        assertTrue("then normal line: urls=${players[4].preparedUrls}", players[4].preparedUrls.single().contains("/0/res-a.m3u8"))
+        rule.runOnIdle { players[4].failPlayback() }
+        rule.waitForIdle()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("must stop after five lines total", 5, players.size)
+        waitForFocusedTag("line-picker")
     }
 
     @Test fun playbackRestoresAccountProgressOnAnotherDevice() {
@@ -1139,7 +1232,7 @@ class TvComposeUiTest {
         assertFalse(data.savedSoftwareDecoding)
     }
 
-    @Test fun fourKLineIsTriedLastInAutoFailoverAndGetsTwelveSecondTimeout() {
+    @Test fun officialFourKLineIsPreferredInAutoFailoverAndGetsTwelveSecondTimeout() {
         data.customLines = listOf(
             TvLine("默认", listOf(
                 TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"),
@@ -1153,26 +1246,25 @@ class TvComposeUiTest {
         rule.runOnIdle { players[0].failPlayback() }
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
-        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
-        rule.runOnIdle { players[1].failPlayback() }
-        rule.waitUntil(5_000) { players.size == 3 }
-        rule.waitForIdle()
-        assertTrue("4K line must be tried last: urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/4k.m3u8"))
-        assertEquals(false, modes[2])
+        assertTrue("official 4K line must be preferred over normal lines: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertEquals(false, modes[1])
         // 4K 线路首帧超时放宽到 12 秒，前 5 秒不换模式
         rule.mainClock.advanceTimeBy(5_100L)
         rule.waitForIdle()
-        assertEquals(3, players.size)
+        assertEquals(2, players.size)
         rule.mainClock.advanceTimeBy(7_000L)
         rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 4 }
-        assertTrue(players[3].preparedUrls.single().contains("/0/4k.m3u8"))
-        assertEquals(true, modes[3])
+        rule.waitUntil(5_000) { players.size == 3 }
+        assertTrue(players[2].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertEquals(true, modes[2])
         assertFalse(data.savedSoftwareDecoding)
+        rule.runOnIdle { players[2].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 4 }
+        assertTrue("normal line after official 4K: urls=${players[3].preparedUrls}", players[3].preparedUrls.single().contains("/0/line-a.m3u8"))
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun manuallySelectedFourKLineStartsThereAndUsesTwelveSecondTimeout() {
+    @Test fun manuallySelectedFourKLineStartsThereAndUsesFifteenSecondTimeout() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
@@ -1188,10 +1280,14 @@ class TvComposeUiTest {
         rule.waitForIdle()
         assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/4k.m3u8"))
         assertEquals(false, modes[0])
+        val startedAt = rule.mainClock.currentTime
         rule.mainClock.advanceTimeBy(5_100L)
         rule.waitForIdle()
         assertEquals(1, players.size)
-        rule.mainClock.advanceTimeBy(7_000L)
+        rule.mainClock.advanceTimeBy((startedAt + 9_900L - rule.mainClock.currentTime).coerceAtLeast(0L))
+        rule.waitForIdle()
+        assertEquals(1, players.size)
+        rule.mainClock.advanceTimeBy((startedAt + 15_100L - rule.mainClock.currentTime).coerceAtLeast(0L))
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
         assertEquals(true, modes[1])
@@ -1302,7 +1398,7 @@ class TvComposeUiTest {
         rule.runOnIdle { players[1].failPlayback() }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        waitForFocusedText("重试本集")
+        waitForFocusedTag("line-picker")
         pressHardwareKey(KeyEvent.KEYCODE_MENU)
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("选集").fetchSemanticsNodes().isNotEmpty() }
@@ -1480,6 +1576,32 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r26")).fetchSemanticsNodes().isNotEmpty() }
         waitForFocusedTag("poster-search-r26")
         rule.onNode(hasSetTextAction()).assertIsNotFocused()
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun leftFromLeftmostResultAfterLoadMoreReturnsToKeyboard() {
+        data.searchResults = (1..24).map { i ->
+            TvShow("r$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        }
+        data.searchPages = mapOf(2 to (25..32).map { i ->
+            TvShow("r$i", "结果$i", "", "全1集", "2026", "电视剧", "", org.json.JSONObject().put("title", "结果$i"))
+        })
+        data.searchPageCount = 2
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("S").performClick()
+        rule.onNodeWithTag("search-submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r1")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("shelf-grid-search").performScrollToIndex(24)
+        rule.waitForIdle()
+        rule.onNodeWithText("加载更多").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-search-r25")).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag("poster-search-r25")
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        waitForFocusedTag("search-key-Q")
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")

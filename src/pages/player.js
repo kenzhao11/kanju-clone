@@ -1683,6 +1683,8 @@ function cleanupInstantRace(race = instantRace) {
     if (timer) clearTimeout(timer)
   }
   race.frameTimer = race.deadlineTimer = race.probeTimer = null
+  if (race.primaryFrameListener) video.removeEventListener('loadeddata', race.primaryFrameListener)
+  race.primaryFrameListener = null
   if (race.candidate?.controller) {
     try { race.candidate.controller.abort() } catch {}
   }
@@ -1700,6 +1702,11 @@ function startInstantRace(generation, primary) {
   }
   instantRace = race
   // 拿到播放地址（并已 attach）后 3 秒还没出首帧：保留当前线，同时开始试下一条。
+  race.primaryFrameListener = () => {
+    if (generation === playGeneration && race.active && instantRace === race) finishPrimaryFrame(generation)
+  }
+  // A decoded frame is the success criterion; waiting for `playing` can race and start a needless backup.
+  video.addEventListener('loadeddata', race.primaryFrameListener, { once: true })
   race.frameTimer = setTimeout(() => {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
       beginInstantCandidate(generation, 'no-frame-3s')

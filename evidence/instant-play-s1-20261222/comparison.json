@@ -1,0 +1,390 @@
+{
+  "measured_at": "2026-12-22",
+  "branch": "perf/instant-play-s1",
+  "head_before_evidence_commit": "b3cdaef",
+  "deployments": {
+    "kanju_api": "b3cdaef",
+    "zhuiju_web": "cb2ec5ec-36c2-4068-b6e8-b7a5d237cf3d"
+  },
+  "comparison": {
+    "web_stage0": {
+      "rows": 20,
+      "success": 16,
+      "no_switch": 5,
+      "needs_switch": 15,
+      "valid_latency_n": 16,
+      "frame_after_api_median_ms": 20616,
+      "frame_after_api_max_ms": 36990,
+      "api_200_n": 39,
+      "api_median_ms": 6001,
+      "api_max_ms": 13026,
+      "valid_rows": [
+        {
+          "n": 1,
+          "title": "新聊斋",
+          "frame_after_api_ms": 20791,
+          "neededSwitch": true
+        },
+        {
+          "n": 2,
+          "title": "云初令",
+          "frame_after_api_ms": 22211,
+          "neededSwitch": true
+        },
+        {
+          "n": 3,
+          "title": "此刻的生活",
+          "frame_after_api_ms": 20616,
+          "neededSwitch": true
+        },
+        {
+          "n": 4,
+          "title": "老友记 第1季",
+          "frame_after_api_ms": 2755,
+          "neededSwitch": false
+        },
+        {
+          "n": 5,
+          "title": "西游记",
+          "frame_after_api_ms": 9667,
+          "neededSwitch": false
+        },
+        {
+          "n": 7,
+          "title": "欢迎来龙餐馆",
+          "frame_after_api_ms": 28241,
+          "neededSwitch": true
+        },
+        {
+          "n": 8,
+          "title": "沙丘3",
+          "frame_after_api_ms": 17994,
+          "neededSwitch": true
+        },
+        {
+          "n": 9,
+          "title": "指环王3:王者无敌",
+          "frame_after_api_ms": 11403,
+          "neededSwitch": false
+        },
+        {
+          "n": 10,
+          "title": "教父",
+          "frame_after_api_ms": 23681,
+          "neededSwitch": false
+        },
+        {
+          "n": 11,
+          "title": "现在就出发 第4季",
+          "frame_after_api_ms": 16572,
+          "neededSwitch": true
+        },
+        {
+          "n": 14,
+          "title": "快乐大本营",
+          "frame_after_api_ms": 18383,
+          "neededSwitch": true
+        },
+        {
+          "n": 15,
+          "title": "极限挑战 第1季",
+          "frame_after_api_ms": 24983,
+          "neededSwitch": true
+        },
+        {
+          "n": 16,
+          "title": "凡人修仙传",
+          "frame_after_api_ms": 12977,
+          "neededSwitch": true
+        },
+        {
+          "n": 17,
+          "title": "仙逆",
+          "frame_after_api_ms": 7085,
+          "neededSwitch": false
+        },
+        {
+          "n": 18,
+          "title": "沧元图",
+          "frame_after_api_ms": 22600,
+          "neededSwitch": true
+        },
+        {
+          "n": 19,
+          "title": "七龙珠",
+          "frame_after_api_ms": 36990,
+          "neededSwitch": true
+        }
+      ]
+    },
+    "web_stage1": {
+      "rows": 20,
+      "success": 11,
+      "no_switch": 4,
+      "needs_switch": 11,
+      "valid_latency_n": 11,
+      "frame_after_api_median_ms": 7208,
+      "frame_after_api_max_ms": 11773,
+      "api_200_n": 26,
+      "api_median_ms": 2814,
+      "api_max_ms": 5970,
+      "valid_rows": [
+        {
+          "n": 1,
+          "title": "新聊斋",
+          "frame_after_api_ms": 4215,
+          "neededSwitch": false
+        },
+        {
+          "n": 2,
+          "title": "云初令",
+          "frame_after_api_ms": 4675,
+          "neededSwitch": false
+        },
+        {
+          "n": 4,
+          "title": "老友记 第1季",
+          "frame_after_api_ms": 6076,
+          "neededSwitch": true
+        },
+        {
+          "n": 5,
+          "title": "西游记",
+          "frame_after_api_ms": 11733,
+          "neededSwitch": true
+        },
+        {
+          "n": 7,
+          "title": "欢迎来龙餐馆",
+          "frame_after_api_ms": 3563,
+          "neededSwitch": false
+        },
+        {
+          "n": 8,
+          "title": "沙丘3",
+          "frame_after_api_ms": 11773,
+          "neededSwitch": true
+        },
+        {
+          "n": 11,
+          "title": "现在就出发 第4季",
+          "frame_after_api_ms": 7075,
+          "neededSwitch": false
+        },
+        {
+          "n": 14,
+          "title": "快乐大本营",
+          "frame_after_api_ms": 8853,
+          "neededSwitch": true
+        },
+        {
+          "n": 15,
+          "title": "极限挑战 第1季",
+          "frame_after_api_ms": 9208,
+          "neededSwitch": true
+        },
+        {
+          "n": 19,
+          "title": "七龙珠",
+          "frame_after_api_ms": 9275,
+          "neededSwitch": true
+        },
+        {
+          "n": 20,
+          "title": "哆啦A梦",
+          "frame_after_api_ms": 7208,
+          "neededSwitch": true
+        }
+      ]
+    },
+    "android_stage0_polyfill_diagnostic": {
+      "rows": 20,
+      "success": 19,
+      "no_switch": 10,
+      "needs_switch": 10,
+      "valid_latency_n": 19,
+      "frame_after_api_median_ms": 15844,
+      "frame_after_api_max_ms": 40284,
+      "api_200_n": 33,
+      "api_median_ms": 4333,
+      "api_max_ms": 12631,
+      "valid_rows": [
+        {
+          "n": 1,
+          "title": "新聊斋",
+          "frame_after_api_ms": 40284,
+          "neededSwitch": true
+        },
+        {
+          "n": 2,
+          "title": "云初令",
+          "frame_after_api_ms": 36617,
+          "neededSwitch": true
+        },
+        {
+          "n": 3,
+          "title": "此刻的生活",
+          "frame_after_api_ms": 3172,
+          "neededSwitch": false
+        },
+        {
+          "n": 4,
+          "title": "老友记 第1季",
+          "frame_after_api_ms": 3848,
+          "neededSwitch": false
+        },
+        {
+          "n": 5,
+          "title": "西游记",
+          "frame_after_api_ms": 13527,
+          "neededSwitch": false
+        },
+        {
+          "n": 6,
+          "title": "复仇者联盟5",
+          "frame_after_api_ms": 32199,
+          "neededSwitch": true
+        },
+        {
+          "n": 7,
+          "title": "欢迎来龙餐馆",
+          "frame_after_api_ms": 5877,
+          "neededSwitch": false
+        },
+        {
+          "n": 8,
+          "title": "沙丘3",
+          "frame_after_api_ms": 15844,
+          "neededSwitch": true
+        },
+        {
+          "n": 9,
+          "title": "指环王3:王者无敌",
+          "frame_after_api_ms": 9678,
+          "neededSwitch": false
+        },
+        {
+          "n": 10,
+          "title": "教父",
+          "frame_after_api_ms": 10784,
+          "neededSwitch": false
+        },
+        {
+          "n": 11,
+          "title": "现在就出发 第4季",
+          "frame_after_api_ms": 16748,
+          "neededSwitch": true
+        },
+        {
+          "n": 12,
+          "title": "喜人奇妙夜 第3季",
+          "frame_after_api_ms": 28907,
+          "neededSwitch": true
+        },
+        {
+          "n": 14,
+          "title": "快乐大本营",
+          "frame_after_api_ms": 9741,
+          "neededSwitch": false
+        },
+        {
+          "n": 15,
+          "title": "极限挑战 第1季",
+          "frame_after_api_ms": 35094,
+          "neededSwitch": true
+        },
+        {
+          "n": 16,
+          "title": "凡人修仙传",
+          "frame_after_api_ms": 16007,
+          "neededSwitch": true
+        },
+        {
+          "n": 17,
+          "title": "仙逆",
+          "frame_after_api_ms": 3005,
+          "neededSwitch": false
+        },
+        {
+          "n": 18,
+          "title": "沧元图",
+          "frame_after_api_ms": 3525,
+          "neededSwitch": false
+        },
+        {
+          "n": 19,
+          "title": "七龙珠",
+          "frame_after_api_ms": 29549,
+          "neededSwitch": true
+        },
+        {
+          "n": 20,
+          "title": "哆啦A梦",
+          "frame_after_api_ms": 19103,
+          "neededSwitch": false
+        }
+      ]
+    },
+    "android_stage1_unshimmed_app": {
+      "rows": 20,
+      "success": 7,
+      "no_switch": 2,
+      "needs_switch": 9,
+      "valid_latency_n": 7,
+      "frame_after_api_median_ms": 7904,
+      "frame_after_api_max_ms": 19301,
+      "api_200_n": 22,
+      "api_median_ms": 1988,
+      "api_max_ms": 6021,
+      "valid_rows": [
+        {
+          "n": 8,
+          "title": "沙丘3",
+          "frame_after_api_ms": 19301,
+          "neededSwitch": true
+        },
+        {
+          "n": 11,
+          "title": "现在就出发 第4季",
+          "frame_after_api_ms": 11712,
+          "neededSwitch": true
+        },
+        {
+          "n": 15,
+          "title": "极限挑战 第1季",
+          "frame_after_api_ms": 7904,
+          "neededSwitch": true
+        },
+        {
+          "n": 16,
+          "title": "凡人修仙传",
+          "frame_after_api_ms": 7334,
+          "neededSwitch": false
+        },
+        {
+          "n": 18,
+          "title": "沧元图",
+          "frame_after_api_ms": 3482,
+          "neededSwitch": false
+        },
+        {
+          "n": 19,
+          "title": "七龙珠",
+          "frame_after_api_ms": 13983,
+          "neededSwitch": true
+        },
+        {
+          "n": 20,
+          "title": "哆啦A梦",
+          "frame_after_api_ms": 6550,
+          "neededSwitch": true
+        }
+      ]
+    }
+  },
+  "limits": [
+    "Stage 0 Android is an injected-polyfill diagnostic, not the stock-app baseline.",
+    "Stage 1 Android raw click-relative times are invalid because Page.navigate changes the document clock; only per-request durations and in-document log ordering are retained. Do not use as the success median.",
+    "Stage 1 desktop Chrome raw measurements are valid for 11 successes; all API play requests include fast=1 and hevc=0."
+  ]
+}

@@ -806,6 +806,21 @@ class TvComposeUiTest {
         assertEquals(1, player.seekBacks)
     }
 
+    @Test fun pausedPlaybackIgnoresDpadSeekKeysEvenWithProgressFocused() {
+        startPlayback()
+        rule.runOnIdle { player.signalReady() }
+        rule.waitForIdle()
+        rule.onNodeWithText("暂停").performClick()
+        rule.waitForIdle()
+        assertFalse(player.isPlaying)
+        rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals(0, player.seekForwards)
+        assertEquals(0, player.seekBacks)
+    }
+
     @Test fun tappingPlayerProgressSeeksToTappedPosition() {
         startPlayback()
         rule.runOnIdle { player.signalReady(); player.positionMs = 0L }

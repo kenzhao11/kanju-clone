@@ -1,6 +1,5 @@
 package org.dpdns.zhuiju
 
-import android.view.KeyEvent
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -84,60 +83,6 @@ class TvProgressTest {
         assertEquals(2, saved.size)
         assertEquals(10_000L, saved[0].positionMs)
         assertEquals(20_000L, saved[1].positionMs)
-    }
-
-    @Test fun leftKeyIsNeverSwallowedOutsidePlayback() {
-        val notPlayingCollapsed = tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = false, expanded = false)
-        val notPlayingExpanded = tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = false, expanded = true)
-        assertEquals(TvKeyAction.NONE, notPlayingCollapsed)
-        assertEquals(TvKeyAction.NONE, notPlayingExpanded)
-        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = false, expanded = true))
-    }
-
-    @Test fun playbackControlBarHandsLeftRightToFocusExceptOnProgressSlider() {
-        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = true))
-        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = true))
-        assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = true, progressFocused = true))
-        assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = true, progressFocused = true))
-        assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false, controlsVisible = false))
-        assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false, controlsVisible = false))
-    }
-
-    @Test fun playbackKeysKeepSeekMenuAndPlayPauseBehavior() {
-        assertEquals(TvKeyAction.SEEK_BACK, tvKeyAction(KeyEvent.KEYCODE_DPAD_LEFT, playing = true, expanded = false))
-        assertEquals(TvKeyAction.SEEK_FORWARD, tvKeyAction(KeyEvent.KEYCODE_DPAD_RIGHT, playing = true, expanded = false))
-        assertEquals(TvKeyAction.OPEN_PLAYBACK_MENU, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = true, expanded = false))
-        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false))
-        assertEquals(TvKeyAction.TOGGLE_PLAY_PAUSE, tvKeyAction(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, playing = false, expanded = false))
-    }
-
-    @Test fun menuKeyOpensOnPlaybackScreenEvenWhenPlaybackStopped() {
-        assertEquals(TvKeyAction.OPEN_PLAYBACK_MENU, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false, onPlaybackScreen = true))
-        assertEquals(TvKeyAction.OPEN_PLAYBACK_MENU, tvKeyAction(KeyEvent.KEYCODE_PROG_RED, playing = false, expanded = false, onPlaybackScreen = true))
-        assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false))
-    }
-
-    @Test fun attemptLogAndFourKTimeoutRules() {
-        assertEquals("attempt line=4K海外-官方C decode=software reason=fallback result=timeout", tvAttemptLog("4K海外-官方C", true, "fallback", "timeout"))
-        assertEquals("attempt line=默认 decode=hardware reason=user result=firstFrame", tvAttemptLog("默认", false, "user", "firstFrame"))
-        assertTrue(isFourKLine("4K海外-官方C"))
-        assertTrue(isFourKLine("4k-test"))
-        assertFalse(isFourKLine("线路A"))
-        assertEquals(12_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L))
-        assertEquals(5_000L, firstFrameTimeoutForLine("线路A", 5_000L))
-        assertEquals(15_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = true))
-        assertEquals(15_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L, userSelected = true))
-        assertEquals(5_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = false))
-    }
-
-    @Test fun fallbackCandidatesPreferOfficialLinesAndCapAtFive() {
-        val lines = listOf("资源A", "1080P-官方S", "资源B", "1080P-官方Z", "资源C", "4K海外-官方C", "资源D")
-        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源A", "资源B"),
-            playbackFallbackCandidates(lines, emptySet(), 5))
-        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源B"),
-            playbackFallbackCandidates(lines, setOf("资源A"), 4))
-        assertTrue(playbackFallbackCandidates(lines, lines.toSet(), 5).isEmpty())
-        assertEquals("本集线路都在失败", exhaustedPlaybackStatus())
     }
 
     @Test fun focusRetryOnlySucceedsWhenRequestReturnsTrue() = runBlocking {

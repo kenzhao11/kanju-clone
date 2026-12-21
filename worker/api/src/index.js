@@ -4,7 +4,7 @@ import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
-import { createProbeBudget } from './probe-budget.js'
+import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
 import { orderLines, qualityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
@@ -14,7 +14,7 @@ import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGues
 import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
 import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
-import { detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, secretEqual } from './maccms.js'
+import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -110,22 +110,96 @@ async function maccmsDetail(env, u, request, tv, ctx) {
   return { code: 1, msg: '数据详情', page: 1, pagecount: list.length ? 1 : 0, limit: 20, total: list.length, list }
 }
 
+// /api/lines 与 /tv/<key>/lines 共用：按集解析上游线路、合并对照表默认项并排序。
+async function episodeLineData(env, request, showId, idx, owner = '') {
+  let ep = await dbFirst(env, 'SELECT * FROM episodes WHERE show_id=? AND idx=?', showId, idx).catch(() => null)
+  if (!ep) {
+    const page = await fetchJson(env, `/v1/catalog/${showId}/episodes?limit=48&offset=0`)
+    const item = (page.episodes || [])[idx]
+    if (item?.token) ep = { token: item.token, number: item.number ?? idx + 1 }
+  }
+  if (!ep) return { notFound: true }
+  let rv = null
+  let note = ''
+  try {
+    rv = await resolveEpisode(env, ep, undefined, owner)
+  } catch (e) {
+    const msg = String(e.body || e.message || '')
+    if (/level_required|等级不足/.test(msg)) note = '该集需要更高等级或会员'
+    else if (/playback_user_session_required|login_required/.test(msg)) note = '该集为会员片源'
+    else throw e
+  }
+  let lines = []
+  let health = new Map()
+  let successfulProviders = new Map()
+  if (rv) {
+    health = await healthMap(env, showId)
+    successfulProviders = new Map((await dbAll(env, `SELECT p.provider,p.successes,p.failures,p.successes+p.failures total,MAX(s.quality) quality
+      FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
+      WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => [])).map((row) => [row.provider, row]))
+    lines = orderLines(await applyOriginDefault(env, showId, lineOptions(rv)), successfulProviders)
+  }
+  return { ep, rv, note, lines, health, successfulProviders }
+}
+
+function directMediaFields(url) {
+  const raw = String(url || '')
+  if (!raw) return {}
+  let path = raw
+  try { path = new URL(raw).pathname } catch { }
+  if (/\.mp4$/i.test(path)) return { mp4: raw }
+  if (/\.m3u8$/i.test(path)) return { m3u8: raw }
+  return {}
+}
+
 async function handleTvRequest(request, env, ctx, u, tv) {
   if (!tv || tv.kind === 'invalid') return json({ error: 'not found' }, 404)
   const keyOk = await secretEqual(tv.key, env.TVBOX_KEY)
   if (tv.kind === 'vod') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json(maccmsEmptyList())
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     try { return json(await maccmsVod(env, u, request, tv, ctx)) } catch { return json(maccmsEmptyList()) }
   }
   if (tv.kind === 'tvbox') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json(maccmsEmptyTvbox())
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     return json(maccmsTvbox(maccmsOrigin(request), tv.key))
+  }
+  if (tv.kind === 'lines') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
+    const showId = String(u.searchParams.get('show') || '').trim()
+    const rawEp = Number(u.searchParams.get('ep') || 0)
+    const idx = Number.isInteger(rawEp) && rawEp >= 0 ? rawEp : 0
+    if (!showId || !Number.isInteger(rawEp) || rawEp < 0) return json({ error: 'bad lines query' }, 400)
+    try {
+      const data = await episodeLineData(env, request, showId, idx, '')
+      if (data.notFound) return json({ object: 'lines', showId, idx, episodeNumber: 0, options: [], note: '没有这一集' })
+      const episodeNumber = data.rv?.current_episode?.episode_number ?? data.ep?.number ?? idx + 1
+      if (data.note) return json({ object: 'lines', showId, idx, episodeNumber, options: [], note: data.note })
+      const origin = maccmsOrigin(request)
+      const options = data.lines.map((l) => {
+        const rawLabel = String(l.label ?? '')
+        const lineKeyValue = lineKey(l.provider, rawLabel)
+        const media = directMediaFields(l.url)
+        return {
+          provider: l.provider,
+          label: cleanLabel(rawLabel),
+          lineKey: lineKeyValue,
+          group: l.group,
+          originDefault: !!l.originDefault,
+          ...media,
+          playUrl: playUrlFor(origin, tv.key, showId, idx, lineKeyValue, media.mp4 ? 'mp4' : 'm3u8'),
+        }
+      })
+      return json({ object: 'lines', showId, idx, episodeNumber, options })
+    } catch {
+      return json({ object: 'lines', showId, idx, episodeNumber: 0, options: [], note: '线路获取失败' }, 502)
+    }
   }
   if (tv.kind === 'play') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
-    if (!keyOk) return json({ error: 'forbidden' }, 403)
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
     if (!tv.show || !Number.isInteger(tv.ep) || tv.ep < 0) return json({ error: 'bad play path' }, 400)
     try {
       const isDefault = tv.line === 'default'
@@ -314,7 +388,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
   let last
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw new Error('probe_aborted')
-    const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: 7000, signal, budget })
+    const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY)).resolveTicketTimeoutMs, signal, budget })
     if (r.status >= 200 && r.status < 300) return JSON.parse(r.text)?.line?.url || ''
     const code = (() => { try { return JSON.parse(r.text)?.code || '' } catch { return '' } })()
     last = { status: r.status, body: r.text, code }
@@ -967,7 +1041,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
   // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
   // 已试过的线记入 attemptedFastLines，提前返回块直接跳过、由其他线接力，总耗时不叠加。
-  const FAST_PLAY_TOTAL_MS = 4800
+  // CN relay 开启时每趟 signedFetch 多一趟美<->深往返（staging 冷测 resolve 约 1.3s/ticket 0.5~1.3s），
+  // 快路径总预算与各段上限整套放宽到 12s；关 relay 保持直连原值（WEB-REG-007/009）。
+  const fastBudgets = fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY))
+  const FAST_PLAY_TOTAL_MS = fastBudgets.totalMs
   const fastElapsed = () => Date.now() - playStartedAt
   const attemptedFastLines = new Set()
   const probeOneBounded = async (line, ms) => {
@@ -987,7 +1064,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const fastStartedAt = Date.now()
       attemptedFastLines.add(defLine)
       // 默认线探测上限 3.4s，并给后续接力线预留至少 0.9s：整体快取路径此前已耗时时按剩余预算收缩。
-      const defBoundMs = Math.max(800, Math.min(3400, FAST_PLAY_TOTAL_MS - fastElapsed() - 900))
+      const defBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
       const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
@@ -1012,9 +1089,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       const second = candidates.find((l) => l !== defLine)
-      if (second && fastElapsed() < 3400) {
+      if (second && fastElapsed() < fastBudgets.secondGateMs) {
         attemptedFastLines.add(second)
-        const item = await probeOneBounded(second, Math.max(600, Math.min(1800, FAST_PLAY_TOTAL_MS - fastElapsed() - 800))).catch(() => null)
+        const item = await probeOneBounded(second, Math.max(600, Math.min(fastBudgets.secondMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.secondReserveMs))).catch(() => null)
         if (item?.ok) {
           const { skip: localSkip } = await localSkipSettings(env, showId, idx)
           const url2 = item.mediaUrl || item.url
@@ -1115,11 +1192,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
     const probeWithTimeout = async (line) => {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 7000)
+      const timer = setTimeout(() => controller.abort(), fastBudgets.earlyProbeTimeoutMs)
       try {
         return await Promise.race([
           probeOne(line, controller.signal).catch(() => null),
-          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), 7000)),
+          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), fastBudgets.earlyProbeTimeoutMs)),
         ])
       } finally { clearTimeout(timer) }
     }
@@ -1922,33 +1999,18 @@ export default {
       if (u.pathname === '/api/lines') {
         const showId = u.searchParams.get('show')
         const idx = Number(u.searchParams.get('ep') || 0)
-        let ep = await dbFirst(env, 'SELECT * FROM episodes WHERE show_id=? AND idx=?', showId, idx).catch(() => null)
-        if (!ep) {
-          const page = await fetchJson(env, `/v1/catalog/${showId}/episodes?limit=48&offset=0`)
-          const item = (page.episodes || [])[idx]
-          if (item?.token) ep = { token: item.token, number: item.number ?? idx + 1 }
-        }
-        if (!ep) return json({ error: '没有这一集' }, 404)
-        let rv
-        try {
-          const linesUser = await authenticate(request, env)
-          rv = await resolveEpisode(env, ep, undefined, linesUser ? `user:${linesUser.id}` : '')
-        } catch (e) {
-          const msg = String(e.body || e.message || '')
-          if (/level_required|等级不足/.test(msg)) return json({ object: 'lines', episodeNumber: ep.number, options: [], note: '该集需要更高等级或会员' })
-          if (/playback_user_session_required|login_required/.test(msg)) return json({ object: 'lines', episodeNumber: ep.number, options: [], note: '该集为会员片源' })
-          throw e
-        }
-        const health = await healthMap(env, showId)
-        const successfulProviders = new Map((await dbAll(env, `SELECT p.provider,p.successes,p.failures,p.successes+p.failures total,MAX(s.quality) quality
-          FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
-          WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => [])).map((row) => [row.provider, row]))
+        const linesUser = await authenticate(request, env)
+        const data = await episodeLineData(env, request, showId, idx, linesUser ? `user:${linesUser.id}` : '')
+        if (data.notFound) return json({ error: '没有这一集' }, 404)
+        if (data.note) return json({ object: 'lines', episodeNumber: data.ep.number, options: [], note: data.note })
+        const health = data.health
+        const successfulProviders = data.successfulProviders
         return json({
           object: 'lines',
           showId,
           idx,
-          episodeNumber: rv?.current_episode?.episode_number ?? ep.number,
-          options: orderLines(await applyOriginDefault(env, showId, lineOptions(rv)), successfulProviders).map((l) => ({
+          episodeNumber: data.rv?.current_episode?.episode_number ?? data.ep.number,
+          options: data.lines.map((l) => ({
             provider: l.provider,
             label: l.label,
             key: lineKey(l.provider, l.label),

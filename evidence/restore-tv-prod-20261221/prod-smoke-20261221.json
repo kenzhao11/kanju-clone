@@ -1,0 +1,281 @@
+{
+  "checked_at": "2026-12-21 19:58:57 +0800",
+  "base": "https://zhuiju.dpdns.org",
+  "results": [
+    {
+      "name": "homepage",
+      "status": 200,
+      "ms": 806,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b766c9bc34b7-AMS",
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "title": "需要密码 · 阿噗影视",
+      "bytes": 1598
+    },
+    {
+      "name": "tv_list",
+      "status": 200,
+      "ms": 1059,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7687e9734b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "total": 5794,
+      "pagecount": 97,
+      "count": 60,
+      "first": [
+        {
+          "vod_id": "av_skkXhxCjWXlnPW1TqzUvMXk1Wt9kM4OegeHFraY8_0NbO6_dYgTy1qyqugPNlLsASa51pSjrF10aKpY",
+          "vod_name": "现在就出发 第4季"
+        },
+        {
+          "vod_id": "av_EK5sqpWAjJMfYejxLs3ZTGRNxnaJyKRkY6SVxuYtRyZSE8uI-9lrR1LrpMMnbCgPjxt43TK9BUP7O3c",
+          "vod_name": "复仇者联盟5"
+        },
+        {
+          "vod_id": "av_P-2fvsUWEahkU1ofbAB1UZI7ehaRWVSzZKiwoEzs1_oIaPbKzyKBl17pziV2cPhM9pFDJhgikk983lI",
+          "vod_name": "凡人修仙传"
+        }
+      ]
+    },
+    {
+      "name": "tv_detail",
+      "status": 200,
+      "ms": 593,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b76f1fb234b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "count": 1,
+      "vod_id": "av_skkXhxCjWXlnPW1TqzUvMXk1Wt9kM4OegeHFraY8_0NbO6_dYgTy1qyqugPNlLsASa51pSjrF10aKpY",
+      "vod_name": "现在就出发 第4季",
+      "vod_play_from": "默认$$$金鹰资源$$$iqiyi资源$$$西瓜资源$$$红牛资源$$$高清-官方B",
+      "sources": 6,
+      "episodes_in_first_source": 135,
+      "has_key_in_urls": true
+    },
+    {
+      "name": "tv_lines",
+      "status": 200,
+      "ms": 3174,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b772d93234b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "object": "lines",
+      "episodeNumber": 1,
+      "count": 31,
+      "first": {
+        "provider": "bytedance",
+        "label": "高清-官方B",
+        "lineKey": "bytedance|高清-官方B",
+        "playUrl": "https://zhuiju.dpdns.org/tv/<KEY>/play/av_skkXhxCjWXlnPW1TqzUvMXk1Wt9kM4OegeHFraY8_0NbO6_dYgTy1qyqugPNlLsASa51pSjrF10aKpY/0/bytedance%7C%E9%AB%98%E6%B8%85-%E5%AE%98%E6%96%B9B.m3u8"
+      },
+      "all_have_lineKey": true,
+      "all_have_playUrl": true
+    },
+    {
+      "name": "tv_search",
+      "status": 200,
+      "ms": 647,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b786aae034b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "code": 1,
+      "wd": "现在就出发 第4季",
+      "total": 2,
+      "count": 2,
+      "titles": [
+        "现在就出发 第4季",
+        "现在就出发 第4季"
+      ]
+    },
+    {
+      "name": "tvbox_json",
+      "status": 200,
+      "ms": 256,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b78abdd334b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "sites": 1,
+      "site_keys": [
+        "key",
+        "name",
+        "type",
+        "searchable",
+        "quickSearch",
+        "api"
+      ],
+      "site_name": "阿噗影视",
+      "api_has_tv_prefix": true,
+      "parses": true
+    },
+    {
+      "name": "tv_play",
+      "status": 302,
+      "ms": 4661,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b78c5a1634b7-AMS",
+        "cache-control": "no-store"
+      },
+      "has_location": true,
+      "location_host": "v6-dc-ad.ixigua.com",
+      "is_https": true
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod?ac=list",
+      "status": 401,
+      "ms": 261,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7a97a9a34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod?ac=detail",
+      "status": 401,
+      "ms": 251,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7ab1ecd34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/api.php/provide/vod?wd=test",
+      "status": 401,
+      "ms": 711,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7acaad534b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/tvbox.json",
+      "status": 401,
+      "ms": 237,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b12d9d34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/play/x/0/default.m3u8",
+      "status": 401,
+      "ms": 256,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b2992b34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "wrong_key:/lines",
+      "status": 401,
+      "ms": 256,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b43cee34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "bad_key_len:/api.php/provide/vod?ac=list",
+      "status": 401,
+      "ms": 238,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b5d93b34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "bad_key_len:/tvbox.json",
+      "status": 401,
+      "ms": 240,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b75d3634b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "bad_key_len:/lines?show=1&ep=0",
+      "status": 401,
+      "ms": 253,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7b8d8ee34b7-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "anon_progress_get",
+      "status": 401,
+      "ms": 727,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7bd5be8f5b5-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "anon_progress_get_default",
+      "status": 401,
+      "ms": 757,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7c20bcf910e-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    },
+    {
+      "name": "anon_progress_post",
+      "status": 401,
+      "ms": 835,
+      "headers": {
+        "server": "cloudflare",
+        "cf-ray": "a6d6b7c6ec719f82-AMS",
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      }
+    }
+  ],
+  "failures": [],
+  "skipped": [
+    "ZHUJU_COOKIE not set",
+    "ZHUJU_BEARER not set"
+  ]
+}

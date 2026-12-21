@@ -154,6 +154,8 @@ internal interface TvAccountService {
     fun logout()
     fun fetchProgress(showId: String): TvAccountProgress?
     fun uploadSnapshot(snapshot: TvProgress.Snapshot, onError: (Exception) -> Unit)
+    /** 账号请求收到 401 时通知 UI 静默回到未登录状态。 */
+    fun setSessionInvalidatedListener(listener: () -> Unit) { }
 }
 
 internal interface TvTokenStore {
@@ -167,7 +169,18 @@ internal class TvAccountManager(
     private val store: TvTokenStore,
     private val api: TvApiClient = TvApiClient(TvApiClient.DEFAULT_BASE, ""),
 ) : TvAccountService {
+    @Volatile private var sessionInvalidatedListener: () -> Unit = { }
+
     constructor(prefs: SharedPreferences) : this(TvEncryptedTokenStore(prefs))
+
+    override fun setSessionInvalidatedListener(listener: () -> Unit) {
+        sessionInvalidatedListener = listener
+    }
+
+    private fun invalidateSession() {
+        store.clear()
+        sessionInvalidatedListener()
+    }
 
     override fun isLoggedIn(): Boolean = !store.token().isNullOrBlank()
 
@@ -190,7 +203,7 @@ internal class TvAccountManager(
             TvAccountUser(name)
         } catch (e: TvApiClient.ApiException) {
             if (e.status == 401) {
-                store.clear()
+                invalidateSession()
                 null
             } else {
                 store.username()?.let { TvAccountUser(it) }
@@ -239,7 +252,7 @@ internal class TvAccountManager(
             val items = TvAccountRules.parseProgressItems(json)
             items.firstOrNull { it.showId == showId } ?: items.firstOrNull()
         } catch (e: TvApiClient.ApiException) {
-            if (e.status == 401) store.clear()
+            if (e.status == 401) invalidateSession()
             null
         } catch (_: Exception) {
             null
@@ -249,7 +262,7 @@ internal class TvAccountManager(
     override fun uploadSnapshot(snapshot: TvProgress.Snapshot, onError: (Exception) -> Unit) {
         if (snapshot.token.isBlank() || bearerToken() == null) return
         launchProgressSave(api, snapshot) { error ->
-            if (error is TvApiClient.ApiException && error.status == 401) store.clear()
+            if (error is TvApiClient.ApiException && error.status == 401) invalidateSession()
             onError(error)
         }
     }

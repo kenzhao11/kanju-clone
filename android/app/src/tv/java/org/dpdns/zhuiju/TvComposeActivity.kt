@@ -425,7 +425,17 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 status = if (loaded.lines.isEmpty()) "暂无可播放线路" else ""
                 val localRecord = data.history().firstOrNull { it.showId == show.id }
                 val remoteRecord = if (accountService.isLoggedIn()) {
-                    withContext(Dispatchers.IO) { runCatching { accountService.fetchProgress(show.id) }.getOrNull() }
+                    val fetched = withContext(Dispatchers.IO) {
+                        runCatching { accountService.fetchProgress(show.id) }
+                    }
+                    // 进度接口返回 401 时，服务层会静默清 token；同步清掉页面状态，
+                    // 否则账号页仍显示旧用户名，用户必须重启应用才能重新登录。
+                    if (accountService.currentUser() == null) {
+                        accountUser = null
+                        accountUsername = ""
+                        accountPassword = ""
+                    }
+                    fetched.getOrNull()
                 } else null
                 val resolved = TvAccountRules.resolveProgress(localRecord, remoteRecord)
                 if (selected?.id == show.id) detailProgress = resolved

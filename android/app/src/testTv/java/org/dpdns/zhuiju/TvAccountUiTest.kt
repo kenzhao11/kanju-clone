@@ -92,7 +92,13 @@ internal class FakeTvAccount : TvAccountService {
         fetchCalls.add(showId)
         if (!isLoggedIn()) return null
         requestCount += 1
-        fetchError?.let { throw it }
+        fetchError?.let {
+            if (it is TvApiClient.ApiException && it.status == 401) {
+                token = null
+                user = null
+            }
+            throw it
+        }
         return remoteProgress?.takeIf { it.showId == showId }
     }
 
@@ -239,6 +245,19 @@ class TvAccountUiTest {
         assertTrue(rule.onAllNodesWithText("登录已失效", substring = true).fetchSemanticsNodes().isEmpty())
         openAccountPage()
         rule.onNodeWithTag("account-submit").assertExists()
+    }
+
+    @Test fun expiredTokenDuringDetailSilentlyClearsAccountUi() {
+        account.startLoggedIn("alice", "expired-token")
+        account.fetchError = TvApiClient.ApiException(401, "请先登录", false)
+        openHome()
+        openDetailFromHome()
+        rule.waitUntil(5_000) { account.fetchCalls.contains("s1") && !account.isLoggedIn() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("登录已失效", substring = true).fetchSemanticsNodes().isEmpty())
+        openAccountPage()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("account-submit").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithTag("account-username").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun loggedOutSessionMakesNoAccountRequests() {

@@ -817,8 +817,10 @@ async function invalidateExpiredSources(env, showId, idx) {
   }
 }
 
-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
+async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, avoidHevc = false) {
   const playStartedAt = Date.now()
+  const timings = {}
+  const mark = (name) => { timings[name] = Date.now() - playStartedAt }
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
   const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
@@ -848,6 +850,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
   if (!requestedLine && !strictLine) {
     const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
+    mark('sourceLookupMs')
     if (fast) {
       playCache.set(key, { at: Date.now(), value: fast })
       return fast
@@ -869,6 +872,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   let rv
   try {
     rv = await resolveEpisode(env, ep, budget, guestOwner)
+    mark('resolveEpisodeMs')
   } catch (e) {
     // 集数凭证失效（原站已换新集/token 轮换）：刷新集列表后用新 token 重试一次。
     const msg0 = String(e.body || e.message || '')
@@ -905,6 +909,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
        WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => []).then((rows) => new Map(rows.map((row) => [row.provider, row]))),
     loadOriginDefault(env, showId),
   ])
+  mark('dbLookupMs')
   for (const [provider, row] of health) {
     if (row.verdict === 'dup' && !String(row.detail || '').startsWith('fingerprint-v2:') && /与第\d+集同内容|所有集指向第1集/.test(row.detail || '')) {
       await dbRun(env, 'UPDATE provider_health SET verdict=\'unknown\',detail=\'需要按 HLS 首片字节指纹复核\' WHERE show_id=? AND provider=?', showId, provider).catch(() => {})
@@ -941,8 +946,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     if (!budget.canSpend(1)) return { line, ok: false, deferred: true, error: 'probe_budget_exceeded' }
     let url = line.url
     let fromCache = false
+    const ticketStartedAt = Date.now()
     if (!url && line.ticket) {
       try { url = await resolveTicket(env, line.ticket, signal, line.originDefault ? 2 : 1, budget, guestOwner) } catch (error) {
+        timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - ticketStartedAt)
         const body = String(error.body || error.message || '')
         const member = /playback_user_session_required|login_required/.test(body)
         if (member) {
@@ -963,8 +970,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         }
       }
     }
+    timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - ticketStartedAt)
     if (!url) return { line, ok: false, url: '', kind: '', error: 'no_url' }
+    const inspectStartedAt = Date.now()
     const info = await inspectSource(url, signal, budget)
+    timings.inspectSourceMs = (timings.inspectSourceMs || 0) + (Date.now() - inspectStartedAt)
     if (!info.ok) {
       // 线路已经解析出真实地址，但 Worker 自己的出口拿不到媒体。
       // 这是探测器的网络限制，不等于浏览器也拿不到；留给选线阶段做未验证兜底。
@@ -1036,6 +1046,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     })),
     candidateProviders: [line.provider],
     tried: extra.tried || [],
+    timings: { ...timings, totalMs: Date.now() - playStartedAt },
   })
   let originTicketAttempted = false
   // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
@@ -1337,6 +1348,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       })),
       candidateProviders: probed.filter((item) => item.ok).map((item) => item.line.provider),
       tried,
+      timings: { ...timings, totalMs: Date.now() - playStartedAt },
     }
     playCache.set(key, { at: Date.now(), value })
     return value

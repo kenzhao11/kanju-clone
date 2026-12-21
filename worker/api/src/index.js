@@ -1155,9 +1155,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const launchOne = () => {
         const i = nextIndex++
         const started = runFastLine(ordered[i])
-        const entry = started.promise.then((item) => ({ item }))
+        const entry = { promise: null }
+        entry.promise = started.promise.then((item) => ({ entry, item }))
         pending.push(entry)
-        return entry
+        return entry.promise
       }
       const classify = (item) => {
         if (!item) return
@@ -1165,15 +1166,17 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         if (item.tentative && item.url) { fallbackTentative.push(item); return }
         triedFast.push({ label: item.line?.label || '', provider: item.line?.provider || '', reason: item.error || 'unavailable', quality: qualityRank(item.line?.label || '') || 0 })
       }
-      // 首条候选优先窗口：500ms 内它的结果优先；超时则接受其他候选的结果。
+      // 首条候选优先窗口：250ms 内它的结果优先；超时则接受其他候选的结果。
       const first = launchOne()
+      let headTimer = null
       const firstOutcome = await Promise.race([
         first,
-        new Promise((resolve) => setTimeout(() => resolve(null), FAST_HEADSTART_MS)),
+        new Promise((resolve) => { headTimer = setTimeout(() => resolve(null), FAST_HEADSTART_MS) }),
       ])
+      if (headTimer) clearTimeout(headTimer)
       if (firstOutcome) {
         classify(firstOutcome.item)
-        const at = pending.indexOf(first)
+        const at = pending.indexOf(firstOutcome.entry)
         if (at >= 0) pending.splice(at, 1)
       }
       // 其余候选并发补齐；每完成一条，成功立即返回，失败立刻补下一条。
@@ -1184,14 +1187,16 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         if (!pending.length) break
         const remaining = raceDeadline - Date.now()
         if (remaining <= 0) break
+        let deadlineTimer = null
         const outcome = await Promise.race([
-          ...pending.map((p) => p.then((value) => ({ value }))),
-          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+          ...pending.map((p) => p.promise),
+          new Promise((resolve) => { deadlineTimer = setTimeout(() => resolve({ timeout: true }), remaining) }),
         ])
+        if (deadlineTimer) clearTimeout(deadlineTimer)
         if (outcome.timeout) break
-        const at = pending.indexOf(outcome.value)
+        const at = pending.indexOf(outcome.entry)
         if (at >= 0) pending.splice(at, 1)
-        classify(outcome.value.item)
+        classify(outcome.item)
       }
     }
     if (!winner && fallbackTentative.length) winner = fallbackTentative[0]

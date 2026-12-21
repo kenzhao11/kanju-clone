@@ -281,3 +281,14 @@
 
 - **TV 阶段 2 模块化单体拆分（refactor/tv-modular，2026-12-21）**：保持单 Android module、现有 Activity 与后端契约不变，只拆结构不改界面与行为。基线 `TvComposeActivity.kt` 1923 行、`TvApp$1.invoke` 17204 条指令（18590 上限余 1386）；新增 `scripts/check-tv-method-budget.mjs` 锁 18590 上限、达到 18000 报错（`Tests/tv-method-budget.test.mjs` 先红后绿；基线 `6bb5a98`）。抽纯规则 `TvPlaybackRules.kt`（候选线路排序、attempt 身份/单次日志、首帧超时、硬解切软解、失败回退、进度/续播边界；`48ad976`）。按片库→搜索→详情拆出 `TvCatalogPage.kt`/`TvSearchPage.kt`/`TvDetailPage.kt`，各自不可变 UiState + Action（`161abd2`）。最后拆 `TvPlaybackCoordinator.kt`（私有持有播放器/监听器/Job/超时/重试/释放，PlaybackUiState 只放可观察数据）、`TvFocusCoordinator.kt`、`TvDialogHost.kt`，首页/网格/播放页迁出 `TvHomePage.kt`/`TvShelfGrid.kt`/`TvPlayerPage.kt`；最终 Activity 文件 918 行、`TvApp$1.invoke` 6463 条指令。门禁：TV JVM 全量 **204/204**、`lintTvDebug`、`assembleTvDebug`、Node 全量 **256/256**、`git diff --check` 全过；行为回归覆盖首页/搜索/详情/播放/设置返回、遥控器焦点进入/返回/边界、首帧超时与硬解切软解、线路失败不重复起播、离开播放页旧任务不恢复播放。证据：`evidence/tv-modular-20261221/`（`baseline.md`、`report.md`、红绿日志、预算 JSON、模拟器截图）。未改后端/D1/播放协议，未出正式包。
 - **审核返修（2026-12-21，`refactor/tv-modular`）**：审核开发指出 `TvComposeActivity.kt` 的 `tvKeyAction` 误传 `playbackUi.hasPlayer`，导致暂停或播放器已创建但未播放时左右键仍可能触发快进/快退；旧行为只在实际播放时处理。新增红测 `TvComposeUiTest.pausedPlaybackIgnoresDpadSeekKeysEvenWithProgressFocused`（暂停后聚焦进度条按左右键，旧代码红，`step4-review-paused-seek-red.log`），修复为传 `playbackUi.isPlaying`。复跑门禁：TV 全量 **205/205**、`lintTvDebug`、`assembleTvDebug`、Node 全量 **256/256**、指令预算与 `git diff --check` 全过（`step4-review-gated.log`、`step4-review-node-full.log`、`step4-review-budget.log`）。
+
+
+## Instant-play 阶段 1（网页 + 安卓 WebView，2026-12-22）
+
+- **范围**：`perf/instant-play-s1`，沿用阶段0同一份20部片单；网页+手机 WebView，TV/iOS不改。阶段1回归用例位于 `Tests/instant-play-compat.test.mjs`、`instant-play-policy.test.mjs`、`instant-play-backend.test.mjs`；先红提交 `2def64e`，全量 `node --test Tests/*.test.mjs` **268/268**。
+- **实现**：`src/compat.js` 补 `AbortSignal.any/timeout`，`vite.config.js` 目标 `chrome100`；播放器传 `fast=1`/解码能力、Chromium保守避开HEVC/4K、3秒首帧竞速、两路并行、切线文案/自动选择日志；Worker 返回分段 timings、地址快缓存、有限并行解析与超时。
+- **部署**：`kanju-api` 由 `deploy-api-guard` 部署，本轮最后部署提交 `b3cdaef`；`zhuiju-web` 版本 `cb2ec5ec-36c2-4068-b6e8-b7a5d237cf3d`。门禁包含生产 TV 烟测通过。
+- **Web实测**：桌面Chrome 20部，成功 **11/20**，不换线首播 **4/20**；有效成功样本点击至首帧中位 **7.21秒**、最慢 **11.77秒**。相较阶段0 Chrome 16/20、首帧中位26.3秒有耗时改善但成功率下降，目标未达成。`/api/play`中位约 **3.59秒**（16/20 HTTP 200），还未达≤2秒目标。证据 `evidence/instant-play-s1-20261222/measure_web_s1.json`、`web-run2.log`、`comparison.json`。
+- **Android边界**：0.1.33/code44已安装到Chrome 113 Android模拟器，尝试对同一20部跑原样WebView；当前远程页面脚本采集仍存在导航/页面时钟与开始播放锚点问题，测得首帧汇总不可采信，且重跑运行器超时。因此没有安卓有效成功率/首帧中位结论；**阶段验收未完成**，不可将无效时序当实测通过。原始日志保留在 `evidence/instant-play-s1-20261222/`。
+- **APK**：debug签名版 `C:/Users/kenzh/Desktop/ApuVideo-Phone-0.1.33-code44-instant-play-debug.apk`，版本 `0.1.33/code44`。当前包按先前实现构建；最近代码补丁需重新出包后才与HEAD完全对应。
+- **待完成**：修好Android harness同文档时钟锚，重跑原样APK全20部；桌面Web当前仍未达标，应继续调试/复测；之后重新构建APK并核实文件哈希、最终测试，再交审核开发二。不可提前合并main或宣称阶段1验收完成。

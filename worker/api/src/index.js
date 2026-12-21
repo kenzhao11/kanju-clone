@@ -1102,7 +1102,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
             const ticketSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
               ? AbortSignal.any([controller.signal, AbortSignal.timeout(FAST_TICKET_TIMEOUT_MS)])
               : controller.signal
-            url = await resolveTicket(env, line.ticket, ticketSignal, 0, budget, guestOwner)
+            url = await resolveTicket(env, line.ticket, ticketSignal, 1, budget, guestOwner)
           } catch (error) {
             const body = String(error?.body || error?.message || '')
             const member = /playback_user_session_required|login_required/.test(body)

@@ -181,6 +181,16 @@ D1：`kanju-db`（5,046 部 / 208,412 集 / 12,234 条线路校验）
 
 部署 / 同步：
 
+**部署规矩（2026-12-21）**：后端只从 `main` 部署，禁止从 `deploy/*` 或 `fix/*` 分支直接部署。
+
+统一入口（在干净的 `main` 工作区运行）：
+
+```bash
+node scripts/deploy-api-guard.mjs --note "本次改动说明"
+```
+
+脚本会依次检查：工作区干净；`HEAD` 等于 `origin/main`（或为 `origin/main` 的后代且已推送到 origin）；拒绝 `deploy/*` / `fix/*` 分支。通过后自动把 commit 号写进 `wrangler deploy --message`，部署前记录当前 100% 版本作为回滚点，部署后自动运行 `evidence/restore-tv-prod-20261221/smoke-prod.py` 线上烟测；烟测失败时打印回滚命令 `cd worker/api && npx wrangler rollback <部署前版本ID>`。`--check` 只检查门禁，不部署也不跑烟测。
+
 ```powershell
 cd worker/api
 wrangler d1 execute kanju-db --remote --file=schema.sql   # 首次建表

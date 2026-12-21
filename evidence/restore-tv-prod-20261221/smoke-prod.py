@@ -13,7 +13,7 @@ import requests
 
 BASE = "https://zhuiju.dpdns.org"
 KEYFILE = Path(r"C:/Users/kenzh/Desktop/阿噗影视TV密钥.txt")
-OUT = Path(__file__).resolve().parent / "prod-smoke-20261221.json"
+OUT = Path(os.environ.get("SMOKE_OUT") or (Path(__file__).resolve().parent / "prod-smoke-20261221.json"))
 text = KEYFILE.read_text(encoding="utf-8-sig")
 m = re.search(r"https://zhuiju\.dpdns\.org/tv/([A-Za-z0-9]{8,64})/", text)
 if not m:

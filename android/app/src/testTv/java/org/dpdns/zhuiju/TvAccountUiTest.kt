@@ -108,7 +108,17 @@ internal class FakeTvAccount : TvAccountService {
         if (!isLoggedIn()) return
         requestCount += 1
         uploads.add(snapshot)
-        if (failUploads) onError(uploadError)
+        if (failUploads) {
+            val error = uploadError
+            if (error is TvApiClient.ApiException && error.status == 401) {
+                token = null
+                user = null
+                val invalidationThread = Thread { sessionInvalidatedListener() }
+                invalidationThread.start()
+                invalidationThread.join()
+            }
+            onError(error)
+        }
     }
 
     override fun setSessionInvalidatedListener(listener: () -> Unit) {
@@ -342,6 +352,22 @@ class TvAccountUiTest {
         assertTrue(account.uploads.isEmpty())
         assertTrue(account.fetchCalls.isEmpty())
         assertTrue(data.progressSaves.isNotEmpty())
+    }
+
+    @Test fun upload401InvalidatesAccountUiFromBackgroundCallback() {
+        account.startLoggedIn()
+        account.failUploads = true
+        account.uploadError = TvApiClient.ApiException(401, "请先登录", false)
+        startPlaybackWithAccount(intervalMs = 60L)
+        rule.waitUntil(5_000) { !account.isLoggedIn() }
+        rule.waitForIdle()
+        rule.onNodeWithText("返回详情").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("nav-首页").performClick()
+        rule.waitForIdle()
+        openAccountPage()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("account-submit").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithTag("account-username").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun uploadFailureNeverBreaksPlaybackAndNotifiesAtMostOnce() {

@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## TV 进度上传 401 后主线程同步清账号 UI（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：上传请求从 `Dispatchers.IO` 回调 401；失效监听器会直接写 Compose 状态，可能在非主线程更新账号 UI。审核开发指出该上传失败路径缺少主线程状态更新保障。
+- **回归测试**：`TvAccountUiTest.upload401InvalidatesAccountUiFromBackgroundCallback` 用后台线程触发上传 401，验证播放页退出后账号页已回到登录表单且不显示旧用户名。当前 Robolectric 环境下此用例在加入显式主线程派发前也通过，不能作为旧实现必红的证据；为覆盖上传 401 UI 行为仍保留。
+- **修复**：`TvComposeActivity` 的 `onAccountSessionInvalidated()` 检查当前 Looper；非主线程通过主线程 `Handler` 更新 Compose 账号状态。
+- **验证**：修复后 TV JVM 全量 **182/182**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、方法预算（最大 7225 / 上限 18590）、`git diff --check` 通过。Node `node --test` 为 **440/448**；8 项失败均是既有非 TV 问题：bootstrap sync patch anchor 漂移 1 项、iOS 下载/列表等断言不一致 2 项、Windows 符号链接权限不足 5 项；非本次改动范围，未作修改。定向 UI 测试在修复前也通过（Robolectric 未能稳定把后台线程状态写入变成红测），不声称已证明旧实现必红。未连接模拟器，跨端/设备走查未验证；未改后端、未部署、未出正式包。
+
 ## TV 账号进度审核返修：进度 401 同步清理账号状态（2026-12-22，分支 `feat/tv-account-progress`）
 - **复现/根因**：详情页拉取 `/api/user/progress?show=` 收到 401 时，`TvAccountManager` 只清除了 token；Compose 的 `accountUser` 仍可能保留旧用户名，账号页继续显示已登录，无法直接重新登录。审核开发指出该状态不同步问题。
 - **先行红测**：`2ace966` 新增管理器回归，要求进度 401 触发 UI 会话失效通知；生产接口未实现 `setSessionInvalidatedListener` 时编译失败。另有 `09d085c` 记录详情页失效后账号页可重新登录的 UI 场景。

@@ -265,7 +265,9 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 else Handler(Looper.getMainLooper()).post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
             }
             override fun onAccountSessionInvalidated() {
-                accountUser = accountService.currentUser()
+                val update = { accountUser = accountService.currentUser() }
+                if (Looper.myLooper() == Looper.getMainLooper()) update()
+                else Handler(Looper.getMainLooper()).post(update)
             }
         }
         PlaybackCoordinator(

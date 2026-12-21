@@ -361,6 +361,31 @@ class TvComposeUiTest {
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
+    @Test fun searchRightMovesWithinKeyboardUntilTheLastKeyInEachRow() {
+        openHome()
+        rule.onNodeWithTag("nav-搜索").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Q").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("W").assertIsFocused()
+        rule.onNodeWithText("A").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("S").assertIsFocused()
+        rule.onNodeWithText("Z").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        rule.onNodeWithText("X").assertIsFocused()
+        rule.onNodeWithText("P").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+        rule.onNodeWithText("L").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+        rule.onNodeWithText("清空").performSemanticsAction(SemanticsActions.RequestFocus)
+        pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        waitForFocusedTag("poster-search-s1")
+    }
+
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun leftKeyMovesFocusBetweenContentButtonsInsteadOfOpeningSidebar() {
         openHome()
         rule.onNodeWithTag("nav-搜索").performClick()

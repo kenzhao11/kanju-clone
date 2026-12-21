@@ -48,4 +48,4 @@ $ git status --short # at a3f2fd2 before adding this file
 (empty)
 ```
 
-说明：a3f2fd2 仅包含 `阶段0.md` 与 `evidence/instant-play-20261221/`；本证据文件与 android_no_polyfill_observation.txt 的空白字符清理随后作为同一分支的文档/证据追加提交，不涉及任何业务代码。
+说明：a3f2fd2 仅包含 `阶段0.md` 与 `evidence/instant-play-20261221/`；本证据文件、空白清理以及因 `.gitignore` 默认忽略 `*.log` 而强制纳入的 `android_run.log` 随后作为同一分支的文档/证据追加提交，不涉及任何业务代码。

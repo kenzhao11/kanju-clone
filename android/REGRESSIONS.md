@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 账号进度审核返修：进度 401 同步清理账号状态（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：详情页拉取 `/api/user/progress?show=` 收到 401 时，`TvAccountManager` 只清除了 token；Compose 的 `accountUser` 仍可能保留旧用户名，账号页继续显示已登录，无法直接重新登录。审核开发指出该状态不同步问题。
+- **先行红测**：`2ace966` 新增管理器回归，要求进度 401 触发 UI 会话失效通知；生产接口未实现 `setSessionInvalidatedListener` 时编译失败。另有 `09d085c` 记录详情页失效后账号页可重新登录的 UI 场景。
+- **修复**：`TvAccountService` 增加会话失效监听；`TvAccountManager` 在 `/api/auth/me`、进度 GET、进度 PUT 收到 401 时统一清 token 并通知；`TvComposeActivity` 在主线程清空用户名、账号输入和密码状态，不弹提示。密码仍不落盘，token 不写日志。
+- **验证**：修复提交 `25fce5e`；定向管理器/UI 回归通过。TV JVM 全量 **181/181**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；lint 0 errors，未新增未使用资源警告。方法预算待单独复核。Node 全量本次执行受仓库既有非 TV 问题阻断（bootstrap sync anchor 漂移及 Windows 符号链接权限/既有 iOS 用例），未将其归因于本改动。
+- **边界**：未连接模拟器/设备，未做真实账号跨端走查；未改后端、未部署、未出正式包。
+
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。
 - **测试减少说明**：TV JVM 全量 **205/205 → 153/153**（其余全绿，failures/errors/skipped 0）。减少 52 条均为被删两个旧类自己的测试：`TvActivityTest` 42 条（21 个方法 × `@Config(sdk={28,35})` 两档）、`TvPlaybackValidationTest` 10 条；逐条方法名和删除原因见 `evidence/remove-legacy-tvactivity-20261221/inventory.md`。未删改其余测试断言。

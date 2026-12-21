@@ -4,5 +4,48 @@
 APK：android/dist/zhuiju-phone-0.1.3-debug.apk（包名 org.dpdns.zhuiju）
 测试：playlist #1 《新聊斋》ep=0，在正式站正常加载页面（/api/show 200、/api/lines 200 x2），页面选择第 0 集后未发出 /api/play（measure 脚本/perf 记录 api 仅 show/lines）。
 页面结果：#playStatus = 「本集没有通过真实首片验证的可用线路，请稍后重试。」
-代码位置：src/runtime.js:59 `AbortSignal.any([signal, timeout])`；android/app/src/phone/assets/app-bootstrap.js:13-22 仅 polyfill `AbortSignal.timeout`，未补 `AbortSignal.any`。Chrome 113 WebView 无 `AbortSignal.any`，attempt() 同步抛 TypeError，被 resolvePlay catch 返回 null。
-说明：本目录 measure_android.json 全量 20 部数据是测量脚本仅在页面上下文注入 `AbortSignal.any` 兼容垫片（不改 APK/业务代码）后得到的播放基线；原样 App 在这一镜像上 0 部能发起 /api/play。
+代码位置：src/runtime.js:59 `AbortSignal.any([signal, timeout])`；android/app/src/phone/assets/app-bootstrap.js:21-27 仅 polyfill `AbortSignal.timeout`，未补 `AbortSignal.any`。Chrome 113 WebView 无 `AbortSignal.any`，attempt() 同步抛 TypeError，被 resolvePlay catch 返回 null。
+说明：本目录 measure_android.json 全量 20 部数据是测量脚本仅在页面上下文注入 `AbortSignal.any` 兼容垫片（不改 APK/业务代码）后得到的**诊断结果**，不能替代原样 App 基线；原样 App 在这一镜像上 0 部能发起 /api/play。
+
+## 源码位置核对（2026-12-21，基线提交 c246c31）
+```
+$ nl -ba src/runtime.js | sed -n "52,66p"
+    52	    if (strict) params.set('strict', '1')
+    53	    if (Number(quality) > 0) params.set('quality', String(Number(quality)))
+    54	    if (preferred) params.set('preferred', preferred)
+    55	    // Official line tickets may need a second upstream request.
+    56	    const timeout = AbortSignal.timeout(45_000)
+    57	    const token = localStorage.getItem('kj-auth-token') || ''
+    58	    const headers = token ? { authorization: `Bearer ${token}` } : undefined
+    59	    const r = await fetch(`${PROXY}/api/play?${params}`, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+    60	    const j = await r.json().catch(() => null)
+    61	    if (!r.ok || !j || j.error) {
+    62	      // 把原因带给播放页：会员片 / 线路异常要分开提示；retryable 时上层自动重试一次（见下）
+    63	      const reason = String(j?.error || '')
+    64	      return { error: /login_required|level_required|会员|登录|等级不足/.test(reason) ? 'login_required' : 'unavailable', detail: reason, retryable: !!j?.retryable }
+    65	    }
+    66	    return j
+
+$ nl -ba android/app/src/phone/assets/app-bootstrap.js | sed -n "8,26p"
+     8	    if (!TEST_ORIGIN || window.location.origin !== TEST_ORIGIN) return;
+     9	  }
+    10	  if (window.__zhuijuIOSReady) return;
+    11	  window.__zhuijuIOSReady = true;
+    12	  var androidHost = window.__zhuijuAndroidHost === true;
+    13	  var androidNativeActions = window.__zhuijuAndroidNativeActions || {};
+    14	  function androidSupportsNativeAction(action) { return !androidHost || androidNativeActions[action] === true; }
+    15	  if (androidHost && !androidSupportsNativeAction('downloadBatch')) {
+    16	    var unsupportedStyle = document.createElement('style');
+    17	    unsupportedStyle.textContent = '[data-pw-act="dl"],#ppDownload,[data-ios-act="open-native-library"],[data-ios-act="play-local"],[data-ios-act="open-in-player"]{display:none!important}';
+    18	    (document.head || document.documentElement).appendChild(unsupportedStyle);
+    19	  }
+    20	
+    21	  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout !== 'function') {
+    22	    AbortSignal.timeout = function (milliseconds) {
+    23	      var controller = new AbortController();
+    24	      var timer = setTimeout(function () {
+    25	        controller.abort(new DOMException('请求超时', 'TimeoutError'));
+    26	      }, milliseconds);
+$ grep -rn "AbortSignal.any" src android/app/src/phone/assets ios/ZhuijuAI/AppBootstrap.js
+src/runtime.js:59:    const r = await fetch(`${PROXY}/api/play?${params}`, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+```

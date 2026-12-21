@@ -4,6 +4,7 @@
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。
 - **测试减少说明**：TV JVM 全量 **205/205 → 153/153**（其余全绿，failures/errors/skipped 0）。减少 52 条均为被删两个旧类自己的测试：`TvActivityTest` 42 条（21 个方法 × `@Config(sdk={28,35})` 两档）、`TvPlaybackValidationTest` 10 条；逐条方法名和删除原因见 `evidence/remove-legacy-tvactivity-20261221/inventory.md`。未删改其余测试断言。
 - **门禁**：`lintTvDebug`（0 errors，33→27 warnings，无新增未使用资源警告）、`assembleTvDebug`、Node 全量 **256/256**、`git diff --check`、TV 方法预算（max 6441 / 上限 18590）全过；同密钥干净构建 debug APK 13,892,970 → 13,876,552 字节（-16,418）。模拟器 `apu-test` 冷启动到首页、播放、切到 `1080P-官方V`、返回详情后继续观看续播通过，截图与日志在 `evidence/remove-legacy-tvactivity-20261221/`。
+- **审核修正**：`android/README.md` 删除“播放前会同时校验 `showId`、`idx`、`verified` 和集数”的旧描述（该校验仅存在于已删的 `TvPlaybackValidation`），改为实际执行 `TvMaccmsParser.validatePlayUrl` 校验（HTTPS、不含账号信息、路径以 `.m3u8` 或 `.mp4` 结尾）。
 - **回滚**：重装上一版 APK `C:/Users/kenzh/Desktop/ApuVideo-TV-0.1.12-code13-focus-fix-maccms-debug.apk`（已确认存在，13,860,201 字节，SHA-256 `0b0e80a2bf41c01cb237d663eea0bdb1ecc9f0e89a89041d87e419044c4d6342`）。未部署后端、未出正式包。
 
 ## TV 播放失败回退与手选线路等待（2026-12-21，分支 `feat/tv-hbo-style`）

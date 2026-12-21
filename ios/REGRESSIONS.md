@@ -1831,4 +1831,8 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **staging 验证**：kanju-api-staging 版本 `f3b78c44-9189-4a57-95df-f324efb87240`；未登录 GET
   `?device=web`、不带 device 及 POST 均 401 `{"error":"请先登录"}`，旧 `progress` 表无新增写入；
   临时账号登录后 `/api/progress` GET/POST 与 `/api/user/progress` 正常读写，测后已删除临时账号数据。
-- **验证边界**：正式环境部署待指挥同意；正式后需复测未登录 401、登录后网页和 iOS「继续观看」进度正常。
+- **正式上线（2026-12-21，Ken 批准审核通过后直接上线）**：`kanju-api` 部署 `fix/progress-auth`（`447bbde`）
+  版本 `97e8a303-989e-4d3c-97d5-b3f5c6119dc9`。复测：未登录 GET（不带 device / `?device=web` /
+  `?device=victim-device`）、POST、PUT `/api/progress` 均 401 `{"error":"请先登录"}`；临时账号登录后
+  `/api/user/progress` PUT/GET 200、`/api/progress?show=...` GET 200，读写正常（网页和 iOS 进度均走
+  `/api/user/progress`），测后已从 D1 删除临时账号及进度数据。`/api/health` 200。

@@ -1,3 +1,5 @@
+import './compat.js'
+
 // 片源服务（本地 node server/proxy.mjs）探测与现场解析
 // 静态站点上的视频直链会过期，播放时优先向本地片源服务换一条新的。
 // Cloudflare Worker 后端（D1），线上默认走它；本机 8899 仅作本地开发兜底

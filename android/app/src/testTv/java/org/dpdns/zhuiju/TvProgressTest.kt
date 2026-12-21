@@ -125,6 +125,19 @@ class TvProgressTest {
         assertFalse(isFourKLine("线路A"))
         assertEquals(12_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L))
         assertEquals(5_000L, firstFrameTimeoutForLine("线路A", 5_000L))
+        assertEquals(15_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = true))
+        assertEquals(15_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L, userSelected = true))
+        assertEquals(5_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = false))
+    }
+
+    @Test fun fallbackCandidatesPreferOfficialLinesAndCapAtFive() {
+        val lines = listOf("资源A", "1080P-官方S", "资源B", "1080P-官方Z", "资源C", "4K海外-官方C", "资源D")
+        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源A", "资源B"),
+            playbackFallbackCandidates(lines, emptySet(), 5))
+        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源B"),
+            playbackFallbackCandidates(lines, setOf("资源A"), 4))
+        assertTrue(playbackFallbackCandidates(lines, lines.toSet(), 5).isEmpty())
+        assertEquals("本集线路都在失败", exhaustedPlaybackStatus())
     }
 
     @Test fun focusRetryOnlySucceedsWhenRequestReturnsTrue() = runBlocking {

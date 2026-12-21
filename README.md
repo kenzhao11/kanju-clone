@@ -194,7 +194,8 @@ node scripts/deploy-api-guard.mjs --note "本次改动说明"
 ```powershell
 cd worker/api
 wrangler d1 execute kanju-db --remote --file=schema.sql   # 首次建表
-wrangler deploy
+# 只能经 worker/api 的部署脚本进入门禁；禁止直接运行 npx wrangler deploy。
+npm --prefix worker/api run deploy
 '<签名密钥>' | wrangler secret put KJ_SECRET              # 加密 Secret
 
 # 本地库 → D1（INSERT OR REPLACE，可重复执行）

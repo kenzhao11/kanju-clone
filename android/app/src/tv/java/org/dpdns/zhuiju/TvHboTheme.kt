@@ -84,7 +84,7 @@ internal object TvHboTheme {
     val PosterAspect: Float = 2f / 3f
     val ShelfPosterWidth: Dp = 174.dp
     val RecentPosterWidth: Dp = 178.dp
-    val ContinueRowHeight: Dp = 216.dp
+    val ContinueRowHeight: Dp = 280.dp
     val RecentRowHeight: Dp = 318.dp
     val ShelfRowHeight: Dp = 310.dp
     val SearchColumnWidth: Dp = 420.dp
@@ -124,7 +124,7 @@ internal object TvHboTheme {
     val CompactScreenPadding: Dp = 8.dp
     val CompactPosterWidth: Dp = 96.dp
     val CompactContinueCardWidth: Dp = 128.dp
-    val CompactContinueRowHeight: Dp = 124.dp
+    val CompactContinueRowHeight: Dp = 196.dp
     val CompactRecentRowHeight: Dp = 178.dp
     val CompactShelfRowHeight: Dp = 178.dp
     val CompactHeroTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp)

@@ -47,13 +47,41 @@ def clean(value):
 def hdrs(r):
     return {k.lower(): r.headers.get(k) for k in ("server", "cf-ray", "cf-cache-status", "content-type", "cache-control") if r.headers.get(k)}
 
-def get(url, **kw):
-    t0 = time.time()
-    r = S.get(url, timeout=90, allow_redirects=False, **kw)
-    return r, int((time.time() - t0) * 1000)
-
 results = []
 failures = []
+
+def finish():
+    out = {"checked_at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "base": BASE, "results": clean(results), "failures": failures}
+    OUT.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("SUMMARY", len(results), "checks; failures:", len(failures), "| evidence:", OUT.name, flush=True)
+    sys.exit(1 if failures else 0)
+
+def abort(label):
+    """Stop on transport errors without printing URL, credentials or exception text."""
+    failures.append(label)
+    print("FAIL:", label, flush=True)
+    finish()
+
+def request(method, url, label, session=None, **kw):
+    t0 = time.time()
+    kw.setdefault("timeout", 90)
+    kw.setdefault("allow_redirects", False)
+    try:
+        r = (session or requests).request(method, url, **kw)
+    except requests.RequestException:
+        abort("network error: " + label)
+    return r, int((time.time() - t0) * 1000)
+
+def get(url, label="request", **kw):
+    return request("GET", url, label, session=S, **kw)
+
+def jbody(r, label):
+    try:
+        return r.json()
+    except Exception:
+        failures.append("invalid JSON response: " + label)
+        print("FAIL: invalid JSON response: " + label, flush=True)
+        return {}
 
 def rec(name, r, ms, extra=None):
     item = {"name": name, "status": r.status_code, "ms": ms, "headers": hdrs(r)}
@@ -77,8 +105,8 @@ check(r.status_code == 200, "homepage 200")
 check(bool(title and "阿噗影视" in title.group(1)), "homepage title")
 
 # 1) ac=list
-r, ms = get(TV + "/api.php/provide/vod", params={"ac": "list"})
-j = r.json() if r.status_code == 200 else {}
+r, ms = get(TV + "/api.php/provide/vod", "tv_list", params={"ac": "list"})
+j = jbody(r, "tv_list") if r.status_code == 200 else {}
 items = j.get("list") or []
 rec("tv_list", r, ms, {"code": j.get("code"), "total": j.get("total"), "pagecount": j.get("pagecount"), "count": len(items), "first": [{"vod_id": x.get("vod_id"), "vod_name": x.get("vod_name")} for x in items[:3]]})
 check(r.status_code == 200 and j.get("code") == 1 and len(items) > 0, "ac=list non-empty")
@@ -86,8 +114,8 @@ first_id = str(items[0].get("vod_id")) if items else ""
 name = str(items[0].get("vod_name") or "") if items else ""
 
 # 2) ac=detail&ids=...
-r, ms = get(TV + "/api.php/provide/vod", params={"ac": "detail", "ids": first_id})
-j = r.json() if r.status_code == 200 else {}
+r, ms = get(TV + "/api.php/provide/vod", "tv_detail", params={"ac": "detail", "ids": first_id})
+j = jbody(r, "tv_detail") if r.status_code == 200 else {}
 items = j.get("list") or []
 d = items[0] if items else {}
 play_urls = str(d.get("vod_play_url") or "")
@@ -108,8 +136,8 @@ for sp in sources:
         break
 
 # 2b) /tv/<key>/lines per-episode lines list
-r, ms = get(TV + "/lines", params={"show": first_id, "ep": 0})
-j = r.json() if r.status_code == 200 else {}
+r, ms = get(TV + "/lines", "tv_lines", params={"show": first_id, "ep": 0})
+j = jbody(r, "tv_lines") if r.status_code == 200 else {}
 opts = j.get("options") or []
 rec("tv_lines", r, ms, {"object": j.get("object"), "episodeNumber": j.get("episodeNumber"), "count": len(opts), "first": {k: opts[0].get(k) for k in ("provider", "label", "lineKey", "playUrl")} if opts else None, "all_have_lineKey": bool(opts) and all(x.get("lineKey") for x in opts), "all_have_playUrl": bool(opts) and all(str(x.get("playUrl") or "").startswith(TV + "/play/") for x in opts)})
 check(r.status_code == 200 and j.get("object") == "lines" and len(opts) > 0, "/lines options non-empty")
@@ -117,16 +145,16 @@ check(bool(opts) and all(x.get("lineKey") and str(x.get("playUrl") or "").starts
 
 # 3) wd search (use a known title substring from returned data)
 kw = name if name else "折月亮"
-r, ms = get(TV + "/api.php/provide/vod", params={"ac": "list", "wd": kw})
-j = r.json() if r.status_code == 200 else {}
+r, ms = get(TV + "/api.php/provide/vod", "tv_search", params={"ac": "list", "wd": kw})
+j = jbody(r, "tv_search") if r.status_code == 200 else {}
 items = j.get("list") or []
 rec("tv_search", r, ms, {"code": j.get("code"), "wd": kw, "total": j.get("total"), "count": len(items), "titles": [x.get("vod_name") for x in items[:5]]})
 check(r.status_code == 200 and j.get("code") == 1 and len(items) > 0, "wd search non-empty")
 check(any(str(x.get("vod_name") or "") == name or kw in str(x.get("vod_name") or "") for x in items), "wd search contains title")
 
 # 4) tvbox.json
-r, ms = get(TV + "/tvbox.json")
-j = r.json() if r.status_code == 200 else {}
+r, ms = get(TV + "/tvbox.json", "tvbox_json")
+j = jbody(r, "tvbox_json") if r.status_code == 200 else {}
 sites = j.get("sites") or []
 rec("tvbox_json", r, ms, {"sites": len(sites), "site_keys": list(sites[0].keys()) if sites else [], "site_name": sites[0].get("name") if sites else None, "api_has_tv_prefix": bool(sites and "/tv/" in str(sites[0].get("api") or "")), "parses": bool(sites)})
 check(r.status_code == 200 and len(sites) > 0, "tvbox.json has sites")
@@ -134,7 +162,7 @@ check(bool(sites and str(sites[0].get("api") or "").startswith(TV + "/api.php/pr
 
 # 5) play -> 302
 if play_url:
-    r, ms = get(play_url)
+    r, ms = get(play_url, "tv_play")
     loc = r.headers.get("location", "")
     host = ""
     try:
@@ -160,11 +188,11 @@ for label, suffix, params in [
     ("/play/x/0/default.m3u8", "/play/x/0/default.m3u8", {}),
     ("/lines", "/lines", {"show": first_id or "1", "ep": 0}),
 ]:
-    r, ms = get(f"{BASE}/tv/{wrong}{suffix}", params=params)
+    r, ms = get(f"{BASE}/tv/{wrong}{suffix}", "wrong_key:" + label, params=params)
     rec("wrong_key:" + label, r, ms)
     check(r.status_code == 401, "wrong key rejected " + label)
 for path in ["/api.php/provide/vod?ac=list", "/tvbox.json", "/lines?show=1&ep=0"]:
-    r, ms = get(BASE + "/tv/short" + path)
+    r, ms = get(BASE + "/tv/short" + path, "bad_key_len:" + path)
     rec("bad_key_len:" + path, r, ms)
     check(r.status_code == 401, "bad key length rejected " + path)
 
@@ -179,9 +207,7 @@ for label, method, path, body in [
     hdr = {"User-Agent": "apu-tv-prod-smoke/1.0"}
     if COOKIE:
         hdr["Cookie"] = COOKIE
-    t0 = time.time()
-    r = requests.request(method, url, json=body, timeout=60, allow_redirects=False, headers=hdr)
-    ms = int((time.time() - t0) * 1000)
+    r, ms = request(method, url, label, json=body, timeout=60, headers=hdr)
     rec(label, r, ms)
     check(r.status_code == 401, label + " 401")
 
@@ -193,7 +219,7 @@ if COOKIE:
         ("api_play", "/api/play?show=" + requests.utils.quote(name or "折月亮") + "&ep=1"),
 
     ]:
-        r, ms = get(BASE + path)
+        r, ms = get(BASE + path, name)
         rec(name, r, ms, {"bytes": len(r.content)})
         check(r.status_code == 200, name + " 200")
 else:
@@ -204,14 +230,11 @@ if BEARER:
     if COOKIE:
         headers["Cookie"] = COOKIE
     payload = {"showId": "smoke-progress-" + time.strftime("%Y%m%d%H%M%S"), "idx": 1, "position": 12.5, "duration": 60}
-    t0 = time.time()
-    r = requests.put(BASE + "/api/user/progress", json=payload, headers=headers, timeout=60, allow_redirects=False)
-    rec("user_progress_put", r, int((time.time() - t0) * 1000), {"showId": payload["showId"]})
+    r, ms = request("PUT", BASE + "/api/user/progress", "user_progress_put", json=payload, headers=headers, timeout=60)
+    rec("user_progress_put", r, ms, {"showId": payload["showId"]})
     check(r.status_code == 200, "user progress PUT 200")
-    t0 = time.time()
-    r = S.get(BASE + "/api/user/progress", params={"show": payload["showId"]}, headers={"Authorization": f"Bearer {BEARER}"}, timeout=60, allow_redirects=False)
-    ms = int((time.time() - t0) * 1000)
-    j = r.json() if r.status_code == 200 else {}
+    r, ms = request("GET", BASE + "/api/user/progress", "user_progress_get", session=S, params={"show": payload["showId"]}, headers={"Authorization": f"Bearer {BEARER}"}, timeout=60)
+    j = jbody(r, "user_progress_get") if r.status_code == 200 else {}
     items = j.get("items") or []
     rec("user_progress_get", r, ms, {"count": len(items), "readback": bool(items and abs(float(items[0].get("position", -1)) - payload["position"]) < 0.01)})
     check(r.status_code == 200 and any(abs(float(x.get("position", -1)) - payload["position"]) < 0.01 for x in items), "user progress GET 200 readback")
@@ -219,7 +242,4 @@ else:
     print("SKIP: ZHUJU_BEARER not set; logged-in /api/user/progress checks not run", flush=True)
     failures.append("ZHUJU_BEARER not set")
 
-out = {"checked_at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "base": BASE, "results": clean(results), "failures": failures}
-OUT.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print("SUMMARY", len(results), "checks; failures:", len(failures), "| evidence:", OUT.name, flush=True)
-sys.exit(1 if failures else 0)
+finish()

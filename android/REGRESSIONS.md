@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 账号 API 绕过站点密码门（2026-12-22，分支 `fix/tv-api-gate`）
+- **根因**：`zhuiju-web` 对无站点 cookie 的所有 `/api/*` 返回网关 `401 unauthorized`，TV 客户端没有该 cookie，导致账号相关请求在到达 `kanju-api` 前被拦截。
+- **红测**：提交 `e0eb342` 添加网关白名单/过滤请求头测试与 TV 客户端请求头测试。原实现下网关新增两项失败（账户 API 允许列表及转发密钥头清除）；其余既有网关测试通过。
+- **修复**：仅 `/api/auth/login` POST、`/api/auth/me` GET、`/api/auth/logout` POST、`/api/user/progress` GET/PUT 支持通过 TV 密钥访问；无效/缺失密钥仍 401，其他路径（含 register、health）仍受 cookie 门保护。已登录网页路径继续照常转发。`forwardApi` 转发前删除 `X-Apu-Tv-Key`。TV `TvApiClient` 只在四类请求上设置此头，密钥取现有 TV `BuildConfig.TVBOX_KEY`；移除 `siteCookie` 和 `unlockSite`。网关 `401 unauthorized` 映射为“无法连接账号服务”，不与后端账号/密码错误混淆。
+- **验证**：专项 gateway + TVBox Node **24/24**；TV JVM **182/182**（失败/错误/跳过 0）；`lintTvDebug`、`assembleTvDebug`、方法预算（max 7301 / 18590）、`git diff --check` 通过。全 Node **443/450**；与 main 相同 7 项旧失败（legacy HLS 路径 1、Windows 符号链接 EPERM 5、下载删除键编辑断言 1）。Workers observability 在 `cloud/web/wrangler.toml` 已关闭；源码无密钥/请求头日志，转发测试确认请求头已移除。详见 `evidence/tv-api-gate-test-results.md`。
+- **边界**：未部署 `zhuiju-web`，未触碰 `kanju-api` 或 D1。
+
 ## TV 本地观看记录完播与线路改名续播（2026-12-22，分支 `fix/tv-local-history`）
 - **范围**：修复完播会从历史记录删除整部剧、分集进度键依赖线路名导致改名后丢失；增加全量观看记录入口。按产品决定历史上限为 **50 部**；写入第 51 部淘汰最旧条目，并确保刚更新为完播的剧不被淘汰。迁移旧线路键只接受历史记录对应线路或调用方明确线路，不猜测其他旧线路。
 - **红测**：原始提交 `f64bfe2` 的数据层和播放 UI 回归仍在；追加精确旧线路迁移、多条旧线路不得猜测、第 51 部写入淘汰最旧剧但不淘汰最近完播剧，以及历史线路旧键缺失时回退到调用方指定线路旧键。新淘汰测试确认上限 50；新回退用例覆盖历史线路键不存在、调用方线路键存在的场景。

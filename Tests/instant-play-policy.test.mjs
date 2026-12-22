@@ -46,5 +46,8 @@ test('player 接入：带能力参数请求 /api/play；真视频报错立刻换
   assert.match(player, /probeVideo|probe-video/, '必须用独立探测视频承载并发备用线路，不打断当前线')
   assert.match(player, /__playLog|console\.info/, '自动探测选中与实际播成的线路都要记日志')
   assert.match(player, /FIRST_FRAME_WAIT_MS/, '拿到播放地址后必须按首帧窗口启动备用线路')
+  assert.match(player, /playbackDiagnosis === 'hevc-off'/, '诊断开关需能隔离 HEVC 过滤影响')
+  assert.match(player, /playbackDiagnosis !== 'race-off'/, '诊断开关需能隔离并行换线影响')
+  assert.match(player, /playbackDiagnosis === 'timeout-long'/, '诊断开关需能单独延长当前线路时限')
   assert.match(player, /primaryFrameListener[\s\S]{0,100}loadeddata/, '主线路 loadeddata 已到首帧时必须终止备用线路竞速')
 })

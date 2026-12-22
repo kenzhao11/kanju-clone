@@ -21,8 +21,13 @@ import {
   setSetting,
 } from '../settings.js'
 
-const deviceCapabilities = detectCodecSupport()
-const id = new URLSearchParams(location.search).get('id')
+const playbackQuery = new URLSearchParams(location.search)
+const playbackDiagnosis = playbackQuery.get('measureDiag') || ''
+const detectedDeviceCapabilities = detectCodecSupport()
+const deviceCapabilities = playbackDiagnosis === 'hevc-off'
+  ? { ...detectedDeviceCapabilities, hevc: true }
+  : detectedDeviceCapabilities
+const id = playbackQuery.get('id')
 const resumeParams = new URLSearchParams(location.search)
 // 没带 ep 参数时是 null，不能被 Number(null) 变成第 0 集，否则默认集会因「假续播」被跳过。
 let resumeIdx = resumeParams.has('ep') ? Number(resumeParams.get('ep')) : null
@@ -1714,10 +1719,10 @@ function startInstantRace(generation, primary) {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
       beginInstantCandidate(generation, 'no-frame-3s')
     }
-  }, FIRST_FRAME_WAIT_MS)
+  }, playbackDiagnosis === 'timeout-long' ? 10000 : FIRST_FRAME_WAIT_MS)
   race.deadlineTimer = setTimeout(() => {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
-  }, 12000)
+  }, playbackDiagnosis === 'timeout-long' ? 60000 : 12000)
 }
 
 function finishPrimaryFrame(generation) {
@@ -2240,7 +2245,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     if (autoplay) startPlayback()
     else resetStallCheck()
   })
-  if (autoplay) startInstantRace(generation, primaryInfo)
+  if (autoplay && playbackDiagnosis !== 'race-off') startInstantRace(generation, primaryInfo)
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
     if (!playbackWanted) {
@@ -2330,7 +2335,7 @@ video.addEventListener('waiting', () => {
   scheduleStallCheck(generation)
 })
 video.addEventListener('playing', () => {
-  playbackMeasurement.firstFrame({ event: 'playing', currentTime: video.currentTime || 0 })
+  playbackMeasurement.observePlaying(video.currentTime || 0)
   resetStallCheck()
   scheduleStallCheck(playGeneration)
   scheduleNextEpisode()
@@ -2384,6 +2389,7 @@ function runSkip() {
 }
 
 video.addEventListener('timeupdate', () => {
+  playbackMeasurement.observeTime(video.currentTime || 0)
   notePlaybackAdvance()
   pumpDm()
   paintProgress()

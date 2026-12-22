@@ -55,3 +55,22 @@ test('first-frame 只接受 playing 且 currentTime 大于 0', () => {
   assert.equal(m.firstFrame({ event: 'playing', currentTime: 2 }), false)
   assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
 })
+
+test('playing 先于 currentTime 前进时，首次正进度发出一次首帧日志', () => {
+  const { env, logs } = fakeEnv()
+  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
+  m.start({ episode: '第1集' })
+  assert.equal(m.observePlaying(0), false)
+  assert.equal(m.observeTime(0), false)
+  assert.equal(m.observeTime(0.1), true)
+  assert.equal(m.observeTime(0.2), false)
+  assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
+})
+
+test('首次选择线路不是换线事件', () => {
+  const { env, logs } = fakeEnv()
+  const m = createPlaybackMeasurement({ env, title: '测试片' })
+  m.setLine('线路A')
+  m.setLine('线路B')
+  assert.deepEqual(logs.filter((entry) => entry[1].kind === 'line-switch').map((entry) => entry[1].line), ['线路B'])
+})

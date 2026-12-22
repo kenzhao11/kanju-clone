@@ -21,6 +21,7 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
   const output = env.console?.info?.bind(env.console)
   let currentLine = String(line || '')
   let firstFrameLogged = false
+  let playingSeen = false
   let hooksInstalled = false
 
   const log = (kind, data = {}) => {
@@ -43,7 +44,7 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
   const setLine = (next, { event = true } = {}) => {
     const previous = currentLine
     currentLine = String(next || '')
-    if (event && currentLine && currentLine !== previous) log('line-switch', { from: previous || null, line: currentLine })
+    if (event && previous && currentLine && currentLine !== previous) log('line-switch', { from: previous, line: currentLine })
     return currentLine
   }
 
@@ -56,7 +57,20 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
 
   const start = (data = {}) => {
     firstFrameLogged = false
+    playingSeen = false
     log('play-click', data)
+  }
+
+  const observePlaying = (currentTime = 0) => {
+    playingSeen = true
+    return firstFrame({ event: 'playing', currentTime })
+  }
+
+  const observeTime = (currentTime = 0) => {
+    if (!playingSeen || firstFrameLogged || !(Number(currentTime) > 0)) return false
+    firstFrameLogged = true
+    log('first-frame', { currentTime: Number(currentTime), via: 'playing+timeupdate' })
+    return true
   }
 
   const installNetworkHooks = () => {
@@ -124,6 +138,8 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
     start,
     setLine,
     firstFrame,
+    observePlaying,
+    observeTime,
     installNetworkHooks,
     now,
   }

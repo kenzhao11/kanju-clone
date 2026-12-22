@@ -32,6 +32,13 @@
 - **验证**：修复提交 `25fce5e`；定向管理器/UI 回归通过。TV JVM 全量 **181/181**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；lint 0 errors，未新增未使用资源警告。方法预算待单独复核。Node 全量本次执行受仓库既有非 TV 问题阻断（bootstrap sync anchor 漂移及 Windows 符号链接权限/既有 iOS 用例），未将其归因于本改动。
 - **边界**：未连接模拟器/设备，未做真实账号跨端走查；未改后端、未部署、未出正式包。
 
+## 阶段 1 播放测量与同片单对照（2026-12-22，分支 `perf/instant-play-s1-rebased`，未合 main）
+- **应用内测量**：仅 `?measure=1` 时用 `performance.now()` 输出 `console.info('[playback-measure]', …)`；日志包含片名/集名、线路及播放点击、`/api/play` 返回、m3u8 返回、真实换线、`playing` 后 `currentTime>0` 首帧。脚本每条播放页直接导航，单部上限 60 秒，超时写失败并继续；桌面 Chrome 静音运行。应用内事件使用页面同一 performance clock。
+- **验证**：测量与播放策略定向 **17/17**，Node 全量 **273/273**，`vite build` 与 `git diff --check` 通过。Android 无连接设备；Phone debug 版本已由 0.1.33/code44 调至 **0.1.34/code45**，尚未构建 APK。此条目的版本号为待构建目标，未宣称包已生成。
+- **网页对照**：阶段 0 `origin/main` 与 s1 使用同一 20 部、同一 `kanju-api.kenzhao123.workers.dev`、逐部 main 后 s1 交替、60 秒上限。主线 **19/20**，不换线首播 **14/20**，首帧中位 **10.657 秒**；s1 **19/20**，不换线首播 **10/20**，首帧中位 **3.628 秒**。并列的成功率未证明“s1 不低于 main”被违反，但首播成功低 4 部；两边均未达到总播成≥95%及中位≤5秒，首播≥80%仅 main 达标。逐条和原始时间日志见 `evidence/instant-play-s1-20261222/paired-main-s1-summary.json` 与 `measure_web_s1.json`；main 临时测量文件在当前 main 基线工作树 `worktrees-instant-play-main-instrumented/evidence/instant-play-s1-20261222/measure_web_s1.json`。
+- **原因归属边界**：逐项诊断覆盖仍不足以给 HEVC 过滤、并行换线或首帧超时作因果定论：个别同片交替结果随片源/线路状态而变；`race-off`、`hevc-off`、`timeout-long` 对两条失败样本的单次结果不稳定。不能把当前数据包装成明确根因或达标结论。
+- **未完成/阻塞**：没有 adb 真机，因此安卓 20 部及新 APK 尚未构建/运行；目前不得交审、合并或部署。原阶段 1 旧 APK `0.1.33/code44` 不是此轮最新提交包。
+
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。
 - **测试减少说明**：TV JVM 全量 **205/205 → 153/153**（其余全绿，failures/errors/skipped 0）。减少 52 条均为被删两个旧类自己的测试：`TvActivityTest` 42 条（21 个方法 × `@Config(sdk={28,35})` 两档）、`TvPlaybackValidationTest` 10 条；逐条方法名和删除原因见 `evidence/remove-legacy-tvactivity-20261221/inventory.md`。未删改其余测试断言。

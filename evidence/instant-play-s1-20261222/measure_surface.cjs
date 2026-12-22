@@ -12,6 +12,7 @@ const surface = arg('surface', 'web');
 const base = String(arg('base', 'https://zhuiju.dpdns.org')).replace(/\/$/, '');
 const only = arg('only', '');
 const force = !!arg('force', false);
+const diag = String(arg('diag', '') || '');
 const TIMEOUT_MS = Number(arg('timeout', 60000));
 const DIR = __dirname;
 const playlist = JSON.parse(fs.readFileSync(path.join(DIR, 'playlist.json'), 'utf8'));
@@ -182,11 +183,11 @@ function summarizePerf(perf) {
         await page.evaluateOnNewDocument(INIT_SCRIPT);
         page.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 160)));
         clickAt = Date.now();
-        url = `${base}/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1&click=${clickAt}`;
+        url = `${base}/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1${diag ? `&measureDiag=${encodeURIComponent(diag)}` : ''}&click=${clickAt}`;
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
       } else {
         const requestedAt = Date.now()
-        url = `${base}/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1&click=${requestedAt}`
+        url = `${base}/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1${diag ? `&measureDiag=${encodeURIComponent(diag)}` : ''}&click=${requestedAt}`
         await cdp.send('Page.navigate', { url })
         await wait(1500)
         // Sample epoch time from the target page itself so CDP/host clock domains cannot drift.

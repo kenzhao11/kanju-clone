@@ -1,0 +1,86 @@
+{
+  "measuredAt": "2026-12-22T05:06:55.025Z",
+  "environment": {
+    "backend": "kanju-api.kenzhao123.workers.dev",
+    "playlist": "same 20 IDs/episodes",
+    "order": "same-item main then s1, repeated 20 times",
+    "timeoutMs": 60000,
+    "measurement": "in-app performance.now; first-frame requires playing and currentTime>0",
+    "audio": "muted Chrome"
+  },
+  "main": {
+    "total": 20,
+    "success": 19,
+    "noSwitch": 14,
+    "medianMs": 10657,
+    "latencies": [
+      946,
+      967,
+      1112,
+      1661,
+      1733,
+      6535,
+      8140,
+      8145,
+      9539,
+      10657,
+      11524,
+      11595,
+      11862,
+      12251,
+      13825,
+      18128,
+      19470,
+      20283,
+      24384
+    ],
+    "failed": [
+      {
+        "n": 13,
+        "title": "后会友期",
+        "reason": null,
+        "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+      }
+    ]
+  },
+  "s1": {
+    "total": 20,
+    "success": 19,
+    "noSwitch": 10,
+    "medianMs": 3628,
+    "latencies": [
+      902,
+      920,
+      1019,
+      1116,
+      1131,
+      1424,
+      1573,
+      1711,
+      1972,
+      3628,
+      6385,
+      8081,
+      8965,
+      9355,
+      9904,
+      12889,
+      16039,
+      18515,
+      19242
+    ],
+    "failed": [
+      {
+        "n": 13,
+        "title": "后会友期",
+        "reason": "stuck_loading",
+        "status": "当前线路都不可用，请从线路列表中选择其他线路"
+      }
+    ]
+  },
+  "limitations": [
+    "No Android device was attached, so Android measurements were not run.",
+    "Preliminary isolated toggle probes vary with source/backend state and are not controlled enough to assign a causal defect.",
+    "Earlier row 1-20 full runs used identical backend but changed candidate source availability between runs."
+  ]
+}

@@ -692,7 +692,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 0))
-        assertFalse(data.history().any { it.episodeIndex == 0 })
+        assertTrue(data.history().any { it.showId == "s1" && it.episodeIndex == 1 && it.positionMs == 0L })
         assertTrue(players[1].preparedUrls.single().contains("/1/default.m3u8"))
         rule.runOnIdle { players[1].positionMs = 42_000L }
         rule.onNodeWithText("返回详情").performClick()
@@ -713,7 +713,7 @@ class TvComposeUiTest {
         rule.onNodeWithText("返回详情").performClick()
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 1))
-        assertFalse(data.history().any { it.episodeIndex == 1 })
+        assertTrue(data.history().any { it.showId == "s1" && it.episodeIndex == 1 })
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")

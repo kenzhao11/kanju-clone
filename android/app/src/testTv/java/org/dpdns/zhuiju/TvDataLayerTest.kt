@@ -238,7 +238,7 @@ class TvDataLayerTest {
 
         repo.clearProgress("s1", "线路A", 1)
         assertEquals(0L, repo.progressFor("s1", "线路A", 1))
-        assertEquals(listOf("s2"), repo.history().map { it.showId })
+        assertEquals(listOf("s2", "s1"), repo.history().map { it.showId })
 
         assertEquals(1f, repo.speed(), 0f)
         repo.saveSpeed(2.5f)
@@ -247,6 +247,21 @@ class TvDataLayerTest {
         assertEquals(3f, repo.speed(), 0f)
         repo.saveSpeed(0.1f)
         assertEquals(1f, repo.speed(), 0f)
+    }
+
+    @Test fun progressMovesAcrossLineRenameAndMigratesLegacyKey() {
+        val prefs = prefs()
+        val repo = TvRepository(prefs)
+        prefs.edit().putLong("progress:s1:旧线路:2", 177_000L).commit()
+        assertEquals(177_000L, repo.progressFor("s1", "新线路", 2))
+        assertTrue(prefs.contains("progress:s1:2"))
+        assertFalse(prefs.contains("progress:s1:旧线路:2"))
+    }
+
+    @Test fun corruptedHistoryIsSafelyIgnored() {
+        val prefs = prefs()
+        prefs.edit().putString(TvRepository.KEY_HISTORY, "{bad").commit()
+        assertTrue(TvRepository(prefs).history().isEmpty())
     }
 
     @Test fun repositoryMergesLoadedChineseInitialMatchesWithRemoteResultsAndClearsOnConfigure() {

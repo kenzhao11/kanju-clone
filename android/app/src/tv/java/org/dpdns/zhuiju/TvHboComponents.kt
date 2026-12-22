@@ -129,7 +129,7 @@ internal fun HboFocusButton(
     }
 }
 
-internal enum class HboIconKind { SEARCH, HOME, TV, MOVIE, ANIME, VARIETY, SETTINGS, ACCOUNT }
+internal enum class HboIconKind { SEARCH, HOME, TV, MOVIE, ANIME, VARIETY, SETTINGS, ACCOUNT, HISTORY }
 
 @Composable
 internal fun HboLineIcon(kind: HboIconKind, active: Boolean, modifier: Modifier = Modifier, tint: Color = TvHboTheme.TextPrimary) {
@@ -208,6 +208,11 @@ internal fun HboLineIcon(kind: HboIconKind, active: Boolean, modifier: Modifier 
                 drawCircle(c, radius = w * 0.18f, center = Offset(w * 0.5f, h * 0.32f), style = if (active) androidx.compose.ui.graphics.drawscope.Fill else stroke)
                 drawArc(c, startAngle = 200f, sweepAngle = 140f, useCenter = false, topLeft = Offset(w * 0.18f, h * 0.5f), size = Size(w * 0.64f, h * 0.46f), style = if (active) androidx.compose.ui.graphics.drawscope.Fill else stroke)
             }
+            HboIconKind.HISTORY -> {
+                drawCircle(c, radius = w * 0.36f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawLine(c, Offset(w * 0.5f, h * 0.28f), Offset(w * 0.5f, h * 0.52f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(c, Offset(w * 0.5f, h * 0.52f), Offset(w * 0.68f, h * 0.62f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
         }
     }
 }
@@ -264,6 +269,7 @@ internal fun HboNavRail(
             HboNavEntry("综艺", "综艺", HboIconKind.VARIETY),
             HboNavEntry("设置", "设置", HboIconKind.SETTINGS),
             HboNavEntry("登录账号", "账号", HboIconKind.ACCOUNT),
+            HboNavEntry("观看记录", "记录", HboIconKind.HISTORY),
         )
     }
     Column(

@@ -63,6 +63,7 @@ internal data class TvWatchRecord(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
+    val completed: Boolean = false,
 ) {
     fun asShow(): TvShow = TvShow(showId, title, poster, episodeLabel, "", "", episodeLabel)
 }
@@ -476,10 +477,23 @@ internal class TvRepository(
         return page
     }
 
-    private fun progressKey(showId: String, line: String, episodeIndex: Int) = "progress:$showId:$line:$episodeIndex"
+    private fun progressKey(showId: String, episodeIndex: Int) = "progress:$showId:$episodeIndex"
+    private fun legacyProgressKey(showId: String, line: String, episodeIndex: Int) = "progress:$showId:$line:$episodeIndex"
 
-    override fun progressFor(showId: String, line: String, episodeIndex: Int): Long =
-        prefs.getLong(progressKey(showId, line, episodeIndex), 0L)
+    override fun progressFor(showId: String, line: String, episodeIndex: Int): Long = synchronized(lock) {
+        val key = progressKey(showId, episodeIndex)
+        if (prefs.contains(key)) return@synchronized prefs.getLong(key, 0L)
+        val historyLine = readHistory().firstOrNull { it.showId == showId && it.episodeIndex == episodeIndex }?.line
+        val legacy = listOfNotNull(historyLine, line)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .asSequence()
+            .map { legacyProgressKey(showId, it, episodeIndex) }
+            .firstOrNull { prefs.contains(it) } ?: return@synchronized 0L
+        val oldValue = try { prefs.getLong(legacy, 0L) } catch (_: Exception) { 0L }
+        prefs.edit().putLong(key, oldValue).remove(legacy).apply()
+        oldValue
+    }
 
     override fun history(): List<TvWatchRecord> = synchronized(lock) { readHistory() }
 
@@ -502,6 +516,7 @@ internal class TvRepository(
                     positionMs = o.optLong("positionMs", 0L),
                     durationMs = o.optLong("durationMs", 0L),
                     updatedAt = o.optLong("updatedAt", 0L),
+                    completed = o.optBoolean("completed", false),
                 )
             )
         }
@@ -515,7 +530,7 @@ internal class TvRepository(
                 JSONObject()
                     .put("showId", r.showId).put("title", r.title).put("poster", r.poster)
                     .put("line", r.line).put("episodeIndex", r.episodeIndex).put("episodeLabel", r.episodeLabel)
-                    .put("positionMs", r.positionMs).put("durationMs", r.durationMs).put("updatedAt", r.updatedAt)
+                    .put("positionMs", r.positionMs).put("durationMs", r.durationMs).put("updatedAt", r.updatedAt).put("completed", r.completed)
             )
         }
         prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
@@ -524,7 +539,7 @@ internal class TvRepository(
     override fun saveProgress(record: TvWatchRecord) {
         if (record.showId.isBlank() || record.episodeIndex < 0) return
         synchronized(lock) {
-            prefs.edit().putLong(progressKey(record.showId, record.line, record.episodeIndex), record.positionMs).apply()
+            prefs.edit().putLong(progressKey(record.showId, record.episodeIndex), record.positionMs).apply()
             val updated = ArrayList<TvWatchRecord>()
             updated.add(record)
             readHistory().filterTo(updated) { it.showId != record.showId }
@@ -534,11 +549,7 @@ internal class TvRepository(
 
     override fun clearProgress(showId: String, line: String, episodeIndex: Int) {
         synchronized(lock) {
-            prefs.edit().remove(progressKey(showId, line, episodeIndex)).apply()
-            val remaining = readHistory().filterNot {
-                it.showId == showId && it.line == line && it.episodeIndex == episodeIndex
-            }
-            writeHistory(remaining)
+            prefs.edit().remove(progressKey(showId, episodeIndex)).apply()
         }
     }
 

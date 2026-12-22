@@ -238,7 +238,7 @@ class TvDataLayerTest {
 
         repo.clearProgress("s1", "线路A", 1)
         assertEquals(0L, repo.progressFor("s1", "线路A", 1))
-        assertEquals(listOf("s2"), repo.history().map { it.showId })
+        assertEquals(listOf("s2", "s1"), repo.history().map { it.showId })
 
         assertEquals(1f, repo.speed(), 0f)
         repo.saveSpeed(2.5f)
@@ -247,6 +247,70 @@ class TvDataLayerTest {
         assertEquals(3f, repo.speed(), 0f)
         repo.saveSpeed(0.1f)
         assertEquals(1f, repo.speed(), 0f)
+    }
+
+    @Test fun progressMovesAcrossLineRenameAndMigratesOnlyMatchingLegacyKey() {
+        val prefs = prefs()
+        prefs.edit()
+            .putString(TvRepository.KEY_HISTORY, """[{"showId":"s1","title":"三体","line":"当前线路","episodeIndex":2}]""")
+            .putLong("progress:s1:当前线路:2", 177_000L)
+            .putLong("progress:s1:其他线路:2", 299_000L)
+            .commit()
+        val repo = TvRepository(prefs)
+
+        assertEquals(177_000L, repo.progressFor("s1", "已改名线路", 2))
+        assertEquals(177_000L, prefs.getLong("progress:s1:2", -1L))
+        assertFalse(prefs.contains("progress:s1:当前线路:2"))
+        assertEquals(299_000L, prefs.getLong("progress:s1:其他线路:2", -1L))
+    }
+
+    @Test fun progressMigrationFallsBackToRequestedLineWhenHistoryLineKeyIsMissing() {
+        val prefs = prefs()
+        prefs.edit()
+            .putString(TvRepository.KEY_HISTORY, """[{"showId":"s1","title":"三体","line":"历史线路","episodeIndex":2}]""")
+            .putLong("progress:s1:调用方线路:2", 188_000L)
+            .commit()
+        val repo = TvRepository(prefs)
+
+        assertEquals(188_000L, repo.progressFor("s1", "调用方线路", 2))
+        assertEquals(188_000L, prefs.getLong("progress:s1:2", -1L))
+        assertFalse(prefs.contains("progress:s1:调用方线路:2"))
+    }
+
+    @Test fun missingHistoryDoesNotGuessBetweenLegacyLineKeys() {
+        val prefs = prefs()
+        val repo = TvRepository(prefs)
+        prefs.edit()
+            .putLong("progress:s1:线路A:2", 177_000L)
+            .putLong("progress:s1:线路B:2", 299_000L)
+            .commit()
+
+        assertEquals(0L, repo.progressFor("s1", "当前线路", 2))
+        assertFalse(prefs.contains("progress:s1:2"))
+        assertTrue(prefs.contains("progress:s1:线路A:2"))
+        assertTrue(prefs.contains("progress:s1:线路B:2"))
+    }
+
+    @Test fun historyEvictsOldestOnFiftyFirstShowButKeepsRecentlyCompletedShow() {
+        val repo = TvRepository(prefs())
+        repeat(50) { index ->
+            repo.saveProgress(TvWatchRecord("s$index", "剧$index", "", "线路", 0, "第1集", 1L, 2L, index.toLong()))
+        }
+        repo.saveProgress(TvWatchRecord("s0", "剧0", "", "线路", 1, "第2集", 2L, 2L, 100L, completed = true))
+
+        repo.saveProgress(TvWatchRecord("s50", "新剧", "", "线路", 0, "第1集", 1L, 2L, 101L))
+
+        val history = repo.history()
+        assertEquals(50, history.size)
+        assertFalse(history.any { it.showId == "s1" })
+        assertTrue(history.any { it.showId == "s0" && it.completed })
+        assertTrue(history.any { it.showId == "s50" })
+    }
+
+    @Test fun corruptedHistoryIsSafelyIgnored() {
+        val prefs = prefs()
+        prefs.edit().putString(TvRepository.KEY_HISTORY, "{bad").commit()
+        assertTrue(TvRepository(prefs).history().isEmpty())
     }
 
     @Test fun repositoryMergesLoadedChineseInitialMatchesWithRemoteResultsAndClearsOnConfigure() {

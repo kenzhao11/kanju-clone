@@ -1,0 +1,89 @@
+{
+  "instructionLimit": 18590,
+  "warnThreshold": 18000,
+  "max": {
+    "className": "TvComposeActivityKt$TvApp$1",
+    "method": "invoke",
+    "instructions": 7374
+  },
+  "remaining": 11216,
+  "top": [
+    {
+      "className": "TvComposeActivityKt$TvApp$1",
+      "method": "invoke",
+      "instructions": 7374
+    },
+    {
+      "className": "TvHomePageKt",
+      "method": "HomeScreen",
+      "instructions": 4986
+    },
+    {
+      "className": "TvPlayerPageKt",
+      "method": "PlayerPage",
+      "instructions": 3420
+    },
+    {
+      "className": "TvSearchPageKt",
+      "method": "SearchPage",
+      "instructions": 3367
+    },
+    {
+      "className": "TvDetailPageKt",
+      "method": "DetailPage",
+      "instructions": 2852
+    },
+    {
+      "className": "TvAccountPageKt",
+      "method": "AccountPage",
+      "instructions": 2378
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboLineIcon_ww6aTOc$lambda$13$lambda$12",
+      "instructions": 1879
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboControlGlyph_FNF3uiM$lambda$72$lambda$71",
+      "instructions": 1571
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboNavRail",
+      "instructions": 1549
+    },
+    {
+      "className": "TvHboTheme",
+      "method": "getCompactDetailTitle",
+      "instructions": 1323
+    },
+    {
+      "className": "TvCatalogPageKt",
+      "method": "CatalogPage",
+      "instructions": 1281
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "UR9CgXA",
+      "instructions": 1161
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "Ezs",
+      "instructions": 1105
+    },
+    {
+      "className": "TvHboComponentsKt",
+      "method": "HboFocusButton",
+      "instructions": 1071
+    },
+    {
+      "className": "TvShelfGridKt",
+      "method": "HboShelfGrid",
+      "instructions": 971
+    }
+  ],
+  "ok": true,
+  "errors": []
+}

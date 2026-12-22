@@ -47,10 +47,11 @@ internal class TvAuthException(
 
 /** 账号登录、进度解析与断点取新的纯规则；不依赖 Android UI。 */
 internal object TvAccountRules {
-    fun loginErrorMessage(status: Int, backend: String): String = when (status) {
-        401 -> "账号或密码不正确"
-        429 -> if (backend.contains("频繁")) backend else "登录尝试过于频繁，请稍后再试"
-        0 -> "网络连接失败，请检查网络后重试"
+    fun loginErrorMessage(status: Int, backend: String): String = when {
+        status == 401 && backend == "无法连接账号服务" -> "无法连接账号服务"
+        status == 401 -> "账号或密码不正确"
+        status == 429 -> if (backend.contains("频繁")) backend else "登录尝试过于频繁，请稍后再试"
+        status == 0 -> "网络连接失败，请检查网络后重试"
         else -> backend.ifBlank { "登录失败（$status）" }
     }
 
@@ -167,7 +168,7 @@ internal interface TvTokenStore {
 
 internal class TvAccountManager(
     private val store: TvTokenStore,
-    private val api: TvApiClient = TvApiClient(TvApiClient.DEFAULT_BASE, ""),
+    private val api: TvApiClient = TvApiClient(TvApiClient.DEFAULT_BASE, BuildConfig.TVBOX_KEY),
 ) : TvAccountService {
     @Volatile private var sessionInvalidatedListener: () -> Unit = { }
 

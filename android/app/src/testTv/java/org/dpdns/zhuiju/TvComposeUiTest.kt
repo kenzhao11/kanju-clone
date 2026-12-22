@@ -165,7 +165,6 @@ internal class FakeTvData : TvDataSource {
 
     override fun clearProgress(showId: String, line: String, episodeIndex: Int) {
         progressMap.remove("$showId|$line|$episodeIndex")
-        historyList.removeAll { it.showId == showId && it.line == line && it.episodeIndex == episodeIndex }
     }
 
     override fun speed(): Float = savedSpeed
@@ -692,7 +691,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 0))
-        assertFalse(data.history().any { it.episodeIndex == 0 })
+        assertTrue(data.history().any { it.showId == "s1" && it.episodeIndex == 1 && it.positionMs == 0L })
         assertTrue(players[1].preparedUrls.single().contains("/1/default.m3u8"))
         rule.runOnIdle { players[1].positionMs = 42_000L }
         rule.onNodeWithText("返回详情").performClick()
@@ -702,18 +701,23 @@ class TvComposeUiTest {
     }
 
     @Test fun finishedLastEpisodeRemainsClearedAfterTimerAndExit() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         startPlayback(syncIntervalMs = 40L)
         rule.onNodeWithText("下一集").performClick()
-        rule.waitUntil(5_000) { player.prepared >= 2 }
-        rule.runOnIdle { player.positionMs = 600_000L; player.endPlayback() }
+        rule.waitUntil(5_000) { players.size >= 2 && players[1].prepared > 0 }
+        val last = players[1]
+        rule.runOnIdle { last.positionMs = 600_000L; last.endPlayback() }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { data.progressSaves.isNotEmpty() }
+        rule.waitUntil(5_000) { data.history().any { it.showId == "s1" && it.episodeIndex == 1 } }
         rule.mainClock.advanceTimeBy(160L)
         rule.waitForIdle()
         rule.onNodeWithText("返回详情").performClick()
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 1))
-        assertFalse(data.history().any { it.episodeIndex == 1 })
+        val completedRecord = data.history().firstOrNull { it.showId == "s1" && it.episodeIndex == 1 }
+        assertTrue("history=${data.history()}", completedRecord != null)
+        assertTrue(completedRecord!!.completed)
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")

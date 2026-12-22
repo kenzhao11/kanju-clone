@@ -1,5 +1,25 @@
 # Android 回归记录
 
+## TV 账号 API 绕过站点密码门（2026-12-22，分支 `fix/tv-api-gate`）
+- **根因**：`zhuiju-web` 对无站点 cookie 的所有 `/api/*` 返回网关 `401 unauthorized`，TV 客户端没有该 cookie，导致账号相关请求在到达 `kanju-api` 前被拦截。
+- **红测**：提交 `e0eb342` 添加网关白名单/过滤请求头测试与 TV 客户端请求头测试。原实现下网关新增两项失败（账户 API 允许列表及转发密钥头清除）；其余既有网关测试通过。
+- **修复**：仅 `/api/auth/login` POST、`/api/auth/me` GET、`/api/auth/logout` POST、`/api/user/progress` GET/PUT 支持通过 TV 密钥访问；无效/缺失密钥仍 401，其他路径（含 register、health）仍受 cookie 门保护。已登录网页路径继续照常转发。`forwardApi` 转发前删除 `X-Apu-Tv-Key`。TV `TvApiClient` 只在四类请求上设置此头，密钥取现有 TV `BuildConfig.TVBOX_KEY`；移除 `siteCookie` 和 `unlockSite`。网关 `401 unauthorized` 映射为“无法连接账号服务”，不与后端账号/密码错误混淆。
+- **验证**：专项 gateway + TVBox Node **24/24**；TV JVM **182/182**（失败/错误/跳过 0）；`lintTvDebug`、`assembleTvDebug`、方法预算（max 7301 / 18590）、`git diff --check` 通过。全 Node **443/450**；与 main 相同 7 项旧失败（legacy HLS 路径 1、Windows 符号链接 EPERM 5、下载删除键编辑断言 1）。Workers observability 在 `cloud/web/wrangler.toml` 已关闭；源码无密钥/请求头日志，转发测试确认请求头已移除。详见 `evidence/tv-api-gate-test-results.md`。
+- **边界**：未部署 `zhuiju-web`，未触碰 `kanju-api` 或 D1。
+
+## TV 本地观看记录完播与线路改名续播（2026-12-22，分支 `fix/tv-local-history`）
+- **范围**：修复完播会从历史记录删除整部剧、分集进度键依赖线路名导致改名后丢失；增加全量观看记录入口。按产品决定历史上限为 **50 部**；写入第 51 部淘汰最旧条目，并确保刚更新为完播的剧不被淘汰。迁移旧线路键只接受历史记录对应线路或调用方明确线路，不猜测其他旧线路。
+- **红测**：原始提交 `f64bfe2` 的数据层和播放 UI 回归仍在；追加精确旧线路迁移、多条旧线路不得猜测、第 51 部写入淘汰最旧剧但不淘汰最近完播剧，以及历史线路旧键缺失时回退到调用方指定线路旧键。新淘汰测试确认上限 50；新回退用例覆盖历史线路键不存在、调用方线路键存在的场景。
+- **修复**：`clearProgress` 只删除对应续播位置，不再删除观看历史。结束当前集时若存在下一集，历史记录更新到下一集、位置 0；最后一集保留已完成记录及进度信息，同时清掉其续播位置。进度键改为 `progress:<showId>:<episodeIndex>`；读取时按历史记录线路、调用方线路的顺序（去重）查找精确旧线路键，迁移至新键后删除命中的旧键；不扫描或猜测其他线路。JSON 读取保持逐条容错、畸形整体内容返回空列表。新增 `TvWatchHistoryPage.kt`，侧栏「观看记录」按更新时间倒序列海报/剧名/集数/时长，点选进入详情并可续播。
+- **验证**：TV JVM 全量 **187/187**（失败/错误/跳过 0），`lintTvDebug`、`assembleTvDebug`、方法预算（max **7374 / 18590**）与 `git diff --check` 通过。Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **441/448**，恰为 7 项失败：`ios/Tests/bootstrap.test.mjs` 的 legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 的 symlink EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` 的 red delete key edit mode 1 项。完整命令输出及构建证据见 `evidence/tv-local-history-test-results.md`。
+- **边界**：未改账号功能、后端或 D1；未部署、未制作正式包。
+
+## TV 账号 API 网关修复合入 main（2026-12-22，合并提交 `c1ba954`）
+- 从已推送观看记录 main `f695e9e` 在独立工作树合入审核通过的 `fix/tv-api-gate` `62e6232`；唯一冲突是本文件，按时间顺序保留双方完整条目，其他文件无冲突。
+- 合并结果门禁：TV JVM **187/187**（失败/错误/跳过 0）、`lintTvDebug`、`assembleTvDebug`、方法预算最大 **7374 / 18590**、`git diff --check` 全部通过。
+- Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**443 通过、7 失败、共 450**；仅已知失败：`ios/Tests/bootstrap.test.mjs` legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 符号链接 EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` red delete key edit mode 1 项。无新增失败。
+- 未部署 `zhuiju-web`，完整证据见 `evidence/tv-api-gate-main-merge-20261222.md`。
+
 ## TV 账号进度合并至更新后的 main（2026-12-22）
 - **合并基线**：本轮 fetch 时 `origin/main` 已从 `bb0428a` 前进至 `77207a5`（`77207a59f12472aa582fed48d1385ec1179e9d57`）；从更新后的 main 用 `--no-ff` 合并 `origin/feat/tv-account-progress`（`d5ac2fe7817b022c6ff7c0f093f6cd70f0499899`）。合并冲突仅在本文件，保留了 main 的 Android AbortSignal 记录及 TV 账号进度记录。
 - **Node 基线对照**：两边均执行完全相同命令 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`。`bb0428a`：438/445；原合并提交 `6b91f22`：438/445；更新后的 main + TV 合并提交：438/445。三次均为同样 7 项失败，故这些失败**合并前已存在，和本次合并无关**：`bootstrap.test.mjs` 的 legacy HLS package path 用例 1 项，`coverPathGuard.test.mjs` 的符号链接用例 5 项（Windows 创建符号链接 EPERM），`downloadQueue.test.mjs` 的 red delete key 编辑模式用例 1 项。未改动这些测试，完整名称与门禁记录见 `evidence/tv-account-progress-20261222-main-merge-node-compare.md`。

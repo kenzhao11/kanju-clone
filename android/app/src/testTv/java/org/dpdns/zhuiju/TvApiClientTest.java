@@ -81,24 +81,35 @@ public class TvApiClientTest {
         catch (TvApiClient.ApiException error) { assertEquals(302, error.status); }
         assertTrue(connection.disconnected);
     }
-    @Test public void siteUnlockExtractsOnlyAccessCookieAndEncodesPassword() throws Exception {
-        Connection connection = new Connection(302, "");
-        connection.headers = Collections.singletonMap("Set-Cookie", Collections.singletonList("zj_auth=signed-value; HttpOnly; Secure; Path=/"));
-        assertEquals("zj_auth=signed-value", client(connection).unlockSite("a&b+c"));
-        assertTrue(connection.output.toString("UTF-8").contains("a%26b%2Bc"));
-    }
-    @Test public void invalidUnlockDoesNotReturnCookie() throws Exception {
-        Connection connection = new Connection(403, "wrong");
-        try { client(connection).unlockSite("wrong"); fail(); }
-        catch (TvApiClient.ApiException error) { assertEquals(403, error.status); }
+    @Test public void tvAccountEndpointsCarryBuiltInKeyButOtherApisDoNot() throws Exception {
+        String[][] allowed = {{"/api/auth/login", "POST"}, {"/api/auth/me", "GET"}, {"/api/auth/logout", "POST"}, {"/api/user/progress?show=s1", "GET"}, {"/api/user/progress", "PUT"}};
+        for (String[] route : allowed) {
+            Connection connection = new Connection(200, "{}");
+            TvApiClient client = new TvApiClient("https://zhuiju.dpdns.org", "test-tv-key") {
+                @Override protected HttpURLConnection connect(String path) { return connection; }
+            };
+            client.request(route[0], route[1], null, "");
+            assertEquals("test-tv-key", connection.getRequestProperty("X-Apu-Tv-Key"));
+        }
+        Connection health = new Connection(200, "{}");
+        TvApiClient noKey = new TvApiClient("https://zhuiju.dpdns.org", "test-tv-key") {
+            @Override protected HttpURLConnection connect(String path) { return health; }
+        };
+        noKey.request("/api/health", "GET", null, "");
+        assertNull(health.getRequestProperty("X-Apu-Tv-Key"));
     }
 
-    @Test public void actualConnectionConfigurationDisablesRedirectsAndBindsCookieToChosenServer() throws Exception {
-        TvApiClient client = new TvApiClient("https://zhuiju.dpdns.org", "zj_auth=test-value");
+    @Test public void gateway401HasDistinctAccountServiceMessage() {
+        assertEquals("无法连接账号服务", TvAccountRules.INSTANCE.loginErrorMessage(401, "无法连接账号服务"));
+        assertEquals("账号或密码不正确", TvAccountRules.INSTANCE.loginErrorMessage(401, "unauthorized"));
+    }
+
+    @Test public void actualConnectionConfigurationDisablesRedirectsAndKeepsNoCookie() throws Exception {
+        TvApiClient client = new TvApiClient("https://zhuiju.dpdns.org", "test-tv-key");
         HttpURLConnection connection = client.connect("/api/play?show=test&ep=18");
         assertFalse(connection.getInstanceFollowRedirects());
         assertEquals(65000, connection.getReadTimeout());
-        assertEquals("zj_auth=test-value", connection.getRequestProperty("Cookie"));
+        assertNull(connection.getRequestProperty("Cookie"));
         assertNull(connection.getRequestProperty("Authorization"));
         assertEquals("zhuiju.dpdns.org", connection.getURL().getHost());
         connection.disconnect();

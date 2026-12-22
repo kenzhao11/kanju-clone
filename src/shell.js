@@ -372,6 +372,7 @@ export function posterArt(show, cls = '') {
   const src = posterSrc(show, thumb ? 120 : 300, thumb ? 184 : 450, true)
   return `<img class="poster ${cls}" src="${src}" data-fb="${encodeURIComponent(fb)}"
     onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt=""
+    referrerpolicy="no-referrer"
     width="${thumb ? 42 : 185}" height="${thumb ? 64 : 279}" loading="lazy" decoding="async" />`
 }
 

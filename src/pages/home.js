@@ -863,19 +863,20 @@ function quickRowsFromPools(pools) {
   }
 }
 
-async function loadQuickRailsFeed() {
+async function fetchQuickList(cat) {
   try {
-    const params = { limit: 18, page: 1, sort: 'heat' }
-    const pools = await Promise.all([
-      proxyList({ ...params, cat: 'tv' }),
-      proxyList({ ...params, cat: 'movie' }),
-      proxyList({ ...params, cat: 'anime' }),
-      proxyList({ ...params, cat: 'variety' }),
-    ])
-    return quickRowsFromPools(pools)
+    const params = new URLSearchParams({ cat, limit: '18', page: '1', sort: 'heat' })
+    const r = await fetch('/api/list?' + params, { signal: AbortSignal.timeout(8000), cache: 'no-store' })
+    if (!r.ok) return null
+    return await r.json()
   } catch {
     return null
   }
+}
+
+async function loadQuickRailsFeed() {
+  const pools = await Promise.all(['tv', 'movie', 'anime', 'variety'].map(fetchQuickList))
+  return quickRowsFromPools(pools)
 }
 
 async function fetchHomeFeedSameOrigin() {
@@ -900,9 +901,8 @@ async function loadFallbackHomeFeed() {
 }
 
 async function loadHomeFeed() {
-  await proxyReady
-  const feedPromise = fetchHomeFeedSameOrigin()
   const quickPromise = loadQuickRailsFeed()
+  const feedPromise = proxyReady.then(() => fetchHomeFeedSameOrigin())
   const first = await Promise.race([feedPromise, quickPromise])
   if (first?.rows) applyFeed(first)
   const [feed, quick] = await Promise.all([feedPromise, quickPromise])

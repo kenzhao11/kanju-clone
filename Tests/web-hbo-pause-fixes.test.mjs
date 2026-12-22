@@ -48,6 +48,7 @@ test('首页图片失败一律回退到占位 SVG，hero 不二次加载失败�
   assert.match(hero, /onerror="[^"]*dataset\.fallback/, 'hero onerror 应直接退回 SVG 占位')
   assert.doesNotMatch(hero, /this\.src=this\.dataset\.poster\|\|this\.dataset\.fallback/, 'hero 不能先重试可能同样失败的海报 URL')
   assert.match(shell, /posterArt[\s\S]*onerror=/, '海报卡需保留 onerror 回退')
+  assert.match(shell, /posterArt[\s\S]*referrerpolicy="no-referrer"/, '海报图片需 no-referrer 避免图源防盗链失败')
 })
 
 test('详情页剧集卡片不截断长集名，桌面和手机允许完整换行', () => {

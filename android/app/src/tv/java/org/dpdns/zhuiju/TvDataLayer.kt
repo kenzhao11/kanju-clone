@@ -484,9 +484,12 @@ internal class TvRepository(
         val key = progressKey(showId, episodeIndex)
         if (prefs.contains(key)) return@synchronized prefs.getLong(key, 0L)
         val historyLine = readHistory().firstOrNull { it.showId == showId && it.episodeIndex == episodeIndex }?.line
-        val legacyLine = historyLine?.takeIf { it.isNotBlank() } ?: line.takeIf { it.isNotBlank() }
-        val legacy = legacyLine?.let { legacyProgressKey(showId, it, episodeIndex) }
-            ?.takeIf { prefs.contains(it) } ?: return@synchronized 0L
+        val legacy = listOfNotNull(historyLine, line)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .asSequence()
+            .map { legacyProgressKey(showId, it, episodeIndex) }
+            .firstOrNull { prefs.contains(it) } ?: return@synchronized 0L
         val oldValue = try { prefs.getLong(legacy, 0L) } catch (_: Exception) { 0L }
         prefs.edit().putLong(key, oldValue).remove(legacy).apply()
         oldValue

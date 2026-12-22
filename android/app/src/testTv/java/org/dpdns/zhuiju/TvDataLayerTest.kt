@@ -264,6 +264,19 @@ class TvDataLayerTest {
         assertEquals(299_000L, prefs.getLong("progress:s1:其他线路:2", -1L))
     }
 
+    @Test fun progressMigrationFallsBackToRequestedLineWhenHistoryLineKeyIsMissing() {
+        val prefs = prefs()
+        prefs.edit()
+            .putString(TvRepository.KEY_HISTORY, """[{"showId":"s1","title":"三体","line":"历史线路","episodeIndex":2}]""")
+            .putLong("progress:s1:调用方线路:2", 188_000L)
+            .commit()
+        val repo = TvRepository(prefs)
+
+        assertEquals(188_000L, repo.progressFor("s1", "调用方线路", 2))
+        assertEquals(188_000L, prefs.getLong("progress:s1:2", -1L))
+        assertFalse(prefs.contains("progress:s1:调用方线路:2"))
+    }
+
     @Test fun missingHistoryDoesNotGuessBetweenLegacyLineKeys() {
         val prefs = prefs()
         val repo = TvRepository(prefs)

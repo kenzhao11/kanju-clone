@@ -2,9 +2,9 @@
 
 ## TV 本地观看记录完播与线路改名续播（2026-12-22，分支 `fix/tv-local-history`）
 - **范围**：修复完播会从历史记录删除整部剧、分集进度键依赖线路名导致改名后丢失；增加全量观看记录入口。按产品决定历史上限为 **50 部**；写入第 51 部淘汰最旧条目，并确保刚更新为完播的剧不被淘汰。迁移旧线路键只接受历史记录对应线路或调用方明确线路，不猜测其他旧线路。
-- **红测**：原始提交 `f64bfe2` 的数据层和播放 UI 回归仍在；追加精确旧线路迁移、多条旧线路不得猜测，以及第 51 部写入淘汰最旧剧、但不淘汰最近完播剧的回归。新淘汰测试在修复前因保留上限仍为 500 而失败，改回 50 后通过；无猜测迁移测试在旧扫描任意 legacy key 的实现下失败，精确匹配修复后通过。
-- **修复**：`clearProgress` 只删除对应续播位置，不再删除观看历史。结束当前集时若存在下一集，历史记录更新到下一集、位置 0；最后一集保留已完成记录及进度信息，同时清掉其续播位置。进度键改为 `progress:<showId>:<episodeIndex>`；读取兼容旧线路键，迁移至新键后删除旧键。JSON 读取保持逐条容错、畸形整体内容返回空列表。新增 `TvWatchHistoryPage.kt`，侧栏「观看记录」按更新时间倒序列海报/剧名/集数/时长，点选进入详情并可续播。
-- **验证**：新增 3 条数据层用例定向通过；完整 TV JVM **186/186**（失败/错误/跳过 0），`lintTvDebug`、`assembleTvDebug`、方法预算（max **7374 / 18590**）与 `git diff --check` 通过。Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **441/448**，恰为 7 项失败：`ios/Tests/bootstrap.test.mjs` 的 legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 的 symlink EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` 的 red delete key edit mode 1 项。
+- **红测**：原始提交 `f64bfe2` 的数据层和播放 UI 回归仍在；追加精确旧线路迁移、多条旧线路不得猜测、第 51 部写入淘汰最旧剧但不淘汰最近完播剧，以及历史线路旧键缺失时回退到调用方指定线路旧键。新淘汰测试确认上限 50；新回退用例覆盖历史线路键不存在、调用方线路键存在的场景。
+- **修复**：`clearProgress` 只删除对应续播位置，不再删除观看历史。结束当前集时若存在下一集，历史记录更新到下一集、位置 0；最后一集保留已完成记录及进度信息，同时清掉其续播位置。进度键改为 `progress:<showId>:<episodeIndex>`；读取时按历史记录线路、调用方线路的顺序（去重）查找精确旧线路键，迁移至新键后删除命中的旧键；不扫描或猜测其他线路。JSON 读取保持逐条容错、畸形整体内容返回空列表。新增 `TvWatchHistoryPage.kt`，侧栏「观看记录」按更新时间倒序列海报/剧名/集数/时长，点选进入详情并可续播。
+- **验证**：TV JVM 全量 **187/187**（失败/错误/跳过 0），`lintTvDebug`、`assembleTvDebug`、方法预算（max **7374 / 18590**）与 `git diff --check` 通过。Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **441/448**，恰为 7 项失败：`ios/Tests/bootstrap.test.mjs` 的 legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 的 symlink EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` 的 red delete key edit mode 1 项。完整命令输出及构建证据见 `evidence/tv-local-history-test-results.md`。
 - **边界**：未改账号功能、后端或 D1；未部署、未制作正式包。
 
 ## TV 账号进度合并至更新后的 main（2026-12-22）

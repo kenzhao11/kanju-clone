@@ -10,6 +10,7 @@ import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMedia
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
+import { createPlaybackMeasurement } from '../playback-measurement.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, detectCodecSupport, FIRST_FRAME_WAIT_MS } from '../player-policy.js'
 import {
   FILL_MODES,
@@ -83,6 +84,8 @@ if (!show) {
   location.replace(u('/'))
   throw new Error('show not found')
 }
+const playbackMeasurement = createPlaybackMeasurement({ env: window, title: show.title })
+playbackMeasurement.installNetworkHooks()
 let eps = show.episodes || []
 if (await authReady) {
   const saved = await fetchShowProgress(show.id).catch(() => null)
@@ -1789,6 +1792,7 @@ function beginInstantCandidate(generation, reason) {
   const cand = { key: lineKeyOf(next), provider: next.provider, label: next.label, controller, startedAt: Date.now() }
   race.candidate = cand
   race.failed.add(cand.key)
+  playbackMeasurement.setLine(next.label || next.provider || '')
   playLog('auto-select', { source: 'watchdog-or-error', reason, provider: next.provider, line: next.label })
   ;(async () => {
     const result = await resolvePlay(show.id, epIdx, cand.key, {
@@ -1876,6 +1880,7 @@ function commitInstantCandidate(generation, race, cand, option, result) {
   try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
   currentProvider = result.provider || option.provider
   currentLineKey = `${currentProvider}|${result.line ?? option.label}`
+  playbackMeasurement.setLine(option.label || result.line || currentProvider || '')
   currentSource = { url: result.url, kind: result.kind || '', label: option.label || result.line || '' }
   activeAttemptId = result.attemptId || ''
   actualQuality = Number(result.quality || 0)
@@ -2031,6 +2036,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       }
       currentProvider = candidate.provider
       currentLineKey = candidate.key || lineKeyOf(candidate)
+      playbackMeasurement.setLine(candidate.label || candidate.provider || '')
       currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
       const switched = await new Promise((resolve) => {
         let metadataReady = false
@@ -2118,6 +2124,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
 
 async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = null, preferred = '' } = {}) {
   const ep = eps.find((e) => Number(e.idx) === Number(idx)) || eps[0]
+  playbackMeasurement.start({ episode: ep?.label || epLabel(idx), requestedLine: requestedLine || null, autoplay: Boolean(autoplay) })
   if (!ep) return
   const sameEpisode = Number(ep.idx) === activeEpisode
   // 手选线路只在这一次播放内生效；换集或普通播放时清空，恢复自动选线。
@@ -2208,6 +2215,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   if (fresh?.provider) currentProvider = fresh.provider
   currentSource = { url, kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
   currentLineKey = fresh?.line != null ? `${fresh.provider}|${fresh.line}` : ''
+  playbackMeasurement.setLine(fresh.line || fresh.provider || '')
   activeAttemptId = fresh.attemptId || ''
   actualQuality = Number(fresh.quality || 0)
   mergeLineOptions(ep.idx, fresh.options)
@@ -2322,6 +2330,7 @@ video.addEventListener('waiting', () => {
   scheduleStallCheck(generation)
 })
 video.addEventListener('playing', () => {
+  playbackMeasurement.firstFrame({ event: 'playing', currentTime: video.currentTime || 0 })
   resetStallCheck()
   scheduleStallCheck(playGeneration)
   scheduleNextEpisode()

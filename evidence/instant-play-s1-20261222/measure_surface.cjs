@@ -11,7 +11,7 @@ const arg = (name, d) => {
 const surface = arg('surface', 'web');
 const only = arg('only', '');
 const force = !!arg('force', false);
-const TIMEOUT_MS = Number(arg('timeout', 40000));
+const TIMEOUT_MS = Number(arg('timeout', 60000));
 const DIR = __dirname;
 const playlist = JSON.parse(fs.readFileSync(path.join(DIR, 'playlist.json'), 'utf8'));
 const cookieLine = fs.readFileSync('C:/Users/kenzh/hark_tasks/cj.txt', 'utf8').split(/\r?\n/).find((l) => l && l.includes('\tzj_auth\t'));
@@ -179,11 +179,11 @@ function summarizePerf(perf) {
         await page.evaluateOnNewDocument(INIT_SCRIPT);
         page.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 160)));
         clickAt = Date.now();
-        url = `https://zhuiju.dpdns.org/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&click=${clickAt}`;
+        url = `https://zhuiju.dpdns.org/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1&click=${clickAt}`;
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
       } else {
         const requestedAt = Date.now()
-        url = `https://zhuiju.dpdns.org/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&click=${requestedAt}`
+        url = `https://zhuiju.dpdns.org/player/?id=${encodeURIComponent(item.id)}&ep=${item.ep}&measure=1&click=${requestedAt}`
         await cdp.send('Page.navigate', { url })
         await wait(1500)
         // Sample epoch time from the target page itself so CDP/host clock domains cannot drift.
@@ -208,7 +208,7 @@ function summarizePerf(perf) {
     }
     let result;
     try {
-      result = await evalIn(`(() => { const p = window.__perf || {}; const v = document.getElementById('video'); const s = document.getElementById('playStatus'); const q = document.querySelector('.pl-quality [data-quality-text]'); const eps = [...document.querySelectorAll('.ep.on')].map(e => e.dataset.ep); return { playLog: window.__playLog ? window.__playLog.slice(-30) : [], perf: p, video: v ? { readyState: v.readyState, currentTime: v.currentTime, paused: v.paused, duration: v.duration || 0, videoWidth: v.videoWidth || 0, videoHeight: v.videoHeight || 0, error: v.error ? { code: v.error.code, message: v.error.message || '' } : null, srcHost: (() => { try { return new URL(v.currentSrc || v.src || '').host; } catch { return ''; } })() } : null, status: s ? s.textContent : '', lineLabel: q ? q.textContent : '', eps, res: performance.getEntriesByType('resource').filter(e => /\\.m3u8|\\.ts(\\?|$)|\\.m4s|\\.mp4/i.test(e.name)).map(e => { let h='',p=''; try { const u=new URL(e.name); h=u.host; p=u.pathname.slice(0,120); } catch {} return { host:h, path:p, status:0, dur:Math.round(e.duration||0), absStart:Math.round(performance.timeOrigin+e.startTime), absEnd:Math.round(performance.timeOrigin+e.startTime+e.duration), error:null }; }) }; })()`);
+      result = await evalIn(`(() => { const p = window.__perf || {}; const v = document.getElementById('video'); const s = document.getElementById('playStatus'); const q = document.querySelector('.pl-quality [data-quality-text]'); const eps = [...document.querySelectorAll('.ep.on')].map(e => e.dataset.ep); return { playLog: window.__playLog ? window.__playLog.slice(-30) : [], playbackMeasure: window.__playbackMeasureEvents ? window.__playbackMeasureEvents.slice(-100) : [], perf: p, video: v ? { readyState: v.readyState, currentTime: v.currentTime, paused: v.paused, duration: v.duration || 0, videoWidth: v.videoWidth || 0, videoHeight: v.videoHeight || 0, error: v.error ? { code: v.error.code, message: v.error.message || '' } : null, srcHost: (() => { try { return new URL(v.currentSrc || v.src || '').host; } catch { return ''; } })() } : null, status: s ? s.textContent : '', lineLabel: q ? q.textContent : '', eps, res: performance.getEntriesByType('resource').filter(e => /\\.m3u8|\\.ts(\\?|$)|\\.m4s|\\.mp4/i.test(e.name)).map(e => { let h='',p=''; try { const u=new URL(e.name); h=u.host; p=u.pathname.slice(0,120); } catch {} return { host:h, path:p, status:0, dur:Math.round(e.duration||0), absStart:Math.round(performance.timeOrigin+e.startTime), absEnd:Math.round(performance.timeOrigin+e.startTime+e.duration), error:null }; }) }; })()`);
     } catch (e) { result = { error: String(e) }; }
     if (result && result.error) console.log('  resultEvalError', String(result.error).slice(0, 200));
     const perf = summarizePerf(result.perf);
@@ -220,7 +220,7 @@ function summarizePerf(perf) {
       firstFrame: perf ? perf.firstFrame : null, playing: perf ? perf.playing : null,
       totalMs: perf && perf.firstFrame ? Math.round(perf.firstFrame.abs - clickAt) : null,
       video: result.video, statusText: result.status || '', lineLabel: result.lineLabel || '', activeEps: result.eps || [],
-      events: perf ? perf.events : [], api: perf ? perf.api : [], media: perf ? perf.media.slice(0, 25) : [], playLog: result.playLog || [],
+      events: perf ? perf.events : [], api: perf ? perf.api : [], media: perf ? perf.media.slice(0, 25) : [], playLog: result.playLog || [], playbackMeasure: result.playbackMeasure || [],
     };
     const plays = row.api.filter(a => /\/api\/play$/.test(a.path || ''));
     const lines = row.api.filter(a => /\/api\/lines$/.test(a.path || ''));
@@ -256,6 +256,11 @@ function summarizePerf(perf) {
       else row.failReason = 'stuck_loading';
     }
     row.firstErrorOrSwitch = firstPlay ? (firstPlay.respError || (row.neededSwitch ? 'first_line_failed_media_or_timeout' : null)) : null;
+    const nativeFirstFrame = row.playbackMeasure.find((e) => e.kind === 'first-frame' && Number(e.currentTime) > 0) || null;
+    const nativeClick = row.playbackMeasure.find((e) => e.kind === 'play-click') || null;
+    row.nativeFirstFrame = nativeFirstFrame;
+    row.nativeTotalMs = nativeFirstFrame && nativeClick ? Math.round(nativeFirstFrame.t - nativeClick.t) : null;
+    if (!row.success && Date.now() >= deadline) row.failReason = row.failReason || 'timeout_60s';
     rows = rows.filter(r => r.n !== item.n);
     rows.push(row); rows.sort((a, b) => a.n - b.n);
     fs.writeFileSync(outFile, JSON.stringify(rows, null, 2));

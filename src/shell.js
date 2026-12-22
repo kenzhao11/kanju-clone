@@ -175,6 +175,33 @@ export function tabbar(active = 'home') {
   </nav>`
 }
 
+export function hboTopbar({ active = '首页', sidebarActive = 'history' } = {}) {
+  const links = NAV.map(
+    (n) =>
+      `<a href="${n.href}" class="${n.label === active ? 'on' : ''}"${
+        n.label === active ? ' aria-current="page"' : ''
+      }>${n.label}</a>`
+  ).join('')
+  return `<header class="topbar hbo-nav" id="hboNav">
+    <div class="hbo-nav-inner">
+      <a class="hbo-logo" href="${u('/')}" aria-label="阿噗影视 首页">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="10" width="24" height="17" rx="5"/><path d="M10 5.5 16 10l6-4.5"/><path d="M14.5 16.5 20 19.5l-5.5 3z" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="hbo-logo-text">阿噗影视</span>
+      </a>
+      <nav class="hbo-links" aria-label="主导航">${links}</nav>
+      <div class="hbo-nav-right">
+        <button class="hbo-icon-btn" type="button" data-action="search-open" aria-label="搜索" title="搜索">${icon('search', 21)}</button>
+        <button class="hbo-avatar-btn" type="button" data-action="account-toggle" aria-label="账号与菜单" aria-expanded="false" title="账号与菜单">${avatarHTML('hbo-avatar')}</button>
+      </div>
+    </div>
+  </header>
+  <div class="hbo-account" id="hboAccount" hidden aria-label="账号菜单">
+    <div class="hbo-account-inner">${sidebarInner(sidebarActive)}</div>
+  </div>`
+}
+
 export function mobileTop() {
   return `<header class="topbar">
     <button class="tb-btn" type="button" data-action="drawer" aria-label="打开菜单">
@@ -222,16 +249,16 @@ export function pageHead({ title, subtitle = '', nav = null, back = null, big = 
   </header>`
 }
 
-export function shell({ body, active = 'home', sidebarActive = 'history', head = '', top = true, tabActive = 'home' }) {
+export function shell({ body, active = 'home', sidebarActive = 'history', head = '', top = true, tabActive = 'home', hbo = false }) {
   return `
-  ${top ? mobileTop() : ''}
-  <aside class="sidebar" id="sidebar" aria-label="侧栏">${sidebarInner(sidebarActive)}</aside>
+  ${hbo ? hboTopbar({ active, sidebarActive }) : top ? mobileTop() : ''}
+  ${hbo ? '' : `<aside class="sidebar" id="sidebar" aria-label="侧栏">${sidebarInner(sidebarActive)}</aside>`}
   <div class="scrim" data-action="drawer-close"></div>
   <aside class="drawer" id="drawer" aria-label="菜单" aria-hidden="true" data-active="${sidebarActive}"></aside>
   ${head}
   <main class="main">${body}</main>
   ${tabbar(tabActive)}
-  ${navPill(active)}
+  ${hbo ? '' : navPill(active)}
   <div class="modal-wrap" id="modalWrap" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-label="登录">
       <button class="modal-x" type="button" data-action="modal-close" aria-label="关闭">${icon('close', 18)}</button>
@@ -353,7 +380,7 @@ const shortBadge = (b) => b.replace(/更新至第(\d+)集/, '更新至$1集')
 export function posterCard(show, { badge, heat } = {}) {
   const text = shortBadge(badge || show.badge)
   return `<article class="pcard">
-    <a class="pcard-link" href="${u('/player/')}?id=${show.id}&v=live">
+    <a class="pcard-link" href="${u('/player/')}?id=${show.id}">
       ${posterArt(show)}
       <span class="p-badge${/(抢鲜|特别)/.test(badge || show.badge) ? ' gold' : ''}">${text}</span>
       <span class="p-heat">${heat || show.heat}</span>
@@ -508,6 +535,29 @@ function setDrawer(open) {
   }
 }
 
+function setHboAccount(open) {
+  const box = document.getElementById('hboAccount')
+  const btn = document.querySelector('[data-action="account-toggle"]')
+  if (!box) return
+  box.hidden = !open
+  box.classList.toggle('on', open)
+  if (btn) btn.setAttribute('aria-expanded', String(open))
+}
+
+function setSearchLayer(open) {
+  const layer = document.getElementById('searchLayer')
+  if (!layer) {
+    if (open) location.href = u('/') + '?search=1'
+    return false
+  }
+  layer.classList.toggle('on', open)
+  layer.setAttribute('aria-hidden', String(!open))
+  if (open) {
+    setTimeout(() => document.getElementById('q')?.focus(), 40)
+  }
+  return true
+}
+
 export function bindShell() {
   document.addEventListener('click', (e) => {
     const pick = e.target.closest('[data-theme-set]')
@@ -527,6 +577,21 @@ export function bindShell() {
     const a = el.dataset.action
     if (a === 'drawer') setDrawer(true)
     if (a === 'drawer-close') setDrawer(false)
+    if (a === 'account-toggle') {
+      const box = document.getElementById('hboAccount')
+      setHboAccount(!!(box && box.hidden))
+      return
+    }
+    if (a === 'search-open') {
+      const layer = document.getElementById('searchLayer')
+      if (layer) setSearchLayer(!layer.classList.contains('on'))
+      else location.href = u('/') + '?search=1'
+      return
+    }
+    if (a === 'search-close') {
+      setSearchLayer(false)
+      return
+    }
     if (a === 'share') {
       const url = location.origin
       if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {})
@@ -578,8 +643,23 @@ export function bindShell() {
       notice?.classList.remove('on')
       notice?.setAttribute('aria-hidden', 'true')
       setDrawer(false)
+      setHboAccount(false)
+      setSearchLayer(false)
     }
   })
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.hbo-account, [data-action="account-toggle"]')) return
+    setHboAccount(false)
+  })
+  const mainScroller = document.querySelector('.main')
+  const syncNavScroll = () => {
+    const nav = document.querySelector('.hbo-nav')
+    if (!nav) return
+    nav.classList.toggle('scrolled', (mainScroller?.scrollTop || 0) > 24)
+  }
+  mainScroller?.addEventListener('scroll', syncNavScroll, { passive: true })
+  window.addEventListener('scroll', syncNavScroll, { passive: true })
+  syncNavScroll()
   document.addEventListener('kj-auth-changed', refreshAccountUI)
   refreshAccountUI()
   const w = document.getElementById('modalWrap')

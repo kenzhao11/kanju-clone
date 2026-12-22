@@ -21,35 +21,29 @@ const state = {
   mode: 'quick',
   cat: null,
   extra: [],
-  categories: {},
   calendar: [],
   selectedDate: '',
   rows: [...ROWS],
   order: ROWS.map((row) => row.id),
   browse: null,
+  heroShows: [],
+  heroIndex: 0,
 }
 
 const KIND_CAT = { series: 'tv', short_drama: 'tv', movie: 'movie', anime: 'anime', animation: 'anime', variety: 'variety', documentary: 'variety' }
 const KIND_LABEL = { series: '电视剧', short_drama: '短剧', movie: '电影', anime: '动漫', animation: '动漫', variety: '综艺', documentary: '纪录片' }
 const HOME_CAT_KEYS = ['tv', 'anime', 'variety', 'movie']
 const CALENDAR_KIND = { tv: 'series', anime: 'anime', variety: 'variety', movie: 'movie' }
-const ROW_AREA = { kr: '韩国', jp: '日本', us: '美国', cn: '中国大陆' }
 const BROWSE_PAGE = 24
 let searchTimer = null
+let heroTimer = null
+
+const esc = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+const escAttr = esc
 
 function findRow(id) {
   return state.rows.find((row) => row.id === id)
-}
-
-// 原站栏目没有直接对应的分类时，用同分类热榜
-function browseOf(row) {
-  if (!row) return { title: '全部影视' }
-  if (row.id === 'hot') return { title: row.title }
-  if (ROW_AREA[row.id]) return { title: row.title, cat: 'tv', area: ROW_AREA[row.id] }
-  if (row.cat === 'movie' || row.cat === 'anime' || row.cat === 'variety' || row.cat === 'tv') {
-    return { title: row.title, cat: row.cat }
-  }
-  return { title: row.title }
 }
 
 function calendarItems(day, cat) {
@@ -61,6 +55,8 @@ function calendarItems(day, cat) {
     year: item.year,
     kind: item.content_kind,
     poster: item.poster_url,
+    backdrop: item.backdrop_url || item.backdrop || '',
+    synopsis: item.description || item.synopsis || '',
     remarks: item.latest_episode_label || item.forecast?.label || '',
     heatValue: item.heat_score,
   }, index))
@@ -78,8 +74,6 @@ function daysHTML() {
 /* 手机上日期条是可横向滚动的：一进来把它停在今天（只在条内定位，不动页面），
    手动拖动之后不再覆盖用户的选择。 */
 let daysTouched = false
-/* 用户把日期条停在哪。后台刷新会重建 #days 并把 scrollLeft 归零，
-   重建后照这个值放回去，观众看到的就是自己刚才那一格，而不是被拨回今天。 */
 let daysLeft = 0
 
 if (typeof document !== 'undefined') {
@@ -90,8 +84,6 @@ if (typeof document !== 'undefined') {
     if (!daysTouched || !event.target || event.target.id !== 'days') return
     daysLeft = event.target.scrollLeft
   }, true)
-  /* 站点自己的重渲染走 centerSelectedDay，但其他路径（局部刷新、插件、注入层）
-     也会整块换掉卡片；统一用观察器兜住，两条路径都不会把用户的位置拨走。 */
   if (typeof MutationObserver === 'function') {
     const watch = () => {
       const days = document.getElementById('days')
@@ -109,7 +101,6 @@ function centerSelectedDay(days) {
   const active = days.querySelector('.day.on')
   if (!active) return
   if (daysTouched) {
-    /* 不抢用户的选择：只把重建后归零的位置放回去，位置没变就不写（每次写都强制一次布局） */
     const max = Math.max(0, days.scrollWidth - days.clientWidth)
     const target = Math.min(max, Math.max(0, daysLeft))
     if (Math.abs(days.scrollLeft - target) > 4) days.scrollLeft = target
@@ -119,8 +110,6 @@ function centerSelectedDay(days) {
   if (max <= 0) return
   const stripRect = days.getBoundingClientRect()
   const activeRect = active.getBoundingClientRect()
-  /* 把今天拨到可视区起点。日期条是 scroll-snap 容器（每张卡都是 snap 点），
-     居中会被吸附回卡片边界，所以按「对齐到天」处理，结果稳定。 */
   const target = days.scrollLeft + (activeRect.left - stripRect.left)
   const wanted = Math.min(max, Math.max(0, target))
   if (Math.abs(days.scrollLeft - wanted) > 4) days.scrollLeft = wanted
@@ -135,51 +124,40 @@ function renderCalendarDay() {
     button.classList.toggle('on', selected)
     button.setAttribute('aria-selected', String(selected))
   })
+  const seen = new Set()
+  const items = []
   HOME_CAT_KEYS.forEach((cat) => {
-    const key = CALENDAR_KIND[cat]
-    const group = day.groups?.[key]
-    state.categories[cat] = {
-      total: group?.total || 0,
-      items: calendarItems(day, cat),
-    }
-  })
-  const cats = document.getElementById('cats')
-  if (cats) cats.innerHTML = catsHTML()
-}
-
-function catsHTML() {
-  return HOME_CAT_KEYS
-    .map((key) => {
-      const label = CATS[key]
-      const data = state.categories[key]
-      const items = data?.items || []
-      return `<section class="cat" aria-label="${label}">
-      <div class="cat-head">
-        <h3><button class="cat-name" type="button" data-cat="${key}">${label}</button></h3>
-        <span class="cat-count"><b>${data?.total ?? '—'}</b> 部</span>
-      </div>
-      <div class="cat-list" data-catlist="${key}">
-        ${items.length ? items.map((s) => compactCard(s)).join('') : '<p class="cat-loading">正在同步片库…</p>'}
-      </div>
-    </section>`
+    calendarItems(day, cat).forEach((show) => {
+      if (!show || seen.has(show.id)) return
+      seen.add(show.id)
+      items.push(show)
     })
-    .join('')
+  })
+  const strip = document.getElementById('weekStrip')
+  if (strip) {
+    strip.innerHTML = items.length
+      ? items.map((show) => posterCard(show)).join('')
+      : '<p class="rail-empty">当天暂无更新</p>'
+  }
+  const count = document.getElementById('weekCount')
+  if (count) count.textContent = items.length ? `${items.length} 部更新` : ''
 }
 
-function rowHTML(row, idx) {
-  return `<section class="row" data-row="${row.id}">
-    <div class="row-head">
-      <div>
+function railHTML(row) {
+  const stripId = `strip-${row.id}`
+  return `<section class="rail" data-row="${row.id}">
+    <div class="rail-head">
+      <div class="rail-titles">
         <h2>${row.title}</h2>
-        <p class="sub">${row.sub}</p>
+        ${row.sub ? `<p class="rail-sub">${row.sub}</p>` : ''}
       </div>
-      <div class="row-tools">
-        <button class="circ" type="button" data-scroll="${row.id}:-1" aria-label="向左">${icon('chevronLeft', 16)}</button>
-        <button class="circ" type="button" data-scroll="${row.id}:1" aria-label="向右">${icon('chevronRight', 16)}</button>
-        <button class="more-btn" type="button" data-more="${row.id}">查看更多</button>
+      <div class="rail-tools">
+        <button class="rail-btn" type="button" data-scroll="${row.id}:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
+        <button class="rail-btn" type="button" data-scroll="${row.id}:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
+        ${row.browse ? `<button class="rail-more" type="button" data-more="${row.id}">查看全部</button>` : ''}
       </div>
     </div>
-    <div class="strip" id="strip-${row.id}" tabindex="0">
+    <div class="rail-track strip" id="${stripId}" tabindex="0">
       ${row.items.map((s) => posterCard(s)).join('')}
     </div>
   </section>`
@@ -187,69 +165,114 @@ function rowHTML(row, idx) {
 
 function rowsHTML() {
   const base = state.order.map((id) => findRow(id)).filter(Boolean)
-  return [...base, ...state.extra].map(rowHTML).join('')
+  return [...base, ...state.extra].map(railHTML).join('')
 }
 
-function escAttr(value) {
-  return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-}
-
-function featuredShow() {
-  const row = findRow('hot') || state.rows[0]
-  return row?.items?.[0] || shows[0] || null
-}
-
-function heroBackdropHTML(show) {
+function heroSlideHTML(show, index) {
   if (!show) return ''
-  const fallback = posterSrc({ ...show, poster: '' }, 1200, 1200, true)
-  const src = show.backdrop || show.poster || fallback
-  return `<img class="hero-bg-img" src="${escAttr(src)}" data-fb="${encodeURIComponent(fallback)}" onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt="" loading="lazy" decoding="async" />`
+  const fallbackPoster = posterSrc({ ...show, poster: '' }, 1200, 1200, true)
+  const poster = show.poster || fallbackPoster
+  const hasBackdrop = !!show.backdrop
+  const src = hasBackdrop ? show.backdrop : poster
+  const kind = show.kindLabel || CATS[show.cat] || '精选推荐'
+  const desc = show.synopsis || show.desc || [show.year, show.area, (show.genres || []).slice(0, 2).join(' / ')].filter(Boolean).join(' · ') || '本周热播，打开就能看。'
+  const meta = [show.badge, show.year, show.area].filter(Boolean).join(' · ')
+  return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${index === state.heroIndex ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${index === state.heroIndex ? 'false' : 'true'}">
+    <img class="hero-img" src="${escAttr(src)}" data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.poster||this.dataset.fallback;}" alt="" loading="${index === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+    <div class="hero-scrim" aria-hidden="true"></div>
+    <div class="hero-copy">
+      <span class="hero-kicker">${esc(kind)}</span>
+      <h1 class="hero-title">${esc(show.title)}</h1>
+      <p class="hero-meta">${esc(meta)}</p>
+      <p class="hero-desc" data-hero-desc>${esc(desc)}</p>
+      <div class="hero-cta">
+        <a class="hero-play" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live">${icon('play', 18)}<span>立即观看</span></a>
+        <a class="hero-secondary" href="${u('/player/')}?id=${encodeURIComponent(show.id)}">详情</a>
+      </div>
+    </div>
+  </article>`
 }
 
 function renderHero() {
-  const show = featuredShow()
-  const title = document.getElementById('heroTitle')
-  const meta = document.getElementById('heroMeta')
-  const synopsis = document.getElementById('heroSynopsis')
-  const play = document.getElementById('heroPlay')
-  const bg = document.getElementById('heroBg')
-  if (!title || !meta || !synopsis || !play || !bg) return
-  if (!show) {
-    title.textContent = '阿噗影视'
-    meta.innerHTML = ''
-    synopsis.textContent = '今天你想看什么？'
-    play.href = u('/')
-    bg.innerHTML = ''
+  const slides = document.getElementById('heroSlides')
+  const dots = document.getElementById('heroDots')
+  if (!slides || !dots) return
+  if (!state.heroShows.length) {
+    slides.innerHTML = '<div class="hero-placeholder"></div>'
+    dots.innerHTML = ''
     return
   }
-  title.textContent = show.title
-  const kind = show.kindLabel || CATS[show.cat] || '影视'
-  const metaText = [kind, show.year, show.area].filter(Boolean).join(' · ')
-  meta.innerHTML = `<span class="hero-badge">${escAttr(show.badge || '精选')}</span><span>${escAttr(metaText)}</span>`
-  synopsis.textContent = show.synopsis || show.desc || [show.year, show.area, show.genres?.slice(0, 2).join(' / ')].filter(Boolean).join(' · ') || '本周热播，打开就能看。'
-  play.href = `${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live`
-  bg.innerHTML = heroBackdropHTML(show)
+  if (state.heroIndex >= state.heroShows.length) state.heroIndex = 0
+  slides.innerHTML = state.heroShows.map((show, index) => heroSlideHTML(show, index)).join('')
+  dots.innerHTML = state.heroShows
+    .map((show, index) => `<button class="hero-dot${index === state.heroIndex ? ' on' : ''}" type="button" data-hero-dot="${index}" aria-label="第${index + 1}部：${escAttr(show.title)}"></button>`)
+    .join('')
+  goHero(state.heroIndex, false)
+  startHeroTimer()
 }
 
-function bodyHTML() {
-  return `<section class="page-body">
-    <div class="wrap home">
-    <section class="hero hbo-hero" id="homeHero">
-      <div class="hero-bg" id="heroBg" aria-hidden="true"></div>
-      <div class="hero-content">
-        <span class="hero-kicker">为你精选</span>
-        <h1 id="heroTitle">阿噗影视</h1>
-        <div class="hero-meta" id="heroMeta"></div>
-        <p class="hero-synopsis" id="heroSynopsis">今天你想看什么？</p>
-        <div class="hero-actions">
-          <a class="hero-play" id="heroPlay" href="${u('/')}">▶ 立即观看</a>
-          <a class="hero-secondary" href="${u('/')}?cat=tv">热门片库</a>
-        </div>
+function goHero(index, restart = true) {
+  const total = state.heroShows.length
+  if (!total) return
+  state.heroIndex = ((Number(index) || 0) % total + total) % total
+  document.querySelectorAll('[data-hero-slide]').forEach((el) => {
+    const on = Number(el.dataset.heroSlide) === state.heroIndex
+    el.classList.toggle('is-active', on)
+    el.setAttribute('aria-hidden', String(!on))
+  })
+  document.querySelectorAll('[data-hero-dot]').forEach((el) => {
+    el.classList.toggle('on', Number(el.dataset.heroDot) === state.heroIndex)
+  })
+  if (restart) startHeroTimer()
+}
+
+function startHeroTimer() {
+  if (heroTimer) clearInterval(heroTimer)
+  heroTimer = null
+  if (state.heroShows.length < 2) return
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  heroTimer = window.setInterval(() => goHero(state.heroIndex + 1, false), 6500)
+}
+
+async function enrichHero() {
+  await proxyReady
+  await Promise.all(state.heroShows.map(async (show, index) => {
+    if (!show || (show.backdrop && show.synopsis)) return
+    const remote = await proxyShow(show.id).catch(() => null)
+    if (!remote) return
+    let changed = false
+    if (remote.backdrop && !show.backdrop) {
+      show.backdrop = remote.backdrop
+      changed = true
+    }
+    if (remote.synopsis && !show.synopsis) {
+      show.synopsis = remote.synopsis
+      changed = true
+    }
+    if (!changed) return
+    const slide = document.querySelector(`[data-hero-slide="${index}"]`)
+    if (!slide) return
+    const img = slide.querySelector('.hero-img')
+    if (img && show.backdrop) {
+      img.src = show.backdrop
+      slide.classList.remove('poster-composition')
+    }
+    const desc = slide.querySelector('[data-hero-desc]')
+    if (desc && show.synopsis) desc.textContent = show.synopsis
+  }))
+}
+
+function searchLayerHTML() {
+  const hot = (findRow('hot')?.items || ROWS[0]?.items || []).slice(0, 8)
+  return `<div class="search-layer" id="searchLayer" aria-hidden="true">
+    <div class="search-panel" role="dialog" aria-modal="true" aria-label="搜索">
+      <div class="search-panel-head">
+        <span class="search-panel-title">搜索</span>
+        <button class="search-close" type="button" data-action="search-close" aria-label="关闭搜索">${icon('close', 20)}</button>
       </div>
-      <div class="hero-search">
-      <form class="search" id="searchForm" autocomplete="off">
+      <form class="search hbo-search" id="searchForm" autocomplete="off">
         <label class="sr-only" for="q">影视搜索输入</label>
-        <textarea id="q" rows="1" placeholder="今天你想看什么？"></textarea>
+        <textarea id="q" rows="1" placeholder="今天你想看什么？搜索片名、演员或类型"></textarea>
         <div class="search-row">
           <button class="sbtn" type="button" data-action="expand" aria-label="展开扩展功能">${icon('plus', 20)}</button>
           <div class="modes" role="group" aria-label="搜索模式">
@@ -261,50 +284,82 @@ function bodyHTML() {
           <button class="send" type="submit" aria-label="发送搜索">${icon('send', 18)}</button>
         </div>
       </form>
-      <div class="home-hot" aria-label="热门影片"><span>热门影片</span>${(findRow('hot')?.items || ROWS[0]?.items || []).slice(0, 7).map((s) => `<button type="button" data-hot="${s.title}"><span aria-hidden="true">▶</span>${s.title}</button>`).join('')}</div>
-      <div class="home-suggest" aria-label="推荐输入"><span>推荐输入</span><button type="button" data-hot="AI漫剧">AI漫剧</button></div>
-      </div>
-    </section>
-
-    <div id="homeSections">
-      <section class="row" id="continueRow" hidden>
-        <div class="row-head"><div><h2>继续观看</h2></div><a class="link-mint" href="${u('/library/history/')}">查看更多</a></div>
-        <div class="strip" id="continueStrip"></div>
-      </section>
-      <section class="week">
-        <div class="sec-head">
-          <span class="sec-ico">${icon('calendar', 18)}</span>
-          <div class="sec-titles">
-            <h2>本周追剧</h2>
-            <p class="sub">按日期查看影片更新</p>
-          </div>
-          <div class="sec-actions">
-            <a class="link-mint" href="${u('/library/history/')}">查看完整日历</a>
-            <span class="range" id="calendarRange"></span>
-          </div>
-        </div>
-        <div class="days" id="days" role="tablist" aria-label="本周追剧"></div>
-      </section>
-
-      <div class="cats" id="cats">${catsHTML()}</div>
-      <div id="rows">${rowsHTML()}</div>
-      <button class="loadmore" type="button" id="loadmore">继续下滑，或点击加载更多</button>
+      <div class="home-hot" aria-label="热门影片"><span>热门影片</span>${hot.map((s) => `<button type="button" data-hot="${escAttr(s.title)}"><span aria-hidden="true">▶</span>${esc(s.title)}</button>`).join('')}</div>
+      <div class="home-suggest" aria-label="推荐输入"><span>推荐输入</span><button type="button" data-hot="AI漫剧">AI漫剧</button><button type="button" data-hot="甜宠">甜宠</button><button type="button" data-hot="悬疑">悬疑</button></div>
     </div>
+  </div>`
+}
 
-    <div id="results"></div>
+function bodyHTML() {
+  return `<section class="page-body">
+    <div class="wrap home hbo-home-wrap">
+      <section class="hbo-hero" id="homeHero" aria-label="精选推荐">
+        <div class="hero-slides" id="heroSlides"><div class="hero-placeholder"></div></div>
+        <button class="hero-arrow prev" type="button" data-hero-prev aria-label="上一部">${icon('chevronLeft', 22)}</button>
+        <button class="hero-arrow next" type="button" data-hero-next aria-label="下一部">${icon('chevronRight', 22)}</button>
+        <div class="hero-dots" id="heroDots" role="tablist" aria-label="精选轮播"></div>
+      </section>
+
+      <div class="hbo-rows" id="homeSections">
+        <section class="rail continue-rail" id="continueRow" hidden>
+          <div class="rail-head">
+            <div class="rail-titles"><h2>继续观看</h2><p class="rail-sub">从上次看到的地方接着看</p></div>
+            <div class="rail-tools">
+              <button class="rail-btn" type="button" data-scroll="continue:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
+              <button class="rail-btn" type="button" data-scroll="continue:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
+              <a class="rail-more" href="${u('/library/history/')}">全部记录</a>
+            </div>
+          </div>
+          <div class="rail-track continue-track" id="continueStrip"></div>
+        </section>
+
+        <section class="rail week-rail">
+          <div class="rail-head">
+            <div class="rail-titles">
+              <h2>本周更新</h2>
+              <p class="rail-sub">按日期查看影片更新</p>
+            </div>
+            <div class="rail-tools">
+              <span class="range" id="calendarRange"></span>
+              <span class="rail-count" id="weekCount"></span>
+              <button class="rail-btn" type="button" data-scroll="week:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
+              <button class="rail-btn" type="button" data-scroll="week:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
+            </div>
+          </div>
+          <div class="days" id="days" role="tablist" aria-label="本周更新"></div>
+          <div class="rail-track week-track strip" id="weekStrip" tabindex="0"></div>
+        </section>
+
+        <div id="rows">${rowsHTML()}</div>
+        <button class="loadmore" type="button" id="loadmore">继续下滑，或点击加载更多</button>
+      </div>
+
+      <div id="results"></div>
+      ${searchLayerHTML()}
     </div>
   </section>`
 }
 
+function closeSearchLayer() {
+  const layer = document.getElementById('searchLayer')
+  if (!layer) return
+  layer.classList.remove('on')
+  layer.setAttribute('aria-hidden', 'true')
+}
+
 function renderResultView() {
+  const hero = document.getElementById('homeHero')
+  const box = document.getElementById('results')
+  const home = document.getElementById('homeSections')
   if (!state.q && !state.cat) {
-    const box = document.getElementById('results')
-    const home = document.getElementById('homeSections')
     if (box) box.innerHTML = ''
     if (home) home.hidden = false
+    if (hero) hero.hidden = false
     state.browse = null
     return
   }
+  closeSearchLayer()
+  if (hero) hero.hidden = true
   openBrowse({
     title: state.cat ? CATS[state.cat] : '搜索结果',
     cat: state.cat || '',
@@ -315,7 +370,7 @@ function renderResultView() {
 function browseShellHTML(title) {
   return `<section class="browse">
     <div class="browse-head">
-      <h2>${title}</h2>
+      <h2>${esc(title)}</h2>
       <span id="browseCount">正在同步…</span>
       <button class="more-btn" type="button" id="clearView" style="margin-left:auto">返回首页</button>
     </div>
@@ -340,6 +395,8 @@ async function openBrowse({ title, cat = '', area = '', q = '' }) {
   home.hidden = true
   state.browse = { title: title || '影视列表', cat, area, q, page: 0, items: [] }
   box.innerHTML = browseShellHTML(title || '影视列表')
+  const main = document.querySelector('.main')
+  if (main) main.scrollTo({ top: 0, behavior: 'smooth' })
   await loadBrowsePage(1, false)
 }
 
@@ -361,15 +418,21 @@ async function loadBrowsePage(page, append) {
   if (empty) empty.hidden = b.items.length > 0
 }
 
-function refreshRow(id) {
-  const row = findRow(id)
-  const el = document.querySelector(`[data-row="${id}"]`)
-  if (!row || !el) return
-  el.outerHTML = rowHTML(row, 0)
-}
-
 function bind() {
   document.getElementById('app').addEventListener('click', (e) => {
+    const heroDot = e.target.closest('[data-hero-dot]')
+    if (heroDot) {
+      goHero(Number(heroDot.dataset.heroDot))
+      return
+    }
+    if (e.target.closest('[data-hero-prev]')) {
+      goHero(state.heroIndex - 1)
+      return
+    }
+    if (e.target.closest('[data-hero-next]')) {
+      goHero(state.heroIndex + 1)
+      return
+    }
     const day = e.target.closest('[data-day]')
     if (day) {
       state.selectedDate = day.dataset.day
@@ -382,6 +445,7 @@ function bind() {
       ta.value = suggestion.dataset.hot
       state.q = ta.value
       state.cat = null
+      closeSearchLayer()
       renderResultView()
       return
     }
@@ -399,7 +463,6 @@ function bind() {
       const ta = document.getElementById('q')
       if (ta) ta.value = ''
       renderResultView()
-      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
     if (e.target.closest('#clearView')) {
@@ -418,7 +481,7 @@ function bind() {
     const sc = e.target.closest('[data-scroll]')
     if (sc) {
       const [id, dir] = sc.dataset.scroll.split(':')
-      const strip = document.getElementById('strip-' + id)
+      const strip = id === 'continue' ? document.getElementById('continueStrip') : id === 'week' ? document.getElementById('weekStrip') : document.getElementById('strip-' + id)
       strip?.scrollBy({ left: Number(dir) * Math.round(strip.clientWidth * 0.8), behavior: 'smooth' })
       return
     }
@@ -426,23 +489,25 @@ function bind() {
     if (more) {
       const row = findRow(more.dataset.more)
       if (!row) return
-      const { title, cat, area } = browseOf(row)
-      openBrowse({ title, cat: cat || '', area: area || '' })
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      const title = row.title || '全部影视'
+      openBrowse({ title })
       return
     }
     if (e.target.closest('#loadmore')) {
       const pools = ['all', 'kr', 'jp']
       const pool = pools[state.extra.length % pools.length]
       const n = state.extra.length + 1
+      let items = allByPool(pool).slice(0, 12)
+      if (!items.length && state.rows[0]?.items?.length) items = state.rows[0].items
+      if (!items.length) return
       state.extra.push({
         id: 'more' + n,
         title: ['再刷一遍', '今晚继续', '片单补货'][(n - 1) % 3],
         sub: ['越往后越好看', '换个口味继续看', '按热度挑的下一批'][(n - 1) % 3],
-        items: allByPool(pool).slice(0, 10),
+        items,
         pool,
       })
-      document.getElementById('rows').insertAdjacentHTML('beforeend', rowHTML(state.extra.at(-1)))
+      document.getElementById('rows').insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
       const btn = document.getElementById('loadmore')
       btn?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
@@ -457,7 +522,7 @@ function bind() {
     state.q = ta.value
     state.cat = null
     clearTimeout(searchTimer)
-    searchTimer = setTimeout(renderResultView, 240)
+    searchTimer = setTimeout(renderResultView, 260)
   })
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -476,13 +541,14 @@ function bind() {
 }
 
 initTheme()
+document.body.classList.add('hbo-home')
 const bootCat = new URLSearchParams(location.search).get('cat')
 if (bootCat && CATS[bootCat]) state.cat = bootCat
 document.getElementById('app').innerHTML = shell({
   body: bodyHTML(),
   active: '首页',
   tabActive: '首页',
-  top: true,
+  hbo: true,
 })
 bindShell()
 bind()
@@ -498,12 +564,14 @@ try {
     }, 450)
   }
 } catch {}
-
-HOME_CAT_KEYS.forEach((cat) => {
-  const items = allByPool(cat).slice(0, 4)
-  state.categories[cat] = { total: allByPool(cat).length, items }
-})
-document.getElementById('cats').innerHTML = catsHTML()
+if (new URLSearchParams(location.search).get('search') === '1') {
+  const layer = document.getElementById('searchLayer')
+  if (layer) {
+    layer.classList.add('on')
+    layer.setAttribute('aria-hidden', 'false')
+    setTimeout(() => document.getElementById('q')?.focus(), 80)
+  }
+}
 
 function readProgress() {
   try { return JSON.parse(localStorage.getItem('kj-progress') || '{}') } catch { return {} }
@@ -524,6 +592,8 @@ function feedShow(r, i) {
     area: r.area || '中国大陆',
     genres: r.genres?.length ? r.genres : [],
     poster: r.poster || '',
+    backdrop: r.backdrop || r.backdrop_url || '',
+    synopsis: r.synopsis || r.desc || r.description || '',
     badge: r.remarks || '最近更新',
     heat: heatText(r.heatValue),
     heatValue: r.heatValue || 0,
@@ -533,6 +603,20 @@ function feedShow(r, i) {
     kindLabel: KIND_LABEL[r.kind] || '影视',
     seed: i,
   }
+}
+
+function normalizeItem(r, i) {
+  if (r && r.cat && Array.isArray(r.genres) && r.hue != null) return r
+  return feedShow(r, i)
+}
+
+function dedupeShows(list) {
+  const seen = new Set()
+  return list.filter((show) => {
+    if (!show || !show.id || seen.has(show.id)) return false
+    seen.add(show.id)
+    return true
+  })
 }
 
 async function loadContinue() {
@@ -553,6 +637,7 @@ async function loadContinue() {
           area: row.area,
           genres: [],
           poster: row.poster,
+          backdrop: row.backdrop || '',
           remarks: row.remarks,
           kind: row.kind,
         },
@@ -586,57 +671,85 @@ async function loadContinue() {
     const percent = duration ? Math.min(99, Math.round(seconds / duration * 100)) : 0
     const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
     const meta = `${episodeLabel} · ${time}${duration ? ` · ${percent}%` : ''}`
-    return `<article class="continue-card"><a class="continue-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&ep=${Number(item.idx) || 0}&t=${Math.floor(seconds)}&v=live">${posterArt(show)}<span class="p-badge">${show.badge}</span><span class="p-shade"></span><h3 class="p-title">${show.title}</h3><p class="p-meta">${show.year || '—'} · ${show.area}</p></a><div class="continue-progress"><span>${meta}</span><i style="--progress:${percent}%"></i></div></article>`
+    const fallback = posterSrc({ ...show, poster: '' }, 640, 360, true)
+    const src = show.backdrop || show.poster || fallback
+    return `<article class="continue-card"><a class="continue-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&ep=${Number(item.idx) || 0}&t=${Math.floor(seconds)}&v=live">
+      <img class="continue-bg" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+      <span class="continue-shade" aria-hidden="true"></span>
+      <span class="continue-play" aria-hidden="true">${icon('play', 18)}</span>
+      <span class="continue-info"><h3>${esc(show.title)}</h3><p>${esc(meta)}</p><span class="continue-bar"><i style="width:${percent}%"></i></span></span>
+    </a></article>`
   }).join('')
   row.hidden = false
 }
 
-async function loadHomeFeed() {
-  await proxyReady
-  const feed = await proxyHomeFeed()
-  if (!feed?.rows) {
-    // API 不可用才动态 import 本地 catalog 兜底（首屏不整包引入 9.5MB catalog.gen.js）
-    await loadCatalogFallback().catch(() => null)
-    if (ROWS.length) {
-      state.rows = [...ROWS]
-      state.order = ROWS.map((row) => row.id)
-      const box = document.getElementById('rows')
-      if (box) box.innerHTML = rowsHTML()
-      renderHero()
-    }
-    return
+function railItems(feedMap, ids, cat, pool) {
+  let items = []
+  ids.forEach((id) => {
+    const row = feedMap.get(id)
+    if (row) items.push(...row.items)
+  })
+  if (cat) {
+    feedMap.forEach((row) => {
+      if (row.cat === cat) items.push(...row.items)
+    })
   }
+  if (!items.length && cat && shows.length) items = shows.filter((s) => s.cat === cat)
+  if (!items.length && pool && shows.length) items = allByPool(pool)
+  return dedupeShows(items).slice(0, 18)
+}
+
+function applyFeed(feed) {
   const defs = new Map(ROWS.map((row) => [row.id, row]))
-  const order =
-    Array.isArray(feed.order) && feed.order.length
-      ? feed.order
-      : Object.keys(feed.rows).map((id) => ({ id, title: defs.get(id)?.title || id, sub: defs.get(id)?.sub || '' }))
-  const rows = []
+  const order = Array.isArray(feed.order) && feed.order.length
+    ? feed.order
+    : Object.keys(feed.rows || {}).map((id) => ({ id, title: defs.get(id)?.title || id, sub: defs.get(id)?.sub || '' }))
+  const feedMap = new Map()
   for (const item of order) {
-    const list = feed.rows[item.id] || []
+    const list = feed.rows?.[item.id] || []
     if (!list.length) continue
     const base = defs.get(item.id) || {}
-    const mapped = list.map((r, i) => feedShow(r, i))
-    rows.push({
+    const mapped = list.map((r, i) => normalizeItem(r, i))
+    const cat = base.cat || mapped[0]?.cat || ''
+    feedMap.set(item.id, {
       id: item.id,
       title: item.title || base.title || item.id,
       sub: item.sub || base.sub || '',
-      cat: base.cat || mapped[0]?.cat || 'tv',
-      pool: base.pool || mapped[0]?.cat || 'tv',
+      cat,
+      pool: base.pool || cat,
       items: mapped,
     })
   }
-  if (!rows.length) return
-  state.rows = rows
-  state.order = rows.map((row) => row.id)
+  if (!feedMap.size) return
+
+  const hotItems = railItems(feedMap, ['hot'], '', 'all')
+  const tvItems = railItems(feedMap, ['cn', 'kr', 'jp', 'us', 'tv'], 'tv', 'tv')
+  const animeItems = railItems(feedMap, ['anime-series', 'anime'], 'anime', 'anime')
+  const varietyItems = railItems(feedMap, ['variety-hot', 'variety'], 'variety', 'variety')
+  const movieItems = railItems(feedMap, ['movie-high', 'movie-hot', 'theater', 'movie'], 'movie', 'movie')
+
+  const rails = []
+  if (hotItems.length) rails.push({ id: 'hot', title: '大家都在看', sub: '站内热度持续攀升的热门影视', items: hotItems, browse: true })
+  if (tvItems.length) rails.push({ id: 'tv', title: '电视剧', sub: '热播剧集与短剧', items: tvItems, browse: true })
+  if (animeItems.length) rails.push({ id: 'anime', title: '动漫', sub: '热门动画连载', items: animeItems, browse: true })
+  if (varietyItems.length) rails.push({ id: 'variety', title: '综艺', sub: '热门综艺持续更新', items: varietyItems, browse: true })
+  if (movieItems.length) rails.push({ id: 'movie', title: '电影', sub: '高分与热播电影', items: movieItems, browse: true })
+  if (!rails.length) return
+
+  state.rows = rails
+  state.order = rails.map((row) => row.id)
   state.extra = []
+  const heroPool = dedupeShows([...hotItems, ...tvItems, ...movieItems, ...animeItems, ...varietyItems])
+  state.heroShows = heroPool.slice(0, 5)
+  state.heroIndex = 0
   const box = document.getElementById('rows')
-  if (box) box.innerHTML = rows.map((row) => rowHTML(row)).join('')
+  if (box) box.innerHTML = rails.map((row) => railHTML(row)).join('')
   renderHero()
-  const hot = findRow('hot')
-  if (hot) {
-    const hotLinks = document.querySelector('.home-hot')
-    if (hotLinks) hotLinks.innerHTML = `<span>热门影片</span>${hot.items.slice(0, 7).map((s) => `<button type="button" data-hot="${s.title}"><span aria-hidden="true">▶</span>${s.title}</button>`).join('')}`
+  void enrichHero()
+
+  const hotLinks = document.querySelector('.home-hot')
+  if (hotLinks && hotItems.length) {
+    hotLinks.innerHTML = `<span>热门影片</span>${hotItems.slice(0, 8).map((s) => `<button type="button" data-hot="${escAttr(s.title)}"><span aria-hidden="true">▶</span>${esc(s.title)}</button>`).join('')}`
   }
   if (feed.calendar?.length) {
     state.calendar = feed.calendar.map((day) => ({
@@ -655,6 +768,23 @@ async function loadHomeFeed() {
     if (range) range.textContent = `${state.calendar[0].date.slice(5, 7)}月${Number(state.calendar[0].date.slice(8))}日 - ${state.calendar.at(-1).date.slice(5, 7)}月${Number(state.calendar.at(-1).date.slice(8))}日`
     renderCalendarDay()
   }
+}
+
+async function loadHomeFeed() {
+  await proxyReady
+  const feed = await proxyHomeFeed()
+  if (!feed?.rows) {
+    await loadCatalogFallback().catch(() => null)
+    if (ROWS.length) {
+      applyFeed({
+        rows: Object.fromEntries(ROWS.map((row) => [row.id, row.items])),
+        order: ROWS.map((row) => ({ id: row.id, title: row.title, sub: row.sub })),
+        calendar: [],
+      })
+    }
+    return
+  }
+  applyFeed(feed)
 }
 
 loadContinue()

@@ -4198,3 +4198,260 @@ html[data-theme='light'] body .day.on .dcnt { color: var(--hbo-accent) !importan
   border: 0;
   box-shadow: none;
 }
+
+/* ============================================================
+   Stage 2 — HBO Max 风格首页（结构重排，保留原生依赖钩子）
+   ============================================================ */
+body.hbo-home { background: var(--hbo-bg); }
+html:has(body.hbo-home), html:has(body.hbo-detail-page) { scrollbar-gutter: auto; }
+body.hbo-home .main { height: 100vh; margin: 0; width: 100%; background: var(--hbo-bg); }
+body.hbo-home .wrap.home { max-width: none; margin: 0; padding: 0; }
+body.hbo-home .page-body { padding-bottom: 0; }
+
+/* 顶部导航 */
+.topbar.hbo-nav {
+  display: flex; align-items: center; position: fixed; inset: 0 0 auto 0; height: 68px; z-index: 60;
+  padding: 0; border: 0; background: transparent; transition: background .25s ease, box-shadow .25s ease;
+}
+.topbar.hbo-nav.scrolled { background: rgba(8, 8, 12, .98); box-shadow: 0 1px 0 rgba(255, 255, 255, .07); }
+.hbo-nav-inner { width: 100%; max-width: 1680px; height: 100%; margin: 0 auto; padding: 0 clamp(16px, 3.5vw, 56px); display: flex; align-items: center; gap: 26px; }
+.hbo-logo { display: flex; align-items: center; gap: 10px; color: #fff; flex: none; }
+.hbo-logo .brand-mark { color: #fff; filter: none; }
+.hbo-logo-text { font-size: 20px; font-weight: 900; letter-spacing: .02em; white-space: nowrap; }
+.hbo-links { display: flex; align-items: center; gap: 26px; margin-left: 16px; }
+.hbo-links a { position: relative; padding: 8px 0; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .72); }
+.hbo-links a:hover { color: #fff; }
+.hbo-links a.on { color: #fff; }
+.hbo-links a.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; border-radius: 2px; background: var(--hbo-accent); }
+.hbo-nav-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.hbo-icon-btn, .hbo-avatar-btn { width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); overflow: hidden; }
+.hbo-icon-btn:hover, .hbo-avatar-btn:hover { background: rgba(255, 255, 255, .2); }
+.hbo-avatar { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+
+/* 头像下拉：侧栏全部功能原样收进来 */
+.hbo-account { position: fixed; top: 62px; right: clamp(12px, 3vw, 48px); width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 82px); overflow-y: auto; z-index: 70; background: var(--hbo-surface); color: var(--hbo-text); border: 1px solid var(--hbo-divider); border-radius: 16px; box-shadow: var(--hbo-shadow-dialog); scrollbar-width: thin; }
+.hbo-account[hidden] { display: none !important; }
+.hbo-account-inner { display: flex; flex-direction: column; }
+.hbo-account .sb-profile { padding: 16px 16px 0; }
+.hbo-account .theme-switch { margin: 12px 16px 0; }
+.hbo-account .acct { margin: 14px 16px 0; }
+.hbo-account .sb-warning { margin: 12px 16px 0; }
+.hbo-account .sb-quick { padding: 12px 16px 0; }
+.hbo-account .seg { margin: 16px 16px 0; }
+.hbo-account .sb-empty { height: auto; min-height: 92px; padding: 16px 16px 8px; }
+.hbo-account .sb-links { margin: 8px 16px 0; }
+.hbo-account .sb-bottom { padding: 10px 16px 14px; }
+.hbo-account .btn-login { width: 100%; }
+
+/* 搜索层 */
+.search-layer { position: fixed; inset: 0; z-index: 55; padding: 96px clamp(16px, 4vw, 48px) 48px; background: rgba(4, 4, 8, .97); opacity: 0; visibility: hidden; overflow-y: auto; transition: opacity .2s ease, visibility .2s ease; }
+.search-layer.on { opacity: 1; visibility: visible; }
+.search-panel { width: 100%; max-width: 880px; margin: 0 auto; }
+.search-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; color: #fff; }
+.search-panel-title { font-size: 22px; font-weight: 800; }
+.search-close { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); color: #fff; }
+.hbo-search.search { display: block; max-width: none; margin: 0; padding: 18px; border-radius: 16px; background: var(--hbo-surface); border: 1px solid var(--hbo-divider); box-shadow: var(--hbo-shadow-dialog); }
+.hbo-search textarea { width: 100%; min-height: 62px; padding: 0; border: 0; background: transparent; color: var(--hbo-text); font-size: 24px; line-height: 1.4; resize: none; outline: none; }
+.hbo-search textarea::placeholder { color: var(--hbo-text-tertiary); }
+.hbo-search .search-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.hbo-search .sbtn, .hbo-search .modes { background: var(--hbo-button-rest); border-color: var(--hbo-divider); color: var(--hbo-text); }
+.hbo-search .modes button { color: var(--hbo-text-secondary); }
+.hbo-search .modes button.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.hbo-search .send { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.search-layer .home-hot, .search-layer .home-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; color: rgba(255, 255, 255, .72); font-size: 13px; }
+.search-layer .home-hot > span, .search-layer .home-suggest > span { color: rgba(255, 255, 255, .55); margin-right: 4px; }
+.search-layer .home-hot button, .search-layer .home-suggest button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .12); color: #fff; font-size: 13px; }
+.search-layer .home-hot button:hover, .search-layer .home-suggest button:hover { background: rgba(255, 255, 255, .2); }
+
+/* 全宽 hero 轮播 */
+.hbo-hero { position: relative; width: 100%; height: 70vh; min-height: 520px; max-height: 820px; overflow: hidden; background: #050507; }
+.hbo-hero[hidden] { display: none !important; }
+.hero-slides { position: absolute; inset: 0; }
+.hero-placeholder { position: absolute; inset: 0; background: radial-gradient(90% 80% at 75% 25%, #2a2118 0%, #0b0b10 55%, #050507 100%); }
+.hero-slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .65s ease, visibility .65s ease; }
+.hero-slide.is-active { opacity: 1; visibility: visible; pointer-events: auto; }
+.hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 24%; }
+.hero-slide.poster-composition .hero-img { inset: 6% 4% 0 auto; width: auto; max-width: 46%; height: 94%; object-fit: contain; object-position: bottom right; filter: drop-shadow(0 24px 48px rgba(0, 0, 0, .55)); }
+.hero-scrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 8, 12, .96) 0%, rgba(8, 8, 12, .72) 30%, rgba(8, 8, 12, .18) 62%, rgba(8, 8, 12, .32) 100%), linear-gradient(180deg, rgba(8, 8, 12, .5) 0%, transparent 24%, transparent 56%, var(--hbo-bg) 100%); }
+.hero-slide.poster-composition .hero-scrim { background: linear-gradient(90deg, #050507 0%, #050507 34%, rgba(5, 5, 7, .86) 52%, rgba(5, 5, 7, .18) 78%, rgba(5, 5, 7, .32) 100%), linear-gradient(180deg, rgba(5, 5, 7, .3) 0%, transparent 30%, transparent 62%, var(--hbo-bg) 100%); }
+.hero-copy { position: absolute; left: 0; bottom: 0; z-index: 2; width: min(760px, 68%); padding: 0 clamp(20px, 5vw, 72px) clamp(64px, 9vh, 100px); display: flex; flex-direction: column; align-items: flex-start; gap: 12px; color: #fff; }
+.hero-kicker { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 4px; background: rgba(255, 214, 120, .14); border: 1px solid rgba(255, 214, 120, .35); color: var(--hbo-accent); font-size: 12px; font-weight: 800; letter-spacing: .08em; }
+.hero-title { margin: 0; font-size: clamp(40px, 5.2vw, 78px); line-height: 1.04; font-weight: 900; letter-spacing: -.02em; color: #fff; text-shadow: 0 4px 28px rgba(0, 0, 0, .45); }
+.hero-meta { margin: 0; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .78); }
+.hero-desc { margin: 0; max-width: 620px; font-size: 16px; line-height: 1.65; color: rgba(255, 255, 255, .86); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hero-cta { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.hero-play, .hero-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 26px; border-radius: 6px; font-size: 15px; font-weight: 800; transition: transform .16s ease, background .16s ease; }
+.hero-play { background: #fff; color: #08080c; }
+.hero-play:hover { background: #f1f1f1; transform: translateY(-1px); }
+.hero-secondary { background: rgba(255, 255, 255, .16); color: #fff; border: 1px solid rgba(255, 255, 255, .22); }
+.hero-secondary:hover { background: rgba(255, 255, 255, .26); transform: translateY(-1px); }
+.hero-arrow { position: absolute; top: 50%; z-index: 4; width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, .38); border: 1px solid rgba(255, 255, 255, .18); color: #fff; opacity: .75; }
+.hero-arrow:hover { opacity: 1; background: rgba(0, 0, 0, .68); }
+.hero-arrow.prev { left: 18px; }
+.hero-arrow.next { right: 18px; }
+.hero-dots { position: absolute; right: clamp(20px, 5vw, 72px); bottom: 26px; z-index: 4; display: flex; align-items: center; gap: 8px; }
+.hero-dot { width: 26px; height: 4px; padding: 0; border-radius: 999px; background: rgba(255, 255, 255, .32); transition: width .2s ease, background .2s ease; }
+.hero-dot.on { width: 44px; background: #fff; }
+
+/* 内容行 rail */
+.hbo-rows { position: relative; z-index: 3; margin-top: -56px; padding: 0 0 72px; }
+.rail { position: relative; margin-top: 28px; padding: 0 clamp(16px, 4vw, 64px); }
+.rail:first-child { margin-top: 0; }
+.rail-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.rail-titles h2 { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 800; letter-spacing: .01em; color: var(--hbo-text); }
+.rail-sub { margin: 4px 0 0; font-size: 13px; color: var(--hbo-text-tertiary); }
+.rail-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.rail-btn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--hbo-button-rest); border: 1px solid var(--hbo-divider); color: var(--hbo-text); transition: background .16s ease, color .16s ease; }
+.rail-btn:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.rail-more { padding: 8px 12px; border-radius: 999px; background: transparent; border: 1px solid var(--hbo-divider); color: var(--hbo-text-secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.rail-more:hover { color: var(--hbo-text); border-color: var(--hbo-outline); }
+.rail-count, .rail .range { font-size: 12px; color: var(--hbo-text-tertiary); white-space: nowrap; }
+.rail-empty { padding: 24px 0; color: var(--hbo-text-tertiary); font-size: 13px; }
+.rail-track, .hbo-home .strip { display: flex; gap: 14px; margin-top: 0; padding: 4px 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-behavior: smooth; scroll-snap-type: x proximity; }
+.rail-track::-webkit-scrollbar, .hbo-home .strip::-webkit-scrollbar { display: none; }
+.hbo-home .pcard { flex: 0 0 auto; width: 178px; scroll-snap-align: start; }
+.hbo-home .pcard-link { display: block; position: relative; border-radius: 8px; overflow: hidden; background: var(--hbo-surface-elevated); box-shadow: 0 10px 24px rgba(0, 0, 0, .22); transition: transform .18s ease, box-shadow .18s ease; }
+.hbo-home .pcard-link:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 18px 36px rgba(0, 0, 0, .4); }
+.hbo-home .pcard .poster { width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: linear-gradient(135deg, #1b1b23, #2b2b37); }
+.hbo-home .p-shade { border-radius: 8px; background: linear-gradient(180deg, rgba(8, 8, 12, .06) 0%, transparent 30%, rgba(8, 8, 12, .72) 74%, rgba(8, 8, 12, .95) 100%); }
+.hbo-home .p-title { left: 12px; right: 12px; bottom: 30px; font-size: 15px; }
+.hbo-home .p-meta { left: 12px; right: 12px; bottom: 10px; font-size: 11.5px; }
+.hbo-home .p-badge, .hbo-home .p-heat { top: 8px; }
+.hbo-home .p-badge { left: 8px; max-width: calc(100% - 64px); }
+.hbo-home .p-heat { right: 8px; }
+
+/* 继续观看：横版卡 + 进度条 */
+.continue-track { gap: 14px; }
+.continue-card { flex: 0 0 auto; width: 320px; scroll-snap-align: start; }
+.continue-link { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--hbo-surface-elevated); box-shadow: 0 12px 28px rgba(0, 0, 0, .28); }
+.continue-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .25s ease; }
+.continue-link:hover .continue-bg { transform: scale(1.04); }
+.continue-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .05) 0%, transparent 35%, rgba(0, 0, 0, .82) 100%); }
+.continue-play { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(8, 8, 12, .62); border: 1px solid rgba(255, 255, 255, .22); color: #fff; }
+.continue-info { position: absolute; left: 14px; right: 14px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; color: #fff; }
+.continue-info h3 { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.continue-info p { margin: 0; font-size: 12px; color: rgba(255, 255, 255, .78); }
+.continue-bar { display: block; height: 4px; margin-top: 4px; border-radius: 999px; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.continue-bar i { display: block; height: 100%; border-radius: inherit; background: var(--hbo-accent); }
+
+/* 本周更新日期条 */
+.week-rail .days { display: flex; flex-wrap: nowrap; gap: 8px; margin-top: 10px; padding: 2px 0 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.week-rail .days::-webkit-scrollbar { display: none; }
+.hbo-home .day { flex: 0 0 auto; min-width: 88px; height: 70px; padding: 8px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 10px; background: var(--hbo-surface); border: 1px solid var(--hbo-divider); color: var(--hbo-text-secondary); scroll-snap-align: start; }
+.hbo-home .day:hover { border-color: var(--hbo-outline); color: var(--hbo-text); }
+.hbo-home .day .dow { font-size: 11px; color: var(--hbo-text-tertiary); }
+.hbo-home .day .dnum { font-size: 15px; font-weight: 800; color: inherit; }
+.hbo-home .day .dcnt { font-size: 10px; color: var(--hbo-text-tertiary); }
+.hbo-home .day.on { background: var(--hbo-focus-bg); border-color: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.hbo-home .day.on .dow, .hbo-home .day.on .dcnt { color: currentColor; opacity: .72; }
+.hbo-home .day.on .dnum { color: inherit; }
+.week-track { margin-top: 6px; }
+
+/* 搜索结果 / 分类浏览 */
+.hbo-home .browse { padding: 30px clamp(16px, 4vw, 64px) 80px; }
+.hbo-home .browse-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; color: var(--hbo-text); }
+.hbo-home .browse-head h2 { margin: 0; font-size: 24px; font-weight: 800; }
+.hbo-home .browse-head #browseCount { color: var(--hbo-text-tertiary); font-size: 13px; }
+.hbo-home .browse-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px 16px; }
+.hbo-home .browse-grid .pcard { width: auto; }
+.hbo-home .browse-grid .pcard-link { width: 100%; }
+.hbo-home .browse .loadmore { margin: 30px auto 0; }
+.hbo-home .empty-note { padding: 40px 0; text-align: center; color: var(--hbo-text-tertiary); }
+.hbo-home .loadmore { background: var(--hbo-surface); border: 1px solid var(--hbo-divider); color: var(--hbo-text-secondary); }
+.hbo-home .loadmore:hover { background: var(--hbo-surface-elevated); color: var(--hbo-text); }
+
+/* 浅色主题 */
+html[data-theme='light'] .topbar.hbo-nav { background: rgba(246, 242, 234, .94); }
+html[data-theme='light'] .topbar.hbo-nav.scrolled { background: rgba(246, 242, 234, .98); box-shadow: 0 1px 0 rgba(23, 19, 13, .08); }
+html[data-theme='light'] .hbo-logo, html[data-theme='light'] .hbo-links a.on { color: var(--hbo-text); }
+html[data-theme='light'] .hbo-logo .brand-mark { color: var(--hbo-text); }
+html[data-theme='light'] .hbo-links a { color: var(--hbo-text-secondary); }
+html[data-theme='light'] .hbo-links a:hover { color: var(--hbo-text); }
+html[data-theme='light'] .hbo-icon-btn, html[data-theme='light'] .hbo-avatar-btn { color: var(--hbo-text); background: rgba(23, 19, 13, .06); border-color: rgba(23, 19, 13, .12); }
+html[data-theme='light'] .hbo-hero { background: var(--hbo-bg); }
+html[data-theme='light'] .hero-img { filter: brightness(1.06) saturate(.92); }
+html[data-theme='light'] .hero-scrim { background: linear-gradient(90deg, rgba(246, 242, 234, .98) 0%, rgba(246, 242, 234, .88) 32%, rgba(246, 242, 234, .2) 66%, rgba(246, 242, 234, .25) 100%), linear-gradient(180deg, rgba(246, 242, 234, .28) 0%, transparent 26%, transparent 55%, var(--hbo-bg) 100%); }
+html[data-theme='light'] .hero-slide.poster-composition .hero-scrim { background: linear-gradient(90deg, var(--hbo-bg) 0%, var(--hbo-bg) 36%, rgba(246, 242, 234, .86) 54%, rgba(246, 242, 234, .2) 80%, rgba(246, 242, 234, .3) 100%), linear-gradient(180deg, rgba(246, 242, 234, .2) 0%, transparent 32%, transparent 62%, var(--hbo-bg) 100%); }
+html[data-theme='light'] .hero-title { color: var(--hbo-text); text-shadow: none; }
+html[data-theme='light'] .hero-meta { color: var(--hbo-text-secondary); }
+html[data-theme='light'] .hero-desc { color: var(--hbo-text-secondary); }
+html[data-theme='light'] .hero-kicker { background: rgba(138, 90, 0, .1); border-color: rgba(138, 90, 0, .28); }
+html[data-theme='light'] .hero-play { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+html[data-theme='light'] .hero-secondary { background: rgba(23, 19, 13, .06); border-color: rgba(23, 19, 13, .16); color: var(--hbo-text); }
+html[data-theme='light'] .hero-arrow { background: rgba(255, 255, 255, .78); border-color: rgba(23, 19, 13, .12); color: var(--hbo-text); }
+html[data-theme='light'] .hero-dot { background: rgba(23, 19, 13, .25); }
+html[data-theme='light'] .hero-dot.on { background: var(--hbo-text); }
+html[data-theme='light'] .search-layer { background: rgba(246, 242, 234, .98); }
+html[data-theme='light'] .search-panel-head { color: var(--hbo-text); }
+html[data-theme='light'] .search-close { background: rgba(23, 19, 13, .06); border-color: rgba(23, 19, 13, .14); color: var(--hbo-text); }
+html[data-theme='light'] .search-layer .home-hot, html[data-theme='light'] .search-layer .home-suggest { color: var(--hbo-text-secondary); }
+html[data-theme='light'] .search-layer .home-hot > span, html[data-theme='light'] .search-layer .home-suggest > span { color: var(--hbo-text-tertiary); }
+html[data-theme='light'] .search-layer .home-hot button, html[data-theme='light'] .search-layer .home-suggest button { background: rgba(23, 19, 13, .06); border-color: rgba(23, 19, 13, .1); color: var(--hbo-text); }
+html[data-theme='light'] .hbo-home .day.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+html[data-theme='light'] .hbo-home .day.on .dow, html[data-theme='light'] .hbo-home .day.on .dcnt { color: currentColor; }
+
+/* 注入层 !important 冲突：顶部导航在 App 内也要透明→滚动变黑 */
+html[data-theme][data-theme] body .topbar.hbo-nav { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-theme][data-theme] body .topbar.hbo-nav.scrolled { background: rgba(8, 8, 12, .98) !important; }
+html[data-theme='light'][data-theme='light'] body .topbar.hbo-nav { background: rgba(246, 242, 234, .94) !important; }
+html[data-theme='light'][data-theme='light'] body .topbar.hbo-nav.scrolled { background: rgba(246, 242, 234, .98) !important; }
+
+@media (max-width: 1099px) {
+  body.hbo-home .main { height: 100vh; margin: 0; width: 100%; padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+  .topbar.hbo-nav { height: 56px; }
+  .hbo-nav-inner { padding: 0 14px; gap: 10px; }
+  .hbo-logo-text { font-size: 17px; }
+  .hbo-links { display: none; }
+  .hbo-nav-right { gap: 8px; }
+  .hbo-icon-btn, .hbo-avatar-btn { width: 36px; height: 36px; }
+  .hbo-account { top: 58px; }
+  .search-layer { padding: 72px 14px 32px; }
+  .hbo-search textarea { font-size: 18px; min-height: 50px; }
+  .hbo-hero { height: 68vh; min-height: 460px; max-height: 680px; }
+  .hero-copy { width: min(640px, 86%); padding: 0 18px 58px; gap: 9px; }
+  .hero-title { font-size: clamp(34px, 7vw, 54px); }
+  .hero-desc { font-size: 14px; }
+  .hero-arrow { display: none; }
+  .hero-dots { right: 18px; bottom: 20px; }
+  .hbo-rows { margin-top: -34px; padding-bottom: 48px; }
+  .rail { padding: 0 16px; margin-top: 24px; }
+  .rail-titles h2 { font-size: 19px; }
+  .rail-sub { font-size: 12px; }
+  .hbo-home .pcard { width: 150px; }
+  .continue-card { width: 272px; }
+  .hbo-home .browse { padding: 22px 16px 64px; }
+  .hbo-home .browse-grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 16px 12px; }
+}
+
+@media (max-width: 639px) {
+  .hbo-logo .brand-mark svg { width: 26px; height: 26px; }
+  .hbo-logo-text { font-size: 16px; }
+  .hbo-hero { height: 66vh; min-height: 430px; max-height: 620px; }
+  .hero-copy { width: 100%; padding: 0 16px 54px; }
+  .hero-title { font-size: clamp(32px, 10vw, 46px); }
+  .hero-meta { font-size: 12px; }
+  .hero-desc { font-size: 13px; -webkit-line-clamp: 2; }
+  .hero-cta { gap: 8px; margin-top: 4px; }
+  .hero-play, .hero-secondary { min-height: 40px; padding: 0 18px; font-size: 13px; }
+  .hero-dots { bottom: 16px; right: 16px; }
+  .hero-dot { width: 20px; }
+  .hero-dot.on { width: 34px; }
+  .rail { padding: 0 12px; }
+  .rail-head { align-items: flex-start; }
+  .rail-tools { gap: 6px; }
+  .rail-btn { width: 32px; height: 32px; }
+  .rail-more { padding: 6px 10px; font-size: 11px; }
+  .rail .range, .rail-count { display: none; }
+  .hbo-home .pcard { width: 132px; }
+  .hbo-home .p-title { font-size: 13px; left: 9px; right: 9px; bottom: 26px; }
+  .hbo-home .p-meta { font-size: 10px; left: 9px; right: 9px; bottom: 8px; }
+  .hbo-home .p-badge, .hbo-home .p-heat { height: 18px; font-size: 10px; line-height: 16px; padding: 0 5px; }
+  .continue-card { width: 236px; }
+  .continue-info h3 { font-size: 14px; }
+  .hbo-home .day { min-width: 78px; height: 64px; padding: 6px 10px; }
+  .week-rail .days { padding-bottom: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide, .pcard-link, .continue-bg, .hero-play, .hero-secondary { transition: none !important; }
+}

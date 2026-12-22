@@ -71,16 +71,15 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
         const started = now()
         const request = originalFetch(input, init)
         if ((!media && !apiPlay) || !request?.then) return request
-        return request.then(async (response) => {
+        return request.then((response) => {
           const data = { status: response.status, durationMs: now() - started, path: safePath(url) }
           if (apiPlay) {
             try {
-              const body = await response.clone().json()
-              if (body?.line) setLine(body.line)
-              data.provider = body?.provider || null
-              data.line = body?.line || currentLine || null
-            } catch {}
-            log('api-play-return', data)
+              response.clone().json().then((body) => {
+                if (body?.line) setLine(body.line)
+                log('api-play-return', { ...data, provider: body?.provider || null, line: body?.line || currentLine || null })
+              }).catch(() => log('api-play-return', data))
+            } catch { log('api-play-return', data) }
           } else {
             log('m3u8-return', data)
           }

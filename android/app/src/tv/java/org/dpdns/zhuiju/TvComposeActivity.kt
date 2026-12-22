@@ -823,6 +823,23 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     retryFocus = retryFocus,
                     playerViewFactory = { p -> playback.createPlayerView(p) },
                 )
+                page == "观看记录" -> TvWatchHistoryPage(
+                    records = data.history(),
+                    onContinue = { record ->
+                        selected = record.asShow()
+                        selectedLine = record.line
+                        detailReturnPage = "观看记录"
+                        page = "详情"
+                        scope.launch {
+                            try {
+                                val loaded = withContext(Dispatchers.IO) { data.detail(record.showId) }
+                                detail = loaded
+                                detailProgress = TvAccountRules.resolveProgress(record, null)
+                                selectedLine = loaded.lines.firstOrNull { it.name == record.line }?.name ?: loaded.lines.firstOrNull()?.name.orEmpty()
+                            } catch (e: Exception) { status = "加载影视详情失败：${e.message ?: "未知错误"}" }
+                        }
+                    },
+                )
                 page == "详情" -> DetailPage(
                     state = DetailUiState(
                         show = selected,
@@ -1010,6 +1027,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
+                    "观看记录" -> page = label
                     "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }

@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 本地观看记录完播与线路改名续播（2026-12-22，分支 `fix/tv-local-history`）
+- **范围**：修复完播会从历史记录删除整部剧、分集进度键依赖线路名导致改名后丢失；增加全量观看记录入口。按 Ken 修正，历史上限维持 **50 部**，未扩至 500，也不加第 51 部淘汰回归测试。
+- **红测**：提交 `f64bfe2` 新增/更新数据层和播放 UI 回归；旧实现下历史删除断言与 legacy progress 键迁移断言失败。
+- **修复**：`clearProgress` 只删除对应续播位置，不再删除观看历史。结束当前集时若存在下一集，历史记录更新到下一集、位置 0；最后一集保留已完成记录及进度信息，同时清掉其续播位置。进度键改为 `progress:<showId>:<episodeIndex>`；读取兼容旧线路键，迁移至新键后删除旧键。JSON 读取保持逐条容错、畸形整体内容返回空列表。新增 `TvWatchHistoryPage.kt`，侧栏「观看记录」按更新时间倒序列海报/剧名/集数/时长，点选进入详情并可续播。
+- **验证**：定向数据层及完播 UI 用例通过；TV JVM 全量 **184/184**（失败/错误/跳过 0），`lintTvDebug`、`assembleTvDebug`、方法预算（max 7394 / 18590）、`git diff --check` 通过。Node **441/448**，仅同样的 7 项已知非 TV 失败（legacy HLS 路径 1、Windows symlink EPERM 5、删除键编辑断言 1）。详见 `evidence/tv-local-history-test-results.md`。
+- **边界**：未改账号功能、后端或 D1；未部署、未制作正式包。
+
 ## TV 账号进度合并至更新后的 main（2026-12-22）
 - **合并基线**：本轮 fetch 时 `origin/main` 已从 `bb0428a` 前进至 `77207a5`（`77207a59f12472aa582fed48d1385ec1179e9d57`）；从更新后的 main 用 `--no-ff` 合并 `origin/feat/tv-account-progress`（`d5ac2fe7817b022c6ff7c0f093f6cd70f0499899`）。合并冲突仅在本文件，保留了 main 的 Android AbortSignal 记录及 TV 账号进度记录。
 - **Node 基线对照**：两边均执行完全相同命令 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`。`bb0428a`：438/445；原合并提交 `6b91f22`：438/445；更新后的 main + TV 合并提交：438/445。三次均为同样 7 项失败，故这些失败**合并前已存在，和本次合并无关**：`bootstrap.test.mjs` 的 legacy HLS package path 用例 1 项，`coverPathGuard.test.mjs` 的符号链接用例 5 项（Windows 创建符号链接 EPERM），`downloadQueue.test.mjs` 的 red delete key 编辑模式用例 1 项。未改动这些测试，完整名称与门禁记录见 `evidence/tv-account-progress-20261222-main-merge-node-compare.md`。

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -23,13 +24,15 @@ test('桌面首页不直接请求 workers.dev home-feed，且先渲染可用内�
   assert.doesNotMatch(home, /proxyHomeFeed\(/, 'home.js 不应继续使用直连 workers.dev 的 proxyHomeFeed')
   assert.match(home, /\/api\/home-feed\?v=5/, '家页应走同源 /api/home-feed')
   assert.match(home, /loadQuickRails|quickRails/, '首页应并行加载快速 rails，不等慢 home-feed 才出内容')
-  assert.match(runtime, /export async function proxyHomeFeed\(\) \{\s*try \{\s*const r = await fetch\(`\$\{DEFAULT_PROXY\}\/api\/home-feed\?v=5/, 'runtime.js 保持不改')
+  // runtime.js 为红线文件，必须与 main 基线 c0d79ed 字节一致（换行归一后 sha256）
+  const runtimeSha = createHash('sha256').update(runtime.replace(/\r\n/g, '\n')).digest('hex')
+  assert.equal(runtimeSha, '6cb8314525351dbbe3c62368f7faf2bf70887e6f85c7927f6d4930c75068c099', 'runtime.js 保持不改')
 })
 
 test('详情页在用户放行前不提前发 /api/play，点击播放不重复请求', () => {
   assert.match(playerHtml, /guardPlayFetch|pendingPlayFetches|__hboReleasePlay/, '详情守卫需拦截首次 /api/play 直到用户放行')
   assert.match(playerHbo, /hbo-watching/, '播放按钮首次点击由独立标记识别')
-  assert.match(playerHtml, /api.*play/, '拦截目标需为 /api/play')
+  assert.match(playerHtml, /\/api\/play/, '拦截目标需为 /api/play')
 })
 
 test('手机端自动切线路提示只保留播放器内一份，底部导航不遮选集', () => {
@@ -60,6 +63,8 @@ test('详情页剧集卡片不截断长集名，桌面和手机允许完整换�
 })
 
 test('换源列表不在默认视口截断，手机和桌面都能看到/滚动到全部线路', () => {
+  assert.match(playerCss, /\.pl-line-list\s*\{[^}]*overflow:\s*auto/, '换源弹层需可滚动查看全部线路')
+  assert.match(playerCss, /\.pl-line-list\s*\{[^}]*max-height:\s*(?!280px)/, '换源弹层不能固定 280px 遮住后面线路')
   assert.match(playerCss, /\.pl-lines\s*\{[^}]*max-height:\s*calc\(100% - 56px\)/, '换源弹层高度需限制在播放器内')
   assert.match(playerCss, /\.pl-lines \.pl-line-list\s*\{[^}]*max-height:\s*none[^}]*overflow:\s*auto/, '弹层内列表需在剩余高度内滚动到全部线路')
 })

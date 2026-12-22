@@ -33,11 +33,17 @@
           for (var i = 0; i < list.length; i++) list[i]()
         }
         window.__hboReleasePlay = releasePlayFetches
+        function isPlayApi(url) {
+          var idx = url.indexOf('/api/play')
+          if (idx < 0) return false
+          var rest = url.slice(idx + '/api/play'.length)
+          return rest === '' || rest.charAt(0) === '?'
+        }
         var nativeFetch = window.fetch
         if (typeof nativeFetch === 'function') {
           window.fetch = function (input, init) {
             var url = typeof input === 'string' ? input : (input && input.url) || ''
-            if (guard.enabled && !guard.allow && /\/api\/play(?:\?|$)/.test(url)) {
+            if (guard.enabled && !guard.allow && isPlayApi(url)) {
               return new Promise(function (resolve, reject) {
                 var signal = init && init.signal
                 if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阿噗影视 · HBO 风格播放页原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><span class="brand-mark">噗</span><span>阿噗影视</span></div>
+    <nav class="nav">
+      <a class="nav-item" href="#"><span class="ico">⌂</span>首页</a>
+      <a class="nav-item" href="#"><span class="ico">▣</span>短剧</a>
+      <a class="nav-item on" href="#"><span class="ico">◷</span>历史</a>
+      <a class="nav-item" href="#"><span class="ico">▤</span>片单</a>
+    </nav>
+    <section class="rail-section">
+      <div class="rail-label">我的空间</div>
+      <div class="rail-card"><strong>游客账号</strong><span>本设备使用中。登录后观看记录与进度跨设备同步。</span></div>
+    </section>
+    <div class="rail-bottom"><button class="btn primary">登录账号</button></div>
+  </aside>
+
+  <main class="main">
+    <header class="mobile-top">
+      <span class="brand-mark">噗</span><span class="brand">阿噗影视</span><span class="menu">☰</span>
+    </header>
+
+    <div class="player-wrap">
+      <section class="stage" aria-label="播放器外层">
+        <div class="stage-art"></div>
+        <div class="stage-top">
+          <span class="pill">1.00×</span>
+          <span class="pill accent">● 1080P-官方R 自动</span>
+        </div>
+        <button class="stage-play" aria-label="播放">▶</button>
+        <div class="stage-controls">
+          <div class="progress"><i></i></div>
+          <div class="controls-row">
+            <button class="ctrl-btn">▶</button>
+            <button class="ctrl-btn">⏭</button>
+            <button class="ctrl-btn">🔊</button>
+            <span>00:00 / 00:00</span>
+            <span class="spacer"></span>
+            <span class="ctrl-pill">弹</span>
+            <span class="ctrl-pill">弹⚙</span>
+            <span class="ctrl-pill">⚙</span>
+            <span class="ctrl-pill">画中画</span>
+            <span class="ctrl-pill">网页全屏</span>
+            <span class="ctrl-pill">全屏</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <div>
+          <h1>新聊斋</h1>
+          <p class="side-meta">热播中 · 电视剧 · 2026 · 中国大陆</p>
+        </div>
+        <div class="actions">
+          <button class="action"><span>♡</span>片单</button>
+          <button class="action"><span>⇄</span>换源</button>
+          <button class="action"><span>▣</span>投屏</button>
+          <button class="action"><span>↓</span>下载</button>
+          <button class="action"><span>↗</span>分享</button>
+        </div>
+        <div class="cast-list">
+          <div><b>导演</b> 沙维琪</div>
+          <div><b>主演</b> 常华森、林允、叶祖新、张嘉怡</div>
+          <div><b>简介</b> 市井民间，奇诡异闻。人妖神鬼通世故，花木鸟兽皆有灵。</div>
+        </div>
+        <div class="meta"><span>当前：第1集 / 共16集</span><span class="link">展开选集 ›</span></div>
+        <div class="ep-grid">
+          <button class="ep on">第1集</button><button class="ep">第2集</button><button class="ep">第3集</button><button class="ep">第4集</button><button class="ep">第5集</button><button class="ep">第6集</button><button class="ep">第7集</button><button class="ep">第8集</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <nav class="tabbar">
+    <a class="tab on" href="#"><span class="ico">⌂</span>首页</a>
+    <a class="tab" href="#"><span class="ico">▣</span>短剧</a>
+    <a class="tab center" href="#"><span class="circle">➤</span>分享</a>
+    <a class="tab" href="#"><span class="ico">◷</span>历史</a>
+    <a class="tab" href="#"><span class="ico">▤</span>片单</a>
+  </nav>
+</div>
+</body>
+</html>

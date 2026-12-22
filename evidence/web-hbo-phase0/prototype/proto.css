@@ -1,0 +1,163 @@
+@import url('./tokens.css');
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--hbo-bg); color: var(--hbo-text); font-family: var(--hbo-font-sans); }
+body { -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; }
+img { max-width: 100%; display: block; }
+
+.app { min-height: 100vh; display: flex; }
+.rail { width: var(--hbo-rail-width); flex: none; padding: 26px 18px 22px; background: linear-gradient(180deg, #0B0B11 0%, #08080C 100%); border-right: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 26px; position: sticky; top: 0; height: 100vh; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 800; letter-spacing: .02em; }
+.brand-mark { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #FFD678 0%, #E9A84D 55%, #7A4A17 100%); color: #08080C; display: grid; place-items: center; font-size: 18px; font-weight: 900; }
+.nav { display: grid; gap: 6px; }
+.nav-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--hbo-radius-md); color: var(--hbo-text-secondary); font-size: 15px; font-weight: 600; border: 1px solid transparent; transition: background var(--hbo-focus-duration), color var(--hbo-focus-duration), transform var(--hbo-focus-duration); }
+.nav-item .ico { width: 20px; height: 20px; display: inline-grid; place-items: center; font-size: 16px; }
+.nav-item:hover, .nav-item.on { background: var(--hbo-surface-elevated); color: var(--hbo-text); border-color: var(--hbo-divider); }
+.nav-item.on { box-shadow: inset 3px 0 0 var(--hbo-accent); }
+.rail-section { display: grid; gap: 10px; }
+.rail-label { color: var(--hbo-text-tertiary); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; padding: 0 4px; }
+.rail-card { border: 1px solid var(--hbo-divider); border-radius: var(--hbo-radius-lg); background: var(--hbo-surface); padding: 14px; display: grid; gap: 8px; }
+.rail-card strong { font-size: 14px; }
+.rail-card span { color: var(--hbo-text-secondary); font-size: 12px; line-height: 1.5; }
+.rail-bottom { margin-top: auto; display: grid; gap: 10px; }
+.btn { border: 1px solid var(--hbo-outline); background: var(--hbo-button-rest); color: var(--hbo-text); border-radius: var(--hbo-radius-pill); padding: 12px 22px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: transform var(--hbo-focus-duration), background var(--hbo-focus-duration), color var(--hbo-focus-duration), box-shadow var(--hbo-focus-duration); cursor: pointer; }
+.btn:hover, .btn:focus-visible, .btn.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); transform: scale(var(--hbo-button-focus-scale)); box-shadow: var(--hbo-shadow-focus); outline: none; }
+.btn.primary { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.btn.ghost { background: transparent; }
+.btn.small { padding: 8px 14px; font-size: 13px; }
+
+.main { flex: 1; min-width: 0; padding-bottom: 64px; }
+.topbar { display: none; }
+.hero { position: relative; min-height: 470px; overflow: hidden; background: linear-gradient(90deg, rgba(8,8,12,.98) 0%, rgba(8,8,12,.86) 38%, rgba(8,8,12,.35) 72%, rgba(8,8,12,.12) 100%), radial-gradient(80% 120% at 78% 28%, #7B4A22 0%, #2A1A17 42%, #08080C 78%); }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgba(8,8,12,.68) 78%, var(--hbo-bg) 100%); pointer-events: none; }
+.hero-inner { position: relative; z-index: 1; max-width: 760px; padding: 96px 56px 64px; display: grid; gap: 16px; }
+.kicker { color: var(--hbo-accent); font-size: 13px; font-weight: 800; letter-spacing: .08em; }
+.hero h1 { margin: 0; font-family: var(--hbo-font-display); font-size: clamp(42px, 5vw, 74px); line-height: 1.02; letter-spacing: -.02em; text-shadow: 0 8px 30px rgba(0,0,0,.55); }
+.meta { color: var(--hbo-text-secondary); font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.badge { display: inline-flex; align-items: center; border: 1px solid var(--hbo-outline); border-radius: var(--hbo-radius-sm); padding: 3px 8px; font-size: 11px; color: var(--hbo-text); background: rgba(0,0,0,.24); }
+.synopsis { color: var(--hbo-text-secondary); font-size: 15px; line-height: 1.7; max-width: 620px; margin: 0; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 4px; }
+.dots { display: flex; gap: 8px; padding-top: 4px; }
+.dot { width: 7px; height: 7px; border-radius: 99px; background: rgba(255,255,255,.38); }
+.dot.on { width: 30px; background: var(--hbo-text); }
+
+.section { padding: 26px 56px 0; }
+.section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.section h2 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.01em; }
+.section .sub { margin: 5px 0 0; color: var(--hbo-text-tertiary); font-size: 12px; }
+.link { color: var(--hbo-accent); font-size: 12px; font-weight: 700; }
+.searchbar { display: flex; align-items: center; gap: 10px; margin: 0 56px; padding: 14px 18px; border-radius: var(--hbo-radius-xl); background: var(--hbo-surface-glass); border: 1px solid var(--hbo-glass-border); box-shadow: 0 16px 40px rgba(0,0,0,.25); }
+.searchbar input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--hbo-text); font-size: 15px; }
+.searchbar input::placeholder { color: var(--hbo-text-tertiary); }
+.searchbar .send { border: 0; background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-radius: 50%; width: 38px; height: 38px; display: grid; place-items: center; font-weight: 900; cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip { border: 1px solid var(--hbo-outline); background: rgba(255,255,255,.05); color: var(--hbo-text); border-radius: var(--hbo-radius-pill); padding: 9px 14px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.chip.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.chip.ghost { color: var(--hbo-text-secondary); }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.day { border: 1px solid var(--hbo-divider); border-radius: var(--hbo-radius-md); background: var(--hbo-surface); padding: 10px 8px; text-align: center; display: grid; gap: 3px; color: var(--hbo-text-secondary); }
+.day b { font-size: 14px; color: var(--hbo-text); }
+.day span { font-size: 11px; color: var(--hbo-text-tertiary); }
+.day.on { border-color: var(--hbo-accent); background: rgba(255,214,120,.10); color: var(--hbo-accent); }
+.day.on b { color: var(--hbo-accent); }
+
+.card-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+.poster-card { display: grid; gap: 9px; border-radius: var(--hbo-radius-md); transition: transform var(--hbo-focus-duration), box-shadow var(--hbo-focus-duration); }
+.poster-card:hover, .poster-card:focus-visible { transform: scale(var(--hbo-focus-scale)); box-shadow: var(--hbo-shadow-focus); outline: none; }
+.poster { aspect-ratio: 2 / 3; border-radius: var(--hbo-radius-md); border: 1px solid var(--hbo-divider); background: linear-gradient(145deg, #3A2A2A 0%, #1B1B23 55%, #101016 100%); position: relative; overflow: hidden; }
+.poster::before { content: ""; position: absolute; inset: 0; background: radial-gradient(70% 60% at 32% 25%, rgba(255,214,120,.28), transparent 62%), linear-gradient(180deg, transparent 50%, rgba(0,0,0,.58)); }
+.poster .p-badge { position: absolute; left: 8px; top: 8px; z-index: 1; font-size: 10px; padding: 3px 6px; border-radius: var(--hbo-radius-sm); background: rgba(8,8,12,.68); border: 1px solid var(--hbo-glass-border); }
+.poster .p-letter { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--hbo-font-display); font-size: 28px; color: rgba(255,255,255,.18); letter-spacing: .05em; }
+.poster-card h3 { margin: 0; font-size: 13px; line-height: 1.35; font-weight: 600; }
+.poster-card p { margin: 3px 0 0; font-size: 11px; color: var(--hbo-text-tertiary); }
+.continue-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.continue-card { display: grid; gap: 8px; }
+.continue-card .thumb { aspect-ratio: 16 / 9; border-radius: var(--hbo-radius-md); border: 1px solid var(--hbo-divider); background: linear-gradient(135deg, #4A2F2A 0%, #1B1B23 60%, #08080C 100%); position: relative; overflow: hidden; }
+.continue-card .thumb::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 46%; background: var(--hbo-text); }
+.continue-card h3 { margin: 0; font-size: 13px; }
+.continue-card p { margin: 0; font-size: 11px; color: var(--hbo-text-tertiary); }
+
+.tabbar { display: none; }
+
+/* detail */
+.detail-hero { position: relative; overflow: hidden; min-height: 560px; background: linear-gradient(90deg, rgba(8,8,12,.98) 0%, rgba(8,8,12,.9) 42%, rgba(8,8,12,.28) 100%), radial-gradient(70% 120% at 76% 32%, #6F4B2A 0%, #231716 48%, #08080C 82%); }
+.detail-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, rgba(8,8,12,.78) 78%, var(--hbo-bg) 100%); }
+.detail-inner { position: relative; z-index: 1; max-width: 980px; padding: 72px 56px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 44px; align-items: start; }
+.detail-copy { display: grid; gap: 14px; }
+.detail-copy h1 { margin: 0; font-family: var(--hbo-font-display); font-size: clamp(38px, 4.6vw, 64px); line-height: 1.04; letter-spacing: -.02em; }
+.detail-poster { width: 190px; aspect-ratio: 2 / 3; border-radius: var(--hbo-radius-lg); border: 1px solid var(--hbo-outline); background: linear-gradient(145deg, #4A3428 0%, #1B1B23 58%, #08080C 100%); position: relative; overflow: hidden; box-shadow: var(--hbo-shadow-dialog); }
+.detail-poster::before { content: "新聊斋"; position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--hbo-font-display); font-size: 32px; color: rgba(255,255,255,.22); }
+.detail-section { padding: 22px 56px 0; }
+.detail-section h2 { margin: 0 0 12px; font-size: 22px; }
+.ep-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.ep { border: 1px solid var(--hbo-outline); background: rgba(255,255,255,.05); color: var(--hbo-text); border-radius: var(--hbo-radius-pill); padding: 9px 16px; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform var(--hbo-focus-duration), background var(--hbo-focus-duration), color var(--hbo-focus-duration); }
+.ep:hover, .ep:focus-visible, .ep.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); transform: scale(var(--hbo-button-focus-scale)); outline: none; }
+
+/* player */
+.player-wrap { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .85fr); gap: 18px; padding: 22px 34px 0; align-items: start; }
+.stage { position: relative; aspect-ratio: 16 / 9; border-radius: var(--hbo-radius-lg); overflow: hidden; background: #000; border: 1px solid var(--hbo-divider); box-shadow: 0 24px 60px rgba(0,0,0,.42); }
+.stage-art { position: absolute; inset: 0; background: radial-gradient(70% 90% at 50% 38%, #6C4A24 0%, #261916 48%, #050507 86%); }
+.stage-art::after { content: "新聊斋"; position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--hbo-font-display); font-size: clamp(30px, 4.5vw, 62px); color: rgba(255,255,255,.18); letter-spacing: .06em; }
+.stage-top { position: absolute; left: 16px; right: 16px; top: 14px; display: flex; justify-content: space-between; gap: 10px; z-index: 2; }
+.pill { border-radius: var(--hbo-radius-pill); border: 1px solid var(--hbo-glass-border); background: var(--hbo-surface-glass); padding: 6px 11px; font-size: 11px; color: var(--hbo-text-secondary); }
+.pill.accent { color: var(--hbo-accent); }
+.stage-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 74px; height: 74px; border-radius: 50%; border: 0; background: rgba(255,255,255,.9); color: #08080C; font-size: 28px; display: grid; place-items: center; cursor: pointer; z-index: 2; box-shadow: 0 14px 34px rgba(0,0,0,.4); }
+.stage-controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 42px 16px 12px; background: linear-gradient(180deg, transparent, rgba(0,0,0,.82)); z-index: 2; display: grid; gap: 10px; }
+.progress { height: 4px; border-radius: 99px; background: rgba(255,255,255,.24); overflow: hidden; }
+.progress i { display: block; width: 38%; height: 100%; background: var(--hbo-text); }
+.controls-row { display: flex; align-items: center; gap: 10px; color: var(--hbo-text-secondary); font-size: 11px; }
+.controls-row .spacer { flex: 1; }
+.ctrl-btn { border: 0; background: transparent; color: var(--hbo-text); font-size: 14px; cursor: pointer; padding: 4px; }
+.ctrl-pill { border: 1px solid var(--hbo-outline); background: var(--hbo-button-rest); color: var(--hbo-text); border-radius: var(--hbo-radius-pill); padding: 5px 9px; font-size: 10px; font-weight: 700; }
+.side-panel { border-radius: var(--hbo-radius-xl); background: var(--hbo-surface-glass); border: 1px solid var(--hbo-glass-border); box-shadow: 0 24px 60px rgba(0,0,0,.35); padding: 18px; display: grid; gap: 14px; }
+.side-panel h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+.side-meta { margin: 6px 0 0; color: var(--hbo-text-secondary); font-size: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.action { border: 1px solid var(--hbo-outline); background: rgba(255,255,255,.05); color: var(--hbo-text); border-radius: var(--hbo-radius-md); padding: 10px 12px; font-size: 11px; font-weight: 700; display: grid; place-items: center; gap: 4px; min-width: 58px; cursor: pointer; }
+.action:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.side-panel .ep-grid { gap: 7px; }
+.side-panel .ep { padding: 8px 12px; }
+.cast-list { display: grid; gap: 6px; color: var(--hbo-text-secondary); font-size: 12px; line-height: 1.55; }
+.cast-list b { color: var(--hbo-text); font-weight: 600; }
+
+.mobile-top { display: none; }
+
+@media (max-width: 900px) {
+  .rail { display: none; }
+  .main { padding-bottom: 96px; }
+  .mobile-top { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; position: sticky; top: 0; z-index: 20; background: linear-gradient(180deg, rgba(8,8,12,.98), rgba(8,8,12,.82)); border-bottom: 1px solid rgba(255,255,255,.06); }
+  .mobile-top .brand { font-size: 17px; }
+  .mobile-top .brand-mark { width: 32px; height: 32px; border-radius: 10px; font-size: 15px; }
+  .mobile-top .menu { margin-left: auto; color: var(--hbo-text-secondary); font-size: 18px; }
+  .hero { min-height: 390px; }
+  .hero-inner { padding: 46px 20px 36px; gap: 12px; }
+  .hero h1 { font-size: 42px; }
+  .synopsis { font-size: 13px; line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .searchbar { margin: 0 16px; padding: 11px 14px; border-radius: var(--hbo-radius-lg); }
+  .section, .detail-section { padding: 22px 16px 0; }
+  .section h2 { font-size: 20px; }
+  .days { grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+  .card-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .poster-card h3 { font-size: 11px; }
+  .poster-card p { font-size: 10px; }
+  .continue-row { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .continue-row .continue-card:nth-child(3) { display: none; }
+  .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--hbo-mobile-tabbar); padding: 8px 10px 12px; background: rgba(12,12,18,.94); border-top: 1px solid var(--hbo-glass-border); backdrop-filter: blur(14px); }
+  .tab { flex: 1; display: grid; place-items: center; gap: 3px; color: var(--hbo-text-tertiary); font-size: 10px; font-weight: 600; }
+  .tab .ico { font-size: 18px; }
+  .tab.on { color: var(--hbo-accent); }
+  .tab.center .circle { width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, #FFD678, #A05C22); color: #08080C; display: grid; place-items: center; font-size: 18px; margin-top: -18px; border: 2px solid var(--hbo-bg); }
+
+  .detail-hero { min-height: auto; }
+  .detail-inner { padding: 34px 20px 30px; grid-template-columns: 1fr; gap: 18px; }
+  .detail-poster { width: 128px; order: -1; }
+  .detail-copy h1 { font-size: 38px; }
+  .player-wrap { grid-template-columns: 1fr; padding: 12px 12px 0; gap: 12px; }
+  .stage { border-radius: var(--hbo-radius-md); }
+  .stage-play { width: 58px; height: 58px; font-size: 22px; }
+  .side-panel { border-radius: var(--hbo-radius-lg); padding: 14px; }
+  .side-panel h1 { font-size: 21px; }
+  .controls-row { gap: 6px; }
+  .controls-row .ctrl-pill:nth-of-type(n+5) { display: none; }
+}

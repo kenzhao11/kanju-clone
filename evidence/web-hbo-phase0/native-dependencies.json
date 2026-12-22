@@ -1,0 +1,253 @@
+{
+  "baseline": {
+    "branch": "feat/web-hbo-style",
+    "base_commit": "0331236",
+    "note": "阶段 0 从 origin/main 新建 worktree 调研；不修改业务代码。"
+  },
+  "mustPreserve": {
+    "ids": [
+      "video",
+      "player",
+      "playHint",
+      "epMore",
+      "epGrid",
+      "pwEpCount",
+      "pwEpList",
+      "pwEpGrid",
+      "q",
+      "days",
+      "nextEpBtn",
+      "pipBtn",
+      "ppDownload",
+      "btnDm",
+      "btnDmSet",
+      "dmBtn",
+      "androidCastBtn",
+      "lineSelect",
+      "playTools",
+      "lineBar",
+      "settingsPanel"
+    ],
+    "classes": [
+      "ep",
+      "ep.on",
+      "line.on",
+      "pl-line.on",
+      "day.on",
+      "detail-info",
+      "detail-poster",
+      "pw-title",
+      "pw-caret",
+      "pw-card-bg",
+      "pw-cast",
+      "pw-ephead",
+      "pw-eplist",
+      "pw-epgrid",
+      "pp-tabs",
+      "pp-tab",
+      "pl-pop",
+      "dm-layer",
+      "dm-item",
+      "dm-input",
+      "danmaku-layer",
+      "dm-list",
+      "ios-page",
+      "ip-eprow",
+      "ip-epbody",
+      "ios-dl-task",
+      "ios-dl-task-inner",
+      "topbar",
+      "page-head",
+      "ph-back",
+      "ph-title",
+      "ph-subtitle",
+      "tabbar",
+      "tab",
+      "tb-label",
+      "tb-ico",
+      "sidebar",
+      "drawer",
+      "sb-links",
+      "brand",
+      "brand-mark",
+      "pcard-link",
+      "p-badge",
+      "p-heat",
+      "days",
+      "strip",
+      "cat-list",
+      "line-group",
+      "pp-hint"
+    ],
+    "dataAttributes": [
+      "data-action",
+      "data-ep",
+      "data-play",
+      "data-line",
+      "data-pw-act",
+      "data-pw-tab",
+      "data-setting-action",
+      "data-setting-toggle",
+      "data-theme-setting",
+      "data-dm-setting",
+      "data-dl-delete",
+      "data-dl-path",
+      "data-dl-command",
+      "data-ios-act",
+      "data-ios-cast",
+      "data-ios-mine-tab",
+      "data-show"
+    ],
+    "windowGlobals": [
+      "__zhuijuStorage",
+      "__zhuijuPlayOnline",
+      "__zhuijuDownloads",
+      "__zhuijuDownload",
+      "__zhuijuOfflineProgress",
+      "__zhuijuPlayerNotice",
+      "__zhuijuOfflineSpeed",
+      "__zhuijuCastResume",
+      "__zhuijuHandleBack",
+      "__zhuijuOpenDownloads",
+      "__zhuijuAccessRedirecting",
+      "__zhuijuResolveRetryDelaysMs",
+      "__zhuijuAndroidHost",
+      "__zhuijuAndroidNativeActions",
+      "__zhuijuMirroring",
+      "__zhuijuIOSReady",
+      "__zhuijuAppReady",
+      "__zhuijuTestOrigin",
+      "__zhuijuCastPositionMs"
+    ],
+    "routes": [
+      "/",
+      "/player/",
+      "/library/history/",
+      "/library/sessions/",
+      "/download/",
+      "/playlists/"
+    ],
+    "apiPaths": [
+      "/api",
+      "/api/",
+      "/api/health",
+      "/api/play",
+      "/api/lines",
+      "/api/show",
+      "/api/list",
+      "/api/home-calendar",
+      "/api/home-feed",
+      "/api/danmaku",
+      "/api/comments",
+      "/api/auth/login",
+      "/api/auth/register",
+      "/api/auth/logout",
+      "/api/auth/me",
+      "/api/user/progress",
+      "/api/user/progress/bulk",
+      "/api/playback-result"
+    ]
+  },
+  "bySource": {
+    "ios/ZhuijuAI/WebViewController.swift": {
+      "ids": ["video"],
+      "selectors": [".ep", ".ep.on"],
+      "windowGlobals": [
+        "__zhuijuDownload",
+        "__zhuijuDownloads",
+        "__zhuijuOfflineProgress",
+        "__zhuijuPlayOnline",
+        "__zhuijuPlayerNotice",
+        "__zhuijuStorage",
+        "__zhuijuTestOrigin"
+      ]
+    },
+    "ios/ZhuijuAI/AppBootstrap.js": {
+      "ids": [
+        "btnDmSet", "days", "dmBtn", "epGrid", "epMore", "iosDanmakuSettings",
+        "iosDlCell6-", "iosDlCount", "iosDlFree", "iosDlGrid6", "iosDlPage",
+        "iosMineBody", "iosMinePage", "iosMineUsage", "iosSettingAccount",
+        "iosSettingSpeed", "iosSettingsBody", "iosToast", "kjSettingSpeed",
+        "playHint", "pwEpCount", "q", "video"
+      ],
+      "selectors": [
+        "#btnDm, #dmBtn", "#epGrid .ep", "#epMore", "#iosDanmakuExpand", "#pipBtn",
+        "#pwEpGrid .ep", "#pwEpList .ep", ".day.on", ".detail-poster img", ".ep",
+        ".ep-head [data-action=", ".ep.on", ".ios-page", ".line.on", ".pl-line.on",
+        ".pp-tab", ".pp-tabs", ".pw-card-bg", ".pw-title, .detail-info h1, .ph-title",
+        ".tabbar .tab", ".tb-ico", ".tb-label", "[aria-label=", "[data-action=",
+        "[data-dl-delete]", "[data-dl-path]", "[data-dm-setting]",
+        "[data-ep], [data-play], [data-line], #nextEpBtn", "[data-ios-cast]",
+        "[data-ios-mine-tab]", "[data-pw-act=", "[data-setting-action]",
+        "[data-setting-action],[data-theme-setting],[data-setting-toggle],#iosDanmakuExpand",
+        "[data-setting-toggle]", "[data-theme-setting]", "source", "video"
+      ],
+      "windowGlobals": [
+        "__zhuijuAccessRedirecting", "__zhuijuDownload", "__zhuijuDownloads",
+        "__zhuijuIOSReady", "__zhuijuOfflineProgress", "__zhuijuPlayOnline",
+        "__zhuijuPlayerNotice", "__zhuijuResolveRetryDelaysMs", "__zhuijuStorage",
+        "__zhuijuTestOrigin"
+      ],
+      "paths": ["/api", "/api/", "/api/list", "/api/play", "/api/user/progress", "/playlists/"]
+    },
+    "ios-shell/ZhuijuH5/WebViewController.swift": {
+      "ids": [],
+      "selectors": [],
+      "windowGlobals": []
+    },
+    "ios-shell/ZhuijuH5/AppBootstrap.js": {
+      "ids": [],
+      "selectors": ["#player", "#player video", "#playTools", "#playTools .dm-input", "#lineBar", "#settingsPanel", "html[data-app-landscape]"],
+      "windowGlobals": ["__zhuijuAppReady"],
+      "paths": ["/api", "/api/"]
+    },
+    "android/app/src/phone/assets/app-bootstrap.js": {
+      "ids": [
+        "androidCastBtn", "btnDm", "btnDmSet", "days", "epGrid", "epMore",
+        "iosDanmakuSettings", "iosDlCell6-", "iosDlCount", "iosDlFree",
+        "iosDlGrid6", "iosDlPage", "iosMineBody", "iosMinePage", "iosMineUsage",
+        "iosSettingAccount", "iosSettingSpeed", "iosSettingsBody", "iosToast",
+        "kjSettingSpeed", "playHint", "pwCast", "pwEpCount", "q", "video"
+      ],
+      "selectors": [
+        "#drawer", "#epGrid .ep", "#epMore", "#iosDanmakuExpand", "#pipBtn",
+        "#pwEpGrid .ep", "#pwEpList .ep", ".day.on", ".detail-info h1",
+        ".detail-poster img", ".dm-input, .dm-layer, .danmaku-layer, .dm-list",
+        ".drawer", ".ep", ".ep.on", ".ios-page", ".ip-eprow .ip-epbody, .ios-dl-task-inner",
+        ".line.on", ".ph-subtitle, .pw-caret", ".ph-title", ".pl-line.on", ".pp-tab",
+        ".pp-tabs", ".pw-card-bg", ".pw-title", ".sb-links", ".tabbar .tab",
+        ".tb-ico", ".tb-label", "[data-action=", "[data-dl-command]",
+        "[data-dl-delete]", "[data-dl-path]", "[data-dm-setting]",
+        "[data-ep], [data-play], [data-line], #nextEpBtn", "[data-pw-act=",
+        "[data-setting-action]", "[data-setting-action],[data-theme-setting],[data-setting-toggle],#iosDanmakuExpand",
+        "[data-setting-toggle]", "[data-theme-setting]", "button", "source", "video"
+      ],
+      "windowGlobals": [
+        "__zhuijuAccessRedirecting", "__zhuijuAndroidHost", "__zhuijuAndroidNativeActions",
+        "__zhuijuCastResume", "__zhuijuDownload", "__zhuijuDownloads",
+        "__zhuijuHandleBack", "__zhuijuIOSReady", "__zhuijuMirroring",
+        "__zhuijuOfflineProgress", "__zhuijuOpenDownloads", "__zhuijuPlayOnline",
+        "__zhuijuPlayerNotice", "__zhuijuResolveRetryDelaysMs", "__zhuijuStorage",
+        "__zhuijuTestOrigin"
+      ],
+      "paths": ["/api", "/api/", "/api/list", "/api/play", "/api/user/progress", "/playlists/"]
+    },
+    "android/app/src/phone/java/org/dpdns/zhuiju/PhoneActivity.java": {
+      "ids": ["video"],
+      "selectors": ["video,audio"],
+      "windowGlobals": [
+        "__zhuijuAndroidHost", "__zhuijuAndroidNativeActions", "__zhuijuCastPositionMs",
+        "__zhuijuCastResume", "__zhuijuDownload", "__zhuijuDownloads",
+        "__zhuijuHandleBack", "__zhuijuMirroring", "__zhuijuOfflineSpeed",
+        "__zhuijuStorage"
+      ]
+    }
+  },
+  "injectionStyledClasses": [
+    "html", "body", "body:before", "body:after", ".main", ".pcard-link", ".p-badge",
+    ".p-heat", ".cat-list", ".ccard", ".ep-grid", ".ep", ".pp-tabs", ".ios-page",
+    ".topbar", ".page-head", ".topbar [data-action=\"settings\"]", ".tabbar",
+    ".tabbar .tab", ".tabbar .tab.center .tab-circle", ".brand .brand-mark",
+    ".dm-layer", ".dm-item", ".days", ".strip", ".line-group", "#playHint", ".pp-hint"
+  ]
+}

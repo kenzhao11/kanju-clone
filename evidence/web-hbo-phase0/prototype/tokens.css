@@ -1,0 +1,52 @@
+/* HBO Max 风格设计令牌 —— 从 android/app/src/tv/.../TvHboTheme.kt 抽取。
+   仅用于阶段 0 原型；阶段 1 可在 src/styles.css 中以 --hbo-* 落地，旧变量保留兼容。 */
+:root {
+  --hbo-bg: #08080C;
+  --hbo-surface: #121218;
+  --hbo-surface-elevated: #1B1B23;
+  --hbo-surface-glass: rgba(20, 20, 27, .92);
+  --hbo-glass-border: rgba(255, 255, 255, .18);
+  --hbo-scrim: rgba(0, 0, 0, .72);
+  --hbo-text: #FFFFFF;
+  --hbo-text-secondary: #C8C8CD;
+  --hbo-text-tertiary: #96969E;
+  --hbo-accent: #FFD678;
+  --hbo-outline: rgba(255, 255, 255, .22);
+  --hbo-divider: rgba(255, 255, 255, .14);
+  --hbo-button-rest: rgba(255, 255, 255, .20);
+  --hbo-poster-placeholder: #17171E;
+  --hbo-focus-bg: #FFFFFF;
+  --hbo-focus-text: #08080C;
+  --hbo-error-bg: rgba(20, 20, 27, .92);
+  --hbo-success: #16E09D;
+
+  --hbo-radius-sm: 6px;
+  --hbo-radius-md: 10px;
+  --hbo-radius-lg: 16px;
+  --hbo-radius-xl: 24px;
+  --hbo-radius-pill: 999px;
+
+  --hbo-space-xxs: 4px;
+  --hbo-space-xs: 8px;
+  --hbo-space-sm: 12px;
+  --hbo-space-md: 16px;
+  --hbo-space-lg: 24px;
+  --hbo-space-xl: 32px;
+  --hbo-space-xxl: 44px;
+
+  --hbo-focus-scale: 1.08;
+  --hbo-button-focus-scale: 1.06;
+  --hbo-focus-duration: 150ms;
+  --hbo-hero-fade: 500ms;
+  --hbo-nav-expand: 200ms;
+  --hbo-shadow-focus: 0 12px 32px rgba(0, 0, 0, .45);
+  --hbo-shadow-dialog: 0 32px 80px rgba(0, 0, 0, .55);
+
+  --hbo-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --hbo-font-display: "Arial Black", "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  --hbo-page-max: 1440px;
+  --hbo-rail-width: 248px;
+  --hbo-rail-collapsed: 88px;
+  --hbo-mobile-tabbar: 72px;
+}

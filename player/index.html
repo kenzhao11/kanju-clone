@@ -26,12 +26,38 @@
       (function () {
         var params = new URLSearchParams(location.search)
         var live = params.get('v') === 'live'
-        window.__hboDetailGuard = { enabled: !live, allow: false }
+        var guard = window.__hboDetailGuard = { enabled: !live, allow: false }
+        var pendingPlayFetches = []
+        function releasePlayFetches() {
+          var list = pendingPlayFetches.splice(0)
+          for (var i = 0; i < list.length; i++) list[i]()
+        }
+        window.__hboReleasePlay = releasePlayFetches
+        var nativeFetch = window.fetch
+        if (typeof nativeFetch === 'function') {
+          window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || ''
+            if (guard.enabled && !guard.allow && /\/api\/play(?:\?|$)/.test(url)) {
+              return new Promise(function (resolve, reject) {
+                var signal = init && init.signal
+                if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+                var onAbort = function () { reject(new DOMException('Aborted', 'AbortError')) }
+                if (signal) signal.addEventListener('abort', onAbort, { once: true })
+                pendingPlayFetches.push(function () {
+                  if (signal) signal.removeEventListener('abort', onAbort)
+                  nativeFetch.call(window, input, init).then(resolve, reject)
+                })
+              })
+            }
+            return nativeFetch.apply(this, arguments)
+          }
+        }
         function allowPlayFrom(event) {
           var g = window.__hboDetailGuard
           if (!g || !g.enabled) return
           if (event.target && event.target.closest && event.target.closest('#player, #bigPlay, #btnPlay, [data-hbo-play], .ep')) {
             g.allow = true
+            releasePlayFetches()
           }
         }
         document.addEventListener('pointerdown', allowPlayFrom, true)

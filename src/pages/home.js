@@ -13,7 +13,7 @@ import {
 import { u } from '../base.js'
 import { readWatchHistory } from '../watch-history.js'
 import { CATS, ROWS, allByPool, shows, loadCatalogFallback } from '../data.js'
-import { proxyReady, proxyShow, proxyHomeFeed, proxyList } from '../runtime.js'
+import { proxyReady, proxyShow, proxyList, PROXY } from '../runtime.js'
 import { fetchUserProgress, getCachedUser } from '../auth.js'
 
 const state = {
@@ -179,7 +179,7 @@ function heroSlideHTML(show, index) {
   const meta = [show.badge, show.year, show.area].filter(Boolean).join(' · ')
   const active = index === state.heroIndex
   return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${active ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${active ? 'false' : 'true'}">
-    <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.poster||this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+    <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
     <div class="hero-scrim" aria-hidden="true"></div>
     <div class="hero-copy">
       <span class="hero-kicker">${esc(kind)}</span>
@@ -427,104 +427,124 @@ async function loadBrowsePage(page, append) {
   if (empty) empty.hidden = b.items.length > 0
 }
 
-function bind() {
-  document.getElementById('app').addEventListener('click', (e) => {
-    const heroDot = e.target.closest('[data-hero-dot]')
-    if (heroDot) {
-      goHero(Number(heroDot.dataset.heroDot))
-      return
-    }
-    if (e.target.closest('[data-hero-prev]')) {
-      goHero(state.heroIndex - 1)
-      return
-    }
-    if (e.target.closest('[data-hero-next]')) {
-      goHero(state.heroIndex + 1)
-      return
-    }
-    const day = e.target.closest('[data-day]')
-    if (day) {
-      state.selectedDate = day.dataset.day
-      renderCalendarDay()
-      return
-    }
-    const suggestion = e.target.closest('[data-hot]')
-    if (suggestion) {
-      const ta = document.getElementById('q')
-      ta.value = suggestion.dataset.hot
-      state.q = ta.value
-      state.cat = null
-      closeSearchLayer()
-      renderResultView()
-      return
-    }
-    const mode = e.target.closest('[data-mode]')
-    if (mode) {
-      state.mode = mode.dataset.mode
-      document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b === mode))
-      showToast(state.mode === 'quick' ? '快速模式：直接匹配片名与类型' : '智能模式：按一句话描述找片')
-      return
-    }
-    const cat = e.target.closest('[data-cat]')
-    if (cat) {
-      state.cat = cat.dataset.cat
-      state.q = ''
-      const ta = document.getElementById('q')
-      if (ta) ta.value = ''
-      renderResultView()
-      return
-    }
-    if (e.target.closest('#clearView')) {
-      state.cat = null
-      state.q = ''
-      state.browse = null
-      const ta = document.getElementById('q')
-      if (ta) ta.value = ''
-      renderResultView()
-      return
-    }
-    if (e.target.closest('#browseMore')) {
-      if (state.browse) loadBrowsePage(state.browse.page + 1, true)
-      return
-    }
-    const sc = e.target.closest('[data-scroll]')
-    if (sc) {
-      const [id, dir] = sc.dataset.scroll.split(':')
-      const strip = id === 'continue' ? document.getElementById('continueStrip') : id === 'week' ? document.getElementById('weekStrip') : document.getElementById('strip-' + id)
-      strip?.scrollBy({ left: Number(dir) * Math.round(strip.clientWidth * 0.8), behavior: 'smooth' })
-      return
-    }
-    const more = e.target.closest('[data-more]')
-    if (more) {
-      const row = findRow(more.dataset.more)
-      if (!row) return
-      const title = row.title || '全部影视'
-      openBrowse({ title })
-      return
-    }
-    if (e.target.closest('#loadmore')) {
-      const pools = ['all', 'kr', 'jp']
-      const pool = pools[state.extra.length % pools.length]
-      const n = state.extra.length + 1
-      let items = allByPool(pool).slice(0, 12)
-      if (!items.length && state.rows[0]?.items?.length) items = state.rows[0].items
-      if (!items.length) return
-      state.extra.push({
-        id: 'more' + n,
-        title: ['再刷一遍', '今晚继续', '片单补货'][(n - 1) % 3],
-        sub: ['越往后越好看', '换个口味继续看', '按热度挑的下一批'][(n - 1) % 3],
-        items,
-        pool,
-      })
-      document.getElementById('rows').insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
-      const btn = document.getElementById('loadmore')
-      btn?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      return
-    }
-    if (e.target.closest('[data-action="expand"]')) showToast('可以粘贴影片链接或上传剧照来找片')
-    if (e.target.closest('[data-action="mic"]')) showToast('语音搜索正在准备中')
-  })
+function handleHeroClick(e) {
+  const heroDot = e.target.closest('[data-hero-dot]')
+  if (heroDot) {
+    goHero(Number(heroDot.dataset.heroDot))
+    return true
+  }
+  if (e.target.closest('[data-hero-prev]')) {
+    goHero(state.heroIndex - 1)
+    return true
+  }
+  if (e.target.closest('[data-hero-next]')) {
+    goHero(state.heroIndex + 1)
+    return true
+  }
+  return false
+}
 
+function handleWeeklyClick(e) {
+  const day = e.target.closest('[data-day]')
+  if (!day) return false
+  state.selectedDate = day.dataset.day
+  renderCalendarDay()
+  return true
+}
+
+function handleRailClick(e) {
+  const sc = e.target.closest('[data-scroll]')
+  if (sc) {
+    const [id, dir] = sc.dataset.scroll.split(':')
+    const strip = id === 'continue' ? document.getElementById('continueStrip') : id === 'week' ? document.getElementById('weekStrip') : document.getElementById('strip-' + id)
+    strip?.scrollBy({ left: Number(dir) * Math.round(strip.clientWidth * 0.8), behavior: 'smooth' })
+    return true
+  }
+  const more = e.target.closest('[data-more]')
+  if (more) {
+    const row = findRow(more.dataset.more)
+    if (!row) return true
+    openBrowse({ title: row.title || '全部影视' })
+    return true
+  }
+  if (e.target.closest('#browseMore')) {
+    if (state.browse) loadBrowsePage(state.browse.page + 1, true)
+    return true
+  }
+  if (e.target.closest('#loadmore')) {
+    loadMoreRail()
+    return true
+  }
+  return false
+}
+
+function loadMoreRail() {
+  const pools = ['all', 'kr', 'jp']
+  const pool = pools[state.extra.length % pools.length]
+  const n = state.extra.length + 1
+  let items = allByPool(pool).slice(0, 12)
+  if (!items.length && state.rows[0]?.items?.length) items = state.rows[0].items
+  if (!items.length) return
+  state.extra.push({
+    id: 'more' + n,
+    title: ['再刷一遍', '今晚继续', '片单补货'][(n - 1) % 3],
+    sub: ['越往后越好看', '换个口味继续看', '按热度挑的下一批'][(n - 1) % 3],
+    items,
+    pool,
+  })
+  document.getElementById('rows').insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
+  const btn = document.getElementById('loadmore')
+  btn?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+function handleSearchClick(e) {
+  const suggestion = e.target.closest('[data-hot]')
+  if (suggestion) {
+    const ta = document.getElementById('q')
+    ta.value = suggestion.dataset.hot
+    state.q = ta.value
+    state.cat = null
+    closeSearchLayer()
+    renderResultView()
+    return true
+  }
+  const mode = e.target.closest('[data-mode]')
+  if (mode) {
+    state.mode = mode.dataset.mode
+    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b === mode))
+    showToast(state.mode === 'quick' ? '快速模式：直接匹配片名与类型' : '智能模式：按一句话描述找片')
+    return true
+  }
+  const cat = e.target.closest('[data-cat]')
+  if (cat) {
+    state.cat = cat.dataset.cat
+    state.q = ''
+    const ta = document.getElementById('q')
+    if (ta) ta.value = ''
+    renderResultView()
+    return true
+  }
+  if (e.target.closest('#clearView')) {
+    state.cat = null
+    state.q = ''
+    state.browse = null
+    const ta = document.getElementById('q')
+    if (ta) ta.value = ''
+    renderResultView()
+    return true
+  }
+  if (e.target.closest('[data-action="expand"]')) {
+    showToast('可以粘贴影片链接或上传剧照来找片')
+    return true
+  }
+  if (e.target.closest('[data-action="mic"]')) {
+    showToast('语音搜索正在准备中')
+    return true
+  }
+  return false
+}
+
+function bindSearchInputs() {
   const form = document.getElementById('searchForm')
   const ta = document.getElementById('q')
   ta.addEventListener('input', () => {
@@ -547,6 +567,14 @@ function bind() {
     if (state.q.trim()) showToast(`正在为你找“${state.q.trim()}”`)
     else showToast('先输入片名、类型或地区')
   })
+}
+
+function bind() {
+  const app = document.getElementById('app')
+  app.addEventListener('click', (e) => {
+    if (handleHeroClick(e) || handleWeeklyClick(e) || handleRailClick(e) || handleSearchClick(e)) return
+  })
+  bindSearchInputs()
 }
 
 initTheme()
@@ -813,21 +841,77 @@ function applyFeed(feed) {
   }
 }
 
+function quickRowsFromPools(pools) {
+  const [tv, movie, anime, variety] = pools
+  const rail = (rows) => dedupeShows((rows || []).map((r, i) => normalizeItem(r, i))).slice(0, 18)
+  const tvItems = rail(tv?.items)
+  const movieItems = rail(movie?.items)
+  const animeItems = rail(anime?.items)
+  const varietyItems = rail(variety?.items)
+  const hotItems = dedupeShows([...tvItems, ...movieItems, ...animeItems, ...varietyItems]).slice(0, 18)
+  if (!hotItems.length) return null
+  return {
+    order: [
+      { id: 'hot', title: '大家都在看', sub: '站内热度持续攀升的热门影视' },
+      { id: 'tv', title: '电视剧', sub: '热播剧集与短剧' },
+      { id: 'anime', title: '动漫', sub: '热门动画连载' },
+      { id: 'variety', title: '综艺', sub: '热门综艺持续更新' },
+      { id: 'movie', title: '电影', sub: '高分与热播电影' },
+    ],
+    rows: { hot: hotItems, tv: tvItems, anime: animeItems, variety: varietyItems, movie: movieItems },
+    calendar: [],
+  }
+}
+
+async function loadQuickRailsFeed() {
+  try {
+    const params = { limit: 18, page: 1, sort: 'heat' }
+    const pools = await Promise.all([
+      proxyList({ ...params, cat: 'tv' }),
+      proxyList({ ...params, cat: 'movie' }),
+      proxyList({ ...params, cat: 'anime' }),
+      proxyList({ ...params, cat: 'variety' }),
+    ])
+    return quickRowsFromPools(pools)
+  } catch {
+    return null
+  }
+}
+
+async function fetchHomeFeedSameOrigin() {
+  if (!PROXY) return null
+  try {
+    const r = await fetch(`${PROXY}/api/home-feed?v=5`, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
+    if (!r.ok) return null
+    return await r.json()
+  } catch {
+    return null
+  }
+}
+
+async function loadFallbackHomeFeed() {
+  await loadCatalogFallback().catch(() => null)
+  if (!ROWS.length) return
+  applyFeed({
+    rows: Object.fromEntries(ROWS.map((row) => [row.id, row.items])),
+    order: ROWS.map((row) => ({ id: row.id, title: row.title, sub: row.sub })),
+    calendar: [],
+  })
+}
+
 async function loadHomeFeed() {
   await proxyReady
-  const feed = await proxyHomeFeed()
-  if (!feed?.rows) {
-    await loadCatalogFallback().catch(() => null)
-    if (ROWS.length) {
-      applyFeed({
-        rows: Object.fromEntries(ROWS.map((row) => [row.id, row.items])),
-        order: ROWS.map((row) => ({ id: row.id, title: row.title, sub: row.sub })),
-        calendar: [],
-      })
-    }
+  const feedPromise = fetchHomeFeedSameOrigin()
+  const quickPromise = loadQuickRailsFeed()
+  const first = await Promise.race([feedPromise, quickPromise])
+  if (first?.rows) applyFeed(first)
+  const [feed, quick] = await Promise.all([feedPromise, quickPromise])
+  if (feed?.rows) {
+    if (feed !== first) applyFeed(feed)
     return
   }
-  applyFeed(feed)
+  if (!first?.rows && quick?.rows) applyFeed(quick)
+  if (!quick?.rows) await loadFallbackHomeFeed()
 }
 
 loadContinue()

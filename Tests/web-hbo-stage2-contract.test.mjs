@@ -26,7 +26,7 @@ test('首页 hero 简介在手机上限制为 2 行', () => {
 test('详情页保留 .pw-tabs 在 DOM，但未播放详情态视觉隐藏，避免和 hero 投屏按钮重复', () => {
   assert.match(player, /class="pw-tabs"/)
   assert.match(player, /data-pw-tab="cast"/)
-  assert.match(playerCss, /\.hbo-detail:not\(\.is-playing\) \.pw-tabs\s*\{[^}]*display:\s*none\s*!important/)
+  assert.match(playerCss, /\.hbo-detail:not\(\.hbo-watching\) \.pw-tabs\s*\{[^}]*display:\s*none\s*!important/)
   assert.match(playerHbo, /data-hbo-play/)
   assert.match(playerHbo, /hbo-cast-back/)
 })

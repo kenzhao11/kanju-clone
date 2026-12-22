@@ -20,25 +20,12 @@ function whenDomReady(fn) {
   observer.observe(app, { childList: true, subtree: true })
 }
 
-whenDomReady(() => {
-  document.body.classList.add('hbo-detail-page')
-  const app = document.getElementById('app')
+function ensureTopbar(app) {
+  if (document.getElementById('hboNav')) return
+  app.insertAdjacentHTML('afterbegin', hboTopbar({ active: '', sidebarActive: 'history' }))
+}
 
-  // 顶部导航：与首页共用，账号下拉里保留原侧栏的全部入口。
-  if (!document.getElementById('hboNav')) {
-    app.insertAdjacentHTML('afterbegin', hboTopbar({ active: '', sidebarActive: 'history' }))
-  }
-
-  const pw = document.querySelector('.pw')
-  const grid = document.getElementById('pwGrid')
-  const side = document.getElementById('pwSide')
-  const card = side?.querySelector('.pw-card')
-  const detailBg = pw?.querySelector('.pw-detail-bg')
-  const related = document.getElementById('pwRelated')
-  if (!pw || !grid || !side || !card || !detailBg) return
-  pw.classList.add('hbo-detail')
-
-  // 1) 详情主视觉：原 .pw-detail-bg + .pw-card 移到全宽 hero 里
+function moveDetailHero(pw, grid, side, card, detailBg) {
   const hero = document.createElement('section')
   hero.className = 'hbo-detail-hero'
   hero.setAttribute('aria-label', '影片详情')
@@ -48,33 +35,38 @@ whenDomReady(() => {
   copy.appendChild(card)
   hero.appendChild(copy)
   pw.insertBefore(hero, grid)
+}
 
-  // 2) 主操作：新增「播放」按钮（点击原 #bigPlay，行为仍由 player.js 控制）
+function addPlayButton(card) {
   const acts = card.querySelector('.pw-acts')
-  if (acts && !acts.querySelector('[data-hbo-play]')) {
-    const playBtn = document.createElement('button')
-    playBtn.className = 'pw-act hbo-play-btn'
-    playBtn.type = 'button'
-    playBtn.dataset.hboPlay = '1'
-    playBtn.setAttribute('aria-label', '播放')
-    playBtn.innerHTML = `${icon('play', 20)}<span>播放</span>`
-    acts.prepend(playBtn)
-  }
+  if (!acts || acts.querySelector('[data-hbo-play]')) return
+  const playBtn = document.createElement('button')
+  playBtn.className = 'pw-act hbo-play-btn'
+  playBtn.type = 'button'
+  playBtn.dataset.hboPlay = '1'
+  playBtn.setAttribute('aria-label', '播放')
+  playBtn.innerHTML = `${icon('play', 20)}<span>播放</span>`
+  acts.prepend(playBtn)
+}
+
+function tuneDetailMeta(card) {
   const favLabel = card.querySelector('[data-pw-act="fav"] span')
   if (favLabel) favLabel.textContent = '加入片单'
   const metaEl = card.querySelector('.pw-meta')
   if (metaEl) metaEl.textContent = metaEl.textContent.replace(/^热度\s*0\s*万\s*·\s*/, '')
+}
 
-  // 3) 主 Tab：剧集 / 更多推荐（滚动到对应区域；保留原 .pw-tabs 选集/投屏在 DOM，详情态隐藏避免重复投屏）
-  const castPane = document.getElementById('pwCast')
-  if (castPane && !castPane.querySelector('.hbo-cast-back')) {
-    const castBack = document.createElement('button')
-    castBack.className = 'hbo-cast-back'
-    castBack.type = 'button'
-    castBack.textContent = '‹ 返回剧集'
-    castBack.addEventListener('click', () => document.querySelector('[data-pw-tab="eps"]')?.click())
-    castPane.prepend(castBack)
-  }
+function addCastBackButton(castPane) {
+  if (!castPane || castPane.querySelector('.hbo-cast-back')) return
+  const castBack = document.createElement('button')
+  castBack.className = 'hbo-cast-back'
+  castBack.type = 'button'
+  castBack.textContent = '‹ 返回剧集'
+  castBack.addEventListener('click', () => document.querySelector('[data-pw-tab="eps"]')?.click())
+  castPane.prepend(castBack)
+}
+
+function addDetailTabs(pw, grid) {
   const tabs = document.createElement('div')
   tabs.className = 'hbo-detail-tabs'
   tabs.setAttribute('role', 'tablist')
@@ -82,64 +74,130 @@ whenDomReady(() => {
   tabs.innerHTML = `<button class="hbo-dtab on" type="button" role="tab" aria-selected="true" data-hbo-tab="eps">剧集</button>
     <button class="hbo-dtab" type="button" role="tab" aria-selected="false" data-hbo-tab="related">更多推荐</button>`
   pw.insertBefore(tabs, grid)
+  return tabs
+}
 
-  // 4) 详情 / 播放状态切换：player.js 的 #player.is-playing 是唯一真相
+function setupWatchingState(pw) {
   const player = document.getElementById('player')
+  const video = document.getElementById('video')
   const guard = window.__hboDetailGuard
-  const syncPlaying = () => {
-    const blocked = !!(guard && guard.enabled && !guard.allow)
-    const on = !!player?.classList.contains('is-playing') && !blocked
-    pw.classList.toggle('is-playing', on)
+  const blocked = () => !!(guard && guard.enabled && !guard.allow)
+  const markWatching = () => {
+    if (blocked()) return
+    pw.classList.add('hbo-watching')
   }
-  if (player) {
-    new MutationObserver(syncPlaying).observe(player, { attributes: true, attributeFilter: ['class'] })
+  const syncWatching = () => {
+    if (blocked()) return
+    if (player?.classList.contains('is-playing')) markWatching()
   }
-  syncPlaying()
+  if (player) new MutationObserver(syncWatching).observe(player, { attributes: true, attributeFilter: ['class'] })
+  video?.addEventListener('playing', markWatching)
+  syncWatching()
+}
 
-  // 5) 详情背景优先用横版 backdrop（/api/show 返回真实剧照），没有就保留 poster
-  const id = new URLSearchParams(location.search).get('id')
-  void (async () => {
-    if (!id) return
-    let backdrop = ''
-    try {
-      const { findShow } = await import('./data.js')
-      const local = findShow(id)
-      if (local?.backdrop) backdrop = local.backdrop
-    } catch {}
-    if (!backdrop) {
-      await proxyReady
-      const remote = await proxyShow(id).catch(() => null)
-      if (remote?.backdrop) backdrop = remote.backdrop
-    }
-    if (backdrop) setBackdrop(detailBg, backdrop)
-  })()
+function moveToastInsidePlayer() {
+  const toast = document.getElementById('toast')
+  const picture = document.querySelector('.pl-picture')
+  if (!toast || !picture || picture.contains(toast)) return
+  picture.appendChild(toast)
+}
 
-  // 6) 交互：播放按钮 / 主 Tab（事件委托，不覆盖 player.js 的监听）
-  const clearStaleStatus = () => {
-    const status = document.getElementById('playStatus')
-    if (status) {
-      status.hidden = true
-      status.textContent = ''
-    }
+function hideDuplicateStatusToast() {
+  const toast = document.getElementById('toast')
+  const status = document.getElementById('playStatus')
+  if (!toast || !status) return
+  const drop = () => {
+    const text = (toast.textContent || '').trim()
+    if (!text || !toast.classList.contains('on')) return
+    if (!status.hidden && (status.textContent || '').trim() === text) toast.classList.remove('on')
   }
+  new MutationObserver(drop).observe(toast, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+}
+
+function wirePlayerOverlays() {
+  moveToastInsidePlayer()
+  hideDuplicateStatusToast()
+}
+
+async function loadHeroBackdrop(id, detailBg) {
+  if (!id) return
+  let backdrop = ''
+  try {
+    const { findShow } = await import('./data.js')
+    const local = findShow(id)
+    if (local?.backdrop) backdrop = local.backdrop
+  } catch {}
+  if (!backdrop) {
+    await proxyReady
+    const remote = await proxyShow(id).catch(() => null)
+    if (remote?.backdrop) backdrop = remote.backdrop
+  }
+  if (backdrop) setBackdrop(detailBg, backdrop)
+}
+
+function clearStaleStatus() {
+  const status = document.getElementById('playStatus')
+  if (!status) return
+  status.hidden = true
+  status.textContent = ''
+}
+
+function wireDetailActions(pw, tabs, related) {
+  const guard = window.__hboDetailGuard
+  const isFirstDetailPlay = () => !!(guard && guard.enabled && !pw.classList.contains('hbo-watching'))
   document.getElementById('video')?.addEventListener('playing', clearStaleStatus)
   document.addEventListener('click', (event) => {
     const play = event.target.closest?.('[data-hbo-play]')
     if (play) {
       event.preventDefault()
       clearStaleStatus()
+      if (isFirstDetailPlay()) {
+        window.__hboReleasePlay?.()
+        return
+      }
       document.getElementById('bigPlay')?.click()
       return
     }
     const tab = event.target.closest?.('[data-hbo-tab]')
-    if (tab) {
-      tabs.querySelectorAll('[data-hbo-tab]').forEach((btn) => {
-        const on = btn === tab
-        btn.classList.toggle('on', on)
-        btn.setAttribute('aria-selected', String(on))
-      })
-      const target = tab.dataset.hboTab === 'related' ? related : document.getElementById('pwEps')
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    if (!tab) return
+    tabs.querySelectorAll('[data-hbo-tab]').forEach((btn) => {
+      const on = btn === tab
+      btn.classList.toggle('on', on)
+      btn.setAttribute('aria-selected', String(on))
+    })
+    const target = tab.dataset.hboTab === 'related' ? related : document.getElementById('pwEps')
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   })
-})
+}
+
+function setupDetailPage() {
+  document.body.classList.add('hbo-detail-page')
+  const app = document.getElementById('app')
+  ensureTopbar(app)
+  const pw = document.querySelector('.pw')
+  const grid = document.getElementById('pwGrid')
+  const side = document.getElementById('pwSide')
+  const card = side?.querySelector('.pw-card')
+  const detailBg = pw?.querySelector('.pw-detail-bg')
+  const related = document.getElementById('pwRelated')
+  if (!pw || !grid || !side || !card || !detailBg) return
+  pw.classList.add('hbo-detail')
+  moveDetailHero(pw, grid, side, card, detailBg)
+  addPlayButton(card)
+  tuneDetailMeta(card)
+  addCastBackButton(document.getElementById('pwCast'))
+  const tabs = addDetailTabs(pw, grid)
+  setupWatchingState(pw)
+  wirePlayerOverlays()
+  wireDetailActions(pw, tabs, related)
+  const id = new URLSearchParams(location.search).get('id')
+  void loadHeroBackdrop(id, detailBg)
+}
+
+whenDomReady(setupDetailPage)

@@ -14,6 +14,12 @@
 - **验证**：TV JVM 全量 **187/187**（失败/错误/跳过 0），`lintTvDebug`、`assembleTvDebug`、方法预算（max **7374 / 18590**）与 `git diff --check` 通过。Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **441/448**，恰为 7 项失败：`ios/Tests/bootstrap.test.mjs` 的 legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 的 symlink EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` 的 red delete key edit mode 1 项。完整命令输出及构建证据见 `evidence/tv-local-history-test-results.md`。
 - **边界**：未改账号功能、后端或 D1；未部署、未制作正式包。
 
+## TV 账号 API 网关修复合入 main（2026-12-22，合并提交 `c1ba954`）
+- 从已推送观看记录 main `f695e9e` 在独立工作树合入审核通过的 `fix/tv-api-gate` `62e6232`；唯一冲突是本文件，按时间顺序保留双方完整条目，其他文件无冲突。
+- 合并结果门禁：TV JVM **187/187**（失败/错误/跳过 0）、`lintTvDebug`、`assembleTvDebug`、方法预算最大 **7374 / 18590**、`git diff --check` 全部通过。
+- Node `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**443 通过、7 失败、共 450**；仅已知失败：`ios/Tests/bootstrap.test.mjs` legacy HLS package path 1 项；`ios/Tests/coverPathGuard.test.mjs` 符号链接 EPERM 5 项；`ios/Tests/downloadQueue.test.mjs` red delete key edit mode 1 项。无新增失败。
+- 未部署 `zhuiju-web`，完整证据见 `evidence/tv-api-gate-main-merge-20261222.md`。
+
 ## TV 账号进度合并至更新后的 main（2026-12-22）
 - **合并基线**：本轮 fetch 时 `origin/main` 已从 `bb0428a` 前进至 `77207a5`（`77207a59f12472aa582fed48d1385ec1179e9d57`）；从更新后的 main 用 `--no-ff` 合并 `origin/feat/tv-account-progress`（`d5ac2fe7817b022c6ff7c0f093f6cd70f0499899`）。合并冲突仅在本文件，保留了 main 的 Android AbortSignal 记录及 TV 账号进度记录。
 - **Node 基线对照**：两边均执行完全相同命令 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`。`bb0428a`：438/445；原合并提交 `6b91f22`：438/445；更新后的 main + TV 合并提交：438/445。三次均为同样 7 项失败，故这些失败**合并前已存在，和本次合并无关**：`bootstrap.test.mjs` 的 legacy HLS package path 用例 1 项，`coverPathGuard.test.mjs` 的符号链接用例 5 项（Windows 创建符号链接 EPERM），`downloadQueue.test.mjs` 的 red delete key 编辑模式用例 1 项。未改动这些测试，完整名称与门禁记录见 `evidence/tv-account-progress-20261222-main-merge-node-compare.md`。

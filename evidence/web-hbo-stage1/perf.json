@@ -1,0 +1,41 @@
+{
+  "method": "local vite preview of production build, headless Chrome 1440x900, external requests blocked, 3 runs median",
+  "before": {
+    "home.js": 23934,
+    "shell.js": 51546,
+    "data.js": 7296,
+    "styles.js": 1267,
+    "watch-history.js": 915,
+    "player.js": 164435,
+    "settings-panel.js": 19187,
+    "hls.js": 995646,
+    "catalog.gen.js": 9523411,
+    "styles.css": 102932,
+    "player.css": 25069,
+    "settings-panel.css": 6378
+  },
+  "after": {
+    "home.js": 26476,
+    "shell.js": 51799,
+    "data.js": 7296,
+    "styles.js": 1267,
+    "watch-history.js": 915,
+    "player.js": 164620,
+    "settings-panel.js": 19187,
+    "hls.js": 995646,
+    "catalog.gen.js": 9523411,
+    "styles.css": 131271,
+    "player.css": 37447,
+    "settings-panel.css": 9620
+  },
+  "core_home_js_bytes_before": 84958,
+  "core_home_js_bytes_after": 87753,
+  "css_bytes_before": 134379,
+  "css_bytes_after": 178338,
+  "first_screen_median_ms": {
+    "before_first_card": 540.1,
+    "after_first_card": 455.0,
+    "before_fcp": 148,
+    "after_fcp": 172
+  }
+}

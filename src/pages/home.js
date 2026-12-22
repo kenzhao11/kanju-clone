@@ -6,6 +6,7 @@ import {
   initTheme,
   posterCard,
   posterArt,
+  posterSrc,
   compactCard,
   showToast,
 } from '../shell.js'
@@ -189,11 +190,63 @@ function rowsHTML() {
   return [...base, ...state.extra].map(rowHTML).join('')
 }
 
+function escAttr(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}
+
+function featuredShow() {
+  const row = findRow('hot') || state.rows[0]
+  return row?.items?.[0] || shows[0] || null
+}
+
+function heroBackdropHTML(show) {
+  if (!show) return ''
+  const fallback = posterSrc({ ...show, poster: '' }, 1200, 1200, true)
+  const src = show.backdrop || show.poster || fallback
+  return `<img class="hero-bg-img" src="${escAttr(src)}" data-fb="${encodeURIComponent(fallback)}" onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt="" loading="lazy" decoding="async" />`
+}
+
+function renderHero() {
+  const show = featuredShow()
+  const title = document.getElementById('heroTitle')
+  const meta = document.getElementById('heroMeta')
+  const synopsis = document.getElementById('heroSynopsis')
+  const play = document.getElementById('heroPlay')
+  const bg = document.getElementById('heroBg')
+  if (!title || !meta || !synopsis || !play || !bg) return
+  if (!show) {
+    title.textContent = '阿噗影视'
+    meta.innerHTML = ''
+    synopsis.textContent = '今天你想看什么？'
+    play.href = u('/')
+    bg.innerHTML = ''
+    return
+  }
+  title.textContent = show.title
+  const kind = show.kindLabel || CATS[show.cat] || '影视'
+  const metaText = [kind, show.year, show.area].filter(Boolean).join(' · ')
+  meta.innerHTML = `<span class="hero-badge">${escAttr(show.badge || '精选')}</span><span>${escAttr(metaText)}</span>`
+  synopsis.textContent = show.synopsis || show.desc || [show.year, show.area, show.genres?.slice(0, 2).join(' / ')].filter(Boolean).join(' · ') || '本周热播，打开就能看。'
+  play.href = `${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live`
+  bg.innerHTML = heroBackdropHTML(show)
+}
+
 function bodyHTML() {
   return `<section class="page-body">
     <div class="wrap home">
-    <section class="hero">
-      <h1>阿噗影视</h1>
+    <section class="hero hbo-hero" id="homeHero">
+      <div class="hero-bg" id="heroBg" aria-hidden="true"></div>
+      <div class="hero-content">
+        <span class="hero-kicker">为你精选</span>
+        <h1 id="heroTitle">阿噗影视</h1>
+        <div class="hero-meta" id="heroMeta"></div>
+        <p class="hero-synopsis" id="heroSynopsis">今天你想看什么？</p>
+        <div class="hero-actions">
+          <a class="hero-play" id="heroPlay" href="${u('/')}">▶ 立即观看</a>
+          <a class="hero-secondary" href="${u('/')}?cat=tv">热门片库</a>
+        </div>
+      </div>
+      <div class="hero-search">
       <form class="search" id="searchForm" autocomplete="off">
         <label class="sr-only" for="q">影视搜索输入</label>
         <textarea id="q" rows="1" placeholder="今天你想看什么？"></textarea>
@@ -210,6 +263,7 @@ function bodyHTML() {
       </form>
       <div class="home-hot" aria-label="热门影片"><span>热门影片</span>${(findRow('hot')?.items || ROWS[0]?.items || []).slice(0, 7).map((s) => `<button type="button" data-hot="${s.title}"><span aria-hidden="true">▶</span>${s.title}</button>`).join('')}</div>
       <div class="home-suggest" aria-label="推荐输入"><span>推荐输入</span><button type="button" data-hot="AI漫剧">AI漫剧</button></div>
+      </div>
     </section>
 
     <div id="homeSections">
@@ -432,6 +486,7 @@ document.getElementById('app').innerHTML = shell({
 })
 bindShell()
 bind()
+renderHero()
 renderResultView()
 try {
   if (!localStorage.getItem('kj-notice-seen')) {
@@ -547,6 +602,7 @@ async function loadHomeFeed() {
       state.order = ROWS.map((row) => row.id)
       const box = document.getElementById('rows')
       if (box) box.innerHTML = rowsHTML()
+      renderHero()
     }
     return
   }
@@ -576,6 +632,7 @@ async function loadHomeFeed() {
   state.extra = []
   const box = document.getElementById('rows')
   if (box) box.innerHTML = rows.map((row) => rowHTML(row)).join('')
+  renderHero()
   const hot = findRow('hot')
   if (hot) {
     const hotLinks = document.querySelector('.home-hot')

@@ -1,7 +1,7 @@
 import '../styles.css'
 import '../styles-player.css'
 import { icon } from '../icons.js'
-import { shell, bindShell, initTheme, pageHead, posterCard, showToast } from '../shell.js'
+import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, showToast } from '../shell.js'
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
@@ -107,7 +107,9 @@ const esc = (value) =>
 const ACT_BTN = (key, ico, label, extra = '') =>
   `<button class="pw-act${extra}" type="button" data-pw-act="${key}" aria-label="${label}">${icon(ico, 20)}<span>${label}</span></button>`
 
+const detailBackdrop = posterSrc(show, 1200, 1200, true)
 const body = `<section class="page-body"><div class="wrap page pw" style="--h:${show.hue}">
+  <div class="pw-detail-bg" aria-hidden="true" style="background-image:url('${esc(detailBackdrop)}')"></div>
   <div class="pw-grid" id="pwGrid">
     <div class="pw-stage">
       <div class="pl" id="player" data-controls="on">

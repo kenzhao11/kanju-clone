@@ -32,12 +32,12 @@
 .pl-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; }
 .pl-rate { font-size: 14px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.5); }
 
-.pl-bigplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; display: none; place-items: center; width: 68px; height: 68px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.78); color: #8d9398; cursor: pointer; backdrop-filter: blur(4px); }
+.pl-bigplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; display: none; place-items: center; width: 68px; height: 68px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.78); color: #8d9398; cursor: pointer;}
 .pl-bigplay.on { display: grid; }
 .pl-bigplay:hover { background: rgba(255,255,255,.92); color: #6b7278; }
 .pl-bigplay .i { margin-left: 3px; }
 
-.pl-epov { position: absolute; left: 16px; bottom: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 1px solid #16e09d; border-radius: 999px; background: rgba(0,0,0,.28); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; backdrop-filter: blur(6px); transition: opacity .22s; }
+.pl-epov { position: absolute; left: 16px; bottom: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 1px solid #16e09d; border-radius: 999px; background: rgba(0,0,0,.28); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;transition: opacity .22s; }
 .pl-epov:hover { background: rgba(22,224,157,.18); }
 .pl-status { position: absolute; left: 16px; right: 16px; top: 62px; z-index: 8; margin: 0; padding: 9px 12px; border-radius: 10px; background: rgba(104, 26, 26, .88); color: #fff; font-size: 12.5px; line-height: 1.5; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .pl-status[hidden] { display: none !important; }
@@ -328,3 +328,216 @@ html.pl-webfull .pl { position: fixed; inset: 0; z-index: 9000; border-radius: 0
 .web-dl-row-label { min-width: 72px; }
 .web-dl-row-status { flex: 1; color: #9aa3b2; }
 .web-dl-list button, .web-dl-head button { background: #232733; color: #f2f3f5; border: 1px solid #333a4a; border-radius: 7px; padding: 4px 9px; cursor: pointer; }
+/* ============================================================
+   播放页 HBO Max 外观（只改外观，不改播放/选线/进度逻辑）
+   ============================================================ */
+.player-page .main { background: var(--hbo-bg); }
+.player-page .pw { position: relative; isolation: isolate; }
+.pw-detail-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center 22%;
+  background-repeat: no-repeat;
+  filter: blur(30px) brightness(.52) saturate(.9);
+  transform: scale(1.14);
+  opacity: .92;
+  pointer-events: none;
+}
+.pw-detail-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8, 8, 12, .98) 0%, rgba(8, 8, 12, .86) 38%, rgba(8, 8, 12, .42) 100%),
+    linear-gradient(180deg, rgba(8, 8, 12, .12) 0%, rgba(8, 8, 12, .78) 100%);
+}
+.pw > .pw-grid, .pw > .pw-related { position: relative; z-index: 1; }
+html[data-theme='light'] .pw-detail-bg { filter: blur(34px) brightness(1.12) saturate(.8); opacity: .52; }
+html[data-theme='light'] .pw-detail-bg::after {
+  background:
+    linear-gradient(90deg, rgba(246, 242, 234, .98) 0%, rgba(246, 242, 234, .9) 38%, rgba(246, 242, 234, .56) 100%),
+    linear-gradient(180deg, rgba(246, 242, 234, .1) 0%, rgba(246, 242, 234, .76) 100%);
+}
+
+.pl {
+  border-radius: var(--hbo-radius-lg);
+  border: 1px solid var(--hbo-divider);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .38);
+  background: #000;
+}
+.pl-top { padding: 14px 16px; }
+.pl-rate { color: var(--hbo-text-secondary); font-size: 13px; }
+.pl-quality-pill {
+  background: var(--hbo-surface-glass);
+  border: 1px solid var(--hbo-glass-border);
+  color: var(--hbo-text);
+  border-radius: var(--hbo-radius-pill);
+  padding: 7px 12px;
+}
+.pl-quality-dot { background: var(--hbo-accent); }
+.pl-quality-auto { color: var(--hbo-accent); }
+.pl-quality:hover { color: var(--hbo-accent); }
+.pl-quality-inline { color: var(--hbo-text); }
+.pl-bigplay { background: rgba(255, 255, 255, .92); color: var(--hbo-focus-text); border-radius: 50%; box-shadow: 0 14px 34px rgba(0, 0, 0, .4); }
+.pl-bigplay:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.pl-epov {
+  background: var(--hbo-surface-glass);
+  border: 1px solid var(--hbo-outline);
+  color: var(--hbo-text);
+  border-radius: var(--hbo-radius-pill);
+}
+.pl-epov:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.pl-status { background: rgba(20, 20, 27, .95); border: 1px solid var(--hbo-glass-border); border-radius: var(--hbo-radius-md); }
+.pl-next-cue { background: var(--hbo-surface-glass); border: 1px solid var(--hbo-glass-border); border-radius: var(--hbo-radius-md); }
+.pl-next-cue button:first-of-type { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-radius: var(--hbo-radius-pill); }
+.pl-hint { color: var(--hbo-text-secondary); }
+
+.pl-ctrl { padding: 12px 14px 10px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .72)); }
+.pl-seek { height: 4px; margin-bottom: 10px; }
+.pl-seek::before { background: rgba(255, 255, 255, .22); border-radius: 99px; }
+.pl-buf { height: 4px; background: rgba(255, 255, 255, .38); }
+.pl-played { height: 4px; background: var(--hbo-text); }
+.plb { border-radius: var(--hbo-radius-pill); color: var(--hbo-text); }
+.plb:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.plb.on { color: var(--hbo-accent); }
+.pl-time { color: var(--hbo-text-secondary); }
+.dm-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--hbo-radius-pill);
+  border: 1px solid var(--hbo-outline);
+  background: var(--hbo-button-rest);
+  color: var(--hbo-text);
+  display: inline-grid;
+  place-items: center;
+}
+.dm-icon:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.dm-icon.off { color: var(--hbo-accent); border-color: var(--hbo-accent); }
+.dm-badge { background: rgba(8, 8, 12, .92); color: var(--hbo-accent); }
+.dm-input input { background: rgba(255, 255, 255, .10); border-color: var(--hbo-divider); border-radius: var(--hbo-radius-pill) 0 0 var(--hbo-radius-pill); }
+.dm-input button { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-radius: 0 var(--hbo-radius-pill) var(--hbo-radius-pill) 0; }
+
+.pl-pop {
+  background: var(--hbo-surface-glass);
+  border: 1px solid var(--hbo-glass-border);
+  border-radius: var(--hbo-radius-lg);
+  box-shadow: var(--hbo-shadow-dialog);
+  color: var(--hbo-text);
+}
+.pl-pop-title { color: var(--hbo-text-tertiary); }
+.pg-row { color: var(--hbo-text); border-radius: var(--hbo-radius-md); }
+.pg-row:hover { background: var(--hbo-surface-elevated); }
+.pg-row em, .pg-row i { color: var(--hbo-text-tertiary); }
+.pg-opt { background: var(--hbo-button-rest); color: var(--hbo-text); border-radius: var(--hbo-radius-md); }
+.pg-opt.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.pl-line { color: var(--hbo-text-secondary); border-radius: var(--hbo-radius-md); }
+.pl-line:hover { background: var(--hbo-surface-elevated); color: var(--hbo-text); }
+.pl-line.on { background: rgba(255, 214, 120, .14); color: var(--hbo-accent); }
+.pl-line em { color: var(--hbo-text-tertiary); }
+.pl-dmrow { color: var(--hbo-text-secondary); }
+.pl-dmrow span { color: var(--hbo-text-tertiary); }
+.pl-dmrow input[type="range"] { accent-color: var(--hbo-accent); }
+.pl-dmarea { background: var(--hbo-surface-elevated); border-color: var(--hbo-divider); color: var(--hbo-text); border-radius: var(--hbo-radius-md); }
+.pl-eps { background: var(--hbo-surface-glass); border-top: 1px solid var(--hbo-glass-border); }
+.pl-eps-head { color: var(--hbo-text); }
+.pl-eps-x { background: var(--hbo-surface-elevated); color: var(--hbo-text); }
+.pl-eps-grid .ep { background: var(--hbo-button-rest); color: var(--hbo-text); border: 1px solid var(--hbo-outline); border-radius: var(--hbo-radius-pill); }
+.pl-eps-grid .ep.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+
+.pw-side {
+  background: var(--hbo-surface-glass);
+  border: 1px solid var(--hbo-glass-border);
+  border-radius: var(--hbo-radius-xl);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .32);
+  top: 76px;
+}
+.pw-tabs { border-bottom-color: var(--hbo-divider); padding: 0 16px; }
+.pw-tab { color: var(--hbo-text-secondary); }
+.pw-tab.on { color: var(--hbo-text); }
+.pw-tab.on::after { background: var(--hbo-accent); }
+.pw-card { margin: 12px; border-radius: var(--hbo-radius-lg); background: var(--hbo-surface); border: 1px solid var(--hbo-divider); }
+.pw-card-bg { filter: brightness(.30) saturate(.9); }
+.pw-card-in { background: linear-gradient(180deg, rgba(8, 8, 12, .24), rgba(8, 8, 12, .88) 62%); }
+.pw-title { color: var(--hbo-text); font-size: 22px; font-weight: 800; }
+.pw-caret { color: var(--hbo-text-tertiary); }
+.pw-meta { color: var(--hbo-text-secondary); }
+.pw-more { color: var(--hbo-text-tertiary); }
+.pw-more:hover { color: var(--hbo-accent); }
+.pw-acts { gap: 7px; }
+.pw-act { background: var(--hbo-button-rest); color: var(--hbo-text); border: 1px solid var(--hbo-divider); border-radius: var(--hbo-radius-md); }
+.pw-act:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.pw-crow { color: var(--hbo-text-secondary); }
+.pw-crow span { color: var(--hbo-text-tertiary); }
+.pw-ephead { color: var(--hbo-text-tertiary); }
+.pw-expand { color: var(--hbo-accent); }
+.pw-eplist .ep, .pw-epgrid .ep {
+  background: var(--hbo-button-rest);
+  color: var(--hbo-text);
+  border: 1px solid var(--hbo-outline);
+  border-radius: var(--hbo-radius-pill);
+}
+.pw-eplist .ep.on, .pw-epgrid .ep.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
+.pw-cast-ico { background: rgba(255, 214, 120, .14); color: var(--hbo-accent); }
+.pw-cast-t { color: var(--hbo-text); }
+.pw-cast-s { color: var(--hbo-text-secondary); }
+.pw-cast-btn { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-radius: var(--hbo-radius-pill); }
+.pw-handle { background: var(--hbo-surface-glass); color: var(--hbo-text-secondary); border: 1px solid var(--hbo-glass-border); }
+.pw-handle:hover { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); }
+.pw-related { margin-top: 26px; }
+.pw-related .strip { gap: 14px; }
+
+html[data-theme='light'] .pw-card { background: var(--hbo-surface); }
+html[data-theme='light'] .pw-card-in { background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .92) 62%); }
+html[data-theme='light'] .pw-card-bg { filter: brightness(1.02) saturate(.85); opacity: .42; }
+html[data-theme='light'] .pw-title,
+html[data-theme='light'] .pw-cast-t { color: var(--hbo-text); }
+html[data-theme='light'] .pw-meta,
+html[data-theme='light'] .pw-cast-s,
+html[data-theme='light'] .pw-crow { color: var(--hbo-text-secondary); }
+html[data-theme='light'] .pw-act,
+html[data-theme='light'] .pw-eplist .ep,
+html[data-theme='light'] .pw-epgrid .ep { background: var(--hbo-button-rest); color: var(--hbo-text); border-color: var(--hbo-outline); }
+
+@media (max-width: 1099px) {
+  .pw-side { border-radius: var(--hbo-radius-lg); }
+}
+@media (max-width: 639px) {
+  .pw-detail-bg { filter: blur(26px) brightness(.42) saturate(.85); }
+  .pl { border-radius: var(--hbo-radius-md); }
+  .pw-title { font-size: 19px; }
+  .pw-side { margin-top: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plb, .dm-icon, .pw-act { transition: none !important; }
+}
+
+/* Android 注入层会把弹幕按钮换成文字「投屏」的 #androidCastBtn；网页侧用 CSS 图标替换文字，不改 ID/事件。 */
+#androidCastBtn {
+  font-size: 0;
+  letter-spacing: 0;
+}
+#androidCastBtn::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8V5h18v14h-7'/%3E%3Cpath d='M3 12a9 9 0 0 1 9 9'/%3E%3Cpath d='M3 16a5 5 0 0 1 5 5'/%3E%3Ccircle cx='3' cy='21' r='1' fill='black'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8V5h18v14h-7'/%3E%3Cpath d='M3 12a9 9 0 0 1 9 9'/%3E%3Cpath d='M3 16a5 5 0 0 1 5 5'/%3E%3Ccircle cx='3' cy='21' r='1' fill='black'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* 弹幕/弹幕设置按钮：保留测试依赖的「弹」文字节点，但视觉上只用 SVG 图标。 */
+#btnDm, #btnDmSet { font-size: 0; }
+#btnDm::before, #btnDmSet::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5h16v10.5H9.5L4.5 20v-4H4z'/%3E%3Cpath d='M8 9.2h8M8 12.2h5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5h16v10.5H9.5L4.5 20v-4H4z'/%3E%3Cpath d='M8 9.2h8M8 12.2h5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#btnDmSet::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5h16v10.5H9.5L4.5 20v-4H4z'/%3E%3Ccircle cx='12' cy='10.7' r='2'/%3E%3Cpath d='M12 7.3v1M12 13.1v1M8.6 10.7h1M14.4 10.7h1'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5h16v10.5H9.5L4.5 20v-4H4z'/%3E%3Ccircle cx='12' cy='10.7' r='2'/%3E%3Cpath d='M12 7.3v1M12 13.1v1M8.6 10.7h1M14.4 10.7h1'/%3E%3C/svg%3E") center / contain no-repeat;
+}

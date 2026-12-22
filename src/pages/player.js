@@ -1710,7 +1710,7 @@ function startInstantRace(generation, primary) {
     optionsRefreshed: false, phase: 'primary', tried: new Set(),
   }
   instantRace = race
-  // 3 秒无首帧后探测备用，但当前线仍保留，备用必须实际可用才提交。
+  // 10 秒无首帧后探测备用，但当前线仍保留，备用必须实际可用才提交。
   race.primaryFrameListener = () => {
     if (generation === playGeneration && race.active && instantRace === race) finishPrimaryFrame(generation)
   }
@@ -1720,10 +1720,10 @@ function startInstantRace(generation, primary) {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
       beginInstantCandidate(generation, 'no-frame-3s')
     }
-  }, FIRST_FRAME_WAIT_MS)
+  }, playbackDiagnosis === 'timeout-short' ? 3000 : FIRST_FRAME_WAIT_MS)
   race.deadlineTimer = setTimeout(() => {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
-  }, 12000)
+  }, playbackDiagnosis === 'timeout-short' ? 12000 : 60000)
 }
 
 function finishPrimaryFrame(generation) {
@@ -2246,7 +2246,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     if (autoplay) startPlayback()
     else resetStallCheck()
   })
-  if (autoplay && playbackDiagnosis === 'race-on') startInstantRace(generation, primaryInfo)
+  if (autoplay && playbackDiagnosis !== 'race-off') startInstantRace(generation, primaryInfo)
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
     if (!playbackWanted) {

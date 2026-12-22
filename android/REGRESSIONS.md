@@ -33,12 +33,13 @@
 - **边界**：未连接模拟器/设备，未做真实账号跨端走查；未改后端、未部署、未出正式包。
 
 ## 阶段 1 播放测量与同片单对照（2026-12-22，分支 `perf/instant-play-s1-rebased`，未合 main）
-- **应用内测量**：仅 `?measure=1` 时用 `performance.now()` 输出 `console.info('[playback-measure]', …)`；记录片名/集名、线路、播放点击、`/api/play` 与 m3u8 返回、换线、`playing` 后 `currentTime>0` 首帧；另记录 API 返回的线路选中项、序号和 `originDefault`。直接打开每集播放页，单片上限 60 秒并继续下一条；桌面 Chrome 静音。
-- **验证**：最新测量定向 **11/11**，Node 全量 **275/275**，Vite 构建与 `git diff --check` 通过。Phone debug 版本目标已升至 **0.1.36/code47**；尚待重新构建以匹配最终提交。
-- **四轮配对网页对照**：同一 20 部、同一 `kanju-api.kenzhao123.workers.dev`，每部按 main→s1 交替，各轮 60 秒上限；证据 `round1-*` 到 `round4-*`。main/s1 播成、不换线、首帧中位：R1 **20/12/10.997s vs 19/10/7.314s**；R2 **19/10/11.915s vs 19/10/6.668s**；R3 **19/11/11.947s vs 19/12/6.716s**；R4 **19/11/7.870s vs 19/9/4.656s**。s1 播成有轮次低于 main；不换线为 45%–60%，低于目标 80%；首帧中位仅一轮 ≤5 秒。详细汇总和每行计时在 `round-metrics-summary.json`、`round1-main-web.json` 等。
-- **逐项关闭（各 20 部）**：HEVC-off **17/20、8/20 不换线、中位 8.818 秒**；race-off **20/20、14/20、中位 10.926 秒**；延长首帧触发至 10 秒/总兜底 60 秒 **19/20、15/20、中位 5.264 秒**。10 秒/60 秒作为产品候选的单轮为 **19/20、10/20、中位 10.532 秒**，已撤回。关闭竞速有改善不换线的方向性信号但更慢；源状态波动明显，因果根因尚未完全锁定。
-- **当前产品候选及边界**：默认关并行竞速，但保留诊断参数显式开启；恢复 3 秒/12 秒基线后最新完整 S1 轮严格首帧观察 **18/20**，不换线 **13/20**，首帧中位 **11.416 秒**，仍未达标。Node 与网页构建通过。手机工具当前报告无连接 Android 设备，未跑安卓 20 部或安装验收。
-- **APK**：最终提交对应的 Phone debug APK 尚待构建；版本 code47 / 0.1.36 是待生成目标，不能沿用旧 code46 包或报告其已生成。当前未送审、未合 main、未部署。
+- **应用内测量**：仅 `?measure=1` 时以 `performance.now()` 输出 console 事件，含片名/线路、点击、API/m3u8 返回、换线、`playing && currentTime>0` 首帧；每集直链打开，60 秒后记失败继续。最新修复用播放器创建时直接装 listener，测量定向 11/11。
+- **最终配置**：默认并行竞速开启，首帧窗 10 秒、总兜底 60 秒；HEVC 过滤仍开启。diagnostic `race-off` / `timeout-short` 只用作试验，不是默认配置。电话接入后安卓仍待补测。
+- **验收轮次**：R1 的 listener 早期有漏事件风险，排除合计。R2/R3 均是同片逐项 main→s1 交替，同一 20 部、后端、60 秒上限；逐行 JSON `accepted-r2-main-web.json` / `accepted-r2-s1-web.json`、`accepted-r3-main-web.json` / `accepted-r3-s1-web.json`。R2 main **17/20、11/20 不换线、中位 11.774 秒**；s1 **19/20、12/20、中位 6.958 秒**。R3 main **19/20、13/20、中位 14.464 秒**；s1 **19/20、15/20、中位 5.953 秒**。合计 main **36/40**、s1 **38/40**，允许差≤1 通过；两轮 s1 中位都更快，合计中位约快 **48.3%**。
+- **新配置轮次**：R1 s1 `accepted-r1-s1-web.json` 为 **19/20、13/20、中位 6.332 秒**；同轮 main **17/20、10/20、中位 12.715 秒**。该轮 main 基准工具版本较旧，正式判定优先看修正后的 R2/R3。
+- **其余诊断**：HEVC-off、race-off、长超时 20 部原始日志与聚合见 `round-metrics-summary.json`；说明竞速关闭会增加不换线但显著变慢。R2/R3 满足本次阶段 1 新验收（不换线 80% 与 5 秒速度目标已移阶段 2），不代表阶段 2 完成。
+- **安卓包**：Phone debug **0.1.37/code48**，`android/app/build/outputs/apk/phone/debug/app-phone-debug.apk`，SHA-256 `6a8c560e4074777d05fef79c4016cbeab8b6f4938bd8c8d364b036d5198cd233`。手机工具无连接设备，未安装/测试 20 部。
+- **状态**：等待审核开发二审核；未合 main、未部署、未做 TV 烟测。阶段 2 暂不启动，等 Hark 指令。
 
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。

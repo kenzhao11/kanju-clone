@@ -468,5 +468,160 @@
       }
     }
   },
-  "interpretation": "Round-to-round source availability is material. HEVC-off produced 17/20 and race-off 20/20 with 14/20 no-switch in this run; longer timeout diagnostic 19/20 and 15/20 no-switch with 5.264s median. Production 10s/60s candidate full run 19/20, 10/20, 10.532s and was reverted. Exact causal attribution still requires paired controlled worker data; options show selected and rank but do not prove options physically filtered upstream."
+  "interpretation": "Round-to-round source availability is material. HEVC-off produced 17/20 and race-off 20/20 with 14/20 no-switch in this run; longer timeout diagnostic 19/20 and 15/20 no-switch with 5.264s median. Production 10s/60s candidate full run 19/20, 10/20, 10.532s and was reverted. Exact causal attribution still requires paired controlled worker data; options show selected and rank but do not prove options physically filtered upstream.",
+  "acceptedProfile": {
+    "config": {
+      "parallelRace": "default enabled; race-off only diagnostic",
+      "firstFrameWindowMs": 10000,
+      "totalDeadlineMs": 60000,
+      "hevcFilter": "enabled"
+    },
+    "r1": {
+      "mainFile": "accepted-r1-main-web.json",
+      "s1File": "accepted-r1-s1-web.json",
+      "measurementNote": "early instrumentation had first-frame-listener race; excluded from acceptance aggregate"
+    },
+    "r2": {
+      "main": {
+        "items": 20,
+        "success": 17,
+        "noSwitch": 11,
+        "medianMs": 11774,
+        "failed": [
+          {
+            "n": 6,
+            "title": "复仇者联盟5",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          },
+          {
+            "n": 12,
+            "title": "喜人奇妙夜 第3季",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          },
+          {
+            "n": 19,
+            "title": "七龙珠",
+            "reason": null,
+            "status": "已自动切换到 西瓜资源 线路"
+          }
+        ]
+      },
+      "s1": {
+        "items": 20,
+        "success": 19,
+        "noSwitch": 12,
+        "medianMs": 6958,
+        "failed": [
+          {
+            "n": 12,
+            "title": "喜人奇妙夜 第3季",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          }
+        ]
+      }
+    },
+    "r3": {
+      "main": {
+        "items": 20,
+        "success": 19,
+        "noSwitch": 13,
+        "medianMs": 14464,
+        "failed": [
+          {
+            "n": 13,
+            "title": "后会友期",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          }
+        ]
+      },
+      "s1": {
+        "items": 20,
+        "success": 19,
+        "noSwitch": 15,
+        "medianMs": 5953,
+        "failed": [
+          {
+            "n": 13,
+            "title": "后会友期",
+            "reason": "stuck_loading",
+            "status": "当前线路都不可用，请从线路列表中选择其他线路"
+          }
+        ]
+      }
+    },
+    "aggregateComparable": {
+      "main": {
+        "items": 40,
+        "success": 36,
+        "noSwitch": 24,
+        "medianMs": 13449,
+        "failed": [
+          {
+            "n": 6,
+            "title": "复仇者联盟5",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          },
+          {
+            "n": 12,
+            "title": "喜人奇妙夜 第3季",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          },
+          {
+            "n": 19,
+            "title": "七龙珠",
+            "reason": null,
+            "status": "已自动切换到 西瓜资源 线路"
+          },
+          {
+            "n": 13,
+            "title": "后会友期",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          }
+        ]
+      },
+      "s1": {
+        "items": 40,
+        "success": 38,
+        "noSwitch": 27,
+        "medianMs": 6958,
+        "failed": [
+          {
+            "n": 12,
+            "title": "喜人奇妙夜 第3季",
+            "reason": "stuck_loading",
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+          },
+          {
+            "n": 13,
+            "title": "后会友期",
+            "reason": "stuck_loading",
+            "status": "当前线路都不可用，请从线路列表中选择其他线路"
+          }
+        ]
+      },
+      "successDifference": 2,
+      "withinAllowedDifference": true,
+      "eachRoundMedianS1Faster": true,
+      "medianSpeedupPct": 48.3
+    },
+    "acceptance": {
+      "totalSuccessAtLeast95Percent": false,
+      "successNotWorseThanMain": true,
+      "noSwitchAtLeast80Percent": false,
+      "eachRoundMedianS1Faster": true,
+      "aggregateMedianAtLeast30PercentFaster": true
+    },
+    "notes": [
+      "R1 excluded because it predates the early video event listener fix.",
+      "The strict first-frame event is observed directly from the same video element at initialization.",
+      "Source availability changes between runs; metrics are empirical, not deterministic source guarantees."
+    ]
+  }
 }

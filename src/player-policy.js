@@ -40,8 +40,8 @@ export function capabilityParams(capabilities = {}) {
   return { hevc: '0', maxHeight: '1080' }
 }
 
-// 3 秒后才并行探测备线；候选真正可用再提交，当前线先保留。
-export const FIRST_FRAME_WAIT_MS = 3000
+// 10 秒后才并行探测备线；候选真正可用再提交，当前线先保留。
+export const FIRST_FRAME_WAIT_MS = 10000
 export const MAX_CONCURRENT_ATTEMPTS = 2
 
 export function lineKeyOfOption(option) {

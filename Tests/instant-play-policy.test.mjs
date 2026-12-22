@@ -1,4 +1,4 @@
-// 阶段 1 复现测试：默认线路避开设备解不了的 HEVC/4K，自动换线并发策略与 3 秒首帧窗口。
+// 阶段 1 复现测试：默认线路避开设备解不了的 HEVC/4K，10 秒首帧窗口、60 秒总兜底及并行竞速。
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -33,8 +33,8 @@ test('capability: 设备不能解 HEVC 时 capabilityParams 带上 hevc=0，且�
   assert.ok(h264Only.slice(-2).every((o) => lineNeedsHevc(o)), '不能解码时 4K/HEVC 线排到最后')
 })
 
-test('race constants: 拿到地址后 3 秒无首帧开始并发试下一条，最多同时 2 条', () => {
-  assert.equal(FIRST_FRAME_WAIT_MS, 3000)
+test('race constants: 拿到地址后 10 秒无首帧开始并发试下一条，最多同时 2 条', () => {
+  assert.equal(FIRST_FRAME_WAIT_MS, 10000)
   assert.equal(MAX_CONCURRENT_ATTEMPTS, 2)
 })
 
@@ -47,7 +47,9 @@ test('player 接入：带能力参数请求 /api/play；真视频报错立刻换
   assert.match(player, /__playLog|console\.info/, '自动探测选中与实际播成的线路都要记日志')
   assert.match(player, /FIRST_FRAME_WAIT_MS/, '拿到播放地址后必须按首帧窗口启动备用线路')
   assert.match(player, /playbackDiagnosis === 'hevc-off'/, '诊断开关需能隔离 HEVC 过滤影响')
-  assert.match(player, /playbackDiagnosis === 'race-on'/, '默认不启用并行竞速；需要显式诊断参数才开启')
+  assert.match(player, /playbackDiagnosis !== 'race-off'/, '默认启用并行竞速；诊断时可显式关闭')
+  assert.match(player, /playbackDiagnosis === 'timeout-short'/, '诊断参数可切回 3 秒/12 秒基线')
+  assert.match(player, /playbackDiagnosis === 'timeout-short' \? 12000 : 60000/, '默认总兜底为 60 秒')
   assert.match(player, /FIRST_FRAME_WAIT_MS/, '当前线路窗口必须由策略常量控制')
   assert.match(player, /primaryFrameListener[\s\S]{0,100}loadeddata/, '主线路 loadeddata 已到首帧时必须终止备用线路竞速')
 })

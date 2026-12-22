@@ -100,8 +100,8 @@ public class TvApiClientTest {
     }
 
     @Test public void gateway401HasDistinctAccountServiceMessage() {
-        assertEquals("无法连接账号服务", TvAccountRules.loginErrorMessage(401, "无法连接账号服务"));
-        assertEquals("账号或密码不正确", TvAccountRules.loginErrorMessage(401, "unauthorized"));
+        assertEquals("无法连接账号服务", TvAccountRules.INSTANCE.loginErrorMessage(401, "无法连接账号服务"));
+        assertEquals("账号或密码不正确", TvAccountRules.INSTANCE.loginErrorMessage(401, "unauthorized"));
     }
 
     @Test public void actualConnectionConfigurationDisablesRedirectsAndKeepsNoCookie() throws Exception {

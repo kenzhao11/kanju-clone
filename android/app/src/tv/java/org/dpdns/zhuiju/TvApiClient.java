@@ -7,13 +7,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 public class TvApiClient {
     public static final String DEFAULT_BASE = "https://zhuiju.dpdns.org";
     private final String base;
-    private final String siteCookie;
+    private final String tvKey;
 
     public static class ApiException extends Exception {
         public final int status;
@@ -25,9 +24,9 @@ public class TvApiClient {
         }
     }
 
-    public TvApiClient(String base, String siteCookie) {
+    public TvApiClient(String base, String tvKey) {
         this.base = normalizeBase(base);
-        this.siteCookie = siteCookie == null ? "" : siteCookie;
+        this.tvKey = tvKey == null ? "" : tvKey;
     }
 
     public static String normalizeBase(String value) {
@@ -50,7 +49,6 @@ public class TvApiClient {
         connection.setReadTimeout(path.startsWith("/api/play?") ? 65000 : 25000);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("User-Agent", "ZhuijuTV/0.1.2");
-        if (!siteCookie.isEmpty()) connection.setRequestProperty("Cookie", siteCookie);
         return connection;
     }
 
@@ -73,6 +71,7 @@ public class TvApiClient {
         HttpURLConnection connection = connect(path);
         try {
             connection.setRequestMethod(method);
+            if (isTvAccountRequest(path, method) && !tvKey.isEmpty()) connection.setRequestProperty("X-Apu-Tv-Key", tvKey);
             if (token != null && !token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
             if (body != null) {
                 connection.setDoOutput(true);
@@ -88,32 +87,17 @@ public class TvApiClient {
             if (status >= 400 || result.has("error")) {
                 String detail = result.optString("error", "请求失败（" + status + "）");
                 boolean gate = status == 401 && "unauthorized".equals(detail);
-                throw new ApiException(status, gate ? "需要先在网络设置输入网站访问密码" : detail, gate);
+                throw new ApiException(status, gate ? "无法连接账号服务" : detail, gate);
             }
             return result;
         } finally { connection.disconnect(); }
     }
 
-    public String unlockSite(String password) throws Exception {
-        HttpURLConnection connection = connect("/__login");
-        try {
-            connection.setRequestMethod("POST");
-            connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
-            String body = "password=" + URLEncoder.encode(password, "UTF-8") + "&next=%2F";
-            try (OutputStream out = connection.getOutputStream()) { out.write(body.getBytes(StandardCharsets.UTF_8)); }
-            int status = connection.getResponseCode();
-            if (status == 302) {
-                for (java.util.Map.Entry<String, java.util.List<String>> header : connection.getHeaderFields().entrySet()) {
-                    if (header.getKey() != null && "set-cookie".equalsIgnoreCase(header.getKey())) {
-                        for (String cookie : header.getValue()) {
-                            String pair = cookie.split(";", 2)[0];
-                            if (pair.startsWith("zj_auth=") && pair.length() > 8) return pair;
-                        }
-                    }
-                }
-            }
-            throw new ApiException(status, status == 429 ? "访问尝试过多，请稍后重试" : "网站访问验证失败，请检查访问密码", true);
-        } finally { connection.disconnect(); }
+    private static boolean isTvAccountRequest(String path, String method) {
+        return ("/api/auth/login".equals(path) && "POST".equals(method))
+            || ("/api/auth/me".equals(path) && "GET".equals(method))
+            || ("/api/auth/logout".equals(path) && "POST".equals(method))
+            || (("/api/user/progress".equals(path) || path.startsWith("/api/user/progress?"))
+                && ("GET".equals(method) || "PUT".equals(method)));
     }
 }

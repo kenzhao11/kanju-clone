@@ -295,6 +295,7 @@ async function forwardApi(request, env, { quietError = false } = {}) {
   headers.delete('referer')
   headers.delete('cookie')
   headers.delete('host')
+  headers.delete('x-apu-tv-key')
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
   const init = { method: request.method, headers, redirect: 'manual' }
@@ -382,6 +383,23 @@ export default {
       const rest = '/' + parts.slice(3).join('/')
       const kind = tvPathKind(rest)
       if (!(await tvKeyValid(env, key))) return jsonResponse(401, { error: 'unauthorized' })
+      return forwardApi(request, env, { quietError: true })
+    }
+
+    // TV 账号接口：精确路径 + 方法白名单，必须通过 TVBOX_KEY 常量时间校验。
+    // 注册、健康检查及其他 API 仍受站点 cookie 门保护；密钥在 forwardApi 前删除。
+    const tvAccountMethod = new Map([
+      ['/api/auth/login', new Set(['POST'])],
+      ['/api/auth/me', new Set(['GET'])],
+      ['/api/auth/logout', new Set(['POST'])],
+      ['/api/user/progress', new Set(['GET', 'PUT'])],
+    ])
+    const allowedTvMethods = tvAccountMethod.get(path)
+    if (allowedTvMethods?.has(method)) {
+      if (authed) return forwardApi(request, env)
+      if (!(await tvKeyValid(env, request.headers.get('x-apu-tv-key') || ''))) {
+        return jsonResponse(401, { error: 'unauthorized' })
+      }
       return forwardApi(request, env, { quietError: true })
     }
 

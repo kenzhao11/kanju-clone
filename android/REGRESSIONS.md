@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 账号 API 绕过站点密码门（2026-12-22，分支 `fix/tv-api-gate`）
+- **根因**：`zhuiju-web` 对无站点 cookie 的所有 `/api/*` 返回网关 `401 unauthorized`，TV 客户端没有该 cookie，导致账号相关请求在到达 `kanju-api` 前被拦截。
+- **红测**：提交 `e0eb342` 添加网关白名单/过滤请求头测试与 TV 客户端请求头测试。原实现下网关新增两项失败（账户 API 允许列表及转发密钥头清除）；其余既有网关测试通过。
+- **修复**：仅 `/api/auth/login` POST、`/api/auth/me` GET、`/api/auth/logout` POST、`/api/user/progress` GET/PUT 支持通过 TV 密钥访问；无效/缺失密钥仍 401，其他路径（含 register、health）仍受 cookie 门保护。已登录网页路径继续照常转发。`forwardApi` 转发前删除 `X-Apu-Tv-Key`。TV `TvApiClient` 只在四类请求上设置此头，密钥取现有 TV `BuildConfig.TVBOX_KEY`；移除 `siteCookie` 和 `unlockSite`。网关 `401 unauthorized` 映射为“无法连接账号服务”，不与后端账号/密码错误混淆。
+- **验证**：专项 gateway + TVBox Node **24/24**；TV JVM **182/182**（失败/错误/跳过 0）；`lintTvDebug`、`assembleTvDebug`、方法预算（max 7301 / 18590）、`git diff --check` 通过。全 Node **443/450**；与 main 相同 7 项旧失败（legacy HLS 路径 1、Windows 符号链接 EPERM 5、下载删除键编辑断言 1）。Workers observability 在 `cloud/web/wrangler.toml` 已关闭；源码无密钥/请求头日志，转发测试确认请求头已移除。详见 `evidence/tv-api-gate-test-results.md`。
+- **边界**：未部署 `zhuiju-web`，未触碰 `kanju-api` 或 D1。
+
 ## TV 账号进度合并至更新后的 main（2026-12-22）
 - **合并基线**：本轮 fetch 时 `origin/main` 已从 `bb0428a` 前进至 `77207a5`（`77207a59f12472aa582fed48d1385ec1179e9d57`）；从更新后的 main 用 `--no-ff` 合并 `origin/feat/tv-account-progress`（`d5ac2fe7817b022c6ff7c0f093f6cd70f0499899`）。合并冲突仅在本文件，保留了 main 的 Android AbortSignal 记录及 TV 账号进度记录。
 - **Node 基线对照**：两边均执行完全相同命令 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`。`bb0428a`：438/445；原合并提交 `6b91f22`：438/445；更新后的 main + TV 合并提交：438/445。三次均为同样 7 项失败，故这些失败**合并前已存在，和本次合并无关**：`bootstrap.test.mjs` 的 legacy HLS package path 用例 1 项，`coverPathGuard.test.mjs` 的符号链接用例 5 项（Windows 创建符号链接 EPERM），`downloadQueue.test.mjs` 的 red delete key 编辑模式用例 1 项。未改动这些测试，完整名称与门禁记录见 `evidence/tv-account-progress-20261222-main-merge-node-compare.md`。

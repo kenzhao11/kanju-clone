@@ -4,10 +4,12 @@ import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 
 const smokePath = new URL('../evidence/restore-tv-prod-20261221/smoke-prod.py', import.meta.url)
+const apiSmokePath = new URL('../evidence/restore-tv-prod-20261221/prod-api-smoke.py', import.meta.url)
 const helperPath = new URL('../scripts/smoke_http.py', import.meta.url)
 
 test('all production smoke requests use the fixed deploy-guard User-Agent', async () => {
   const smoke = await readFile(smokePath, 'utf8')
+  const apiSmoke = await readFile(apiSmokePath, 'utf8')
   const helper = await readFile(helperPath, 'utf8')
 
   assert.match(helper, /SMOKE_USER_AGENT\s*=\s*["']ApuVideo-DeployGuard\/1\.0["']/)
@@ -15,6 +17,10 @@ test('all production smoke requests use the fixed deploy-guard User-Agent', asyn
   assert.match(smoke, /request_with_user_agent\(session or requests, method, url, \*\*kw\)/)
   assert.doesNotMatch(smoke, /(?:requests|session|S)\.request\(/)
   assert.doesNotMatch(smoke, /["']User-Agent["']\s*:/)
+  assert.match(apiSmoke, /from scripts\.smoke_http import request_with_user_agent/)
+  assert.match(apiSmoke, /request_with_user_agent\(S, method, BASE \+ path, \*\*kw\)/)
+  assert.doesNotMatch(apiSmoke, /S\.request\(/)
+  assert.doesNotMatch(apiSmoke, /["']User-Agent["']\s*:/)
 
   const helperFile = await import('node:url').then(({ fileURLToPath }) => fileURLToPath(helperPath))
   const python = spawnSync('python', ['-c', `

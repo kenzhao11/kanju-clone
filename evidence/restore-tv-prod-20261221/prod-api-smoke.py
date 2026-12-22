@@ -8,10 +8,13 @@ import json, secrets, sys, time
 from pathlib import Path
 import requests
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+from scripts.smoke_http import request_with_user_agent
+
 BASE = "https://kanju-api.kenzhao123.workers.dev"
 OUT = Path(__file__).resolve().parent / "prod-api-smoke-20261221.json"
 S = requests.Session()
-S.headers.update({"User-Agent": "apu-api-prod-smoke/1.0"})
 results, failures = [], []
 secret_values = []
 
@@ -39,7 +42,7 @@ def call(method, path, label, **kw):
     kw.setdefault("timeout", 90)
     kw.setdefault("allow_redirects", False)
     try:
-        r = S.request(method, BASE + path, **kw)
+        r = request_with_user_agent(S, method, BASE + path, **kw)
     except requests.RequestException:
         failures.append("network error: " + label)
         print("FAIL: network error:", label, flush=True)

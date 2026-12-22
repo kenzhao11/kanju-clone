@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 下一集按集索引导航（2026-12-23，分支 `fix/tv-next-episode`）
+- **现象/根因**：第1集播完跳到第10集，说明相邻集选择依赖线路返回顺序；集名为字符串时也会出现第1集后接第10集的问题。自动完播与“下一集”按钮原先各自按当前列表位置取下一条，切线/列表顺序变化后不稳定。
+- **红测**：`TvPlaybackRulesTest.automaticAndManualNextEpisodeUseNumericIndexAndSurviveLineSwitch`。修复源文件收起时 TV 单测编译因缺少 `adjacentTvEpisode` 失败；恢复后覆盖 1→2、9→10、乱序列表、换线后乱序、末集不跳与索引不存在。
+- **修复**：新增 `adjacentTvEpisode`，按 `TvEpisode.index` 排序后按当前集索引取邻集；自动完播和按钮查询均改用索引有序列表，保持末集边界不跳。
+- **验证**：TV JVM **188/188**（失败/错误/跳过 0）；`lintTvDebug`、方法预算（最大 **7374 / 18590**）、`git diff --check` 通过。Node 不重跑（用户指定复用先前 453/460，仅 7 项既知失败）。
+- **边界**：未跑 `assembleTvDebug`，未合并 main、未部署、未触碰密钥文件。
+
 ## TV 账号 API 绕过站点密码门（2026-12-22，分支 `fix/tv-api-gate`）
 - **根因**：`zhuiju-web` 对无站点 cookie 的所有 `/api/*` 返回网关 `401 unauthorized`，TV 客户端没有该 cookie，导致账号相关请求在到达 `kanju-api` 前被拦截。
 - **红测**：提交 `e0eb342` 添加网关白名单/过滤请求头测试与 TV 客户端请求头测试。原实现下网关新增两项失败（账户 API 允许列表及转发密钥头清除）；其余既有网关测试通过。

@@ -8,6 +8,14 @@ internal enum class TvKeyAction { SEEK_BACK, SEEK_FORWARD, OPEN_PLAYBACK_MENU, T
 
 internal enum class FirstFrameTimeoutAction { RETRY_WITH_SOFTWARE, FAILOVER }
 
+/** 下一集按稳定的集索引选择，避免 API 返回顺序或集名字符串排序把第10集排到第2集前。 */
+internal fun adjacentTvEpisode(episodes: List<TvEpisode>, currentIndex: Int, offset: Int): TvEpisode? {
+    val ordered = episodes.sortedBy { it.index }
+    val position = ordered.indexOfFirst { it.index == currentIndex }
+    if (position < 0) return null
+    return ordered.getOrNull(position + offset)
+}
+
 internal data class DecodeAttempt(val software: Boolean, val reason: String, val temporary: Boolean)
 
 internal data class PlaybackAttemptIdentity(

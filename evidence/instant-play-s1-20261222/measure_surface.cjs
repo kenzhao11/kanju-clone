@@ -13,6 +13,7 @@ const base = String(arg('base', 'https://zhuiju.dpdns.org')).replace(/\/$/, '');
 const only = arg('only', '');
 const force = !!arg('force', false);
 const diag = String(arg('diag', '') || '');
+const outArg = String(arg('out', '') || '');
 const TIMEOUT_MS = Number(arg('timeout', 60000));
 const DIR = __dirname;
 const playlist = JSON.parse(fs.readFileSync(path.join(DIR, 'playlist.json'), 'utf8'));
@@ -20,7 +21,7 @@ const cookieLine = fs.readFileSync('C:/Users/kenzh/hark_tasks/cj.txt', 'utf8').s
 const cookieVal = cookieLine ? cookieLine.split('\t').pop().trim() : '';
 const headful = !!arg('headful', false);
 const verbose = !!arg('verbose', false);
-const outFile = path.join(DIR, `measure_${surface}_s1.json`);
+const outFile = path.join(DIR, outArg || `measure_${surface}_s1.json`);
 let rows = [];
 try { rows = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch {}
 const doneSet = new Set(rows.map(r => r.n));
@@ -117,6 +118,8 @@ function summarizePerf(perf) {
       return {
         path: r.path, params: r.params, status: r.status, dur: Math.round(r.dur || 0), absStart: Math.round(r.absStart || 0), absEnd: Math.round(r.absEnd || 0), error: r.error || null,
         provider: b.provider || null, line: b.line || null, kindResp: b.kind || null, quality: b.quality || null, verified: b.verified ?? null, probeDegraded: b.probeDegraded ?? null, optionsPartial: b.optionsPartial ?? null, fastDefault: b.fastDefault ?? null, sourceFromCache: b.sourceFromCache ?? null, originDefaultStatus: b.originDefaultStatus ?? null, firstSegmentMs: b.firstSegmentMs ?? null, respError: b.error || null, retryable: b.retryable ?? null, note: b.note || null, optionCount: Array.isArray(b.options) ? b.options.length : undefined, hasAttemptId: b.attemptId ? true : false,
+        originDefaultStatus: b.originDefaultStatus || null,
+        options: Array.isArray(b.options) ? b.options.map((o, index) => ({ provider: o.provider || '', label: o.label || '', status: o.status || '', quality: Number(o.quality) || 0, selected: !!o.selected, originDefault: !!o.originDefault, rank: Number(o.rank) || index + 1 })) : [],
       };
     }),
     media: (perf.media || []).map((r) => ({ host: r.host || '', path: r.path || '', status: r.status || 0, dur: Math.round(r.dur || 0), absStart: Math.round(r.absStart || 0), absEnd: Math.round(r.absEnd || 0), error: r.error || null })).sort((a, b) => a.absStart - b.absStart),
@@ -233,6 +236,21 @@ function summarizePerf(perf) {
     row.apiPlayCount = plays.length;
     row.playCalls = plays.map(a => ({ dur: Math.round(a.dur || 0), status: a.status, params: a.params, provider: a.provider, line: a.line, kind: a.kindResp, quality: a.quality, verified: a.verified, probeDegraded: a.probeDegraded, firstSegmentMs: a.firstSegmentMs, respError: a.respError, retryable: a.retryable }));
     row.firstResolveMs = firstPlay ? Math.round(firstPlay.dur || 0) : null;
+    const firstOptions = firstPlay?.options || [];
+    const upstreamSelectedIndex = firstOptions.findIndex((option) => option.selected);
+    const chosenLineIndex = firstOptions.findIndex((option) => option.provider === firstPlay?.provider && option.label === firstPlay?.line);
+    row.lineOrder = {
+      optionsCount: firstOptions.length,
+      selectedDefault: upstreamSelectedIndex >= 0 ? firstOptions[upstreamSelectedIndex] : null,
+      selectedDefaultIndex: upstreamSelectedIndex >= 0 ? upstreamSelectedIndex + 1 : null,
+      chosen: chosenLineIndex >= 0 ? firstOptions[chosenLineIndex] : null,
+      chosenIndex: chosenLineIndex >= 0 ? chosenLineIndex + 1 : null,
+      originDefault: firstOptions.find((option) => option.originDefault) || null,
+      originDefaultIndex: firstOptions.findIndex((option) => option.originDefault) >= 0 ? firstOptions.findIndex((option) => option.originDefault) + 1 : null,
+      defaultChangedBySelection: upstreamSelectedIndex >= 0 && chosenLineIndex >= 0 && upstreamSelectedIndex !== chosenLineIndex,
+      hevcFilteredOrReordered: firstOptions.some((option) => /4k|ai4k|uhd|2160p?|hevc|h\\.?265|hdr/i.test(`${option.label} ${option.provider}`)) && chosenLineIndex > 0,
+      heuristicOnly: true,
+    };
     const m3u8s = row.media.filter(m => /\.m3u8/.test(m.path || ''));
     const segs = row.media.filter(m => /\.(ts|m4s|mp4)$/.test(m.path || ''));
     row.timeline = {

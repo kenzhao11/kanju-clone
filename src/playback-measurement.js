@@ -1,5 +1,6 @@
 const M3U8_RE = /\.m3u8(?:[?#]|$)/i
 const PLAY_API_RE = /\/api\/play(?:[?#]|$)/i
+const LINES_API_RE = /\/api\/lines(?:[?#]|$)/i
 
 function measurementEnabled(env) {
   try {
@@ -82,18 +83,24 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
         const url = typeof input === 'string' ? input : String(input?.url || input || '')
         const media = M3U8_RE.test(url)
         const apiPlay = PLAY_API_RE.test(url)
+        const apiLines = LINES_API_RE.test(url)
         const started = now()
         const request = originalFetch(input, init)
-        if ((!media && !apiPlay) || !request?.then) return request
+        if ((!media && !apiPlay && !apiLines) || !request?.then) return request
         return request.then((response) => {
           const data = { status: response.status, durationMs: now() - started, path: safePath(url) }
-          if (apiPlay) {
+          if (apiPlay || apiLines) {
+            const kind = apiPlay ? 'api-play-return' : 'api-lines-return'
             try {
               response.clone().json().then((body) => {
-                if (body?.line) setLine(body.line)
-                log('api-play-return', { ...data, provider: body?.provider || null, line: body?.line || currentLine || null })
-              }).catch(() => log('api-play-return', data))
-            } catch { log('api-play-return', data) }
+                if (apiPlay && body?.line) setLine(body.line)
+                const options = Array.isArray(body?.options) ? body.options.map((o, index) => ({
+                  provider: String(o.provider || ''), label: String(o.label || ''), status: String(o.status || ''),
+                  quality: Number(o.quality) || 0, selected: !!o.selected, originDefault: !!o.originDefault, rank: index + 1,
+                })) : []
+                log(kind, { ...data, provider: body?.provider || null, line: body?.line || currentLine || null, originDefaultStatus: body?.originDefaultStatus || null, options })
+              }).catch(() => log(kind, data))
+            } catch { log(kind, data) }
           } else {
             log('m3u8-return', data)
           }

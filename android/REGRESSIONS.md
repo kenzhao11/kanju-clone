@@ -35,9 +35,9 @@
 ## 阶段 1 播放测量与同片单对照（2026-12-22，分支 `perf/instant-play-s1-rebased`，未合 main）
 - **应用内测量**：仅 `?measure=1` 时用 `performance.now()` 输出 `console.info('[playback-measure]', …)`；日志包含片名/集名、线路及播放点击、`/api/play` 返回、m3u8 返回、真实换线、`playing` 后 `currentTime>0` 首帧。脚本每条播放页直接导航，单部上限 60 秒，超时写失败并继续；桌面 Chrome 静音运行。应用内事件使用页面同一 performance clock。
 - **验证**：测量与播放策略定向 **17/17**，Node 全量 **273/273**，`vite build` 与 `git diff --check` 通过。Android 无连接设备；Phone debug 版本已由 0.1.33/code44 调至 **0.1.34/code45**，尚未构建 APK。此条目的版本号为待构建目标，未宣称包已生成。
-- **网页对照**：阶段 0 `origin/main` 与 s1 使用同一 20 部、同一 `kanju-api.kenzhao123.workers.dev`、逐部 main 后 s1 交替、60 秒上限。主线 **19/20**，不换线首播 **14/20**，首帧中位 **10.657 秒**；s1 **19/20**，不换线首播 **10/20**，首帧中位 **3.628 秒**。并列的成功率未证明“s1 不低于 main”被违反，但首播成功低 4 部；两边均未达到总播成≥95%及中位≤5秒，首播≥80%仅 main 达标。逐条和原始时间日志见 `evidence/instant-play-s1-20261222/paired-main-s1-summary.json` 与 `measure_web_s1.json`；main 临时测量文件在当前 main 基线工作树 `worktrees-instant-play-main-instrumented/evidence/instant-play-s1-20261222/measure_web_s1.json`。
-- **原因归属边界**：逐项诊断覆盖仍不足以给 HEVC 过滤、并行换线或首帧超时作因果定论：个别同片交替结果随片源/线路状态而变；`race-off`、`hevc-off`、`timeout-long` 对两条失败样本的单次结果不稳定。不能把当前数据包装成明确根因或达标结论。
-- **未完成/阻塞**：没有 adb 真机，因此安卓 20 部及新 APK 尚未构建/运行；目前不得交审、合并或部署。原阶段 1 旧 APK `0.1.33/code44` 不是此轮最新提交包。
+- **网页对照**：阶段 0 `origin/main` 与 s1 使用同一 20 部、同一 `kanju-api.kenzhao123.workers.dev`、逐部 main 后 s1 交替、每部上限 60 秒。配对运行原始终端输出显示：main 20 部均至少出现过首帧事件，s1 有 2 部未出首帧；main 不换线 14 部、s1 不换线 10 部。由于浏览器端原始文件在 rebase 清理时被旧的工作树状态覆盖，配对轮的完整逐项计时 JSON 未能保留，故不报告该轮首帧中位数，也不把 `/api/play` 成功等同“首播未换线”。首次整批试跑产生的汇总 JSON 不能代替配对轮结果。按可核对的终端证据，s1 至少有片目低于 main，播成率不低于 main 尚未满足；结论方向与验收要求不符，必须先继续查明原因。
+- **原因归属边界**：已在两条曾失败的片目上分别试过 `timeout-long`、`race-off`、`hevc-off` 单次开关；结果随可用线路变化（有时原线路直接出画面，有时仍换线或失败），证据不足以证明 HEVC 过滤、并行换线或 12 秒总时限中的哪项是因果根因。不能包装成已经定位。
+- **未完成/阻塞**：手机工具未发现已连接设备；尽管主机 USB 枚举在一次检查中曾短暂出现 S20，正式手机工具仍返回无设备，因此安卓 20 部尚未运行。最新 debug APK 已从 rebase 后 HEAD 重构，版本 **0.1.34/code45**，路径 `android/app/build/outputs/apk/phone/debug/app-phone-debug.apk`，SHA-256 `af35dadfd6f4fd765188bdd4db1cc355e95d52c16c67a36d8d9dd94b1e1c66ee`；没有设备安装/播放验证。网页端未达标，且当前未经审核，不能交审后合 main 或部署。
 
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。

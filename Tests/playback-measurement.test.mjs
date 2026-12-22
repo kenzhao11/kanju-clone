@@ -74,3 +74,25 @@ test('首次选择线路不是换线事件', () => {
   m.setLine('线路B')
   assert.deepEqual(logs.filter((entry) => entry[1].kind === 'line-switch').map((entry) => entry[1].line), ['线路B'])
 })
+
+test('网络 hook 记录 /api/play 与 /api/lines 的选中项、顺序及 originDefault', async () => {
+  const { env, logs } = fakeEnv()
+  env.fetch = async (url) => new Response(JSON.stringify({
+    provider: 'p2', line: '线路B', originDefaultStatus: 'ok',
+    options: [
+      { provider: 'p1', label: '线路A', selected: false, originDefault: true, quality: 1080 },
+      { provider: 'p2', label: '线路B', selected: true, originDefault: false, quality: 720 },
+    ],
+  }), { status: 200 })
+  const m = createPlaybackMeasurement({ env, title: '测试片' })
+  m.installNetworkHooks()
+  await env.fetch('https://api.example/api/play?show=x')
+  await env.fetch('https://api.example/api/lines?show=x')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const play = logs.find((entry) => entry[1].kind === 'api-play-return')[1]
+  const lines = logs.find((entry) => entry[1].kind === 'api-lines-return')[1]
+  assert.equal(play.line, '线路B')
+  assert.deepEqual(play.options.map((option) => option.rank), [1, 2])
+  assert.equal(play.options[1].selected, true)
+  assert.equal(lines.options[0].originDefault, true)
+})

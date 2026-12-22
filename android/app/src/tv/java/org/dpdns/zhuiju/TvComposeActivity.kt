@@ -144,7 +144,15 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
 }
 
 @SuppressLint("UnsafeOptInUsageError")
-@Composable internal fun TvApp(data: TvDataSource, syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = 5_000L, startupTimeoutMs: Long = 10_000L, firstFrameTimeoutMs: Long = 5_000L) {
+@Composable internal fun TvApp(
+    data: TvDataSource,
+    syncIntervalMs: Long = 5_000L,
+    controlsAutoHideMs: Long = 5_000L,
+    startupTimeoutMs: Long = 10_000L,
+    firstFrameTimeoutMs: Long = 5_000L,
+    account: TvAccountService? = null,
+    accountSyncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS,
+) {
     val outerDensity = LocalDensity.current
     val outerConfiguration = LocalConfiguration.current
     val widthPx = outerConfiguration.screenWidthDp * outerDensity.density
@@ -159,6 +167,30 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val preferences = remember { context.getSharedPreferences("TvComposeActivity", android.content.Context.MODE_PRIVATE) }
+    val accountService = remember(account, preferences) { account ?: TvAccountManager(preferences) }
+
+    var accountUser by remember { mutableStateOf(accountService.currentUser()) }
+    var accountUsername by remember { mutableStateOf("") }
+    var accountPassword by remember { mutableStateOf("") }
+    var accountField by remember { mutableStateOf(AccountField.USERNAME) }
+    var accountShift by remember { mutableStateOf(false) }
+    var accountLoading by remember { mutableStateOf(false) }
+    var accountError by remember { mutableStateOf("") }
+    val accountSessionInvalidationCallback: () -> Unit = remember(accountService) {
+        {
+            val update = { accountUser = accountService.currentUser() }
+            if (Looper.myLooper() == Looper.getMainLooper()) update()
+            else Handler(Looper.getMainLooper()).post(update)
+            Unit
+        }
+    }
+    DisposableEffect(accountService, accountSessionInvalidationCallback) {
+        accountService.setSessionInvalidatedListener(accountSessionInvalidationCallback)
+        onDispose { accountService.setSessionInvalidatedListener { } }
+    }
+    val accountUsernameFocus = remember { FocusRequester() }
+    val accountPasswordFocus = remember { FocusRequester() }
+    val accountLoginFocus = remember { FocusRequester() }
 
     var page by remember { mutableStateOf("首页") }
     var detailReturnPage by remember { mutableStateOf("首页") }
@@ -181,6 +213,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var query by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<TvShowDetail?>(null) }
+    var detailProgress by remember { mutableStateOf<TvResolvedProgress?>(null) }
     var selectedLine by remember { mutableStateOf("") }
     var showPlaybackMenu by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
@@ -243,11 +276,13 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 if (Looper.myLooper() == Looper.getMainLooper()) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 else Handler(Looper.getMainLooper()).post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
             }
+            override fun onAccountSessionInvalidated() { accountSessionInvalidationCallback() }
         }
         PlaybackCoordinator(
             scope = scope, context = context, data = data, host = host,
             speedProvider = { speed }, startupTimeoutMs = startupTimeoutMs,
             firstFrameTimeoutMs = firstFrameTimeoutMs, syncIntervalMs = syncIntervalMs,
+            account = accountService, accountSyncIntervalMs = accountSyncIntervalMs,
         )
     }
     val playbackUi = playback.uiState
@@ -383,6 +418,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         detailReturnPage = if (page == "首页" || page == "片库" || page == "搜索") page else "首页"
         selected = show
         detail = null
+        detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
         page = "详情"
         selectedLine = ""
         playback.resetForDetail()
@@ -397,8 +433,24 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 selected = loaded.show
                 selectedLine = loaded.lines.firstOrNull()?.name.orEmpty()
                 status = if (loaded.lines.isEmpty()) "暂无可播放线路" else ""
+                val localRecord = data.history().firstOrNull { it.showId == show.id }
+                val remoteRecord = if (accountService.isLoggedIn()) {
+                    val fetched = withContext(Dispatchers.IO) {
+                        runCatching { accountService.fetchProgress(show.id) }
+                    }
+                    // 进度接口返回 401 时，服务层会静默清 token；同步清掉页面状态，
+                    // 否则账号页仍显示旧用户名，用户必须重启应用才能重新登录。
+                    if (accountService.currentUser() == null) {
+                        accountUser = null
+                        accountUsername = ""
+                        accountPassword = ""
+                    }
+                    fetched.getOrNull()
+                } else null
+                val resolved = TvAccountRules.resolveProgress(localRecord, remoteRecord)
+                if (selected?.id == show.id) detailProgress = resolved
                 val defaultLine = loaded.lines.firstOrNull { it.name == "默认" } ?: loaded.lines.firstOrNull()
-                val historyIdx = data.history().firstOrNull { it.showId == show.id }?.episodeIndex
+                val historyIdx = localRecord?.episodeIndex
                 val currentEp = defaultLine?.episodes?.firstOrNull { it.index == historyIdx } ?: defaultLine?.episodes?.firstOrNull()
                 if (currentEp != null) playback.prefetchUrl(currentEp.url)
             } catch (e: Exception) {
@@ -419,6 +471,69 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
 
     fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) =
         playback.startEpisode(episode, lineName, resumeAtMs, autoFailover)
+
+    fun handleAccountAction(action: AccountAction) {
+        when (action) {
+            is AccountAction.Append -> if (!accountLoading && accountUser == null) {
+                if (accountField == AccountField.USERNAME) {
+                    if (accountUsername.length < 64) accountUsername += action.text
+                } else if (accountPassword.length < 128) {
+                    accountPassword += action.text
+                }
+            }
+            AccountAction.Backspace -> {
+                if (accountField == AccountField.USERNAME) accountUsername = accountUsername.dropLast(1)
+                else accountPassword = accountPassword.dropLast(1)
+            }
+            AccountAction.ClearField -> {
+                if (accountField == AccountField.USERNAME) accountUsername = ""
+                else accountPassword = ""
+            }
+            is AccountAction.SelectField -> {
+                accountField = action.field
+                accountError = ""
+            }
+            AccountAction.ToggleShift -> accountShift = !accountShift
+            AccountAction.Submit -> {
+                if (!accountLoading) {
+                    val submittedUser = accountUsername.trim()
+                    val submittedPassword = accountPassword
+                    if (submittedUser.isEmpty() || submittedPassword.isEmpty()) {
+                        accountError = "请输入账号和密码"
+                    } else {
+                        accountPassword = ""
+                        accountLoading = true
+                        accountError = ""
+                        scope.launch {
+                            try {
+                                val logged = withContext(Dispatchers.IO) { accountService.login(submittedUser, submittedPassword) }
+                                accountUser = logged
+                                accountError = ""
+                            } catch (e: TvAuthException) {
+                                accountError = e.message ?: "登录失败，请稍后重试"
+                            } catch (_: Exception) {
+                                accountError = "登录失败，请稍后重试"
+                            } finally {
+                                accountLoading = false
+                            }
+                        }
+                    }
+                }
+            }
+            AccountAction.Logout -> if (!accountLoading) {
+                accountLoading = true
+                accountError = ""
+                scope.launch {
+                    withContext(Dispatchers.IO) { accountService.logout() }
+                    accountUser = null
+                    accountUsername = ""
+                    accountPassword = ""
+                    accountLoading = false
+                    accountError = ""
+                }
+            }
+        }
+    }
 
     fun episodeAt(offset: Int): TvEpisode? = playback.episodeAt(offset)
 
@@ -462,6 +577,22 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     fun switchDecodeMode(next: Boolean) = playback.selectDecodeMode(next)
 
     LaunchedEffect(Unit) { loadHome() }
+    LaunchedEffect(accountService) {
+        if (accountService.isLoggedIn()) {
+            val restored = withContext(Dispatchers.IO) { accountService.restoreSession() }
+            accountUser = restored
+            if (restored == null) {
+                accountUsername = ""
+                accountPassword = ""
+            }
+        }
+    }
+    LaunchedEffect(page) {
+        if (page == "登录账号") {
+            delay(60)
+            if (accountUser == null) runCatching { accountUsernameFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(page, featuredShows, carouselPaused) {
         if (page != "首页" || carouselPaused || featuredShows.size <= 1) return@LaunchedEffect
         while (true) {
@@ -702,6 +833,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         status = status,
                         lineDialogOpen = lineDialogOpen,
                         historyRecord = selected?.let { s -> data.history().firstOrNull { it.showId == s.id } },
+                        resolvedProgress = detailProgress,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -713,7 +845,17 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             DetailAction.ContinueWatching -> {
                                 val s = selected
                                 val historyRecord = s?.let { st -> data.history().firstOrNull { it.showId == st.id } }
-                                if (historyRecord != null) {
+                                val resolved = detailProgress
+                                val lineByLocalRule = detail?.lines?.firstOrNull { it.name == historyRecord?.line }
+                                    ?: detail?.lines?.firstOrNull { it.name == selectedLine }
+                                    ?: detail?.lines?.firstOrNull()
+                                if (resolved != null && lineByLocalRule != null) {
+                                    val ep = lineByLocalRule.episodes.firstOrNull { it.index == resolved.idx }
+                                        ?: lineByLocalRule.episodes.firstOrNull { it.label == historyRecord?.episodeLabel }
+                                        ?: lineByLocalRule.episodes.firstOrNull()
+                                    if (ep != null) startEpisode(ep, lineByLocalRule.name, resolved.positionMs)
+                                    else status = "暂无可播放线路"
+                                } else if (historyRecord != null) {
                                     val line = detail?.lines?.firstOrNull { it.name == historyRecord.line } ?: detail?.lines?.firstOrNull()
                                     val ep = line?.episodes?.firstOrNull { it.index == historyRecord.episodeIndex }
                                         ?: line?.episodes?.firstOrNull { it.label == historyRecord.episodeLabel }
@@ -802,6 +944,21 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     focusRequesterFor = { key -> focus.requesterFor(key) },
                     focusRevealRegistry = focus.revealRegistry,
                 )
+                page == "登录账号" -> AccountPage(
+                    state = AccountUiState(
+                        user = accountUser,
+                        username = accountUsername,
+                        password = accountPassword,
+                        activeField = accountField,
+                        shift = accountShift,
+                        loading = accountLoading,
+                        error = accountError,
+                    ),
+                    onAction = ::handleAccountAction,
+                    usernameFocus = accountUsernameFocus,
+                    passwordFocus = accountPasswordFocus,
+                    loginFocus = accountLoginFocus,
+                )
                 page == "设置" -> Column(Modifier.fillMaxSize().padding(TvHboTheme.ScreenPaddingHorizontal), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd)) {
                     Text("设置", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
                     HboFocusButton("接口地址与密钥", Modifier, HboButtonStyle.Secondary) { addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
@@ -853,6 +1010,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
+                    "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
                 }

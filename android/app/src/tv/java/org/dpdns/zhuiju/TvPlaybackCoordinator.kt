@@ -48,6 +48,7 @@ internal interface PlaybackHost {
     fun onSelectedLineChanged(lineName: String)
     fun onStatusChanged(message: String)
     fun onToast(message: String)
+    fun onAccountSessionInvalidated() {}
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -60,6 +61,8 @@ internal class PlaybackCoordinator(
     private val startupTimeoutMs: Long = 10_000L,
     private val firstFrameTimeoutMs: Long = 5_000L,
     private val syncIntervalMs: Long = 5_000L,
+    private val account: TvAccountService,
+    private val accountSyncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS,
 ) {
     private val _uiState = mutableStateOf(PlaybackUiState(softwareDecoding = data.softwareDecoding()))
     val uiState: PlaybackUiState get() = _uiState.value
@@ -69,6 +72,7 @@ internal class PlaybackCoordinator(
     private var startupJob: Job? = null
     private var firstFrameJob: Job? = null
     private var syncJob: Job? = null
+    private var accountSyncJob: Job? = null
     private var noticeJob: Job? = null
     private var failoverJob: Job? = null
     private val episodeLinesJobs = mutableMapOf<String, Job>()
@@ -84,6 +88,8 @@ internal class PlaybackCoordinator(
     private var inForeground = true
     private var softwareDecoding = data.softwareDecoding()
     private var generation = 0
+    private var uploadErrorNotified = false
+    private var backgroundUploaded = false
 
     private fun update(transform: (PlaybackUiState) -> PlaybackUiState) {
         _uiState.value = transform(_uiState.value)
@@ -113,6 +119,7 @@ internal class PlaybackCoordinator(
         startupJob?.cancel(); startupJob = null
         firstFrameJob?.cancel(); firstFrameJob = null
         syncJob?.cancel(); syncJob = null
+        accountSyncJob?.cancel(); accountSyncJob = null
         noticeJob?.cancel(); noticeJob = null
     }
 
@@ -128,6 +135,46 @@ internal class PlaybackCoordinator(
         val active = player ?: return
         if (active.playbackState == Player.STATE_ENDED) return
         progressSnapshot()?.let { data.saveProgress(it) }
+    }
+
+    private fun accountSnapshot(active: TvPlayer): TvProgress.Snapshot? {
+        if (!account.isLoggedIn()) return null
+        val token = account.bearerToken()?.takeIf { it.isNotBlank() } ?: return null
+        if (active.playbackState == Player.STATE_ENDED) return null
+        val show = uiState.show ?: host.currentShow() ?: return null
+        val idx = uiState.episodeIndex
+        if (idx < 0) return null
+        val position = active.currentPosition.coerceAtLeast(0L)
+        return TvProgress.Snapshot(show.id, idx, position, active.duration.coerceAtLeast(0L), token)
+    }
+
+    private fun notifyUploadErrorOnce(error: Exception) {
+        if (error is TvApiClient.ApiException && error.status == 401) host.onAccountSessionInvalidated()
+        if (uploadErrorNotified) return
+        uploadErrorNotified = true
+        host.onToast("进度同步失败，不影响播放")
+    }
+
+    /** 在暂停、换集、退出播放页、切后台时立即补报一次账号进度；未登录时不发任何请求。 */
+    private fun uploadAccountProgress(active: TvPlayer? = player) {
+        if (!account.isLoggedIn()) return
+        val target = active ?: return
+        val snapshot = accountSnapshot(target) ?: return
+        account.uploadSnapshot(snapshot) { notifyUploadErrorOnce(it) }
+    }
+
+    private fun startAccountSyncLoop(active: TvPlayer) {
+        accountSyncJob?.cancel()
+        accountSyncJob = null
+        if (!account.isLoggedIn() || !active.isPlaying) return
+        accountSyncJob = scope.launch {
+            TvProgress.syncLoop(accountSyncIntervalMs, {
+                if (player !== active || !active.isPlaying || !account.isLoggedIn()) null
+                else accountSnapshot(active)
+            }) { snapshot ->
+                account.uploadSnapshot(snapshot) { notifyUploadErrorOnce(it) }
+            }
+        }
     }
 
     private fun progressSnapshot(): TvWatchRecord? {
@@ -391,8 +438,13 @@ internal class PlaybackCoordinator(
             val decode = decodeAttempt(lineName, episode.index, softwareDecoding, tempSoftwareFor)
             val attempt = PlaybackAttempt(lineName, decode.software, decode.reason, show.id, episode.index)
             currentAttempt = attempt
+            val previousPlayer = player
+            val previousEpisodeIndex = uiState.episodeIndex
             reportProgress()
-            startupJob?.cancel(); firstFrameJob?.cancel(); syncJob?.cancel(); failoverJob?.cancel()
+            if (previousPlayer != null && previousEpisodeIndex >= 0 && previousEpisodeIndex != episode.index) {
+                uploadAccountProgress(previousPlayer)
+            }
+            startupJob?.cancel(); firstFrameJob?.cancel(); syncJob?.cancel(); accountSyncJob?.cancel(); failoverJob?.cancel()
             detachPlayer(release = true)
             host.onPlaybackScreen()
             generation += 1
@@ -460,7 +512,12 @@ internal class PlaybackCoordinator(
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (player !== p) return
                         update { it.copy(isPlaying = isPlaying) }
-                        if (isPlaying) progressSnapshot()?.let { data.saveProgress(it) }
+                        if (isPlaying) {
+                            startAccountSyncLoop(p)
+                            progressSnapshot()?.let { data.saveProgress(it) }
+                        } else {
+                            accountSyncJob?.cancel(); accountSyncJob = null
+                        }
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
@@ -505,6 +562,7 @@ internal class PlaybackCoordinator(
                     noticeJob?.cancel(); noticeJob = null
                 }
                 startSyncLoop(p)
+                if (p.isPlaying) startAccountSyncLoop(p)
                 scheduleTimeouts(p, attempt, decode)
             } catch (e: Exception) {
                 attempt.logToLogcat("error")
@@ -540,6 +598,7 @@ internal class PlaybackCoordinator(
 
     fun exitPlayback() {
         reportProgress()
+        uploadAccountProgress()
         tempSoftwareFor = null
         cancelPlayerJobs()
         failoverJob?.cancel(); failoverJob = null
@@ -570,7 +629,11 @@ internal class PlaybackCoordinator(
         if (p.isPlaying) {
             p.pause()
             reportProgress()
-        } else p.play()
+            uploadAccountProgress(p)
+        } else {
+            p.play()
+            startAccountSyncLoop(p)
+        }
         update { it.copy(isPlaying = p.isPlaying) }
     }
 
@@ -579,17 +642,22 @@ internal class PlaybackCoordinator(
         if (p.isPlaying) {
             p.pause()
             reportProgress()
+            uploadAccountProgress(p)
             update { it.copy(isPlaying = p.isPlaying) }
         }
     }
 
     fun play() {
         player?.play()
+        player?.let { startAccountSyncLoop(it) }
         update { it.copy(isPlaying = player?.isPlaying == true) }
     }
 
     fun pause() {
-        player?.pause()
+        val p = player
+        val wasPlaying = p?.isPlaying == true
+        p?.pause()
+        if (wasPlaying) uploadAccountProgress(p)
         update { it.copy(isPlaying = player?.isPlaying == true) }
     }
 
@@ -618,7 +686,12 @@ internal class PlaybackCoordinator(
         inForeground = false
         startupJob?.cancel(); startupJob = null
         firstFrameJob?.cancel(); firstFrameJob = null
+        accountSyncJob?.cancel(); accountSyncJob = null
         reportProgress()
+        if (!backgroundUploaded) {
+            uploadAccountProgress()
+            backgroundUploaded = true
+        }
         val p = player
         if (p != null && p.isPlaying) resumeOnStart = true
         p?.pause()
@@ -627,6 +700,7 @@ internal class PlaybackCoordinator(
 
     fun onLifecycleStart() {
         inForeground = true
+        backgroundUploaded = false
         if (resumeOnStart) {
             player?.play()
             resumeOnStart = false
@@ -634,6 +708,7 @@ internal class PlaybackCoordinator(
         update { it.copy(isPlaying = player?.isPlaying == true) }
         val active = player
         val attempt = currentAttempt
+        if (active != null && active.isPlaying) startAccountSyncLoop(active)
         if (active != null && attempt != null && !uiState.firstFrameRendered && uiState.line.isNotBlank() && uiState.episodeIndex >= 0) {
             val decode = decodeAttempt(uiState.line, uiState.episodeIndex, softwareDecoding, tempSoftwareFor)
             scheduleTimeouts(active, attempt, decode)

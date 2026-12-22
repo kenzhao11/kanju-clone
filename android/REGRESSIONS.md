@@ -1,11 +1,36 @@
 # Android 回归记录
 
+## TV 账号进度合并至更新后的 main（2026-12-22）
+- **合并基线**：本轮 fetch 时 `origin/main` 已从 `bb0428a` 前进至 `77207a5`（`77207a59f12472aa582fed48d1385ec1179e9d57`）；从更新后的 main 用 `--no-ff` 合并 `origin/feat/tv-account-progress`（`d5ac2fe7817b022c6ff7c0f093f6cd70f0499899`）。合并冲突仅在本文件，保留了 main 的 Android AbortSignal 记录及 TV 账号进度记录。
+- **Node 基线对照**：两边均执行完全相同命令 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`。`bb0428a`：438/445；原合并提交 `6b91f22`：438/445；更新后的 main + TV 合并提交：438/445。三次均为同样 7 项失败，故这些失败**合并前已存在，和本次合并无关**：`bootstrap.test.mjs` 的 legacy HLS package path 用例 1 项，`coverPathGuard.test.mjs` 的符号链接用例 5 项（Windows 创建符号链接 EPERM），`downloadQueue.test.mjs` 的 red delete key 编辑模式用例 1 项。未改动这些测试，完整名称与门禁记录见 `evidence/tv-account-progress-20261222-main-merge-node-compare.md`。
+- **更新后 main 合并树门禁**：TV JVM 182/182（失败/错误/跳过 0），`:app:lintTvDebug`、`:app:assembleTvDebug`、方法预算脚本（max 7301 / 18590）、`git diff --check` 通过；Node 438/445，且仅上述相同七项失败。
+
+
 ## Android WebView AbortSignal.any 兼容急修（2026-12-22，分支 `fix/android-abortsignal`，已合 main）
 - **现象/根因**：Android System WebView 113 不提供 `AbortSignal.any`，播放请求在 `src/runtime.js` 调用该 API 时会直接失败；网页代码由 Android `PhoneActivity` 从线上站点加载，因此无需重打 APK。
 - **修复**：新增 `src/compat.js` 的 `AbortSignal.any` 兼容层，并在 `src/runtime.js` 首行加载；正确处理已中止信号、首个中止及 `reason` 传播，并在触发后清理源监听器。
 - **测试**：先红测 `ea425df`，CI 测试归位 `fd1f6de`，修复 `1c404c0`；合并提交 `0ed063e`。兼容定向测试 **3/3**，部署门禁测试 **10/10**，`git diff --check` 通过。Vite 构建在隔离工作树缺少 `vite` 依赖，未运行。
 - **上线/烟测**：从 `main` 经 `scripts/deploy-api-guard.mjs` 部署 `kanju-api`，线上部署成功；部署后 TV 线上烟测通过，证据 `/tmp/kanju-api-smoke-1797910896606.json`（Windows 临时目录 `C:\Users\kenzh\AppData\Local\Temp\kanju-api-smoke-1797910896606.json`），部署前回滚点 `53fd6aed-fc4f-4ac6-a545-6a464578912a`。
 - **真机边界**：手机状态检查显示当前无连接 Android 设备（`devices: []`），因此“安卓真机手动点 5 部片能播”尚未执行，不能宣称通过。
+
+## TV 账号失效监听器注册与页面即时清理（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：服务虽然定义了 `setSessionInvalidatedListener`，但 Compose 未注册监听器；原 UI 测试在导航时重新读取 `currentUser()`，即使监听没注册也可能绿。审核开发二指出这条测试无法证明当前界面响应会话失效。
+- **回归测试**：`TvAccountUiTest.sessionInvalidationListenerIsRegisteredAndClearsAccountUiFromBackground` 先展示已登录账号页，再由后台线程只触发会话失效通知，断言不经导航即显示登录表单并移除旧用户名。覆盖 Compose 注册链路及后台回调线程。
+- **修复**：`TvApp` 在账号服务/Composable 生命周期内通过 `DisposableEffect` 注册静默失效回调，销毁时替换为空监听；回调从非主线程派发到主线程，更新 Compose 状态。
+- **验证**：新用例在未注册监听器的基线源码上失败（等待登录表单超时），恢复修复后定向通过；TV JVM 全量 **182/182**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、方法预算（最大 7323 / 上限 18590）、`git diff --check` 通过。Node **440/448**；8 项既有非 TV 失败为 bootstrap sync patch anchor 漂移 1 项、旧 iOS HLS package 用例 1 项、Windows 符号链接权限不足 5 项、下载删除键编辑模式断言 1 项；未归因于本次改动。未连接模拟器/设备，跨端走查未验证；未改后端、未部署、未出正式包。
+
+## TV 进度上传 401 后主线程同步清账号 UI（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：上传请求从 `Dispatchers.IO` 回调 401；失效监听器会直接写 Compose 状态，可能在非主线程更新账号 UI。审核开发指出该上传失败路径缺少主线程状态更新保障。
+- **回归测试**：`TvAccountUiTest.upload401InvalidatesAccountUiFromBackgroundCallback` 用后台线程触发上传 401，验证播放页退出后账号页已回到登录表单且不显示旧用户名。当前 Robolectric 环境下此用例在加入显式主线程派发前也通过，不能作为旧实现必红的证据；为覆盖上传 401 UI 行为仍保留。
+- **修复**：`TvComposeActivity` 的 `onAccountSessionInvalidated()` 检查当前 Looper；非主线程通过主线程 `Handler` 更新 Compose 账号状态。
+- **验证**：修复后 TV JVM 全量 **182/182**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、方法预算（最大 7225 / 上限 18590）、`git diff --check` 通过。Node `node --test` 为 **440/448**；8 项失败均是既有非 TV 问题：bootstrap sync patch anchor 漂移 1 项、iOS 下载/列表等断言不一致 2 项、Windows 符号链接权限不足 5 项；非本次改动范围，未作修改。定向 UI 测试在修复前也通过（Robolectric 未能稳定把后台线程状态写入变成红测），不声称已证明旧实现必红。未连接模拟器，跨端/设备走查未验证；未改后端、未部署、未出正式包。
+
+## TV 账号进度审核返修：进度 401 同步清理账号状态（2026-12-22，分支 `feat/tv-account-progress`）
+- **复现/根因**：详情页拉取 `/api/user/progress?show=` 收到 401 时，`TvAccountManager` 只清除了 token；Compose 的 `accountUser` 仍可能保留旧用户名，账号页继续显示已登录，无法直接重新登录。审核开发指出该状态不同步问题。
+- **先行红测**：`2ace966` 新增管理器回归，要求进度 401 触发 UI 会话失效通知；生产接口未实现 `setSessionInvalidatedListener` 时编译失败。另有 `09d085c` 记录详情页失效后账号页可重新登录的 UI 场景。
+- **修复**：`TvAccountService` 增加会话失效监听；`TvAccountManager` 在 `/api/auth/me`、进度 GET、进度 PUT 收到 401 时统一清 token 并通知；`TvComposeActivity` 在主线程清空用户名、账号输入和密码状态，不弹提示。密码仍不落盘，token 不写日志。
+- **验证**：修复提交 `25fce5e`；定向管理器/UI 回归通过。TV JVM 全量 **181/181**（failures/errors/skipped=0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；lint 0 errors，未新增未使用资源警告。方法预算待单独复核。Node 全量本次执行受仓库既有非 TV 问题阻断（bootstrap sync anchor 漂移及 Windows 符号链接权限/既有 iOS 用例），未将其归因于本改动。
+- **边界**：未连接模拟器/设备，未做真实账号跨端走查；未改后端、未部署、未出正式包。
 
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。

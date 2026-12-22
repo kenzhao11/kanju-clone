@@ -1,0 +1,128 @@
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preTvDebugBuild UP-TO-DATE
+> Task :app:generateTvDebugBuildConfig
+> Task :app:generateTvDebugResValues
+> Task :app:mapTvDebugSourceSetPaths
+> Task :app:checkTvDebugAarMetadata
+> Task :app:generateTvDebugResources
+> Task :app:packageTvDebugResources
+> Task :app:createTvDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksTvDebug
+> Task :app:parseTvDebugLocalResources
+> Task :app:mergeTvDebugResources
+> Task :app:processTvDebugMainManifest
+> Task :app:processTvDebugManifest
+> Task :app:preTvDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileTvDebug
+> Task :app:javaPreCompileTvDebugUnitTest
+> Task :app:mergeTvDebugShaders
+> Task :app:compileTvDebugShaders NO-SOURCE
+> Task :app:generateTvDebugAssets UP-TO-DATE
+> Task :app:mergeTvDebugAssets
+> Task :app:processTvDebugManifestForPackage
+> Task :app:processTvDebugResources
+> Task :app:packageTvDebugUnitTestForUnitTest
+> Task :app:generateTvDebugUnitTestConfig
+
+> Task :app:compileTvDebugKotlin
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:125:26 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/tv/java/org/dpdns/zhuiju/TvComposeActivity.kt:133:40 'var systemUiVisibility: Int' is deprecated. Deprecated in Java.
+
+> Task :app:compileTvDebugJavaWithJavac
+> Task :app:processTvDebugJavaRes
+> Task :app:bundleTvDebugClassesToCompileJar
+> Task :app:bundleTvDebugClassesToRuntimeJar
+
+> Task :app:compileTvDebugUnitTestKotlin FAILED
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:36:9 Unresolved reference 'TvTokenStore'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:37:9 'token' overrides nothing.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:38:9 'username' overrides nothing.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:39:9 'save' overrides nothing.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:43:9 'clear' overrides nothing.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:56:34 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:57:34 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:58:45 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:59:20 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:60:20 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:61:31 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:62:20 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:66:22 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:76:35 Unresolved reference 'showId'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:77:30 Unresolved reference 'idx'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:78:37 Unresolved reference 'positionMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:79:39 Unresolved reference 'durationMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:81:47 Unresolved reference 'updatedAtMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:82:42 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:83:26 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:84:26 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:91:27 Unresolved reference 'TvAccountProgress'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:92:26 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:93:22 Unresolved reference 'TvProgressSource'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:93:58 Unresolved reference 'source'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:94:36 Unresolved reference 'idx'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:95:43 Unresolved reference 'positionMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:97:27 Unresolved reference 'TvAccountProgress'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:98:25 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:99:22 Unresolved reference 'TvProgressSource'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:99:56 Unresolved reference 'source'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:100:35 Unresolved reference 'idx'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:101:41 Unresolved reference 'positionMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:103:26 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:104:22 Unresolved reference 'TvProgressSource'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:104:58 Unresolved reference 'source'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:105:25 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:106:22 Unresolved reference 'TvProgressSource'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:106:56 Unresolved reference 'source'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:107:20 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:118:24 Unresolved reference 'TvResolvedProgress'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:118:43 Unresolved reference 'TvProgressSource'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:119:40 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:120:20 Unresolved reference 'TvAccountRules'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:127:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:148:13 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:150:21 Unresolved reference 'TvAuthException'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:151:40 Unresolved reference 'message'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:152:33 Unresolved reference 'status'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:157:13 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:159:21 Unresolved reference 'TvAuthException'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:160:51 Unresolved reference 'message'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:161:33 Unresolved reference 'status'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:166:13 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:168:21 Unresolved reference 'TvAuthException'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:169:26 Unresolved reference 'message'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:182:18 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:189:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:193:21 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:198:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:207:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:220:9 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:233:20 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:235:32 Unresolved reference 'idx'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:236:37 Unresolved reference 'positionMs'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:241:20 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:249:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:251:69 Unresolved reference 'it'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:267:9 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:269:24 Unresolved reference 'it'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:279:23 Unresolved reference 'TvAccountManager'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:292:21 Unresolved reference 'TvEncryptedTokenStore'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:301:43 Unresolved reference 'TvEncryptedTokenStore'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:303:20 Unresolved reference 'TvEncryptedTokenStore'.
+e: file:///C:/Users/kenzh/Documents/worktrees/kanju-tv-account-progress/android/app/src/testTv/java/org/dpdns/zhuiju/TvAccountTest.kt:304:20 Unresolved reference 'TvEncryptedTokenStore'.
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileTvDebugUnitTestKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1m 7s
+26 actionable tasks: 26 executed

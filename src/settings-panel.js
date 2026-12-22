@@ -8,6 +8,8 @@
  */
 
 import './styles-settings.css'
+import './tokens.css'
+import './styles-premium.css'
 import { icon } from './icons.js'
 import { avatarHTML, applyTheme, closeModal, openModal, showToast, refreshAccountUI } from './shell.js'
 import { getCachedUser, logoutAccount } from './auth.js'

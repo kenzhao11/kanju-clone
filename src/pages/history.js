@@ -1,4 +1,6 @@
 import '../styles.css'
+import '../tokens.css'
+import '../styles-premium.css'
 import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, posterArt, pageHead } from '../shell.js'
 import { u } from '../base.js'
@@ -158,14 +160,3 @@ async function loadAccountHistory() {
 
 void loadAccountHistory()
 document.addEventListener('kj-auth-changed', () => void loadAccountHistory())
-
-try {
-  if (!localStorage.getItem('kj-notice-seen')) {
-    window.setTimeout(() => {
-      const notice = document.getElementById('noticeWrap')
-      if (!notice) return
-      notice.classList.add('on')
-      notice.setAttribute('aria-hidden', 'false')
-    }, 450)
-  }
-} catch {}

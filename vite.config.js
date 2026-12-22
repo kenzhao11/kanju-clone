@@ -21,6 +21,7 @@ export default defineConfig({
         history: resolve(__dirname, 'library/history/index.html'),
         sessions: resolve(__dirname, 'library/sessions/index.html'),
         download: resolve(__dirname, 'download/index.html'),
+        mine: resolve(__dirname, 'mine/index.html'),
         player: resolve(__dirname, 'player/index.html'),
       },
     },

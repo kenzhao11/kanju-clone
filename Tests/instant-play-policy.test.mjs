@@ -34,7 +34,7 @@ test('capability: 设备不能解 HEVC 时 capabilityParams 带上 hevc=0，且�
 })
 
 test('race constants: 拿到地址后 3 秒无首帧开始并发试下一条，最多同时 2 条', () => {
-  assert.equal(FIRST_FRAME_WAIT_MS, 3000)
+  assert.equal(FIRST_FRAME_WAIT_MS, 10000)
   assert.equal(MAX_CONCURRENT_ATTEMPTS, 2)
 })
 
@@ -48,6 +48,6 @@ test('player 接入：带能力参数请求 /api/play；真视频报错立刻换
   assert.match(player, /FIRST_FRAME_WAIT_MS/, '拿到播放地址后必须按首帧窗口启动备用线路')
   assert.match(player, /playbackDiagnosis === 'hevc-off'/, '诊断开关需能隔离 HEVC 过滤影响')
   assert.match(player, /playbackDiagnosis !== 'race-off'/, '诊断开关需能隔离并行换线影响')
-  assert.match(player, /playbackDiagnosis === 'timeout-long'/, '诊断开关需能单独延长当前线路时限')
+  assert.match(player, /playbackDiagnosis === 'timeout-short'/, '诊断开关需能单独恢复较短首帧与总超时')
   assert.match(player, /primaryFrameListener[\s\S]{0,100}loadeddata/, '主线路 loadeddata 已到首帧时必须终止备用线路竞速')
 })

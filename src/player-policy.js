@@ -40,8 +40,8 @@ export function capabilityParams(capabilities = {}) {
   return { hevc: '0', maxHeight: '1080' }
 }
 
-// 拿到播放地址后等首帧的窗口：3 秒还没画面就保留当前线、并行试下一条；同时最多 2 条。
-export const FIRST_FRAME_WAIT_MS = 3000
+// 拿到播放地址后给当前线更长的首帧窗口，减少慢线被并行备用线误抢；失败时仍有 60 秒总兜底。
+export const FIRST_FRAME_WAIT_MS = 10000
 export const MAX_CONCURRENT_ATTEMPTS = 2
 
 export function lineKeyOfOption(option) {

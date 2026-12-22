@@ -1709,7 +1709,7 @@ function startInstantRace(generation, primary) {
     optionsRefreshed: false, phase: 'primary', tried: new Set(),
   }
   instantRace = race
-  // 拿到播放地址（并已 attach）后 3 秒还没出首帧：保留当前线，同时开始试下一条。
+  // 当前线路先独立等待较长首帧窗口；超过窗口才探测备用，失败时不让短暂波动抢线。
   race.primaryFrameListener = () => {
     if (generation === playGeneration && race.active && instantRace === race) finishPrimaryFrame(generation)
   }
@@ -1719,10 +1719,10 @@ function startInstantRace(generation, primary) {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
       beginInstantCandidate(generation, 'no-frame-3s')
     }
-  }, playbackDiagnosis === 'timeout-long' ? 10000 : FIRST_FRAME_WAIT_MS)
+  }, playbackDiagnosis === 'timeout-short' ? 3000 : FIRST_FRAME_WAIT_MS)
   race.deadlineTimer = setTimeout(() => {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
-  }, playbackDiagnosis === 'timeout-long' ? 60000 : 12000)
+  }, playbackDiagnosis === 'timeout-short' ? 12000 : 60000)
 }
 
 function finishPrimaryFrame(generation) {

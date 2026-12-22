@@ -282,9 +282,7 @@ internal class PlaybackCoordinator(
         val detail = host.currentDetail()
         val state = uiState
         val line = detail?.lines.orEmpty().firstOrNull { it.name == state.line } ?: detail?.lines.orEmpty().firstOrNull() ?: return null
-        val current = line.episodes.sortedBy { it.index }.indexOfFirst { it.index == state.episodeIndex }
-        if (current < 0) return null
-        return line.episodes.sortedBy { it.index }.getOrNull((current + offset).coerceIn(0, line.episodes.size - 1))
+        return adjacentTvEpisode(line.episodes, state.episodeIndex, offset)
     }
 
     fun switchDecodeMode(next: Boolean) {

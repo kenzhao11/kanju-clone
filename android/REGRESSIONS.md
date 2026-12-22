@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## TV 首末集按钮边界不重播（2026-12-23，分支 `fix/tv-next-episode`）
+- **审核返修现象**：`episodeAt()` 用 `coerceIn` 夹住越界偏移；首集按“上一集”会重播首集，末集按“下一集”会重播末集。
+- **红测**：新增 `TvPlaybackRulesTest.manualEpisodeButtonsDoNotReplayTheFirstOrLastEpisode` 与 `TvComposeUiTest.episodeButtonsDoNotReplayAtFirstOrLastBoundary`；修复前 UI 回归在 `TvComposeUiTest.kt:692` 断言失败。
+- **修复**：按钮路径 `episodeAt()` 统一调用 `adjacentTvEpisode()`，越过首末集返回 `null`；自动完播路径保持末集不跳且保留完成记录。
+- **验证**：TV JVM **190/190**（失败/错误/跳过 0）；`lintTvDebug`、方法预算（最大 **7374 / 18590**）、`git diff --check` 均通过。新增按钮回归在原 `coerceIn` 实现下失败，改用 `adjacentTvEpisode` 后定向与全量通过。
+- **边界**：不做真机测试；不合并 main、不部署、不触碰密钥文件。
+
 ## TV 下一集按集索引导航（2026-12-23，分支 `fix/tv-next-episode`）
 - **现象/根因**：第1集播完跳到第10集，说明相邻集选择依赖线路返回顺序；集名为字符串时也会出现第1集后接第10集的问题。自动完播与“下一集”按钮原先各自按当前列表位置取下一条，切线/列表顺序变化后不稳定。
 - **红测**：`TvPlaybackRulesTest.automaticAndManualNextEpisodeUseNumericIndexAndSurviveLineSwitch`。修复源文件收起时 TV 单测编译因缺少 `adjacentTvEpisode` 失败；恢复后覆盖 1→2、9→10、乱序列表、换线后乱序、末集不跳与索引不存在。

@@ -66,7 +66,16 @@ class TvPlaybackRulesTest {
         val switchedLineEpisodes = episodes.map { it.copy(url = "new-line-${it.index}") }.reversed()
         assertEquals(switchedLineEpisodes.first { it.index == 9 }, adjacentTvEpisode(switchedLineEpisodes, 8, 1))
         assertNull(adjacentTvEpisode(episodes, currentIndex = 23, offset = 1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 0, offset = -1))
         assertNull(adjacentTvEpisode(episodes, currentIndex = -1, offset = 1))
+    }
+
+    @Test fun manualEpisodeButtonsDoNotReplayTheFirstOrLastEpisode() {
+        val episodes = (0..23).map { TvEpisode(it, "第${it + 1}集", "url-$it") }.reversed()
+        assertEquals(episodes.first { it.index == 1 }, adjacentTvEpisode(episodes, currentIndex = 0, offset = 1))
+        assertEquals(episodes.first { it.index == 22 }, adjacentTvEpisode(episodes, currentIndex = 23, offset = -1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 0, offset = -1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 23, offset = 1))
     }
 
     @Test fun fallbackCandidatesPreferOfficialLinesAndCapAtFive() {

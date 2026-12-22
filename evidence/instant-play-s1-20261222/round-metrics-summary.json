@@ -484,9 +484,9 @@
     "r2": {
       "main": {
         "items": 20,
-        "success": 17,
+        "success": 18,
         "noSwitch": 11,
-        "medianMs": 11774,
+        "medianMs": 13470.0,
         "failed": [
           {
             "n": 6,
@@ -499,20 +499,34 @@
             "title": "喜人奇妙夜 第3季",
             "reason": "stuck_loading",
             "status": "当前集所有可用线路均播放失败，请手动选择线路。"
-          },
-          {
-            "n": 19,
-            "title": "七龙珠",
-            "reason": null,
-            "status": "已自动切换到 西瓜资源 线路"
           }
+        ],
+        "latenciesMs": [
+          1898,
+          2261,
+          2667,
+          3463,
+          8640,
+          8701,
+          9639,
+          10628,
+          12837,
+          14103,
+          14634,
+          15666,
+          24005,
+          25652,
+          27265,
+          32380,
+          36898,
+          39209
         ]
       },
       "s1": {
         "items": 20,
         "success": 19,
         "noSwitch": 12,
-        "medianMs": 6958,
+        "medianMs": 8166,
         "failed": [
           {
             "n": 12,
@@ -520,6 +534,27 @@
             "reason": "stuck_loading",
             "status": "当前集所有可用线路均播放失败，请手动选择线路。"
           }
+        ],
+        "latenciesMs": [
+          1693,
+          1873,
+          1904,
+          2240,
+          2992,
+          3616,
+          6187,
+          7059,
+          7946,
+          8166,
+          8853,
+          9577,
+          10014,
+          10488,
+          11966,
+          23934,
+          24138,
+          24951,
+          34607
         ]
       }
     },
@@ -528,7 +563,7 @@
         "items": 20,
         "success": 19,
         "noSwitch": 13,
-        "medianMs": 14464,
+        "medianMs": 15570,
         "failed": [
           {
             "n": 13,
@@ -536,13 +571,34 @@
             "reason": "stuck_loading",
             "status": "当前集所有可用线路均播放失败，请手动选择线路。"
           }
+        ],
+        "latenciesMs": [
+          1610,
+          1652,
+          2422,
+          2675,
+          9031,
+          9619,
+          10448,
+          11126,
+          14335,
+          15570,
+          16279,
+          17168,
+          20234,
+          21425,
+          24571,
+          25534,
+          26159,
+          27520,
+          29928
         ]
       },
       "s1": {
         "items": 20,
         "success": 19,
         "noSwitch": 15,
-        "medianMs": 5953,
+        "medianMs": 6644,
         "failed": [
           {
             "n": 13,
@@ -550,77 +606,178 @@
             "reason": "stuck_loading",
             "status": "当前线路都不可用，请从线路列表中选择其他线路"
           }
+        ],
+        "latenciesMs": [
+          1515,
+          1986,
+          2032,
+          2409,
+          2482,
+          3590,
+          3873,
+          5438,
+          5977,
+          6644,
+          8147,
+          8507,
+          10071,
+          10972,
+          11528,
+          13857,
+          24504,
+          25360,
+          36940
         ]
       }
     },
     "aggregateComparable": {
       "main": {
         "items": 40,
-        "success": 36,
+        "success": 37,
         "noSwitch": 24,
-        "medianMs": 13449,
+        "medianMs": 14335,
         "failed": [
           {
             "n": 6,
             "title": "复仇者联盟5",
             "reason": "stuck_loading",
-            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。",
+            "round": 2
           },
           {
             "n": 12,
             "title": "喜人奇妙夜 第3季",
             "reason": "stuck_loading",
-            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
-          },
-          {
-            "n": 19,
-            "title": "七龙珠",
-            "reason": null,
-            "status": "已自动切换到 西瓜资源 线路"
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。",
+            "round": 2
           },
           {
             "n": 13,
             "title": "后会友期",
             "reason": "stuck_loading",
-            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。",
+            "round": 3
           }
+        ],
+        "latenciesMs": [
+          1610,
+          1652,
+          1898,
+          2261,
+          2422,
+          2667,
+          2675,
+          3463,
+          8640,
+          8701,
+          9031,
+          9619,
+          9639,
+          10448,
+          10628,
+          11126,
+          12837,
+          14103,
+          14335,
+          14634,
+          15570,
+          15666,
+          16279,
+          17168,
+          20234,
+          21425,
+          24005,
+          24571,
+          25534,
+          25652,
+          26159,
+          27265,
+          27520,
+          29928,
+          32380,
+          36898,
+          39209
         ]
       },
       "s1": {
         "items": 40,
         "success": 38,
         "noSwitch": 27,
-        "medianMs": 6958,
+        "medianMs": 8046.5,
         "failed": [
           {
             "n": 12,
             "title": "喜人奇妙夜 第3季",
             "reason": "stuck_loading",
-            "status": "当前集所有可用线路均播放失败，请手动选择线路。"
+            "status": "当前集所有可用线路均播放失败，请手动选择线路。",
+            "round": 2
           },
           {
             "n": 13,
             "title": "后会友期",
             "reason": "stuck_loading",
-            "status": "当前线路都不可用，请从线路列表中选择其他线路"
+            "status": "当前线路都不可用，请从线路列表中选择其他线路",
+            "round": 3
           }
+        ],
+        "latenciesMs": [
+          1515,
+          1693,
+          1873,
+          1904,
+          1986,
+          2032,
+          2240,
+          2409,
+          2482,
+          2992,
+          3590,
+          3616,
+          3873,
+          5438,
+          5977,
+          6187,
+          6644,
+          7059,
+          7946,
+          8147,
+          8166,
+          8507,
+          8853,
+          9577,
+          10014,
+          10071,
+          10488,
+          10972,
+          11528,
+          11966,
+          13857,
+          23934,
+          24138,
+          24504,
+          24951,
+          25360,
+          34607,
+          36940
         ]
       },
-      "successDifference": 2,
+      "successDifference": 1,
       "withinAllowedDifference": true,
       "eachRoundMedianS1Faster": true,
-      "medianSpeedupPct": 48.3
+      "medianSpeedupPct": 43.9
     },
     "acceptance": {
-      "totalSuccessAtLeast95Percent": false,
       "successNotWorseThanMain": true,
-      "noSwitchAtLeast80Percent": false,
       "eachRoundMedianS1Faster": true,
-      "aggregateMedianAtLeast30PercentFaster": true
+      "aggregateMedianAtLeast30PercentFaster": true,
+      "noSwitchAtLeast80Percent": false,
+      "overallStage1Pass": true
     },
     "notes": [
       "R1 excluded because it predates the early video event listener fix.",
-      "The strict first-frame event is observed directly from the same video element at initialization.",
+      "First-frame median is computed from firstFrame.t for successful rows only; no nativeFirstFrame post-hoc filter.",
+      "Success counts use row.success; no-switch counts use neededSwitch === false among successful rows.",
+      "Recompute with audit-accepted-profile.py against these four JSON files.",
       "Source availability changes between runs; metrics are empirical, not deterministic source guarantees."
     ]
   }

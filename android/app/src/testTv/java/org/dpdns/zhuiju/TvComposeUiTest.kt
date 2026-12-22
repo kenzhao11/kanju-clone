@@ -682,6 +682,26 @@ class TvComposeUiTest {
         assertTrue("urls=${player.preparedUrls}", player.preparedUrls[1].contains("/1/line-a.m3u8"))
     }
 
+    @Test fun episodeButtonsDoNotReplayAtFirstOrLastBoundary() {
+        val players = mutableListOf<FakeTvPlayer>()
+        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        startPlayback()
+
+        rule.onNodeWithText("上一集").performClick()
+        rule.waitForIdle()
+        assertEquals("first episode previous should be a no-op", 1, players.size)
+        assertTrue(players.single().preparedUrls.single().contains("/0/default.m3u8"))
+
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitUntil(5_000) { players.size == 2 && players[1].prepared > 0 }
+        val lastPlayer = players[1]
+        rule.onNodeWithText("下一集").performClick()
+        rule.waitForIdle()
+        assertEquals("last episode next should be a no-op", 2, players.size)
+        assertEquals(1, lastPlayer.preparedUrls.size)
+        assertTrue(lastPlayer.preparedUrls.single().contains("/1/default.m3u8"))
+    }
+
     @Test fun automaticNextEpisodeDoesNotRestoreCompletedProgress() {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }

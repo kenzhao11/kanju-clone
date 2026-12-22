@@ -58,6 +58,26 @@ class TvPlaybackRulesTest {
         assertEquals(5_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = false))
     }
 
+    @Test fun automaticAndManualNextEpisodeUseNumericIndexAndSurviveLineSwitch() {
+        val episodes = (0..23).map { TvEpisode(it, "第${it + 1}集", "url-$it") }
+        assertEquals(episodes[1], adjacentTvEpisode(episodes, currentIndex = 0, offset = 1))
+        assertEquals(episodes[9], adjacentTvEpisode(episodes, currentIndex = 8, offset = 1))
+        assertEquals(episodes[9], adjacentTvEpisode(episodes.reversed(), currentIndex = 8, offset = 1))
+        val switchedLineEpisodes = episodes.map { it.copy(url = "new-line-${it.index}") }.reversed()
+        assertEquals(switchedLineEpisodes.first { it.index == 9 }, adjacentTvEpisode(switchedLineEpisodes, 8, 1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 23, offset = 1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 0, offset = -1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = -1, offset = 1))
+    }
+
+    @Test fun manualEpisodeButtonsDoNotReplayTheFirstOrLastEpisode() {
+        val episodes = (0..23).map { TvEpisode(it, "第${it + 1}集", "url-$it") }.reversed()
+        assertEquals(episodes.first { it.index == 1 }, adjacentTvEpisode(episodes, currentIndex = 0, offset = 1))
+        assertEquals(episodes.first { it.index == 22 }, adjacentTvEpisode(episodes, currentIndex = 23, offset = -1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 0, offset = -1))
+        assertNull(adjacentTvEpisode(episodes, currentIndex = 23, offset = 1))
+    }
+
     @Test fun fallbackCandidatesPreferOfficialLinesAndCapAtFive() {
         val lines = listOf("资源A", "1080P-官方S", "资源B", "1080P-官方Z", "资源C", "4K海外-官方C", "资源D")
         assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源A", "资源B"),

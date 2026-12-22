@@ -75,6 +75,23 @@ test('首次选择线路不是换线事件', () => {
   assert.deepEqual(logs.filter((entry) => entry[1].kind === 'line-switch').map((entry) => entry[1].line), ['线路B'])
 })
 
+test('watchVideo observes playing then the first positive currentTime', () => {
+  const { env, logs } = fakeEnv()
+  const listeners = new Map()
+  const video = {
+    currentTime: 0,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+  }
+  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
+  m.start({ episode: '第1集' })
+  assert.equal(m.watchVideo(video), true)
+  assert.equal(m.watchVideo(video), false)
+  listeners.get('playing')()
+  video.currentTime = 0.05
+  listeners.get('timeupdate')()
+  assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
+})
+
 test('网络 hook 记录 /api/play 与 /api/lines 的选中项、顺序及 originDefault', async () => {
   const { env, logs } = fakeEnv()
   env.fetch = async (url) => new Response(JSON.stringify({

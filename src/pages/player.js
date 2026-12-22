@@ -310,6 +310,7 @@ bindShell()
 const $ = (sel) => document.querySelector(sel)
 const player = document.getElementById('player')
 const video = document.getElementById('video')
+playbackMeasurement.watchVideo(video)
 const probeVideo = document.getElementById('probeVideo')
 const label = document.getElementById('playerLabel')
 const playStatus = document.getElementById('playStatus')
@@ -1709,7 +1710,7 @@ function startInstantRace(generation, primary) {
     optionsRefreshed: false, phase: 'primary', tried: new Set(),
   }
   instantRace = race
-  // 当前线路先独立等待较长首帧窗口；超过窗口才探测备用，失败时不让短暂波动抢线。
+  // 3 秒无首帧后探测备用，但当前线仍保留，备用必须实际可用才提交。
   race.primaryFrameListener = () => {
     if (generation === playGeneration && race.active && instantRace === race) finishPrimaryFrame(generation)
   }
@@ -1719,10 +1720,10 @@ function startInstantRace(generation, primary) {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
       beginInstantCandidate(generation, 'no-frame-3s')
     }
-  }, playbackDiagnosis === 'timeout-short' ? 3000 : FIRST_FRAME_WAIT_MS)
+  }, FIRST_FRAME_WAIT_MS)
   race.deadlineTimer = setTimeout(() => {
     if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
-  }, playbackDiagnosis === 'timeout-short' ? 12000 : 60000)
+  }, 12000)
 }
 
 function finishPrimaryFrame(generation) {
@@ -2245,7 +2246,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     if (autoplay) startPlayback()
     else resetStallCheck()
   })
-  if (autoplay && playbackDiagnosis !== 'race-off') startInstantRace(generation, primaryInfo)
+  if (autoplay && playbackDiagnosis === 'race-on') startInstantRace(generation, primaryInfo)
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
     if (!playbackWanted) {

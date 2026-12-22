@@ -74,6 +74,14 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
     return true
   }
 
+  const watchVideo = (video) => {
+    if (!enabled || !video?.addEventListener || video.__playbackMeasureWatched) return false
+    video.__playbackMeasureWatched = true
+    video.addEventListener('playing', () => observePlaying(video.currentTime || 0))
+    video.addEventListener('timeupdate', () => observeTime(video.currentTime || 0))
+    return true
+  }
+
   const installNetworkHooks = () => {
     if (!enabled || hooksInstalled) return
     hooksInstalled = true
@@ -147,6 +155,7 @@ export function createPlaybackMeasurement({ env = globalThis, title = '', line =
     firstFrame,
     observePlaying,
     observeTime,
+    watchVideo,
     installNetworkHooks,
     now,
   }

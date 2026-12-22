@@ -333,32 +333,140 @@
     }
   },
   "candidateFix": {
-    "success": 19,
-    "noSwitch": 10,
-    "medianMs": 10532,
-    "latenciesMs": [
-      882,
-      964,
-      1543,
-      7226,
-      7692,
-      8033,
-      8528,
-      8716,
-      8860,
-      10532,
-      10767,
-      10915,
-      10973,
-      11243,
-      17192,
-      23061,
-      23872,
-      25240,
-      35487
-    ],
-    "fails": [
-      7
-    ]
-  }
+    "status": "not kept in product code; 10s/60s candidate worsened run due source churn and was reverted to 3s/12s baseline after its one full trial",
+    "evidenceFile": "round5-timeout10-s1-web.json",
+    "metric": {
+      "success": 19,
+      "noSwitch": 10,
+      "medianMs": 10532,
+      "failed": [
+        7
+      ]
+    }
+  },
+  "finalInterleavedRounds": {
+    "round3": {
+      "id": "r3",
+      "main": {
+        "success": 19,
+        "noSwitch": 11,
+        "medianMs": 11947,
+        "latenciesMs": [
+          927,
+          969,
+          1057,
+          1956,
+          7210,
+          7551,
+          9042,
+          9343,
+          9967,
+          11947,
+          12091,
+          15664,
+          16052,
+          16226,
+          19734,
+          23423,
+          23485,
+          29059,
+          30595
+        ],
+        "fails": [
+          7
+        ]
+      },
+      "s1": {
+        "success": 19,
+        "noSwitch": 12,
+        "medianMs": 6716,
+        "latenciesMs": [
+          914,
+          952,
+          1055,
+          1288,
+          1467,
+          1758,
+          1847,
+          2374,
+          2454,
+          6716,
+          7600,
+          8329,
+          9044,
+          9217,
+          10294,
+          12751,
+          12796,
+          20451,
+          22192
+        ],
+        "fails": [
+          13
+        ]
+      }
+    },
+    "round4": {
+      "id": "r4",
+      "main": {
+        "success": 19,
+        "noSwitch": 11,
+        "medianMs": 7870,
+        "latenciesMs": [
+          912,
+          1195,
+          1344,
+          1508,
+          1555,
+          1872,
+          6331,
+          6459,
+          7083,
+          7870,
+          8768,
+          10426,
+          10580,
+          12312,
+          13773,
+          22749,
+          23093,
+          23401,
+          23670
+        ],
+        "fails": [
+          12
+        ]
+      },
+      "s1": {
+        "success": 19,
+        "noSwitch": 9,
+        "medianMs": 4656,
+        "latenciesMs": [
+          905,
+          1084,
+          1122,
+          1570,
+          1617,
+          1620,
+          2138,
+          2378,
+          4636,
+          4656,
+          6256,
+          9388,
+          9540,
+          11417,
+          13252,
+          17304,
+          18648,
+          19339,
+          21962
+        ],
+        "fails": [
+          13
+        ]
+      }
+    }
+  },
+  "interpretation": "Round-to-round source availability is material. HEVC-off produced 17/20 and race-off 20/20 with 14/20 no-switch in this run; longer timeout diagnostic 19/20 and 15/20 no-switch with 5.264s median. Production 10s/60s candidate full run 19/20, 10/20, 10.532s and was reverted. Exact causal attribution still requires paired controlled worker data; options show selected and rank but do not prove options physically filtered upstream."
 }

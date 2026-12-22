@@ -1940,3 +1940,11 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **规矩**：README 已写明后端只从 `main` 部署，禁止从 `deploy/*` 或 `fix/*` 分支直接部署。
 - **测试**：`Tests/deploy-api-guard.test.mjs` 先红后绿 9/9；Node 全量 `Tests/*.test.mjs` 251/251 通过；CLI 脏工作区拒绝、干净已推送提交 `--check` 通过。证据：`evidence/deploy-api-guard-20261221/`。
 - **提交**：`2f9237b`、`c4f50ad`。
+
+## WEB-HBO-STAGE3 阿噗影视网页版 HBO 版式收口（feat/web-hbo-style）
+
+- **需求**：Ken 确认阶段 2 首页/详情后，修 4 处细节（hero 圆点与 rail 标题间距、滚动标题被顶栏遮挡、详情投屏重复、手机 hero 简介 2 行），并把历史/下载/片单/会话/设置/登录/搜索层统一到 HBO 顶栏 + 大标题 + 卡片/rail，浅色/自动主题可用。
+- **实现**：`src/pages/home.js` 去除 `.hbo-rows` 负 margin、hero 仅首屏加载首图、兜底日历；`src/styles.css`/`src/styles-player.css` 增加子页面与浅色覆盖，未播放详情隐藏 `.pw-tabs` 但保留 DOM；`src/player-hbo.js` 加播放/返回剧集按钮；`player/index.html` 详情态播放守卫补 touchstart/mousedown/click；`src/shell.js` 打开设置/登录前关闭头像下拉；`src/styles-settings.css` 沿 HBO token。
+- **验证**：`npm run build` 通过；`check-web-native-deps` **109/109**；`node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **451 通过 / 7 失败**（7 项为 main 已知失败）；新增 `Tests/web-hbo-stage2-contract.test.mjs` 5/5。截图见 `evidence/web-hbo-final/`（桌面 1440 / 手机 390 / 浅色 / 安卓模拟器 home/detail/player/history）。Android 模拟器临时测试包注入层下布局正常；`#androidCastBtn` 仍在播放器 DOM。
+- **性能**：首页核心 JS 84,958→99,068 B；CSS 134,379→225,392 B；5 次中位首卡 373→316 ms，FCP 172→108 ms（生产构建本地 preview，屏蔽外部请求）。
+- **边界**：模拟器无法访问正式 API，安卓截图使用本地 catalog 兜底与本地测试视频；未改 `src/pages/player.js`、原生/注入脚本、worker、API；审核通过后合入 main 并部署。

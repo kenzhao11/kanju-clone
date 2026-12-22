@@ -3,7 +3,14 @@ import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, pageHead, showToast, openModal } from '../shell.js'
 import { u } from '../base.js'
 
-const body = `<section class="page-body"><div class="wrap page p-playlists">
+const body = `<section class="page-body"><div class="hbo-page hbo-playlists-page">
+  <div class="hbo-page-head">
+    <div>
+      <p class="hbo-eyebrow">我的片库</p>
+      <h1>片单</h1>
+      <p class="hbo-page-sub">收藏与自建片单</p>
+    </div>
+  </div>
   <div class="pl-top">
     <div class="pl-tabs" id="scopeTabs">
       <button class="pl-tab on" type="button" data-scope="tv">影视片单</button>
@@ -36,12 +43,12 @@ const body = `<section class="page-body"><div class="wrap page p-playlists">
 </div></section>`
 
 initTheme()
+document.body.classList.add('hbo-subpage', 'hbo-playlists')
 document.getElementById('app').innerHTML = shell({
   body,
   active: '片单',
   tabActive: '片单',
-  top: false,
-  head: pageHead({ title: '片单', nav: null, back: '/', big: true }),
+  hbo: true,
 })
 bindShell()
 

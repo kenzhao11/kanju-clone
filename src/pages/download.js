@@ -101,11 +101,14 @@ const CARDS = [
   },
 ]
 
-const body = `<section class="page-body p-dl-body"><div class="wrap page p-download">
+const body = `<section class="page-body p-dl-body"><div class="hbo-page hbo-download-page">
   <section class="dl-section" aria-label="阿噗影视应用下载">
-    <div class="dl-hero">
-      <p class="dl-kicker"><span class="sec-ico">${icon('download', 14)}</span>阿噗影视</p>
-      <h1 class="dl-main-title">阿噗影视应用下载</h1>
+    <div class="hbo-page-head">
+      <div>
+        <p class="hbo-eyebrow"><span class="sec-ico">${icon('download', 14)}</span>客户端</p>
+        <h1 class="dl-main-title">阿噗影视应用下载</h1>
+        <p class="hbo-page-sub">手机、电视与车机版本</p>
+      </div>
     </div>
     <div class="dl-grid">
       ${CARDS.map(
@@ -130,12 +133,12 @@ const body = `<section class="page-body p-dl-body"><div class="wrap page p-downl
 </div></section>`
 
 initTheme()
+document.body.classList.add('hbo-subpage', 'hbo-download')
 document.getElementById('app').innerHTML = shell({
   body,
   active: '',
   tabActive: '首页',
-  top: false,
-  head: pageHead({ title: '应用下载', nav: '', back: '/' }),
+  hbo: true,
 })
 bindShell()
 

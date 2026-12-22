@@ -177,8 +177,9 @@ function heroSlideHTML(show, index) {
   const kind = show.kindLabel || CATS[show.cat] || '精选推荐'
   const desc = show.synopsis || show.desc || [show.year, show.area, (show.genres || []).slice(0, 2).join(' / ')].filter(Boolean).join(' · ') || '本周热播，打开就能看。'
   const meta = [show.badge, show.year, show.area].filter(Boolean).join(' · ')
-  return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${index === state.heroIndex ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${index === state.heroIndex ? 'false' : 'true'}">
-    <img class="hero-img" src="${escAttr(src)}" data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.poster||this.dataset.fallback;}" alt="" loading="${index === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+  const active = index === state.heroIndex
+  return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${active ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${active ? 'false' : 'true'}">
+    <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.poster||this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
     <div class="hero-scrim" aria-hidden="true"></div>
     <div class="hero-copy">
       <span class="hero-kicker">${esc(kind)}</span>
@@ -223,6 +224,13 @@ function goHero(index, restart = true) {
   document.querySelectorAll('[data-hero-dot]').forEach((el) => {
     el.classList.toggle('on', Number(el.dataset.heroDot) === state.heroIndex)
   })
+  const activeSlide = document.querySelector(`[data-hero-slide="${state.heroIndex}"]`)
+  const activeImg = activeSlide?.querySelector('.hero-img')
+  if (activeImg && !activeImg.getAttribute('src') && activeImg.dataset.src) activeImg.src = activeImg.dataset.src
+  window.setTimeout(() => {
+    const next = document.querySelector(`[data-hero-slide="${(state.heroIndex + 1) % total}"] .hero-img`)
+    if (next && !next.getAttribute('src') && next.dataset.src) next.src = next.dataset.src
+  }, 1200)
   if (restart) startHeroTimer()
 }
 
@@ -254,7 +262,8 @@ async function enrichHero() {
     if (!slide) return
     const img = slide.querySelector('.hero-img')
     if (img && show.backdrop) {
-      img.src = show.backdrop
+      img.dataset.src = show.backdrop
+      if (slide.classList.contains('is-active')) img.src = show.backdrop
       slide.classList.remove('poster-composition')
     }
     const desc = slide.querySelector('[data-hero-desc]')
@@ -683,6 +692,39 @@ async function loadContinue() {
   row.hidden = false
 }
 
+
+function fallbackCalendar() {
+  const now = new Date()
+  const wd = (now.getDay() + 6) % 7
+  const base = new Date(now)
+  base.setDate(now.getDate() - wd)
+  const kinds = [['series', 'tv'], ['anime', 'anime'], ['variety', 'variety'], ['movie', 'movie']]
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(base)
+    d.setDate(base.getDate() + i)
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const groups = {}
+    kinds.forEach(([kind, cat], ki) => {
+      const pool = shows.filter((s) => s.cat === cat)
+      const preview = Array.from({ length: Math.min(4, pool.length) }, (_, j) => {
+        const s = pool[(i * 4 + j + ki * 3) % pool.length]
+        return {
+          id: s.id,
+          title: s.title,
+          year: s.year,
+          content_kind: kind,
+          poster_url: s.poster,
+          backdrop_url: s.backdrop || '',
+          description: s.synopsis || s.desc || '',
+          latest_episode_label: s.badge || s.remarks || '',
+        }
+      })
+      groups[kind] = { total: pool.length, preview }
+    })
+    return { date, weekday_label: '周' + '一二三四五六日'[i], groups }
+  })
+}
+
 function railItems(feedMap, ids, cat, pool) {
   let items = []
   ids.forEach((id) => {
@@ -751,8 +793,9 @@ function applyFeed(feed) {
   if (hotLinks && hotItems.length) {
     hotLinks.innerHTML = `<span>热门影片</span>${hotItems.slice(0, 8).map((s) => `<button type="button" data-hot="${escAttr(s.title)}"><span aria-hidden="true">▶</span>${esc(s.title)}</button>`).join('')}`
   }
-  if (feed.calendar?.length) {
-    state.calendar = feed.calendar.map((day) => ({
+  const calendarDays = feed.calendar?.length ? feed.calendar : shows.length ? fallbackCalendar() : []
+  if (calendarDays.length) {
+    state.calendar = calendarDays.map((day) => ({
       ...day,
       count: Object.values(day.groups || {}).reduce((total, group) => total + (Number(group.total) || 0), 0),
     }))

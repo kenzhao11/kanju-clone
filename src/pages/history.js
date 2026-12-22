@@ -87,27 +87,31 @@ function rowHTML(item) {
   </a>`
 }
 
-const body = `<section class="page-body"><div class="wrap page p-history">
-  <div class="lib-head">
-    <h1>播放历史</h1>
+const body = `<section class="page-body"><div class="hbo-page hbo-history-page">
+  <div class="hbo-page-head">
+    <div>
+      <p class="hbo-eyebrow">我的片库</p>
+      <h1>播放历史</h1>
+      <p class="hbo-page-sub">看过的影片会留在这里，登录后跨设备同步</p>
+    </div>
     <span class="count-chip" id="historyCount">0</span>
   </div>
-  <label class="searchbar">
+  <label class="searchbar hbo-searchbar">
     ${icon('search', 15)}
     <input type="search" id="filter" placeholder="搜索标题、类型、地区" />
   </label>
-  <section class="lib-panel" aria-label="播放历史列表">
+  <section class="lib-panel hbo-panel" aria-label="播放历史列表">
     <div id="historyList"></div>
   </section>
 </div></section>`
 
 initTheme()
+document.body.classList.add('hbo-subpage', 'hbo-history')
 document.getElementById('app').innerHTML = shell({
   body,
   active: '历史',
   tabActive: '历史',
-  top: false,
-  head: pageHead({ title: '播放历史', nav: '历史', back: '/' }),
+  hbo: true,
 })
 bindShell()
 

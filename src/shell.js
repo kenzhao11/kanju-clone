@@ -615,10 +615,14 @@ export function bindShell() {
       try { localStorage.setItem('kj-notice-seen', '1') } catch {}
     }
     if (a === 'settings') {
+      setHboAccount(false)
       // 懒加载：设置面板本身又要用 shell 的弹窗/主题函数，静态互相 import 会成环
       import('./settings-panel.js').then((m) => m.toggleSettings()).catch(() => showToast('设置面板加载失败'))
     }
-    if (a === 'login') openModal()
+    if (a === 'login') {
+      setHboAccount(false)
+      openModal()
+    }
     if (a === 'logout') {
       await logoutAccount()
       refreshAccountUI()

@@ -65,7 +65,16 @@ whenDomReady(() => {
   const metaEl = card.querySelector('.pw-meta')
   if (metaEl) metaEl.textContent = metaEl.textContent.replace(/^热度\s*0\s*万\s*·\s*/, '')
 
-  // 3) 主 Tab：剧集 / 更多推荐（滚动到对应区域；保留原 .pw-tabs 选集/投屏）
+  // 3) 主 Tab：剧集 / 更多推荐（滚动到对应区域；保留原 .pw-tabs 选集/投屏在 DOM，详情态隐藏避免重复投屏）
+  const castPane = document.getElementById('pwCast')
+  if (castPane && !castPane.querySelector('.hbo-cast-back')) {
+    const castBack = document.createElement('button')
+    castBack.className = 'hbo-cast-back'
+    castBack.type = 'button'
+    castBack.textContent = '‹ 返回剧集'
+    castBack.addEventListener('click', () => document.querySelector('[data-pw-tab="eps"]')?.click())
+    castPane.prepend(castBack)
+  }
   const tabs = document.createElement('div')
   tabs.className = 'hbo-detail-tabs'
   tabs.setAttribute('role', 'tablist')

@@ -11,6 +11,10 @@ import json, os, re, sys, time
 from pathlib import Path
 import requests
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+from scripts.smoke_http import request_with_user_agent
+
 BASE = "https://zhuiju.dpdns.org"
 KEYFILE = Path(r"C:/Users/kenzh/Desktop/阿噗影视TV密钥.txt")
 OUT = Path(os.environ.get("SMOKE_OUT") or (Path(__file__).resolve().parent / "prod-smoke-20261221.json"))
@@ -23,7 +27,6 @@ if not m:
 key = m.group(1)
 TV = f"{BASE}/tv/{key}"
 S = requests.Session()
-S.headers.update({"User-Agent": "apu-tv-prod-smoke/1.0"})
 
 COOKIE = os.environ.get("ZHUJU_COOKIE", "")
 BEARER = os.environ.get("ZHUJU_BEARER", "")
@@ -68,7 +71,7 @@ def request(method, url, label, session=None, **kw):
     kw.setdefault("timeout", 90)
     kw.setdefault("allow_redirects", False)
     try:
-        r = (session or requests).request(method, url, **kw)
+        r = request_with_user_agent(session or requests, method, url, **kw)
     except requests.RequestException:
         abort("network error: " + label)
     return r, int((time.time() - t0) * 1000)
@@ -205,7 +208,7 @@ for label, method, path, body in [
 ]:
     url = BASE + path
     # /api/* is behind the site cookie gate; without a site cookie it returns 401 unauthorized (still rejection).
-    hdr = {"User-Agent": "apu-tv-prod-smoke/1.0"}
+    hdr = {}
     if COOKIE:
         hdr["Cookie"] = COOKIE
     r, ms = request(method, url, label, json=body, timeout=60, headers=hdr)
@@ -227,7 +230,7 @@ else:
     print("SKIP: ZHUJU_COOKIE not set; /api/health,/api/list,/api/play and logged-in progress checks not run", flush=True)
     skipped.append("ZHUJU_COOKIE not set")
 if BEARER:
-    headers = {"Authorization": f"Bearer {BEARER}", "content-type": "application/json", "User-Agent": "apu-tv-prod-smoke/1.0"}
+    headers = {"Authorization": f"Bearer {BEARER}", "content-type": "application/json"}
     if COOKIE:
         headers["Cookie"] = COOKIE
     payload = {"showId": "smoke-progress-" + time.strftime("%Y%m%d%H%M%S"), "idx": 1, "position": 12.5, "duration": 60}

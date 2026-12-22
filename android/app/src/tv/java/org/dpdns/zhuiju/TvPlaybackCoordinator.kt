@@ -531,11 +531,16 @@ internal class PlaybackCoordinator(
                                 update { it.copy(hasPlayer = false, isPlaying = false) }
                             }
                             p.release()
-                            data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
-                                p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
                             data.clearProgress(show.id, lineName, episode.index)
                             val next = adjacentEpisode(1)
-                            if (next != null) startEpisode(next.first, next.second) else {
+                            if (next != null) {
+                                data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, next.second, next.first.index, next.first.label,
+                                    0L, 0L, System.currentTimeMillis()))
+                                startEpisode(next.first, next.second)
+                            } else {
+                                data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
+                                    p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis(), completed = true))
+                                data.clearProgress(show.id, lineName, episode.index)
                                 update { it.copy(phase = PlaybackPhase.ENDED) }
                                 setError("已播放完最后一集")
                             }

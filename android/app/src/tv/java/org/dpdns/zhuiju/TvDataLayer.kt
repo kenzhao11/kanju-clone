@@ -478,15 +478,15 @@ internal class TvRepository(
     }
 
     private fun progressKey(showId: String, episodeIndex: Int) = "progress:$showId:$episodeIndex"
+    private fun legacyProgressKey(showId: String, line: String, episodeIndex: Int) = "progress:$showId:$line:$episodeIndex"
+
     override fun progressFor(showId: String, line: String, episodeIndex: Int): Long = synchronized(lock) {
         val key = progressKey(showId, episodeIndex)
         if (prefs.contains(key)) return@synchronized prefs.getLong(key, 0L)
-        val previousLine = readHistory().firstOrNull { it.showId == showId && it.episodeIndex == episodeIndex }?.line
-        val exactLegacy = previousLine?.takeIf { it.isNotBlank() }?.let { legacyProgressKey(showId, it, episodeIndex) }
-        val prefix = "progress:$showId:"
-        val legacy = exactLegacy?.takeIf { prefs.contains(it) } ?: prefs.all.keys.firstOrNull { candidate ->
-            candidate.startsWith(prefix) && candidate != key && candidate.substringAfterLast(':').toIntOrNull() == episodeIndex
-        } ?: return@synchronized 0L
+        val historyLine = readHistory().firstOrNull { it.showId == showId && it.episodeIndex == episodeIndex }?.line
+        val legacyLine = historyLine?.takeIf { it.isNotBlank() } ?: line.takeIf { it.isNotBlank() }
+        val legacy = legacyLine?.let { legacyProgressKey(showId, it, episodeIndex) }
+            ?.takeIf { prefs.contains(it) } ?: return@synchronized 0L
         val oldValue = try { prefs.getLong(legacy, 0L) } catch (_: Exception) { 0L }
         prefs.edit().putLong(key, oldValue).remove(legacy).apply()
         oldValue

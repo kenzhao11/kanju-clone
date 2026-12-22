@@ -249,7 +249,7 @@ index 4a45f8e..ad2f443 100644
 @@ -33,4 +43,17 @@ export function installAbortSignalAny(SignalCtor = globalThis.AbortSignal, Contr
    return true
  }
- 
+
 -if (typeof globalThis !== 'undefined') installAbortSignalAny()
 +export function installAbortSignalPolyfills(SignalCtor = globalThis.AbortSignal, ControllerCtor = globalThis.AbortController) {
 +  let changed = installAbortSignalAny(SignalCtor, ControllerCtor)
@@ -282,7 +282,7 @@ index ddbc8e9..3801733 100644
 @@ -20,7 +21,13 @@ import {
    setSetting,
  } from '../settings.js'
- 
+
 -const id = new URLSearchParams(location.search).get('id')
 +const playbackQuery = new URLSearchParams(location.search)
 +const playbackDiagnosis = playbackQuery.get('measureDiag') || ''
@@ -304,7 +304,7 @@ index ddbc8e9..3801733 100644
  if (await authReady) {
    const saved = await fetchShowProgress(show.id).catch(() => null)
 @@ -120,6 +129,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
- 
+
          <div class="pl-picture">
            <video id="video" playsinline preload="metadata" poster="${show.poster || ''}"></video>
 +          <video id="probeVideo" playsinline muted preload="auto" aria-hidden="true" tabindex="-1" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
@@ -323,7 +323,7 @@ index ddbc8e9..3801733 100644
 @@ -1647,6 +1659,310 @@ function scheduleStallCheck(generation) {
    }, 1_000)
  }
- 
+
 +
 +/* ---------------- 阶段 1：3 秒首帧窗口的并发自动换线 ---------------- */
 +let instantRace = null
@@ -659,7 +659,7 @@ index ddbc8e9..3801733 100644
      }
      if (scheduleRetryAfterRefresh()) {
 @@ -1812,6 +2130,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
- 
+
  async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = null, preferred = '' } = {}) {
    const ep = eps.find((e) => Number(e.idx) === Number(idx)) || eps[0]
 +  playbackMeasurement.start({ episode: ep?.label || epLabel(idx), requestedLine: requestedLine || null, autoplay: Boolean(autoplay) })
@@ -765,7 +765,7 @@ index ddbc8e9..3801733 100644
 +    sayPlayStatus('正在切换线路')
    })
  }
- 
+
  video.addEventListener('error', () => {
 -  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED || !video.currentSrc || switchingAutomatically) return
 +  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED) return
@@ -789,7 +789,7 @@ index ddbc8e9..3801733 100644
    scheduleNextEpisode()
 @@ -2053,6 +2390,7 @@ function runSkip() {
  }
- 
+
  video.addEventListener('timeupdate', () => {
 +  playbackMeasurement.observeTime(video.currentTime || 0)
    notePlaybackAdvance()
@@ -968,7 +968,7 @@ index 8785abc..9e5c83e 100644
 --- a/src/player-policy.js
 +++ b/src/player-policy.js
 @@ -9,6 +9,41 @@ export function qualityRank(label = '') {
- 
+
  // 线路标识：provider|label。同一 provider 会有多个语言版本
  // （如 1080P-官方Z 与 1080P-官方Z · 粤语），只看 provider 会把它们当成同一条线路。
 +// 4K / HEVC 标签（含「AI4K」「2160P」和带 -4k 的 provider）：没有硬件/软解能力的设备排到最后。
@@ -1012,7 +1012,7 @@ index 8785abc..9e5c83e 100644
 @@ -70,11 +105,16 @@ export function pickStartEpisode(episodes, { resumeIdx = null, originDefaultIdx
    return list[0]?.idx ?? 0
  }
- 
+
 -export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080 } = {}) {
 +export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080, canHevc = true } = {}) {
    return [...options]
@@ -1034,13 +1034,13 @@ index 20e3844..feeb33f 100644
 @@ -1,4 +1,5 @@
  import './compat.js'
 +import { capabilityParams } from './player-policy.js'
- 
+
  // 片源服务（本地 node server/proxy.mjs）探测与现场解析
  // 静态站点上的视频直链会过期，播放时优先向本地片源服务换一条新的。
 @@ -46,14 +47,15 @@ export async function reportPlaybackResult(showId, provider, ok, attemptId) {
    }
  }
- 
+
 -export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal } = {}) {
 +export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal, capabilities } = {}) {
    if (!PROXY) return null
@@ -1071,7 +1071,7 @@ index b540171..d3e66b9 100644
 @@ -640,7 +640,7 @@ async function localSkipSettings(env, showId, idx) {
    }
  }
- 
+
 -async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
 +async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '', avoidHevc = false) {
    if (!showId) return null
@@ -1097,7 +1097,7 @@ index b540171..d3e66b9 100644
 @@ -817,12 +818,25 @@ async function invalidateExpiredSources(env, showId, idx) {
    }
  }
- 
+
 -async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
 +async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, avoidHevc = false, fastRequested = false) {
    const playStartedAt = Date.now()
@@ -1123,7 +1123,7 @@ index b540171..d3e66b9 100644
    // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
    // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
 @@ -847,7 +861,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
- 
+
    // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
    if (!requestedLine && !strictLine) {
 -    const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
@@ -1420,7 +1420,7 @@ index b540171..d3e66b9 100644
      // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
 @@ -1248,7 +1473,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
    }
- 
+
    // 快速路径已用完总预算仍全失败：直接回可重试错误，不落回全量重探（会把慢线超时再吃一遍）。
 -  if (!requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
 +  if (!fastRequested && !requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
@@ -1468,7 +1468,7 @@ index 249f5f6..4cfea0f 100644
 @@ -35,7 +35,13 @@ export function isSoftProbeFailure(error, item) {
      || (/^resolve_/.test(code) && !/^resolve_http_4\d\d/.test(code))
  }
- 
+
 +export function lineNeedsHevc(line = {}) {
 +  const text = `${line.label || ''} ${line.provider || ''}`
 +  return /(^|[^a-z0-9])(4k|ai4k|uhd|2160p?|hevc|h\.?265|hdr)([^a-z0-9]|$)/i.test(text)
@@ -1482,7 +1482,7 @@ index 249f5f6..4cfea0f 100644
 @@ -79,15 +85,21 @@ export async function probeCandidates(lines, probe, { concurrency = 4, timeoutMs
    return results
  }
- 
+
 -export function selectPlayable(results, { preferred = '', targetQuality = 0 } = {}) {
 +export function selectPlayable(results, { preferred = '', targetQuality = 0, avoidHevc = false } = {}) {
    const candidates = results.filter((line) => line.ok)

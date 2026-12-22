@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## Android WebView AbortSignal.any 兼容急修（2026-12-22，分支 `fix/android-abortsignal`，已合 main）
+- **现象/根因**：Android System WebView 113 不提供 `AbortSignal.any`，播放请求在 `src/runtime.js` 调用该 API 时会直接失败；网页代码由 Android `PhoneActivity` 从线上站点加载，因此无需重打 APK。
+- **修复**：新增 `src/compat.js` 的 `AbortSignal.any` 兼容层，并在 `src/runtime.js` 首行加载；正确处理已中止信号、首个中止及 `reason` 传播，并在触发后清理源监听器。
+- **测试**：先红测 `ea425df`，CI 测试归位 `fd1f6de`，修复 `1c404c0`；合并提交 `0ed063e`。兼容定向测试 **3/3**，部署门禁测试 **10/10**，`git diff --check` 通过。Vite 构建在隔离工作树缺少 `vite` 依赖，未运行。
+- **上线/烟测**：从 `main` 经 `scripts/deploy-api-guard.mjs` 部署 `kanju-api`，线上部署成功；部署后 TV 线上烟测通过，证据 `/tmp/kanju-api-smoke-1797910896606.json`（Windows 临时目录 `C:\Users\kenzh\AppData\Local\Temp\kanju-api-smoke-1797910896606.json`），部署前回滚点 `53fd6aed-fc4f-4ac6-a545-6a464578912a`。
+- **真机边界**：手机状态检查显示当前无连接 Android 设备（`devices: []`），因此“安卓真机手动点 5 部片能播”尚未执行，不能宣称通过。
+
 ## TV 删除旧 TvActivity 与 TvPlaybackValidation（2026-12-21，分支 `chore/remove-legacy-tvactivity`）
 - **删除**：`TvActivity.java`（663 行）、`TvPlaybackValidation.java`（29 行）、`TvActivityTest.java`（295 行）、`TvPlaybackValidationTest.java`（36 行），并从 `tv/AndroidManifest.xml` 移除 `.TvActivity` 声明；合计 1023 行。逐个资源 grep 确认旧类无 `R.*` 引用、无仅被它们使用的资源可删（`tv_player_view.xml` 仍由 `TvPlayer.kt` 使用）。`TvApiClient.java` 保留（`TvProgress.kt` 使用），其中仅旧界面使用的 `siteCookie`/Cookie 请求头和 `unlockSite` 未改。
 - **测试减少说明**：TV JVM 全量 **205/205 → 153/153**（其余全绿，failures/errors/skipped 0）。减少 52 条均为被删两个旧类自己的测试：`TvActivityTest` 42 条（21 个方法 × `@Config(sdk={28,35})` 两档）、`TvPlaybackValidationTest` 10 条；逐条方法名和删除原因见 `evidence/remove-legacy-tvactivity-20261221/inventory.md`。未删改其余测试断言。

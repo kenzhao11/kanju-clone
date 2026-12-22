@@ -1,0 +1,1505 @@
+diff --git a/Tests/instant-play-policy.test.mjs b/Tests/instant-play-policy.test.mjs
+new file mode 100644
+index 0000000..332b24b
+--- /dev/null
++++ b/Tests/instant-play-policy.test.mjs
+@@ -0,0 +1,55 @@
++// 阶段 1 复现测试：默认线路避开设备解不了的 HEVC/4K，10 秒首帧窗口、60 秒总兜底及并行竞速。
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { readFileSync } from 'node:fs'
++import { lineNeedsHevc, detectCodecSupport, capabilityParams, rankPlayableLines, FIRST_FRAME_WAIT_MS, MAX_CONCURRENT_ATTEMPTS } from '../src/player-policy.js'
++
++const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
++
++test('capability: 识别 4K/HEVC 线路标签；1080P 普通线不误判', () => {
++  assert.equal(lineNeedsHevc({ label: '4K海外-官方C', provider: 'bytevod-cloudflare-4k' }), true)
++  assert.equal(lineNeedsHevc({ label: 'AI4K-专享J', provider: 'official-mj-hls' }), true)
++  assert.equal(lineNeedsHevc({ label: '2160P-官方' }), true)
++  assert.equal(lineNeedsHevc({ label: 'HEVC-官方' }), true)
++  assert.equal(lineNeedsHevc({ label: '1080P-官方S', provider: 'bytevod-lv3' }), false)
++  assert.equal(lineNeedsHevc({ label: '高清-官方B' }), false)
++})
++
++test('capability: 设备不能解 HEVC 时 capabilityParams 带上 hevc=0，且默认线路排后', () => {
++  const cap = detectCodecSupport({ isTypeSupported: (type) => /avc1/.test(type) })
++  assert.equal(cap.hevc, false)
++  assert.deepEqual(capabilityParams(cap), { hevc: '0', maxHeight: '1080' })
++  assert.equal(Object.keys(capabilityParams({ hevc: true })).length, 0)
++
++  const options = [
++    { provider: 'a', label: '4K海外-官方C', quality: 2160, status: 'ok' },
++    { provider: 'b', label: '1080P-官方S', quality: 1080, status: 'ok' },
++    { provider: 'c', label: 'AI4K-专享J', quality: 2160, status: 'ok' },
++  ]
++  const canHevc = rankPlayableLines(options, { targetQuality: 0, canHevc: true })
++  assert.equal(canHevc[0].label, '4K海外-官方C')
++  const h264Only = rankPlayableLines(options, { targetQuality: 0, canHevc: false })
++  assert.equal(h264Only[0].label, '1080P-官方S')
++  assert.ok(h264Only.slice(-2).every((o) => lineNeedsHevc(o)), '不能解码时 4K/HEVC 线排到最后')
++})
++
++test('race constants: 拿到地址后 10 秒无首帧开始并发试下一条，最多同时 2 条', () => {
++  assert.equal(FIRST_FRAME_WAIT_MS, 10000)
++  assert.equal(MAX_CONCURRENT_ATTEMPTS, 2)
++})
++
++test('player 接入：带能力参数请求 /api/play；真视频报错立刻换线；只提示正在切换线路', () => {
++  const runtime = read('../src/runtime.js')
++  const player = read('../src/pages/player.js')
++  assert.match(runtime, /capabilityParams|hevc/, 'runtime.js 必须把设备解码能力带给 /api/play')
++  assert.match(player, /正在切换线路/)
++  assert.match(player, /probeVideo|probe-video/, '必须用独立探测视频承载并发备用线路，不打断当前线')
++  assert.match(player, /__playLog|console\.info/, '自动探测选中与实际播成的线路都要记日志')
++  assert.match(player, /FIRST_FRAME_WAIT_MS/, '拿到播放地址后必须按首帧窗口启动备用线路')
++  assert.match(player, /playbackDiagnosis === 'hevc-off'/, '诊断开关需能隔离 HEVC 过滤影响')
++  assert.match(player, /playbackDiagnosis !== 'race-off'/, '默认启用并行竞速；诊断时可显式关闭')
++  assert.match(player, /playbackDiagnosis === 'timeout-short'/, '诊断参数可切回 3 秒/12 秒基线')
++  assert.match(player, /playbackDiagnosis === 'timeout-short' \? 12000 : 60000/, '默认总兜底为 60 秒')
++  assert.match(player, /FIRST_FRAME_WAIT_MS/, '当前线路窗口必须由策略常量控制')
++  assert.match(player, /primaryFrameListener[\s\S]{0,100}loadeddata/, '主线路 loadeddata 已到首帧时必须终止备用线路竞速')
++})
+diff --git a/Tests/playback-measurement.test.mjs b/Tests/playback-measurement.test.mjs
+new file mode 100644
+index 0000000..c3349f8
+--- /dev/null
++++ b/Tests/playback-measurement.test.mjs
+@@ -0,0 +1,115 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { createPlaybackMeasurement } from '../src/playback-measurement.js'
++
++function fakeEnv({ enabled = true } = {}) {
++  const logs = []
++  return {
++    logs,
++    env: {
++      location: { search: enabled ? '?measure=1' : '' },
++      console: { info: (...args) => logs.push(args) },
++      performance: { now: (() => { let n = 100; return () => (n += 25) })() },
++    },
++  }
++}
++
++test('应用内计时只在测量开关打开时输出，并统一使用 performance.now', () => {
++  const on = fakeEnv()
++  const m = createPlaybackMeasurement({ env: on.env, title: '测试片', line: '线路A' })
++  m.log('play-click', { episode: '第1集' })
++  assert.equal(on.logs.length, 1)
++  assert.equal(on.logs[0][0], '[playback-measure]')
++  assert.equal(on.logs[0][1].kind, 'play-click')
++  assert.equal(on.logs[0][1].title, '测试片')
++  assert.equal(typeof on.logs[0][1].t, 'number')
++
++  const off = fakeEnv({ enabled: false })
++  const disabled = createPlaybackMeasurement({ env: off.env, title: '测试片', line: '线路A' })
++  disabled.log('play-click')
++  assert.equal(off.logs.length, 0)
++})
++
++test('测量日志覆盖点击、API 返回、m3u8 返回、换线和首帧事件', () => {
++  const { env, logs } = fakeEnv()
++  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
++  m.log('play-click')
++  m.log('api-play-return', { status: 200 })
++  m.log('m3u8-return', { status: 200, url: 'https://cdn.example/index.m3u8' })
++  m.setLine('线路B')
++  m.log('first-frame', { currentTime: 0.2 })
++  assert.deepEqual(logs.map((entry) => entry[1].kind), [
++    'play-click', 'api-play-return', 'm3u8-return', 'line-switch', 'first-frame',
++  ])
++  assert.ok(logs.every((entry) => entry[1].title === '测试片'))
++  assert.ok(logs.every((entry) => typeof entry[1].t === 'number'))
++  assert.equal(logs[3][1].line, '线路B')
++})
++
++test('first-frame 只接受 playing 且 currentTime 大于 0', () => {
++  const { env, logs } = fakeEnv()
++  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
++  assert.equal(m.firstFrame({ event: 'loadeddata', currentTime: 1 }), false)
++  assert.equal(m.firstFrame({ event: 'playing', currentTime: 0 }), false)
++  assert.equal(m.firstFrame({ event: 'playing', currentTime: 0.01 }), true)
++  assert.equal(m.firstFrame({ event: 'playing', currentTime: 2 }), false)
++  assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
++})
++
++test('playing 先于 currentTime 前进时，首次正进度发出一次首帧日志', () => {
++  const { env, logs } = fakeEnv()
++  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
++  m.start({ episode: '第1集' })
++  assert.equal(m.observePlaying(0), false)
++  assert.equal(m.observeTime(0), false)
++  assert.equal(m.observeTime(0.1), true)
++  assert.equal(m.observeTime(0.2), false)
++  assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
++})
++
++test('首次选择线路不是换线事件', () => {
++  const { env, logs } = fakeEnv()
++  const m = createPlaybackMeasurement({ env, title: '测试片' })
++  m.setLine('线路A')
++  m.setLine('线路B')
++  assert.deepEqual(logs.filter((entry) => entry[1].kind === 'line-switch').map((entry) => entry[1].line), ['线路B'])
++})
++
++test('watchVideo observes playing then the first positive currentTime', () => {
++  const { env, logs } = fakeEnv()
++  const listeners = new Map()
++  const video = {
++    currentTime: 0,
++    addEventListener: (name, fn) => listeners.set(name, fn),
++  }
++  const m = createPlaybackMeasurement({ env, title: '测试片', line: '线路A' })
++  m.start({ episode: '第1集' })
++  assert.equal(m.watchVideo(video), true)
++  assert.equal(m.watchVideo(video), false)
++  listeners.get('playing')()
++  video.currentTime = 0.05
++  listeners.get('timeupdate')()
++  assert.equal(logs.filter((entry) => entry[1].kind === 'first-frame').length, 1)
++})
++
++test('网络 hook 记录 /api/play 与 /api/lines 的选中项、顺序及 originDefault', async () => {
++  const { env, logs } = fakeEnv()
++  env.fetch = async (url) => new Response(JSON.stringify({
++    provider: 'p2', line: '线路B', originDefaultStatus: 'ok',
++    options: [
++      { provider: 'p1', label: '线路A', selected: false, originDefault: true, quality: 1080 },
++      { provider: 'p2', label: '线路B', selected: true, originDefault: false, quality: 720 },
++    ],
++  }), { status: 200 })
++  const m = createPlaybackMeasurement({ env, title: '测试片' })
++  m.installNetworkHooks()
++  await env.fetch('https://api.example/api/play?show=x')
++  await env.fetch('https://api.example/api/lines?show=x')
++  await new Promise((resolve) => setTimeout(resolve, 0))
++  const play = logs.find((entry) => entry[1].kind === 'api-play-return')[1]
++  const lines = logs.find((entry) => entry[1].kind === 'api-lines-return')[1]
++  assert.equal(play.line, '线路B')
++  assert.deepEqual(play.options.map((option) => option.rank), [1, 2])
++  assert.equal(play.options[1].selected, true)
++  assert.equal(lines.options[0].originDefault, true)
++})
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+index 69cbeea..3ee60a9 100644
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -60,8 +60,8 @@ android {
+     productFlavors {
+         phone {
+             dimension 'device'
+-            versionCode 43
+-            versionName '0.1.32'
++            versionCode 48
++            versionName '0.1.37'
+             // Preserve the distributed certificate while release remains non-debuggable.
+             signingConfig signingConfigs.debug
+         }
+diff --git a/src/compat.js b/src/compat.js
+index 4a45f8e..ad2f443 100644
+--- a/src/compat.js
++++ b/src/compat.js
+@@ -1,15 +1,28 @@
+-// Android System WebView 113 does not implement AbortSignal.any. Install the small
+-// standards-compatible fallback before runtime.js starts health or playback requests.
++// Android System WebView 113 缺少 AbortSignal.any（Chrome 116 才有）；旧版也缺 timeout。
++function abortReason(signal) {
++  if (signal && signal.reason !== undefined) return signal.reason
++  if (typeof DOMException !== 'undefined') return new DOMException('This operation was aborted', 'AbortError')
++  const error = new Error('This operation was aborted')
++  error.name = 'AbortError'
++  return error
++}
++function timeoutReason() {
++  if (typeof DOMException !== 'undefined') return new DOMException('signal timed out', 'TimeoutError')
++  const error = new Error('signal timed out')
++  error.name = 'TimeoutError'
++  return error
++}
++function abortController(controller, reason) {
++  try { controller.abort(reason) } catch { controller.abort() }
++}
++
+ export function installAbortSignalAny(SignalCtor = globalThis.AbortSignal, ControllerCtor = globalThis.AbortController) {
+   if (!SignalCtor || !ControllerCtor || typeof SignalCtor.any === 'function') return false
+   SignalCtor.any = function any(input) {
+     const signals = Array.from(input || [])
+     const controller = new ControllerCtor()
+     for (const signal of signals) {
+-      if (signal?.aborted) {
+-        try { controller.abort(signal.reason) } catch { controller.abort() }
+-        return controller.signal
+-      }
++      if (signal?.aborted) { abortController(controller, abortReason(signal)); return controller.signal }
+     }
+     const listeners = []
+     const cleanup = () => {
+@@ -20,10 +33,7 @@ export function installAbortSignalAny(SignalCtor = globalThis.AbortSignal, Contr
+     }
+     for (const signal of signals) {
+       if (!signal || typeof signal.addEventListener !== 'function') continue
+-      const listener = () => {
+-        cleanup()
+-        try { controller.abort(signal.reason) } catch { controller.abort() }
+-      }
++      const listener = () => { cleanup(); abortController(controller, abortReason(signal)) }
+       listeners.push([signal, listener])
+       signal.addEventListener('abort', listener, { once: true })
+     }
+@@ -33,4 +43,17 @@ export function installAbortSignalAny(SignalCtor = globalThis.AbortSignal, Contr
+   return true
+ }
+ 
+-if (typeof globalThis !== 'undefined') installAbortSignalAny()
++export function installAbortSignalPolyfills(SignalCtor = globalThis.AbortSignal, ControllerCtor = globalThis.AbortController) {
++  let changed = installAbortSignalAny(SignalCtor, ControllerCtor)
++  if (SignalCtor && ControllerCtor && typeof SignalCtor.timeout !== 'function') {
++    SignalCtor.timeout = function timeout(milliseconds) {
++      const controller = new ControllerCtor()
++      setTimeout(() => abortController(controller, timeoutReason()), Math.max(0, Number(milliseconds) || 0))
++      return controller.signal
++    }
++    changed = true
++  }
++  return changed
++}
++
++if (typeof globalThis !== 'undefined') installAbortSignalPolyfills()
+diff --git a/src/pages/player.js b/src/pages/player.js
+index ddbc8e9..3801733 100644
+--- a/src/pages/player.js
++++ b/src/pages/player.js
+@@ -10,7 +10,8 @@ import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMedia
+ import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
+ import { openSettings } from '../settings-panel.js'
+ import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
+-import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
++import { createPlaybackMeasurement } from '../playback-measurement.js'
++import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, detectCodecSupport, FIRST_FRAME_WAIT_MS } from '../player-policy.js'
+ import {
+   FILL_MODES,
+   clampRate,
+@@ -20,7 +21,13 @@ import {
+   setSetting,
+ } from '../settings.js'
+ 
+-const id = new URLSearchParams(location.search).get('id')
++const playbackQuery = new URLSearchParams(location.search)
++const playbackDiagnosis = playbackQuery.get('measureDiag') || ''
++const detectedDeviceCapabilities = detectCodecSupport()
++const deviceCapabilities = playbackDiagnosis === 'hevc-off'
++  ? { ...detectedDeviceCapabilities, hevc: true }
++  : detectedDeviceCapabilities
++const id = playbackQuery.get('id')
+ const resumeParams = new URLSearchParams(location.search)
+ // 没带 ep 参数时是 null，不能被 Number(null) 变成第 0 集，否则默认集会因「假续播」被跳过。
+ let resumeIdx = resumeParams.has('ep') ? Number(resumeParams.get('ep')) : null
+@@ -82,6 +89,8 @@ if (!show) {
+   location.replace(u('/'))
+   throw new Error('show not found')
+ }
++const playbackMeasurement = createPlaybackMeasurement({ env: window, title: show.title })
++playbackMeasurement.installNetworkHooks()
+ let eps = show.episodes || []
+ if (await authReady) {
+   const saved = await fetchShowProgress(show.id).catch(() => null)
+@@ -120,6 +129,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
+ 
+         <div class="pl-picture">
+           <video id="video" playsinline preload="metadata" poster="${show.poster || ''}"></video>
++          <video id="probeVideo" playsinline muted preload="auto" aria-hidden="true" tabindex="-1" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+           <div class="dm-layer" id="dmLayer"></div>
+           <button class="pl-bigplay" id="bigPlay" type="button" aria-label="播放">${icon('play', 30)}</button>
+           <button class="pl-epov" id="epOverlay" type="button">≡▷ <span id="playerLabel">${epLabel(startIdx)}</span> ›</button>
+@@ -300,6 +310,8 @@ bindShell()
+ const $ = (sel) => document.querySelector(sel)
+ const player = document.getElementById('player')
+ const video = document.getElementById('video')
++playbackMeasurement.watchVideo(video)
++const probeVideo = document.getElementById('probeVideo')
+ const label = document.getElementById('playerLabel')
+ const playStatus = document.getElementById('playStatus')
+ const dmLayer = document.getElementById('dmLayer')
+@@ -1647,6 +1659,310 @@ function scheduleStallCheck(generation) {
+   }, 1_000)
+ }
+ 
++
++/* ---------------- 阶段 1：3 秒首帧窗口的并发自动换线 ---------------- */
++let instantRace = null
++let probeHls = null
++
++function playLog(kind, data = {}) {
++  try {
++    window.__playLog = window.__playLog || []
++    window.__playLog.push({ t: Date.now(), kind, ...data })
++    console.info('[instant-play]', kind, data)
++  } catch {}
++}
++
++function stopProbeVideo() {
++  if (probeHls) {
++    try { probeHls.destroy() } catch {}
++    probeHls = null
++  }
++  if (!probeVideo) return
++  try {
++    probeVideo.pause()
++    probeVideo.removeAttribute('src')
++    probeVideo.load()
++  } catch {}
++}
++
++function cleanupInstantRace(race = instantRace) {
++  if (!race) return
++  race.active = false
++  for (const timer of [race.frameTimer, race.deadlineTimer, race.probeTimer]) {
++    if (timer) clearTimeout(timer)
++  }
++  race.frameTimer = race.deadlineTimer = race.probeTimer = null
++  if (race.primaryFrameListener) video.removeEventListener('loadeddata', race.primaryFrameListener)
++  race.primaryFrameListener = null
++  if (race.candidate?.controller) {
++    try { race.candidate.controller.abort() } catch {}
++  }
++  stopProbeVideo()
++  if (instantRace === race) instantRace = null
++}
++
++function startInstantRace(generation, primary) {
++  cleanupInstantRace()
++  const race = {
++    generation, active: true, primary, failed: new Set([primary.key]),
++    primaryFailed: false, switching: false, candidate: null,
++    frameTimer: null, deadlineTimer: null, probeTimer: null,
++    optionsRefreshed: false, phase: 'primary', tried: new Set(),
++  }
++  instantRace = race
++  // 10 秒无首帧后探测备用，但当前线仍保留，备用必须实际可用才提交。
++  race.primaryFrameListener = () => {
++    if (generation === playGeneration && race.active && instantRace === race) finishPrimaryFrame(generation)
++  }
++  // A decoded frame is the success criterion; waiting for `playing` can race and start a needless backup.
++  video.addEventListener('loadeddata', race.primaryFrameListener, { once: true })
++  race.frameTimer = setTimeout(() => {
++    if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) {
++      beginInstantCandidate(generation, 'no-frame-3s')
++    }
++  }, playbackDiagnosis === 'timeout-short' ? 3000 : FIRST_FRAME_WAIT_MS)
++  race.deadlineTimer = setTimeout(() => {
++    if (generation === playGeneration && race.active && !mediaStarted && instantRace === race) failAllLines(generation)
++  }, playbackDiagnosis === 'timeout-short' ? 12000 : 60000)
++}
++
++function finishPrimaryFrame(generation) {
++  const race = instantRace
++  if (!race || race.generation !== generation || race.phase !== 'primary') return
++  const wasSwitching = race.switching
++  cleanupInstantRace(race)
++  switchingAutomatically = false
++  switchingGeneration = null
++  playLog('played', { winner: 'primary', provider: currentProvider, line: currentSource.label || currentProvider, afterWatchdog: wasSwitching })
++  if (wasSwitching) clearPlayStatus()
++}
++
++function handlePrimaryFailed(generation, reason, attempt = null) {
++  const race = instantRace
++  if (!race || race.generation !== generation || race.phase !== 'primary' || race.primaryFailed || mediaStarted) return
++  if (attempt != null && attempt !== playbackAttemptId) return
++  race.primaryFailed = true
++  race.failed.add(race.primary.key)
++  playLog('primary-failed', { provider: race.primary.provider, line: race.primary.label, reason })
++  if (!playbackAttemptResultSent) {
++    playbackAttemptResultSent = true
++    void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
++  }
++  // 停掉当前线（不触发下一轮 error -> 旧串行换线）
++  if (hls) { try { hls.destroy() } catch {}; hls = null }
++  playbackAttemptId++
++  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
++  if (race.candidate) return // 备用线已经在探测，等它结果
++  beginInstantCandidate(generation, reason)
++}
++
++function beginInstantCandidate(generation, reason) {
++  const race = instantRace
++  if (!race || race.generation !== generation || !race.active || mediaStarted || race.candidate || race.phase === 'commit') return
++  if (generation !== playGeneration || !playbackWanted) return
++  const epIdx = currentEpIdx()
++  const options = lineOptions(epIdx)
++  const candidates = rankPlayableLines(
++    autoSwitchCandidates(options, { currentKey: race.primary.key, currentProvider: race.primary.provider, failed: race.failed, manualKey: manualLineKey }),
++    { preferred: lastSuccessfulProvider, targetQuality: actualQuality || 1080, canHevc: deviceCapabilities.hevc, failed: race.failed }
++  )
++  const MAX_RACE_CANDIDATES = 4
++  if (race.tried.size >= MAX_RACE_CANDIDATES) {
++    if (race.primaryFailed) failAllLines(generation)
++    return
++  }
++  const next = candidates.find((option) => !race.tried.has(lineKeyOf(option))) || null
++  if (next) race.tried.add(lineKeyOf(next))
++  if (!next) {
++    const partial = Boolean(lineListState.get(Number(epIdx))?.partial)
++    if (partial && !race.optionsRefreshed) {
++      race.optionsRefreshed = true
++      race.switching = true
++      switchingAutomatically = true
++      switchingGeneration = generation
++      sayPlayStatus('正在切换线路')
++      void refreshLineList(epIdx).then(() => {
++        if (race.active && race.generation === playGeneration && !mediaStarted && !race.candidate) beginInstantCandidate(generation, 'after-refresh')
++      })
++      return
++    }
++    if (race.primaryFailed) failAllLines(generation)
++    // 当前线还活着：留给它的首帧或总时限；期间不再启动新线。
++    return
++  }
++  race.switching = true
++  switchingAutomatically = true
++  switchingGeneration = generation
++  sayPlayStatus('正在切换线路')
++  const controller = new AbortController()
++  const cand = { key: lineKeyOf(next), provider: next.provider, label: next.label, controller, startedAt: Date.now() }
++  race.candidate = cand
++  race.failed.add(cand.key)
++  playbackMeasurement.setLine(next.label || next.provider || '')
++  playLog('auto-select', { source: 'watchdog-or-error', reason, provider: next.provider, line: next.label })
++  ;(async () => {
++    const result = await resolvePlay(show.id, epIdx, cand.key, {
++      quality: actualQuality, strict: true, signal: controller.signal, capabilities: deviceCapabilities,
++    }).catch(() => null)
++    if (!race.active || race.generation !== generation || race.candidate !== cand || mediaStarted) return
++    if (!result?.url || result.error || result.provider !== next.provider) {
++      race.candidate = null
++      playLog('candidate-resolve-failed', { provider: next.provider, line: next.label, error: result?.error || 'unavailable' })
++      if (generation === playGeneration) beginInstantCandidate(generation, 'resolve-failed')
++      return
++    }
++    playLog('candidate-selected', { provider: result.provider, line: result.line || next.label, probeMs: Date.now() - cand.startedAt })
++    let settled = false
++    const onPlaying = () => finish(true)
++    const onData = () => { if (probeVideo.readyState >= 2) finish(true) }
++    const onErr = () => finish(false, 'probe-error')
++    const cleanupProbeListeners = () => {
++      probeVideo.removeEventListener('playing', onPlaying)
++      probeVideo.removeEventListener('loadeddata', onData)
++      probeVideo.removeEventListener('error', onErr)
++    }
++    const finish = (ok, why = '') => {
++      if (settled) return
++      settled = true
++      clearTimeout(race.probeTimer)
++      cleanupProbeListeners()
++      if (!ok) {
++        stopProbeVideo()
++        if (race.candidate === cand) race.candidate = null
++        playLog('candidate-failed', { provider: next.provider, line: next.label, reason: why })
++        if (race.active && !mediaStarted) beginInstantCandidate(generation, why || 'candidate-failed')
++        return
++      }
++      commitInstantCandidate(generation, race, cand, next, result)
++    }
++    probeVideo.addEventListener('playing', onPlaying)
++    probeVideo.addEventListener('loadeddata', onData)
++    probeVideo.addEventListener('error', onErr)
++    race.probeTimer = setTimeout(() => finish(false, 'probe-timeout'), 6000)
++    attachProbeMedia(result.url, result.kind, () => finish(false, 'probe-fatal'))
++    try {
++      const p = probeVideo.play()
++      if (p?.catch) p.catch(() => {})
++    } catch {}
++  })()
++}
++
++function attachProbeMedia(url, kind, onFatal) {
++  stopProbeVideo()
++  try { probeVideo.muted = true } catch {}
++  const isHlsSource = kind === 'hls' || isHlsUrl(url)
++  const canPlayNativeHls = isHlsSource && !!probeVideo.canPlayType('application/vnd.apple.mpegurl')
++  if (isHlsSource && shouldPreferHlsJs({
++    hasMediaSource: typeof window.MediaSource !== 'undefined',
++    hasManagedMediaSource: typeof window.ManagedMediaSource !== 'undefined',
++    userAgent: navigator.userAgent || '',
++  })) {
++    loadHls().then((Hls) => {
++      if (!Hls?.isSupported()) throw new Error('HLS unsupported')
++      const instance = new Hls({ maxBufferLength: 8 })
++      probeHls = instance
++      instance.on(Hls.Events.ERROR, (_e, data) => { if (probeHls === instance && data?.fatal) onFatal() })
++      instance.loadSource(url)
++      instance.attachMedia(probeVideo)
++    }).catch(() => {
++      if (canPlayNativeHls) { probeVideo.src = url; probeVideo.load() } else onFatal()
++    })
++    return
++  }
++  probeVideo.src = url
++  probeVideo.load()
++}
++
++function commitInstantCandidate(generation, race, cand, option, result) {
++  if (!race.active || race.generation !== generation || generation !== playGeneration || !playbackWanted) return
++  stopProbeVideo()
++  race.candidate = null
++  race.phase = 'commit'
++  race.switching = true
++  race.failed.add(cand.key)
++  // 停掉旧主视频
++  if (hls) { try { hls.destroy() } catch {}; hls = null }
++  playbackAttemptId++
++  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
++  currentProvider = result.provider || option.provider
++  currentLineKey = `${currentProvider}|${result.line ?? option.label}`
++  playbackMeasurement.setLine(option.label || result.line || currentProvider || '')
++  currentSource = { url: result.url, kind: result.kind || '', label: option.label || result.line || '' }
++  activeAttemptId = result.attemptId || ''
++  actualQuality = Number(result.quality || 0)
++  mergeLineOptions(currentEpIdx(), result.options)
++  if (result.skip) skipInfo = result.skip
++  updateQuality()
++  renderLineList()
++  playbackAttemptResultSent = false
++  pending = true
++  sayPlayStatus('正在切换线路')
++  playLog('candidate-frame', { provider: currentProvider, line: option.label, probeMs: Date.now() - cand.startedAt })
++  const sourceAttempt = playbackAttemptId + 1
++  let committed = false
++  const onPlaying = () => {
++    if (committed || generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
++    committed = true
++    clearTimeout(race.probeTimer)
++    mediaStarted = true
++    pending = false
++    clearPlayStatus()
++    switchingAutomatically = false
++    switchingGeneration = null
++    if (!playbackAttemptResultSent) {
++      playbackAttemptResultSent = true
++      void reportPlaybackResult(show.id, currentProvider, true, activeAttemptId)
++    }
++    lastSuccessfulProvider = currentProvider
++    actualQuality = Number(video.videoHeight || result.quality || 0)
++    try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
++    updateQuality()
++    renderLineList()
++    resetStallCheck()
++    scheduleStallCheck(generation)
++    playLog('played', { winner: 'candidate', provider: currentProvider, line: currentSource.label, switched: true, probeMs: Date.now() - cand.startedAt })
++    cleanupInstantRace(race)
++  }
++  const onCommitError = () => {
++    if (committed || generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
++    clearTimeout(race.probeTimer)
++    playLog('committed-failed', { provider: currentProvider, line: currentSource.label })
++    if (race.active && !mediaStarted) {
++      race.phase = 'race'
++      race.primaryFailed = true
++      beginInstantCandidate(generation, 'committed-error')
++    }
++  }
++  video.addEventListener('playing', onPlaying, { once: true })
++  video.addEventListener('error', onCommitError, { once: true })
++  race.probeTimer = setTimeout(() => {
++    if (!committed && generation === playGeneration && sourceAttempt === playbackAttemptId) onCommitError()
++  }, 3000)
++  attach(result.url, result.kind, onCommitError, () => {
++    if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
++    pending = false
++    startPlayback()
++  })
++  startPlayback()
++}
++
++function failAllLines(generation) {
++  const race = instantRace
++  if (!race || race.generation !== generation) return
++  playLog('all-lines-failed', { tried: [...race.failed] })
++  cleanupInstantRace(race)
++  switchingAutomatically = false
++  switchingGeneration = null
++  mediaStarted = false
++  pending = false
++  if (hls) { try { hls.destroy() } catch {}; hls = null }
++  playbackAttemptId++
++  try { video.pause(); video.removeAttribute('src'); video.load() } catch {}
++  renderLineList()
++  sayPlayStatus('当前线路都不可用，请从线路列表中选择其他线路')
++  if (linePop && linePop.hidden) togglePop(linePop)
++}
++
+ async function switchToNextLine(generation = playGeneration, { afterRefresh = false } = {}) {
+   if (generation !== playGeneration || switchingAutomatically || !playbackWanted ||
+       document.visibilityState === 'hidden' || video.seeking || dragging || document.pictureInPictureElement) return
+@@ -1717,7 +2033,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
+       if (generation !== playGeneration || !playbackWanted) return
+       const controller = new AbortController()
+       playRequest = controller
+-      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: actualQuality, strict: true, signal: controller.signal }).catch(() => null)
++      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: actualQuality, strict: true, signal: controller.signal, capabilities: deviceCapabilities }).catch(() => null)
+       if (playRequest === controller) playRequest = null
+       if (generation !== playGeneration || !playbackWanted) return
+       if (!result?.url || result.error || result.provider !== candidate.provider || !requestedProviders.has(result.provider)) {
+@@ -1726,6 +2042,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
+       }
+       currentProvider = candidate.provider
+       currentLineKey = candidate.key || lineKeyOf(candidate)
++      playbackMeasurement.setLine(candidate.label || candidate.provider || '')
+       currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
+       const switched = await new Promise((resolve) => {
+         let metadataReady = false
+@@ -1792,7 +2109,8 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
+       skipInfo = result.skip || skipInfo
+       resetStallCheck()
+       if (wasPlaying) startPlayback()
+-      sayPlayStatus(`已自动切换到 ${candidate.label} 线路`)
++      clearPlayStatus()
++      playLog('played', { winner: 'candidate', provider: currentProvider, line: candidate.label, switched: true })
+       return
+     }
+     if (scheduleRetryAfterRefresh()) {
+@@ -1812,6 +2130,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
+ 
+ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = null, preferred = '' } = {}) {
+   const ep = eps.find((e) => Number(e.idx) === Number(idx)) || eps[0]
++  playbackMeasurement.start({ episode: ep?.label || epLabel(idx), requestedLine: requestedLine || null, autoplay: Boolean(autoplay) })
+   if (!ep) return
+   const sameEpisode = Number(ep.idx) === activeEpisode
+   // 手选线路只在这一次播放内生效；换集或普通播放时清空，恢复自动选线。
+@@ -1856,6 +2175,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
+     quality: fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080,
+     preferred,
+     signal: requestSignal,
++    capabilities: deviceCapabilities,
+   }).catch(() => null)
+   if (generation !== playGeneration) return
+   if (playRequest?.signal === requestSignal) playRequest = null
+@@ -1901,6 +2221,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
+   if (fresh?.provider) currentProvider = fresh.provider
+   currentSource = { url, kind: fresh.kind || '', label: lineKeyOf({ provider: fresh.provider, label: fresh.line }) }
+   currentLineKey = fresh?.line != null ? `${fresh.provider}|${fresh.line}` : ''
++  playbackMeasurement.setLine(fresh.line || fresh.provider || '')
+   activeAttemptId = fresh.attemptId || ''
+   actualQuality = Number(fresh.quality || 0)
+   mergeLineOptions(ep.idx, fresh.options)
+@@ -1908,10 +2229,16 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
+   renderLineList()
+   clearPlayStatus()
+   const sourceAttempt = playbackAttemptId + 1
++  playLog('selected', { source: requestedLine ? 'manual' : 'auto-probe', provider: fresh.provider, line: fresh.line, verified: fresh.verified, fastInstant: !!fresh.fastInstant, originDefaultStatus: fresh.originDefaultStatus || null, quickMs: fresh.timings?.totalMs ?? null })
++  const primaryInfo = { key: currentLineKey || `${fresh.provider}|${fresh.line || ''}`, provider: fresh.provider, label: fresh.line || '', url, kind: fresh.kind || '' }
+   attach(url, fresh.kind, () => {
+     if (generation === playGeneration) {
+-      failedLines.add(currentLineKey || `${currentProvider}|`)
+-      void switchToNextLine(generation)
++      const race = instantRace
++      if (!mediaStarted && race && race.generation === generation && race.phase === 'primary') handlePrimaryFailed(generation, 'fatal', sourceAttempt)
++      else {
++        failedLines.add(currentLineKey || `${currentProvider}|`)
++        void switchToNextLine(generation)
++      }
+     }
+   }, () => {
+     if (generation !== playGeneration) return
+@@ -1919,28 +2246,23 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
+     if (autoplay) startPlayback()
+     else resetStallCheck()
+   })
+-  const markPlaybackFailure = () => {
+-    if (generation !== playGeneration || sourceAttempt !== playbackAttemptId || mediaStarted || !playbackWanted || playbackAttemptResultSent) return
+-    playbackAttemptResultSent = true
+-    void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
+-  }
+-  const startFailureTimer = setTimeout(() => {
+-    markPlaybackFailure()
+-    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
+-  }, 12_000)
++  if (autoplay && playbackDiagnosis !== 'race-off') startInstantRace(generation, primaryInfo)
+   video.addEventListener('playing', () => {
+     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
+-    clearTimeout(startFailureTimer)
+     if (!playbackWanted) {
+       video.pause()
+       return
+     }
+     mediaStarted = true
+     remember(ep.idx)
++    if (instantRace && instantRace.generation === generation && instantRace.phase === 'primary' && instantRace.primary.key === primaryInfo.key) {
++      finishPrimaryFrame(generation)
++    }
+     if (!playbackAttemptResultSent) {
+       playbackAttemptResultSent = true
+       void reportPlaybackResult(show.id, currentProvider, true, activeAttemptId)
+     }
++    playLog('played', { winner: 'primary', provider: currentProvider, line: currentSource.label, afterWatchdog: false })
+     lastSuccessfulProvider = fresh.provider || currentProvider
+     actualQuality = Number(video.videoHeight || fresh.quality || 0)
+     try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
+@@ -1972,20 +2294,34 @@ function startPlayback() {
+   if (!p || typeof p.catch !== 'function') return
+   p.catch((error) => {
+     if (generation !== playGeneration || attempt !== playbackAttemptId || error?.name === 'AbortError') return
+-    if (error?.name !== 'NotAllowedError') {
+-      failedLines.add(currentLineKey || `${currentProvider}|`)
+-      if (!playbackAttemptResultSent) {
+-        playbackAttemptResultSent = true
+-        void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
+-      }
+-      void switchToNextLine(generation)
++    if (error?.name === 'NotAllowedError') {
++      sayPlayStatus('播放器没有开始播放（NotAllowedError），请点一下画面重试或选择其他线路。')
++      return
++    }
++    const race = instantRace
++    if (!mediaStarted && race && race.generation === generation && race.phase === 'primary') {
++      handlePrimaryFailed(generation, 'play-reject', attempt)
++      return
+     }
+-    sayPlayStatus('播放器没有开始播放（' + (error?.name || 'Error') + '），请点一下画面重试或选择其他线路。')
++    failedLines.add(currentLineKey || `${currentProvider}|`)
++    if (!playbackAttemptResultSent) {
++      playbackAttemptResultSent = true
++      void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
++    }
++    void switchToNextLine(generation)
++    sayPlayStatus('正在切换线路')
+   })
+ }
+ 
+ video.addEventListener('error', () => {
+-  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED || !video.currentSrc || switchingAutomatically) return
++  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED) return
++  const race = instantRace
++  if (!mediaStarted && race && race.generation === playGeneration && race.phase === 'commit') return
++  if (!mediaStarted && race && race.generation === playGeneration && race.phase === 'primary') {
++    handlePrimaryFailed(playGeneration, 'video-error', playbackAttemptId)
++    return
++  }
++  if (!video.currentSrc || switchingAutomatically) return
+   if (!mediaStarted && playbackWanted && !playbackAttemptResultSent) {
+     playbackAttemptResultSent = true
+     void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
+@@ -2000,6 +2336,7 @@ video.addEventListener('waiting', () => {
+   scheduleStallCheck(generation)
+ })
+ video.addEventListener('playing', () => {
++  playbackMeasurement.observePlaying(video.currentTime || 0)
+   resetStallCheck()
+   scheduleStallCheck(playGeneration)
+   scheduleNextEpisode()
+@@ -2053,6 +2390,7 @@ function runSkip() {
+ }
+ 
+ video.addEventListener('timeupdate', () => {
++  playbackMeasurement.observeTime(video.currentTime || 0)
+   notePlaybackAdvance()
+   pumpDm()
+   paintProgress()
+diff --git a/src/playback-measurement.js b/src/playback-measurement.js
+new file mode 100644
+index 0000000..e01ef5f
+--- /dev/null
++++ b/src/playback-measurement.js
+@@ -0,0 +1,162 @@
++const M3U8_RE = /\.m3u8(?:[?#]|$)/i
++const PLAY_API_RE = /\/api\/play(?:[?#]|$)/i
++const LINES_API_RE = /\/api\/lines(?:[?#]|$)/i
++
++function measurementEnabled(env) {
++  try {
++    if (env.__PLAYBACK_MEASURE__ === true) return true
++    if (new URLSearchParams(env.location?.search || '').get('measure') === '1') return true
++    return env.localStorage?.getItem('kj-measure') === '1'
++  } catch {
++    return false
++  }
++}
++
++function safePath(value) {
++  try { return new URL(String(value), 'https://measurement.invalid').pathname.slice(0, 180) } catch { return '' }
++}
++
++export function createPlaybackMeasurement({ env = globalThis, title = '', line = '' } = {}) {
++  const enabled = measurementEnabled(env)
++  const now = () => Number(env.performance?.now?.() ?? 0)
++  const output = env.console?.info?.bind(env.console)
++  let currentLine = String(line || '')
++  let firstFrameLogged = false
++  let playingSeen = false
++  let hooksInstalled = false
++
++  const log = (kind, data = {}) => {
++    if (!enabled || typeof output !== 'function') return false
++    const t = now()
++    const event = {
++      kind,
++      t,
++      abs: Number(env.performance?.timeOrigin || 0) + t,
++      title: String(title || ''),
++      line: currentLine,
++      ...data,
++    }
++    env.__playbackMeasureEvents = env.__playbackMeasureEvents || []
++    env.__playbackMeasureEvents.push(event)
++    output('[playback-measure]', event)
++    return true
++  }
++
++  const setLine = (next, { event = true } = {}) => {
++    const previous = currentLine
++    currentLine = String(next || '')
++    if (event && previous && currentLine && currentLine !== previous) log('line-switch', { from: previous, line: currentLine })
++    return currentLine
++  }
++
++  const firstFrame = ({ event, currentTime = 0 } = {}) => {
++    if (event !== 'playing' || !(Number(currentTime) > 0) || firstFrameLogged) return false
++    firstFrameLogged = true
++    log('first-frame', { currentTime: Number(currentTime) })
++    return true
++  }
++
++  const start = (data = {}) => {
++    firstFrameLogged = false
++    playingSeen = false
++    log('play-click', data)
++  }
++
++  const observePlaying = (currentTime = 0) => {
++    playingSeen = true
++    return firstFrame({ event: 'playing', currentTime })
++  }
++
++  const observeTime = (currentTime = 0) => {
++    if (!playingSeen || firstFrameLogged || !(Number(currentTime) > 0)) return false
++    firstFrameLogged = true
++    log('first-frame', { currentTime: Number(currentTime), via: 'playing+timeupdate' })
++    return true
++  }
++
++  const watchVideo = (video) => {
++    if (!enabled || !video?.addEventListener || video.__playbackMeasureWatched) return false
++    video.__playbackMeasureWatched = true
++    video.addEventListener('playing', () => observePlaying(video.currentTime || 0))
++    video.addEventListener('timeupdate', () => observeTime(video.currentTime || 0))
++    return true
++  }
++
++  const installNetworkHooks = () => {
++    if (!enabled || hooksInstalled) return
++    hooksInstalled = true
++    const originalFetch = typeof env.fetch === 'function' ? env.fetch.bind(env) : null
++    if (originalFetch) {
++      env.fetch = (input, init) => {
++        const url = typeof input === 'string' ? input : String(input?.url || input || '')
++        const media = M3U8_RE.test(url)
++        const apiPlay = PLAY_API_RE.test(url)
++        const apiLines = LINES_API_RE.test(url)
++        const started = now()
++        const request = originalFetch(input, init)
++        if ((!media && !apiPlay && !apiLines) || !request?.then) return request
++        return request.then((response) => {
++          const data = { status: response.status, durationMs: now() - started, path: safePath(url) }
++          if (apiPlay || apiLines) {
++            const kind = apiPlay ? 'api-play-return' : 'api-lines-return'
++            try {
++              response.clone().json().then((body) => {
++                if (apiPlay && body?.line) setLine(body.line)
++                const options = Array.isArray(body?.options) ? body.options.map((o, index) => ({
++                  provider: String(o.provider || ''), label: String(o.label || ''), status: String(o.status || ''),
++                  quality: Number(o.quality) || 0, selected: !!o.selected, originDefault: !!o.originDefault, rank: index + 1,
++                })) : []
++                log(kind, { ...data, provider: body?.provider || null, line: body?.line || currentLine || null, originDefaultStatus: body?.originDefaultStatus || null, options })
++              }).catch(() => log(kind, data))
++            } catch { log(kind, data) }
++          } else {
++            log('m3u8-return', data)
++          }
++          return response
++        }, (error) => {
++          log(apiPlay ? 'api-play-return' : 'm3u8-return', { status: 0, durationMs: now() - started, path: safePath(url), error: String(error?.name || error || 'error') })
++          throw error
++        })
++      }
++    }
++
++    const XHR = env.XMLHttpRequest
++    const proto = XHR?.prototype
++    if (!proto || proto.__playbackMeasurePatched) return
++    const open = proto.open
++    const send = proto.send
++    proto.open = function (method, url, ...rest) {
++      this.__playbackMeasureUrl = String(url || '')
++      return open.call(this, method, url, ...rest)
++    }
++    proto.send = function (...args) {
++      const url = this.__playbackMeasureUrl || ''
++      if (M3U8_RE.test(url)) {
++        const started = now()
++        this.addEventListener('loadend', () => {
++          log('m3u8-return', { status: Number(this.status) || 0, durationMs: now() - started, path: safePath(url) })
++        }, { once: true })
++      }
++      return send.apply(this, args)
++    }
++    proto.__playbackMeasurePatched = true
++  }
++
++  if (enabled) {
++    env.__playbackMeasureLog = log
++    env.__playbackMeasureSetLine = setLine
++  }
++
++  return {
++    enabled,
++    log,
++    start,
++    setLine,
++    firstFrame,
++    observePlaying,
++    observeTime,
++    watchVideo,
++    installNetworkHooks,
++    now,
++  }
++}
+diff --git a/src/player-policy.js b/src/player-policy.js
+index 8785abc..9e5c83e 100644
+--- a/src/player-policy.js
++++ b/src/player-policy.js
+@@ -9,6 +9,41 @@ export function qualityRank(label = '') {
+ 
+ // 线路标识：provider|label。同一 provider 会有多个语言版本
+ // （如 1080P-官方Z 与 1080P-官方Z · 粤语），只看 provider 会把它们当成同一条线路。
++// 4K / HEVC 标签（含「AI4K」「2160P」和带 -4k 的 provider）：没有硬件/软解能力的设备排到最后。
++export function lineNeedsHevc(line = {}) {
++  const text = `${line.label || ''} ${line.provider || ''}`
++  return /(^|[^a-z0-9])(4k|ai4k|uhd|2160p?|hevc|h\.?265|hdr)([^a-z0-9]|$)/i.test(text)
++}
++
++// 设备能不能解 HEVC：Chrome/安卓 WebView 用 MediaSource.isTypeSupported，拿不到就按不能解码处理。
++export function detectCodecSupport({ isTypeSupported } = {}) {
++  const check = typeof isTypeSupported === 'function'
++    ? isTypeSupported
++    : (typeof MediaSource !== 'undefined' && typeof MediaSource.isTypeSupported === 'function'
++      ? (type) => MediaSource.isTypeSupported(type)
++      : () => false)
++  let hevc = false
++  try {
++    hevc = Boolean(check('video/mp4; codecs="hvc1.1.6.L93.B0"') || check('video/mp4; codecs="hev1.1.6.L93.B0"'))
++  } catch {}
++  // Chromium 的 isTypeSupported 对 HEVC/4K 会按系统解码器乐观回报 true，但阶段0 真实
++  // 播放中 Chrome 113/126 与安卓 WebView 的默认 4K/HEVC 线全部 NotSupportedError。
++  // 自动起播保守走 H.264/1080；用户手选 4K 仍可播（Apple 原生 HLS 保留原行为）。
++  const chromium = /Chrome|Chromium|Android|CriOS/i.test(typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '')
++  if (chromium) hevc = false
++  return { hevc, chromium }
++}
++
++// 把解码能力带进 /api/play：不能解 HEVC/4K 时让后端把 4K/HEVC 线路排后并优先 H.264。
++export function capabilityParams(capabilities = {}) {
++  if (capabilities && capabilities.hevc === true) return {}
++  return { hevc: '0', maxHeight: '1080' }
++}
++
++// 10 秒后才并行探测备线；候选真正可用再提交，当前线先保留。
++export const FIRST_FRAME_WAIT_MS = 10000
++export const MAX_CONCURRENT_ATTEMPTS = 2
++
+ export function lineKeyOfOption(option) {
+   if (option?.key) return option.key
+   return `${option?.provider || ''}|${option?.label ?? ''}`
+@@ -70,11 +105,16 @@ export function pickStartEpisode(episodes, { resumeIdx = null, originDefaultIdx
+   return list[0]?.idx ?? 0
+ }
+ 
+-export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080 } = {}) {
++export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080, canHevc = true } = {}) {
+   return [...options]
+     .filter((option) => option.provider && !failed.has(option.provider) && !failed.has(lineKeyOfOption(option)))
+     .filter((option) => !['dead', 'dup', 'member'].includes(option.status))
+     .sort((a, b) => {
++      if (!canHevc) {
++        const aHevc = lineNeedsHevc(a)
++        const bHevc = lineNeedsHevc(b)
++        if (aHevc !== bHevc) return aHevc ? 1 : -1
++      }
+       const aRank = Number(a.quality) || 0
+       const bRank = Number(b.quality) || 0
+       if ((aRank === targetQuality) !== (bRank === targetQuality)) return aRank === targetQuality ? -1 : 1
+diff --git a/src/runtime.js b/src/runtime.js
+index 20e3844..feeb33f 100644
+--- a/src/runtime.js
++++ b/src/runtime.js
+@@ -1,4 +1,5 @@
+ import './compat.js'
++import { capabilityParams } from './player-policy.js'
+ 
+ // 片源服务（本地 node server/proxy.mjs）探测与现场解析
+ // 静态站点上的视频直链会过期，播放时优先向本地片源服务换一条新的。
+@@ -46,14 +47,15 @@ export async function reportPlaybackResult(showId, provider, ok, attemptId) {
+   }
+ }
+ 
+-export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal } = {}) {
++export async function resolvePlay(showId, idx, line = '', { quality = 0, preferred = '', strict = false, signal, capabilities } = {}) {
+   if (!PROXY) return null
+   const attempt = async () => {
+-    const params = new URLSearchParams({ show: showId, ep: String(idx) })
++    const params = new URLSearchParams({ show: showId, ep: String(idx), fast: '1' })
+     if (line) params.set('line', line)
+     if (strict) params.set('strict', '1')
+     if (Number(quality) > 0) params.set('quality', String(Number(quality)))
+     if (preferred) params.set('preferred', preferred)
++    for (const [key, value] of Object.entries(capabilityParams(capabilities))) params.set(key, value)
+     // Official line tickets may need a second upstream request.
+     const timeout = AbortSignal.timeout(45_000)
+     const token = localStorage.getItem('kj-auth-token') || ''
+diff --git a/worker/api/src/index.js b/worker/api/src/index.js
+index b540171..d3e66b9 100644
+--- a/worker/api/src/index.js
++++ b/worker/api/src/index.js
+@@ -3,7 +3,7 @@ import { syncOnce } from './sync.js'
+ import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
+ import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
+ import { mediaDimensions, readBounded } from './media-dimensions.js'
+-import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
++import { isSoftProbeFailure, lineNeedsHevc, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
+ import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
+ import { orderLines, qualityRank } from './line-order.js'
+ import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
+@@ -640,7 +640,7 @@ async function localSkipSettings(env, showId, idx) {
+   }
+ }
+ 
+-async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
++async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '', avoidHevc = false) {
+   if (!showId) return null
+   // 有界读取：这一集最多 40 条记录、一次查完；命中路径总共不超过 4 次 D1 查询、0 次上游请求。
+   const rows = await dbAll(env, `SELECT provider,label,url,kind,segments,duration,quality,status,checked_at FROM sources
+@@ -654,6 +654,7 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
+   // 否则可能把普通话直链当成粤语默认线返回。
+   const usable = fresh.filter((row) => String(row.label || '').trim() !== ''
+     && String(row.status || 'ok') === 'ok'
++    && !(avoidHevc && lineNeedsHevc({ label: row.label, provider: row.provider }))
+     && !['dup', 'member'].includes(String(health.get(row.provider)?.verdict || '')))
+   if (!usable.length) return null
+   const originDefault = await loadOriginDefault(env, showId)
+@@ -680,7 +681,7 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
+   const bestKnown = candidates.reduce((best, line) => Math.max(best, Number(line.quality) || 0), 0)
+   const defaultDecides = !preferred && candidates.some((line) => line.originDefault)
+   if (!defaultDecides && target > 0 && bestKnown < target) return null
+-  const chosen = selectPlayable(candidates, { preferred, targetQuality: target })
++  const chosen = selectPlayable(candidates, { preferred, targetQuality: target, avoidHevc })
+   if (!chosen) return null
+   // 选中的线路排到换源列表最前，前端按顺序换源时先试它。
+   const ordered = [chosen, ...candidates.filter((item) => item !== chosen)]
+@@ -817,12 +818,25 @@ async function invalidateExpiredSources(env, showId, idx) {
+   }
+ }
+ 
+-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
++async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, avoidHevc = false, fastRequested = false) {
+   const playStartedAt = Date.now()
++  const timings = {}
++  const mark = (name) => { timings[name] = Date.now() - playStartedAt }
+   const budget = createProbeBudget()
+   const requestedQuality = Number(targetQuality) || 0
+-  const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
++  const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}#${avoidHevc ? 'avc' : 'any'}#${fastRequested ? 'fast' : 'std'}`
+   const useFastRequestedLine = fastRequestedLine && !!requestedLine
++  const edgeCache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null
++  const edgeKey = fastRequested ? `https://kanju-api.cache.invalid/play?show=${encodeURIComponent(showId)}&ep=${Number(idx)}&q=${requestedQuality}&p=${encodeURIComponent(preferred)}&l=${encodeURIComponent(requestedLine)}&av=${avoidHevc ? 1 : 0}` : ''
++  if (edgeKey && edgeCache && !strictLine) {
++    try {
++      const cached = await edgeCache.match(new Request(edgeKey))
++      if (cached) {
++        const value = await cached.json()
++        if (value && value.url) return { ...value, cached: true, edgeCached: true, timings: { ...(value.timings || {}), edgeCache: true } }
++      }
++    } catch { /* Cache API 不可用时保持冷路径 */ }
++  }
+   const hit = playCache.get(key)
+   // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
+   // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
+@@ -847,7 +861,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+ 
+   // strict=1 是调用方在说「先验证再回答」：这种请求不吃快取，照旧走完整解析与探测。
+   if (!requestedLine && !strictLine) {
+-    const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
++    const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred, avoidHevc).catch(() => null)
++    mark('sourceLookupMs')
+     if (fast) {
+       playCache.set(key, { at: Date.now(), value: fast })
+       return fast
+@@ -869,6 +884,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+   let rv
+   try {
+     rv = await resolveEpisode(env, ep, budget, guestOwner)
++    mark('resolveEpisodeMs')
+   } catch (e) {
+     // 集数凭证失效（原站已换新集/token 轮换）：刷新集列表后用新 token 重试一次。
+     const msg0 = String(e.body || e.message || '')
+@@ -905,6 +921,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+        WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => []).then((rows) => new Map(rows.map((row) => [row.provider, row]))),
+     loadOriginDefault(env, showId),
+   ])
++  mark('dbLookupMs')
+   for (const [provider, row] of health) {
+     if (row.verdict === 'dup' && !String(row.detail || '').startsWith('fingerprint-v2:') && /与第\d+集同内容|所有集指向第1集/.test(row.detail || '')) {
+       await dbRun(env, 'UPDATE provider_health SET verdict=\'unknown\',detail=\'需要按 HLS 首片字节指纹复核\' WHERE show_id=? AND provider=?', showId, provider).catch(() => {})
+@@ -915,15 +932,22 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+   // 片头片尾设置不在探测前现拉 /v1/catalog（完整路径在选好线路后才加载，快速路径只读本地 D1）：
+   // 这次多余的上游请求是完整路径的固定延迟与 CPU 浪费，且可能挡在快速返回之前。
+   let skip = null
+-  const lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
++  let lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
+     ...line,
+     quality: 0,
+     stats: successfulProviders.get(line.provider),
+   })), successfulProviders).filter((line) => health.get(line.provider)?.verdict !== 'dup')
++  if (avoidHevc) {
++    // 设备解不了 HEVC/4K：稳定地把这些线排到后面，默认线也不例外。
++    const h264 = lines.filter((line) => !lineNeedsHevc(line))
++    const hevc = lines.filter((line) => lineNeedsHevc(line))
++    lines = [...h264, ...hevc]
++  }
+   const requestedHit = requestedLine ? lines.find((line) => matchesLineKey(line, requestedLine)) : null
+   if (!requestedLine) {
+     const at = lines.findIndex((line) => line.originDefault)
+-    if (at > 0) lines.unshift(lines.splice(at, 1)[0])
++    // 设备解不了 HEVC 时，原站默认若是 4K/HEVC 也不能抢回第一位。
++    if (at > 0 && !(avoidHevc && lineNeedsHevc(lines[at]))) lines.unshift(lines.splice(at, 1)[0])
+   }
+   if (requestedLine) {
+     if (!requestedHit) throw new Error('所选线路在本集不可用')
+@@ -941,8 +965,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+     if (!budget.canSpend(1)) return { line, ok: false, deferred: true, error: 'probe_budget_exceeded' }
+     let url = line.url
+     let fromCache = false
++    const ticketStartedAt = Date.now()
+     if (!url && line.ticket) {
+       try { url = await resolveTicket(env, line.ticket, signal, line.originDefault ? 2 : 1, budget, guestOwner) } catch (error) {
++        timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - ticketStartedAt)
+         const body = String(error.body || error.message || '')
+         const member = /playback_user_session_required|login_required/.test(body)
+         if (member) {
+@@ -963,8 +989,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+         }
+       }
+     }
++    timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - ticketStartedAt)
+     if (!url) return { line, ok: false, url: '', kind: '', error: 'no_url' }
++    const inspectStartedAt = Date.now()
+     const info = await inspectSource(url, signal, budget)
++    timings.inspectSourceMs = (timings.inspectSourceMs || 0) + (Date.now() - inspectStartedAt)
+     if (!info.ok) {
+       // 线路已经解析出真实地址，但 Worker 自己的出口拿不到媒体。
+       // 这是探测器的网络限制，不等于浏览器也拿不到；留给选线阶段做未验证兜底。
+@@ -1036,7 +1065,203 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+     })),
+     candidateProviders: [line.provider],
+     tried: extra.tried || [],
++    timings: { ...timings, totalMs: Date.now() - playStartedAt },
+   })
++
++  // ---------- 阶段 1：点开就能播快路径（fast=1）----------
++  // 生产分段测量显示慢在「等首片探测」（3~10s）和默认线串行解析。这里解析到地址后
++  // 只给首片校验一个很短的宽限期（350ms），超时先返回未验证地址，客户端 3s 自动换线兜底；
++  // 首片校验留在后台跑完并落库，下次请求直接吃已验证缓存。最多 4 条候选并发，首条有 500ms 优先窗口。
++  if (fastRequested) {
++    const FAST_PROBE_GRACE_MS = 250
++    const FAST_HEADSTART_MS = 300
++    const FAST_CONCURRENCY = 2
++    const FAST_TICKET_TIMEOUT_MS = 900
++    const FAST_RACE_BUDGET_MS = 1500
++    let ordered = (requestedLine ? [requestedHit].filter(Boolean) : lines).filter((line) =>
++      line && !['dup', 'member'].includes(health.get(line.provider)?.verdict))
++    if (!requestedLine && preferred) {
++      const pref = ordered.filter((line) => line.provider === preferred)
++      if (pref.length) ordered = [...pref, ...ordered.filter((line) => line.provider !== preferred)]
++    }
++    const triedFast = []
++    const fallbackTentative = []
++    const controllers = []
++    let finishedCount = 0
++    const guessKind = (url) => (/\.m3u8(\?|$)/i.test(url) ? 'hls' : /\.mp4(\?|$)/i.test(url) ? 'mp4' : '')
++    let winner = null
++
++    const runFastLine = (line) => {
++      const controller = new AbortController()
++      controllers.push(controller)
++      const startedAt = Date.now()
++      const promise = (async () => {
++        let url = line.url || ''
++        if (!url && line.ticket) {
++          try {
++            const ticketSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
++              ? AbortSignal.any([controller.signal, AbortSignal.timeout(FAST_TICKET_TIMEOUT_MS)])
++              : controller.signal
++            url = await resolveTicket(env, line.ticket, ticketSignal, 1, budget, guestOwner)
++          } catch (error) {
++            const body = String(error?.body || error?.message || '')
++            const member = /playback_user_session_required|login_required/.test(body)
++            const rateLimited = error?.status === 429 || error?.code === 'playback_token_insufficient'
++            const detail = member ? 'member' : (error?.status ? `resolve_http_${error.status}${error.code ? `_${error.code}` : ''}` : `resolve_${String(error?.message || 'failed').slice(0, 40)}`)
++            if (rateLimited) {
++              const cached = await cachedSourceUrl(env, showId, idx, line).catch(() => '')
++              if (cached) {
++                timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
++                url = cached
++              }
++            }
++            if (!url) {
++              timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
++              return { line, ok: false, url: '', kind: '', error: detail, controller }
++            }
++          }
++        }
++        timings.resolveTicketMs = (timings.resolveTicketMs || 0) + (Date.now() - startedAt)
++        if (!url) return { line, ok: false, url: '', kind: '', error: 'no_url', controller }
++        const kindGuess = guessKind(url)
++        const inspectPromise = inspectSource(url, controller.signal, budget)
++          .then((info) => info)
++          .catch(() => ({ ok: false, kind: kindGuess, error: 'fetch_failed' }))
++        let graceTimer = null
++        const inspectOutcome = await Promise.race([
++          inspectPromise.then((info) => ({ done: true, info })),
++          new Promise((resolve) => { graceTimer = setTimeout(() => resolve({ done: false }), FAST_PROBE_GRACE_MS) }),
++        ])
++        if (graceTimer) clearTimeout(graceTimer)
++        if (inspectOutcome.done) {
++          const info = inspectOutcome.info
++          if (info.ok) {
++            return { line, ok: true, url, mediaUrl: url, ...info, controller }
++          }
++          if (isSoftProbeFailure(info.error, info)) {
++            return { line, ok: false, url, ...info, tentative: true, unverified: true, controller }
++          }
++          return { line, ok: false, url, ...info, error: info.error || 'unavailable', controller }
++        }
++        // 首片校验超过宽限期：先返回地址，后台继续跑完并落库。
++        const background = inspectPromise.then(async (info) => {
++          if (!info?.ok) return
++          await saveSource(env, showId, Number(idx), {
++            provider: line.provider, label: line.label, url: info.mediaUrl || url, kind: info.kind || kindGuess,
++            fingerprint: info.fingerprint, segments: info.segments, duration: info.duration,
++            quality: Number(info.height) || null, status: 'ok',
++          }).catch(() => {})
++        })
++        if (ctx?.waitUntil) ctx.waitUntil(background.catch(() => {}))
++        else background.catch(() => {})
++        return { line, ok: true, url, mediaUrl: url, kind: kindGuess, unverified: true, tentative: true, error: 'probe_timeout', controller }
++      })()
++      return { promise, controller }
++    }
++
++    if (ordered.length) {
++      let nextIndex = 0
++      const pending = []
++      const launchOne = () => {
++        const i = nextIndex++
++        const started = runFastLine(ordered[i])
++        const entry = { promise: null }
++        entry.promise = started.promise.then((item) => ({ entry, item }))
++        pending.push(entry)
++        return entry.promise
++      }
++      const classify = (item) => {
++        if (!item) return
++        if (item.ok) { if (!winner) winner = item; return }
++        if (item.tentative && item.url) { fallbackTentative.push(item); return }
++        triedFast.push({ label: item.line?.label || '', provider: item.line?.provider || '', reason: item.error || 'unavailable', quality: qualityRank(item.line?.label || '') || 0 })
++      }
++      // 首条候选优先窗口：250ms 内它的结果优先；超时则接受其他候选的结果。
++      const first = launchOne()
++      let headTimer = null
++      const firstOutcome = await Promise.race([
++        first,
++        new Promise((resolve) => { headTimer = setTimeout(() => resolve(null), FAST_HEADSTART_MS) }),
++      ])
++      if (headTimer) clearTimeout(headTimer)
++      if (firstOutcome) {
++        classify(firstOutcome.item)
++        const at = pending.indexOf(firstOutcome.entry)
++        if (at >= 0) pending.splice(at, 1)
++      }
++      // 其余候选并发补齐；每完成一条，成功立即返回，失败立刻补下一条。
++      // 硬截止：超过预算立刻结束等待，避免嵌套 service binding 被平台按长请求掐断（502）。
++      const raceDeadline = Date.now() + FAST_RACE_BUDGET_MS
++      while (!winner && (pending.length > 0 || nextIndex < ordered.length)) {
++        while (pending.length < FAST_CONCURRENCY && nextIndex < ordered.length) launchOne()
++        if (!pending.length) break
++        const remaining = raceDeadline - Date.now()
++        if (remaining <= 0) break
++        let deadlineTimer = null
++        const outcome = await Promise.race([
++          ...pending.map((p) => p.promise),
++          new Promise((resolve) => { deadlineTimer = setTimeout(() => resolve({ timeout: true }), remaining) }),
++        ])
++        if (deadlineTimer) clearTimeout(deadlineTimer)
++        if (outcome.timeout) break
++        const at = pending.indexOf(outcome.entry)
++        if (at >= 0) pending.splice(at, 1)
++        classify(outcome.item)
++      }
++    }
++    if (!winner && fallbackTentative.length) winner = fallbackTentative[0]
++    if (winner) {
++      for (const c of controllers) {
++        if (c !== winner.controller) { try { c.abort() } catch {} }
++      }
++      const line = winner.line
++      const url = winner.mediaUrl || winner.url
++      const kind = winner.kind || guessKind(url)
++      const verified = !winner.tentative && !!winner.ok
++      const [{ skip: localSkip }] = await Promise.all([
++        localSkipSettings(env, showId, idx),
++        verified ? saveSource(env, showId, Number(idx), {
++          provider: line.provider, label: line.label, url, kind, fingerprint: winner.fingerprint,
++          segments: winner.segments, duration: winner.duration, quality: Number(winner.height) || null, status: 'ok',
++        }).catch(() => {}) : Promise.resolve(),
++      ])
++      const value = buildFastPlayValue(line, url, kind, {
++        verified,
++        probeDegraded: !verified,
++        chosenStatus: verified ? probeStatus(winner) : 'unknown',
++        fingerprint: winner.fingerprint,
++        segments: winner.segments,
++        duration: winner.duration,
++        width: winner.width || 0,
++        quality: Number(winner.height || winner.variantHeight) || qualityRank(line.label) || 0,
++        qualitySource: winner.qualitySource || 'unknown',
++        firstSegmentMs: winner.firstSegmentMs ?? null,
++        fromCache: winner.fromCache,
++        skip: localSkip,
++        originDefaultStatus: line.originDefault ? (verified ? 'ok' : 'probe_timeout') : 'not_in_lines',
++        tried: triedFast,
++        optionStatuses: { [`${line.provider}|${line.label}`]: verified ? 'ok' : 'unknown' },
++      })
++      value.fastInstant = true
++      value.timings = { ...timings, totalMs: Date.now() - playStartedAt }
++      playCache.set(key, { at: Date.now(), value })
++      if (edgeKey && edgeCache && !strictLine) {
++        try {
++          await edgeCache.put(new Request(edgeKey), new Response(JSON.stringify(value), {
++            headers: { 'content-type': 'application/json', 'cache-control': 'max-age=30' },
++          }))
++        } catch {}
++      }
++      return value
++    }
++    for (const c of controllers) { try { c.abort() } catch {} }
++    if (requestedLine) {
++      const reason = triedFast[0]?.reason || 'unavailable'
++      throw new Error(reason === 'member' ? '该线路需要登录或会员，匿名无法播放' : `所选线路暂不可用（${reason}）`)
++    }
++    throw new Error(`线路解析失败：${triedFast.map((t) => `${t.label}:${t.reason}`).slice(0, 6).join(' / ') || '没有可用线路'}`)
++  }
++
+   let originTicketAttempted = false
+   // 无手选线路的快速路径共用一个总时限（从 playUrl 入口起算 5.2s，留 4.8s 给端到端测量余量）：
+   // 默认线有界探测超时后不得在下一阶段重探同一条线（staging《挽救计划》实测 4s+4.4s 叠加到 8.4s）。
+@@ -1057,7 +1282,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+       ])
+     } finally { clearTimeout(timer) }
+   }
+-  if (!requestedLine && !preferred && !strictLine) {
++  if (!fastRequested && !requestedLine && !preferred && !strictLine) {
+     const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
+     if (defLine) {
+       originTicketAttempted = true
+@@ -1110,7 +1335,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+   // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
+   // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
+   // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线在上面失败后也落到这里（限时重探另一批线）。
+-  if (!requestedLine && !preferred && !strictLine) {
++  if (!fastRequested && !requestedLine && !preferred && !strictLine) {
+     // 提前返回块内的探测顺序：原站默认 > 官方线（标签含「官方」或 official 组）> 高清标签 > 其余，
+     // 同档保持既有排序。有些官方线 provider_id 不是 official/bytevod（如 dong=1080P-官方D），
+     // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
+@@ -1248,7 +1473,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+   }
+ 
+   // 快速路径已用完总预算仍全失败：直接回可重试错误，不落回全量重探（会把慢线超时再吃一遍）。
+-  if (!requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
++  if (!fastRequested && !requestedLine && !preferred && !strictLine && fastElapsed() > FAST_PLAY_TOTAL_MS) {
+     const err = new Error('线路探测超时，请稍后重试')
+     err.status = 502
+     err.retryable = true
+@@ -1287,10 +1512,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+     ? mediaCandidates.find((item) => item.originDefault && item.tentative && item.url)
+     : null
+   const chosen = requestedLine
+-    ? mediaCandidates.find((item) => matchesLineKey(item, requestedLine) && item.ok) || selectPlayable(mediaCandidates.filter((item) => !matchesLineKey(item, requestedLine)), { preferred, targetQuality: requestedQuality })
++    ? mediaCandidates.find((item) => matchesLineKey(item, requestedLine) && item.ok) || selectPlayable(mediaCandidates.filter((item) => !matchesLineKey(item, requestedLine)), { preferred, targetQuality: requestedQuality, avoidHevc })
+     : tentativeDefault
+       ? { ...tentativeDefault, ok: true, kind: tentativeDefault.kind || (/\.m3u8(\?|$)/i.test(tentativeDefault.url) ? 'hls' : 'mp4'), mediaUrl: tentativeDefault.url, quality: 0 }
+-      : selectPlayable(mediaCandidates, { preferred, targetQuality: requestedQuality })
++      : selectPlayable(mediaCandidates, { preferred, targetQuality: requestedQuality, avoidHevc })
+   // 原站默认线路到底怎么了，要明确告诉前端：限流/出口探测失败不是「线路死了」。
+   const defaultItem = mediaCandidates.find((item) => item.originDefault)
+   const defaultUnverified = !!defaultItem && !defaultItem.ok && isSoftProbeFailure(defaultItem.error, defaultItem)
+@@ -1337,6 +1562,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0,
+       })),
+       candidateProviders: probed.filter((item) => item.ok).map((item) => item.line.provider),
+       tried,
++      timings: { ...timings, totalMs: Date.now() - playStartedAt },
+     }
+     playCache.set(key, { at: Date.now(), value })
+     return value
+@@ -2052,9 +2278,11 @@ export default {
+         const strictLine = u.searchParams.get('strict') === '1'
+         const preferred = u.searchParams.get('preferred') || ''
+         const quality = Number(u.searchParams.get('quality')) || 0
++        const fastRequested = u.searchParams.get('fast') === '1'
++        const avoidHevc = u.searchParams.get('hevc') === '0'
+         // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
+         const user = await authenticate(request, env)
+-        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
++        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx, false, avoidHevc, fastRequested)
+         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
+         return json({ object: 'play', ...out, attemptId })
+       }
+diff --git a/worker/api/src/source-selection.js b/worker/api/src/source-selection.js
+index 249f5f6..4cfea0f 100644
+--- a/worker/api/src/source-selection.js
++++ b/worker/api/src/source-selection.js
+@@ -35,7 +35,13 @@ export function isSoftProbeFailure(error, item) {
+     || (/^resolve_/.test(code) && !/^resolve_http_4\d\d/.test(code))
+ }
+ 
++export function lineNeedsHevc(line = {}) {
++  const text = `${line.label || ''} ${line.provider || ''}`
++  return /(^|[^a-z0-9])(4k|ai4k|uhd|2160p?|hevc|h\.?265|hdr)([^a-z0-9]|$)/i.test(text)
++}
++
+ export function probeStatus(item) {
++  if (item.unverified) return 'unknown'
+   if (item.ok) return 'ok'
+   if (item.error === 'member') return 'member'
+   if (item.deferred || isSoftProbeFailure(item.error, item) || item.error === 'resolve_failed') return 'unknown'
+@@ -79,15 +85,21 @@ export async function probeCandidates(lines, probe, { concurrency = 4, timeoutMs
+   return results
+ }
+ 
+-export function selectPlayable(results, { preferred = '', targetQuality = 0 } = {}) {
++export function selectPlayable(results, { preferred = '', targetQuality = 0, avoidHevc = false } = {}) {
+   const candidates = results.filter((line) => line.ok)
+   // 用户没手动选过线路时，默认用对照表记录的原站默认线路，与原站保持一致。
+   // 只认 originDefault 标记（对照表命中），上游 selected 不参与。
++  // 设备解不了 HEVC/4K 时（avoidHevc），即使它是原站默认也要让位给 H.264 线路。
+   if (!preferred) {
+-    const originDefault = candidates.find((line) => line.originDefault)
++    const originDefault = candidates.find((line) => line.originDefault && !(avoidHevc && lineNeedsHevc(line)))
+     if (originDefault) return originDefault
+   }
+   candidates.sort((a, b) => {
++    if (avoidHevc) {
++      const aHevc = lineNeedsHevc(a)
++      const bHevc = lineNeedsHevc(b)
++      if (aHevc !== bHevc) return aHevc ? 1 : -1
++    }
+     const qa = Number(a.quality) || 0
+     const qb = Number(b.quality) || 0
+     const target = Number(targetQuality) || 1080

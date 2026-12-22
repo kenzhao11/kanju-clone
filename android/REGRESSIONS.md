@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## TV 下一集导航修复合入 main（2026-12-23，合并提交待推送）
+- **审核**：审核开发复审通过；确认自动完播末集保留完成记录且不跳集，并确认首集“上一集”、末集“下一集”按钮不重播。
+- **合并内容**：`fix/tv-next-episode` 的数值集索引导航与首末集 `null` 边界修复；未改后端、未碰密钥文件、未做真机测试。
+- **分支门禁**：TV JVM **190/190**（失败/错误/跳过 0）；`lintTvDebug`、方法预算（最大 **7374 / 18590**）、`git diff --check` 均通过。
+- **main 验证**：`assembleTvDebug` 通过（37 actionable tasks）；仅有既存 deprecated warning 与 native library strip warning，无构建错误。
+
 ## TV 首末集按钮边界不重播（2026-12-23，分支 `fix/tv-next-episode`）
 - **审核返修现象**：`episodeAt()` 用 `coerceIn` 夹住越界偏移；首集按“上一集”会重播首集，末集按“下一集”会重播末集。
 - **红测**：新增 `TvPlaybackRulesTest.manualEpisodeButtonsDoNotReplayTheFirstOrLastEpisode` 与 `TvComposeUiTest.episodeButtonsDoNotReplayAtFirstOrLastBoundary`；修复前 UI 回归在 `TvComposeUiTest.kt:692` 断言失败。

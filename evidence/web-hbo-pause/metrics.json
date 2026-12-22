@@ -1,6 +1,6 @@
 {
   "home_before_desktop_content_s": 6.32,
-  "home_after_desktop_content_s": 3.21,
+  "home_after_desktop_content_s": 2.36,
   "play_before": {
     "api_play_before_click": 1,
     "api_play_total": 1,
@@ -22,13 +22,14 @@
     "covered": false
   },
   "hero_fallback_before": {
-    "complete": true,
+    "simulated_broken_hero_poster": true,
     "naturalWidth": 0,
     "isFallback": false
   },
   "hero_fallback_after": {
-    "complete": true,
-    "naturalWidth": 0,
-    "isFallback": false
-  }
+    "simulated_broken_hero_poster": true,
+    "naturalWidth": 1200,
+    "isFallback": true
+  },
+  "note": "after 数据为本地生产构建（vite build）+ 本地 API 代理实测；首页 2.36s 出内容，详情点击播放后单次 /api/play"
 }

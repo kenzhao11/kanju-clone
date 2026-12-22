@@ -8,6 +8,11 @@ function fixture(t) {
     TVBOX_KEY: 'tv-secret',
     SITE_PASSWORD: 'site-secret',
     COOKIE_SECRET: 'cookie-secret',
+    RL: {
+      values: new Map(),
+      async get(key) { return this.values.get(key) ?? null },
+      async put(key, value) { this.values.set(key, JSON.parse(value)) },
+    },
     API: {
       async fetch(request) {
         const url = new URL(request.url)
@@ -63,6 +68,54 @@ test('missing key and non-GET methods are rejected before forwarding', async (t)
   assert.equal((await request('/tv/tv-secret/api.php/provide/vod', { method: 'POST' })).status, 405)
   assert.equal((await request('/tv/tv-secret/tvbox.json', { method: 'POST' })).status, 405)
   assert.deepEqual(forwarded, [])
+})
+
+test('TV account API allowlist requires X-Apu-Tv-Key and strips it before forwarding', async (t) => {
+  const { request, forwarded, env } = fixture(t)
+  const allow = [
+    ['/api/auth/login', 'POST'],
+    ['/api/auth/me', 'GET'],
+    ['/api/auth/logout', 'POST'],
+    ['/api/user/progress?show=demo', 'GET'],
+    ['/api/user/progress', 'PUT'],
+  ]
+  for (const [path, method] of allow) {
+    assert.equal((await request(path, { method })).status, 401, `${method} ${path} without key`)
+    assert.equal((await request(path, { method, headers: { 'X-Apu-Tv-Key': 'wrong' } })).status, 401, `${method} ${path} with wrong key`)
+    const response = await request(path, { method, headers: { 'X-Apu-Tv-Key': env.TVBOX_KEY } })
+    assert.equal(response.status, 200, `${method} ${path} with valid key`)
+  }
+  for (const path of ['/api/auth/register', '/api/health', '/api/other']) {
+    assert.equal((await request(path, { headers: { 'X-Apu-Tv-Key': env.TVBOX_KEY } })).status, 401, path)
+  }
+  assert.equal(forwarded.length, allow.length)
+  const siteLogin = await request('/__login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password: 'site-secret', next: '/' }),
+  })
+  assert.equal(siteLogin.status, 302)
+  const siteCookie = siteLogin.headers.get('set-cookie').split(';', 1)[0]
+  for (const path of ['/api/health', '/api/auth/me']) {
+    const response = await request(path, { headers: { Cookie: siteCookie } })
+    assert.equal(response.status, 200, `site cookie behavior for ${path}`)
+  }
+  assert.equal(forwarded.length, allow.length + 2)
+})
+
+test('TV account key is removed from forwarded requests; TVBox forwarding remains unchanged', async (t) => {
+  const received = []
+  const { request, env } = fixture(t)
+  env.API.fetch = async (upstream) => {
+    received.push({ path: new URL(upstream.url).pathname, tvKey: upstream.headers.get('X-Apu-Tv-Key') })
+    return new Response('{"ok":true}', { status: 200 })
+  }
+  await request('/api/auth/me', { headers: { 'X-Apu-Tv-Key': env.TVBOX_KEY } })
+  await request('/tv/tv-secret/tvbox.json')
+  assert.deepEqual(received, [
+    { path: '/api/auth/me', tvKey: null },
+    { path: '/tv/tv-secret/tvbox.json', tvKey: null },
+  ])
 })
 
 test('/tv forwarding failure returns a fixed error without echoing the key or URL', async (t) => {

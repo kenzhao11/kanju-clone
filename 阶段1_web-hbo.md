@@ -15,9 +15,11 @@
 | `src/styles-player.css` | 播放页舞台、控制条、弹幕/设置按钮图标化、右侧玻璃信息面板、真实海报模糊背景；注入层 `#androidCastBtn` 用 CSS mask 显示为图标 |
 | `src/styles-settings.css` | 设置面板跟随深/浅主题，不再固定浅绿 |
 | `src/pages/home.js` | hero 改为真实海报（当前剧海报放大+模糊+渐变遮罩），保留 `#q`/`#searchForm`/`#days`/`.day.on`；手机 `.days` 单行横向滑动并保留当天自动滚入可见 |
-| `src/pages/player.js` | 用当前剧海报作为详情/播放页背景；弹幕开关和设置按钮改用图标（保留原「弹」文本节点和 badge 以满足现有测试契约） |
+| `src/pages/player.js` | 用当前剧海报作为详情/播放页背景（经 CSSOM 安全设置，不拼进内联 style）；弹幕开关和设置按钮改用图标（保留原「弹」文本节点和 badge 以满足现有测试契约） |
+| `src/backdrop.js` | 背景图 URL 白名单（仅 http/https/data:image）与 CSSOM `setBackdrop()` 设置，避免 HTML 转义拼入 CSS `url()` 的注入风险 |
 | `src/icons.js` | 新增 `danmaku`、`danmakuSet` 两个图标 |
 | `scripts/check-web-native-deps.mjs` | 新增原生依赖自动检查脚本，改网页后可重复运行 |
+| `Tests/backdrop-url-safety.test.mjs` | 新增 5 条背景图协议白名单、转义与禁止内联 style 拼接的回归测试 |
 
 **没有改**：`src/pages/player.js` 的播放/选线/进度逻辑、`player-policy.js`、`player-ctrl.js`、`runtime.js`、`api.js`、`auth.js` 的逻辑、`catalog.gen.js`、`worker/`、任何原生或注入脚本。
 
@@ -29,9 +31,10 @@
 
 - `npm run build`：**通过**。
 - `node scripts/check-web-native-deps.mjs`：**109/109 通过**。
-- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**441 通过、7 失败**，与 `main` 已知失败数一致，没有新增失败。
+- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**446 通过、7 失败**（总 453），失败项与 `main` 已知 7 项一致，没有新增失败。
   - 7 项均为既有失败：`coverPathGuard` 符号链接权限（Windows 无 symlink 权限）、`downloadQueue` 旧用例、legacy HLS 路径等；与本次网页改版无关。
   - `Tests/player-ctrl-icons.test.mjs` 6/6 通过（本次改图标后单独复验）。
+  - `Tests/backdrop-url-safety.test.mjs` 5/5 通过（审核返修新增）。
 
 ### 2.2 原生依赖红线
 
@@ -55,7 +58,7 @@
 
 ### 2.4 功能冒烟
 
-脚本与日志：`evidence/web-hbo-stage1/smoke-local.py`、`smoke-local.log`。
+脚本与日志：`evidence/web-hbo-stage1/smoke-local.py`、`smoke-local.log`（已用 `git add -f` 入库，可独立复核）。
 
 本机未找到 `tvtest` 凭据文件，因此**没有做生产账号登录**，也没有使用主账号；脚本用本地模拟接口以 `tvtest` 用户名完成同一条 UI 链路，逐项通过：
 
@@ -118,6 +121,18 @@
 | FCP（中位数） | 148 ms | 172 ms | +24 ms |
 
 说明：CSS 增加主要来自完整 token、深浅主题、播放器和设置面板外观；JS 只增加少量模板逻辑。首页实际首屏未变慢，首张卡片出现更快；FCP 略增但在本地 preview 的测量波动范围内。`catalog.gen.js` 与 `hls.js` 体积未变。
+
+### 2.7 审核返修（首轮不通过）
+
+审核开发首轮指出：`src/pages/player.js` 将 `posterSrc()` 结果用 HTML `esc()` 后拼进内联 `style` 的 CSS `url('…')`，HTML 转义不等于 CSS 转义，恶意 URL 可能破坏声明并注入额外样式；同时 `smoke-local.log` 因 `.gitignore` 的 `*.log` 规则未入库。
+
+已逐条修复：
+
+- 新增 `src/backdrop.js`：仅允许 `http:`、`https:`、`data:image/` URL，通过 `setBackdrop(el, value)` 在节点创建后用 CSSOM `el.style.backgroundImage` 设置背景；不再把动态 URL 拼进 HTML `style` 属性。
+- `src/pages/player.js` 的 `.pw-detail-bg` 与 `.pw-card-bg` 均移除内联 `background-image`，改为挂载后调用 `setBackdrop()`；播放/选线/进度逻辑未动。
+- 新增 `Tests/backdrop-url-safety.test.mjs`：拒绝 `javascript:`/`data:text/html`/`vbscript:`，验证引号与 CSS 语法无法逃逸 `url()`，并静态断言播放页模板不再含内联背景 style。
+- `smoke-local.log` 强制入库。
+- 返修后重新构建、全量测试 446 通过 / 7 失败（与 main 同 7 项）、原生依赖 109/109；重拍 `after-{desktop,mobile}-{player,detail}.png` 并确认计算样式 `background-image` 生效、无页面错误。
 
 ---
 

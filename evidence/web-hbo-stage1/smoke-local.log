@@ -1,0 +1,156 @@
+登录(tvtest 模拟接口) True 用户名 tvtest 已显示
+搜索 True 更新至16集
+1万
+后会友期
+
+2026 · 中国大陆 · 古装 / 奇幻
+result href /player/?id=av_11r8C6YQBbEwnXSLgPkpXBr8a6knud-m8Zj5bcSXdcpG8mQ-vMYEC-OmE6GG0wYU8_vDj7_XQCQ98mo&v=live
+after click url http://127.0.0.1:5199/player/?id=av_11r8C6YQBbEwnXSLgPkpXBr8a6knud-m8Zj5bcSXdcpG8mQ-vMYEC-OmE6GG0wYU8_vDj7_XQCQ98mo&v=live
+errors []
+tvtest
+
+已登录 · 观看记录跨设备同步
+
+深色
+白色
+自动
+
+tvtest
+
+0%
+?
+成长 0
+剩余 90万 词元
+
+观看记录和断点进度已绑定到账号，换设备登录即可继续观看。
+
+扫一扫
+分享
+通知
+APP
+历史 0
+收藏 0
+
+还没有播放记录
+
+看过的影片，会留在这里
+
+全部播放历史
+会话记录
+退出登录
+后会友期
+2026 · 中国大陆
+首页
+短剧
+历史
+片单
+1.00
+1080P · 默认
+自动
+≡▷
+第20261022期第01期
+›
+00:01 / 00:08
+弹
+✓
+弹
+⚙
+选集
+投屏
+后会友期›
+
+329·综艺 · 2026 · 中国大陆
+
+更多推荐 ›
+片单
+换源
+投屏
+下
+播放 True {'paused': False, 't': 1.702787, 'd': 8, 'src': 'http://127.0.0.1:5199/__smoke.mp4'}
+切集 True 当前：2026-10-22 第1期 正片/共 30 集
+倍速 True 1.50
+全屏 True {'fs': True, 'cls': 'pl is-playing is-fullscreen', 'label': '退出全屏'}
+退出全屏 True {'fs': False, 'cls': 'pl is-playing'}
+退出看历史进度 True 后会友期
+
+更新至16集 · 2026 · 第1集 · 0:01
+{
+  "steps": [
+    {
+      "name": "登录(tvtest 模拟接口)",
+      "ok": true,
+      "detail": "用户名 tvtest 已显示"
+    },
+    {
+      "name": "搜索",
+      "ok": true,
+      "detail": "更新至16集\n1万\n后会友期\n\n2026 · 中国大陆 · 古装 / 奇幻"
+    },
+    {
+      "name": "播放",
+      "ok": true,
+      "detail": {
+        "paused": false,
+        "t": 1.702787,
+        "d": 8,
+        "src": "http://127.0.0.1:5199/__smoke.mp4"
+      }
+    },
+    {
+      "name": "切集",
+      "ok": true,
+      "detail": "当前：2026-10-22 第1期 正片/共 30 集"
+    },
+    {
+      "name": "倍速",
+      "ok": true,
+      "detail": "1.50"
+    },
+    {
+      "name": "全屏",
+      "ok": true,
+      "detail": {
+        "fs": true,
+        "cls": "pl is-playing is-fullscreen",
+        "label": "退出全屏"
+      }
+    },
+    {
+      "name": "退出全屏",
+      "ok": true,
+      "detail": {
+        "fs": false,
+        "cls": "pl is-playing"
+      }
+    },
+    {
+      "name": "退出看历史进度",
+      "ok": true,
+      "detail": "后会友期\n\n更新至16集 · 2026 · 第1集 · 0:01"
+    }
+  ],
+  "after_exit_fullscreen": {
+    "fs": false,
+    "cls": "pl is-playing"
+  },
+  "history_text": "后会友期\n\n更新至16集 · 2026 · 第1集 · 0:01",
+  "mock_progress": [
+    {
+      "showId": "av_11r8C6YQBbEwnXSLgPkpXBr8a6knud-m8Zj5bcSXdcpG8mQ-vMYEC-OmE6GG0wYU8_vDj7_XQCQ98mo",
+      "idx": 0,
+      "position": 1.73735,
+      "duration": 8,
+      "title": "后会友期",
+      "year": 2026,
+      "area": "中国大陆",
+      "genres": [
+        "古装",
+        "奇幻"
+      ],
+      "poster": "",
+      "remarks": "更新至16集",
+      "kind": "series"
+    }
+  ],
+  "errors": []
+}

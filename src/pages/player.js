@@ -1,6 +1,7 @@
 import '../styles.css'
 import '../styles-player.css'
 import { icon } from '../icons.js'
+import { setBackdrop } from '../backdrop.js'
 import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, showToast } from '../shell.js'
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { u } from '../base.js'
@@ -109,7 +110,7 @@ const ACT_BTN = (key, ico, label, extra = '') =>
 
 const detailBackdrop = posterSrc(show, 1200, 1200, true)
 const body = `<section class="page-body"><div class="wrap page pw" style="--h:${show.hue}">
-  <div class="pw-detail-bg" aria-hidden="true" style="background-image:url('${esc(detailBackdrop)}')"></div>
+  <div class="pw-detail-bg" aria-hidden="true"></div>
   <div class="pw-grid" id="pwGrid">
     <div class="pw-stage">
       <div class="pl" id="player" data-controls="on">
@@ -221,7 +222,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
       </div>
 
       <section class="pw-card">
-        <div class="pw-card-bg" aria-hidden="true"${show.poster ? ` style="background-image:url('${esc(show.poster)}')"` : ''}></div>
+        ${show.poster ? '<div class="pw-card-bg" aria-hidden="true"></div>' : ''}
         <div class="pw-card-in">
           <div class="pw-card-top">
             <div class="pw-card-id">
@@ -297,6 +298,8 @@ document.getElementById('app').innerHTML = shell({
   head: pageHead({ title: show.title, subtitle: [show.year, show.area].filter(Boolean).join(' · '), nav: '', back: u('/') }),
 })
 document.body.classList.add('player-page')
+setBackdrop(document.querySelector('.pw-detail-bg'), detailBackdrop)
+setBackdrop(document.querySelector('.pw-card-bg'), show.poster)
 bindShell()
 
 const $ = (sel) => document.querySelector(sel)

@@ -38,6 +38,21 @@ test('primary relay failure retries once through the backup with the same key', 
   ])
 })
 
+test('primary relay timeout retries through the backup', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    calls.push(String(input))
+    if (calls.length === 1) {
+      assert.ok(options.signal instanceof AbortSignal)
+      throw new DOMException('timed out', 'TimeoutError')
+    }
+    return relayResponse(200, '{"from":"backup"}')
+  })
+  const result = await signedFetch(env({ CN_RELAY_URL2: 'https://backup.example/relay' }), '/v1/test', { timeout: 100 })
+  assert.equal(result.status, 200)
+  assert.deepEqual(calls, ['https://primary.example/relay', 'https://backup.example/relay'])
+})
+
 test('both relay endpoints failing reports an error after one backup retry', async (t) => {
   const calls = []
   t.mock.method(globalThis, 'fetch', async (input) => {

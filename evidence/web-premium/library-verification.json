@@ -1,0 +1,96 @@
+{
+  "checked_at": "2026-12-23 01:36:49 +0800",
+  "results": [
+    {
+      "ok": true,
+      "msg": "desktop topbar nav ['首页', '片库', '历史', '片单']"
+    },
+    {
+      "ok": true,
+      "msg": "desktop tabbar nav ['首页', '片库', '片单', '我的']"
+    },
+    {
+      "ok": true,
+      "msg": "desktop library filters ['全部', '电视剧', '动漫', '综艺', '电影', '短剧']"
+    },
+    {
+      "ok": true,
+      "msg": "desktop default filter 全部"
+    },
+    {
+      "ok": true,
+      "msg": "desktop library URL cat=all"
+    },
+    {
+      "ok": true,
+      "msg": "desktop filter 电视剧 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "desktop filter 动漫 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "desktop filter 综艺 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "desktop filter 电影 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "desktop filter 短剧 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "desktop no page errors []"
+    },
+    {
+      "ok": true,
+      "msg": "mobile topbar nav ['首页', '片库', '历史', '片单']"
+    },
+    {
+      "ok": true,
+      "msg": "mobile tabbar nav ['首页', '片库', '片单', '我的']"
+    },
+    {
+      "ok": true,
+      "msg": "mobile library filters ['全部', '电视剧', '动漫', '综艺', '电影', '短剧']"
+    },
+    {
+      "ok": true,
+      "msg": "mobile default filter 全部"
+    },
+    {
+      "ok": true,
+      "msg": "mobile library URL cat=all"
+    },
+    {
+      "ok": true,
+      "msg": "mobile filter 电视剧 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "mobile filter 动漫 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "mobile filter 综艺 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "mobile filter 电影 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "mobile filter 短剧 URL + results"
+    },
+    {
+      "ok": true,
+      "msg": "mobile no page errors []"
+    }
+  ],
+  "errors": [],
+  "passed": 22,
+  "total": 22
+}

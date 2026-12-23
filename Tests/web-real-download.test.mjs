@@ -808,3 +808,34 @@ test('复审6续: 队列初次解析+重解析+换线共用同一解析闸，峰
   assert.ok(queue.snapshot().every((t) => t.status === 'done'), JSON.stringify(queue.snapshot()))
   assert.ok(maxInflight <= 2, `解析峰值并发 ${maxInflight} 超过 2（初次/重解析/换线未共用一闸）`)
 })
+
+test('复审回归: 队列完成任务同步保留 fileName，供我的下载精确关联', async () => {
+  const mod = await import('../src/episode-download.js')
+  const queue = new mod.EpisodeDownloadQueue({
+    concurrency: 1,
+    resolveSource: async () => ({ url: 'https://x.example/ep.mp4', label: '1080P' }),
+    downloadOne: async () => ({ fileName: '阿噗影视_某剧_第1集.mp4', size: 1 }),
+  })
+  queue.enqueue([{ key: 'show-0', showId: 'show', epIdx: 0, title: '某剧', label: '第1集' }])
+  await queue.whenIdle()
+  const [task] = queue.snapshot()
+  assert.equal(task.status, 'done')
+  assert.equal(task.fileName, '阿噗影视_某剧_第1集.mp4')
+})
+
+test('复审回归: 我的下载恢复后续下会申请 readwrite 权限，而不是只读', () => {
+  assert.match(readFileSync(new URL('../src/pages/mine.js', import.meta.url), 'utf8'), /requestPermission\(\{ mode: 'readwrite' \}\)/)
+  assert.match(readFileSync(new URL('../src/pages/mine.js', import.meta.url), 'utf8'), /queryPermission\?\.\(\{ mode: 'readwrite' \}\)/)
+})
+
+test('复审回归: 同剧多集只按精确文件名关联，不使用片名前缀猜测', () => {
+  const mineSrc = readFileSync(new URL('../src/pages/mine.js', import.meta.url), 'utf8')
+  const itemsFn = mineSrc.slice(mineSrc.indexOf('function downloadItems'), mineSrc.indexOf('function renderDownloads'))
+  assert.match(itemsFn, /r\.fileName && r\.fileName === file\.name/)
+  assert.doesNotMatch(itemsFn, /startsWith\(String\(r\.title/)
+})
+
+test('复审回归: 下载记录读改写必须串行，避免并发 onChange 互相覆盖', () => {
+  const storeSrc = readFileSync(new URL('../src/download-store.js', import.meta.url), 'utf8')
+  assert.match(storeSrc, /recordWriteQueue|serialize|串行/)
+})

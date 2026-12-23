@@ -1,4 +1,6 @@
 import '../styles.css'
+import '../tokens.css'
+import '../styles-premium.css'
 import { icon } from '../icons.js'
 import {
   shell,
@@ -26,6 +28,8 @@ const state = {
   rows: [...ROWS],
   order: ROWS.map((row) => row.id),
   browse: null,
+  shortPool: [],
+  shortLoaded: false,
   heroShows: [],
   heroIndex: 0,
 }
@@ -33,6 +37,15 @@ const state = {
 const KIND_CAT = { series: 'tv', short_drama: 'tv', movie: 'movie', anime: 'anime', animation: 'anime', variety: 'variety', documentary: 'variety' }
 const KIND_LABEL = { series: '电视剧', short_drama: '短剧', movie: '电影', anime: '动漫', animation: '动漫', variety: '综艺', documentary: '纪录片' }
 const HOME_CAT_KEYS = ['tv', 'anime', 'variety', 'movie']
+const LIBRARY_CATS = [
+  ['all', '全部'],
+  ['tv', '电视剧'],
+  ['anime', '动漫'],
+  ['variety', '综艺'],
+  ['movie', '电影'],
+  ['short', '短剧'],
+]
+const LIBRARY_CAT_KEYS = new Set(LIBRARY_CATS.map(([key]) => key))
 const CALENDAR_KIND = { tv: 'series', anime: 'anime', variety: 'variety', movie: 'movie' }
 const BROWSE_PAGE = 24
 let searchTimer = null
@@ -65,9 +78,8 @@ function calendarItems(day, cat) {
 function daysHTML() {
   return state.calendar.map((day) => `<button class="day ${day.date === state.selectedDate ? 'on' : ''}" type="button" role="tab"
     aria-selected="${day.date === state.selectedDate}" data-day="${day.date}">
-    <span class="dow">${day.weekday_label}</span>
+    <span class="dow">${esc(day.weekday_label)}</span>
     <span class="dnum">${Number(day.date.slice(-2))}日</span>
-    <span class="dcnt">${day.count ?? Object.values(day.groups || {}).reduce((total, group) => total + (Number(group.total) || 0), 0)}部</span>
   </button>`).join('')
 }
 
@@ -139,22 +151,17 @@ function renderCalendarDay() {
       ? items.map((show) => posterCard(show)).join('')
       : '<p class="rail-empty">当天暂无更新</p>'
   }
-  const count = document.getElementById('weekCount')
-  if (count) count.textContent = items.length ? `${items.length} 部更新` : ''
 }
 
 function railHTML(row) {
   const stripId = `strip-${row.id}`
   return `<section class="rail" data-row="${row.id}">
     <div class="rail-head">
-      <div class="rail-titles">
-        <h2>${row.title}</h2>
-        ${row.sub ? `<p class="rail-sub">${row.sub}</p>` : ''}
-      </div>
+      <div class="rail-titles"><h2>${esc(row.title)}</h2></div>
       <div class="rail-tools">
         <button class="rail-btn" type="button" data-scroll="${row.id}:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
         <button class="rail-btn" type="button" data-scroll="${row.id}:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
-        ${row.browse ? `<button class="rail-more" type="button" data-more="${row.id}">查看全部</button>` : ''}
+        ${row.browse ? `<button class="rail-more" type="button" data-more="${row.id}">全部</button>` : ''}
       </div>
     </div>
     <div class="rail-track strip" id="${stripId}" tabindex="0">
@@ -168,26 +175,33 @@ function rowsHTML() {
   return [...base, ...state.extra].map(railHTML).join('')
 }
 
+function heroLogoURL(show) {
+  const raw = String(show.logo || show.logo_zh || show.logo_en || '').trim()
+  return /^https?:\/\//i.test(raw) || /^data:image\//i.test(raw) ? raw : ''
+}
+
 function heroSlideHTML(show, index) {
   if (!show) return ''
   const fallbackPoster = posterSrc({ ...show, poster: '' }, 1200, 1200, true)
   const poster = show.poster || fallbackPoster
   const hasBackdrop = !!show.backdrop
   const src = hasBackdrop ? show.backdrop : poster
-  const kind = show.kindLabel || CATS[show.cat] || '精选推荐'
-  const desc = show.synopsis || show.desc || [show.year, show.area, (show.genres || []).slice(0, 2).join(' / ')].filter(Boolean).join(' · ') || '本周热播，打开就能看。'
-  const meta = [show.badge, show.year, show.area].filter(Boolean).join(' · ')
+  const desc = show.synopsis || show.desc || '打开即可观看，支持跨设备续播。'
+  const meta = [show.year, (show.kindLabel || CATS[show.cat]), (show.genres || [])[0]].filter(Boolean).join(' · ')
   const active = index === state.heroIndex
+  const logo = heroLogoURL(show)
+  const title = logo
+    ? `<img class="hero-logo" src="${escAttr(logo)}" alt="${escAttr(show.title)}" onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.hidden=false;" /><h1 class="hero-title" hidden>${esc(show.title)}</h1>`
+    : `<h1 class="hero-title">${esc(show.title)}</h1>`
   return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${active ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${active ? 'false' : 'true'}">
     <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
     <div class="hero-scrim" aria-hidden="true"></div>
     <div class="hero-copy">
-      <span class="hero-kicker">${esc(kind)}</span>
-      <h1 class="hero-title">${esc(show.title)}</h1>
+      ${title}
       <p class="hero-meta">${esc(meta)}</p>
       <p class="hero-desc" data-hero-desc>${esc(desc)}</p>
       <div class="hero-cta">
-        <a class="hero-play" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live">${icon('play', 18)}<span>立即观看</span></a>
+        <a class="hero-play" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live">${icon('play', 18)}<span>播放</span></a>
         <a class="hero-secondary" href="${u('/player/')}?id=${encodeURIComponent(show.id)}">详情</a>
       </div>
     </div>
@@ -239,7 +253,7 @@ function startHeroTimer() {
   heroTimer = null
   if (state.heroShows.length < 2) return
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  heroTimer = window.setInterval(() => goHero(state.heroIndex + 1, false), 6500)
+  heroTimer = window.setInterval(() => goHero(state.heroIndex + 1, false), 8000)
 }
 
 async function enrichHero() {
@@ -281,20 +295,13 @@ function searchLayerHTML() {
       </div>
       <form class="search hbo-search" id="searchForm" autocomplete="off">
         <label class="sr-only" for="q">影视搜索输入</label>
-        <textarea id="q" rows="1" placeholder="今天你想看什么？搜索片名、演员或类型"></textarea>
+        <textarea id="q" rows="1" placeholder="搜索片名、演员或类型"></textarea>
         <div class="search-row">
-          <button class="sbtn" type="button" data-action="expand" aria-label="展开扩展功能">${icon('plus', 20)}</button>
-          <div class="modes" role="group" aria-label="搜索模式">
-            <button type="button" class="on" data-mode="quick">${icon('bolt', 16)}快速</button>
-            <button type="button" data-mode="smart">${icon('sparkle', 16)}智能</button>
-          </div>
           <span class="search-spacer"></span>
-          <button class="sbtn round" type="button" data-action="mic" aria-label="切换到语音输入">${icon('mic', 16)}</button>
-          <button class="send" type="submit" aria-label="发送搜索">${icon('send', 18)}</button>
+          <button class="send" type="submit" aria-label="搜索">${icon('search', 20)}</button>
         </div>
       </form>
-      <div class="home-hot" aria-label="热门影片"><span>热门影片</span>${hot.map((s) => `<button type="button" data-hot="${escAttr(s.title)}"><span aria-hidden="true">▶</span>${esc(s.title)}</button>`).join('')}</div>
-      <div class="home-suggest" aria-label="推荐输入"><span>推荐输入</span><button type="button" data-hot="AI漫剧">AI漫剧</button><button type="button" data-hot="甜宠">甜宠</button><button type="button" data-hot="悬疑">悬疑</button></div>
+      <div class="home-hot" aria-label="热门影片"><span>热门搜索</span>${hot.map((s) => `<button type="button" data-hot="${escAttr(s.title)}">${esc(s.title)}</button>`).join('')}</div>
     </div>
   </div>`
 }
@@ -310,13 +317,17 @@ function bodyHTML() {
       </section>
 
       <div class="hbo-rows" id="homeSections">
+        <section class="rail skeleton-rail" id="homeSkeleton" aria-hidden="true">
+          <div class="rail-head"><div class="rail-titles"><h2>本周热播</h2></div></div>
+          <div class="rail-track">${Array.from({ length: 7 }, () => '<div class="skeleton-card"><span></span></div>').join('')}</div>
+        </section>
         <section class="rail continue-rail" id="continueRow" hidden>
           <div class="rail-head">
-            <div class="rail-titles"><h2>继续观看</h2><p class="rail-sub">从上次看到的地方接着看</p></div>
+            <div class="rail-titles"><h2>继续观看</h2></div>
             <div class="rail-tools">
               <button class="rail-btn" type="button" data-scroll="continue:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
               <button class="rail-btn" type="button" data-scroll="continue:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
-              <a class="rail-more" href="${u('/library/history/')}">全部记录</a>
+              <a class="rail-more" href="${u('/library/history/')}">全部</a>
             </div>
           </div>
           <div class="rail-track continue-track" id="continueStrip"></div>
@@ -324,13 +335,9 @@ function bodyHTML() {
 
         <section class="rail week-rail">
           <div class="rail-head">
-            <div class="rail-titles">
-              <h2>本周更新</h2>
-              <p class="rail-sub">按日期查看影片更新</p>
-            </div>
+            <div class="rail-titles"><h2>本周更新</h2></div>
             <div class="rail-tools">
               <span class="range" id="calendarRange"></span>
-              <span class="rail-count" id="weekCount"></span>
               <button class="rail-btn" type="button" data-scroll="week:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
               <button class="rail-btn" type="button" data-scroll="week:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
             </div>
@@ -339,8 +346,8 @@ function bodyHTML() {
           <div class="rail-track week-track strip" id="weekStrip" tabindex="0"></div>
         </section>
 
-        <div id="rows">${rowsHTML()}</div>
-        <button class="loadmore" type="button" id="loadmore">继续下滑，或点击加载更多</button>
+        <div id="rows"></div>
+        <div class="feed-sentinel" id="homeSentinel" aria-hidden="true"></div>
       </div>
 
       <div id="results"></div>
@@ -370,19 +377,27 @@ function renderResultView() {
   closeSearchLayer()
   if (hero) hero.hidden = true
   openBrowse({
-    title: state.cat ? CATS[state.cat] : '搜索结果',
-    cat: state.cat || '',
+    title: state.cat ? '片库' : '搜索结果',
+    cat: state.cat && state.cat !== 'all' ? state.cat : '',
     q: state.q.trim(),
+    library: !state.q && !!state.cat,
+    selectedCat: state.cat || 'all',
   })
 }
 
-function browseShellHTML(title) {
-  return `<section class="browse">
+function browseShellHTML(title, { library = false, selectedCat = 'all' } = {}) {
+  const chips = library
+    ? `<div class="library-filters" role="group" aria-label="片库分类">${LIBRARY_CATS.map(
+        ([key, label]) => `<button class="lib-filter${key === selectedCat ? ' on' : ''}" type="button" data-lib-cat="${escAttr(key)}" aria-pressed="${key === selectedCat}">${esc(label)}</button>`
+      ).join('')}</div>`
+    : ''
+  return `<section class="browse${library ? ' is-library' : ''}">
     <div class="browse-head">
       <h2>${esc(title)}</h2>
       <span id="browseCount">正在同步…</span>
       <button class="more-btn" type="button" id="clearView" style="margin-left:auto">返回首页</button>
     </div>
+    ${chips}
     <div class="browse-grid" id="browseGrid"></div>
     <button class="loadmore" type="button" id="browseMore" hidden>加载更多</button>
     <div class="empty-note" id="browseEmpty" hidden>没有找到相关影片，换个关键词试试</div>
@@ -397,24 +412,53 @@ function browseGridFill(items, start, append) {
   else grid.innerHTML = html
 }
 
-async function openBrowse({ title, cat = '', area = '', q = '' }) {
+async function openBrowse({ title, cat = '', area = '', q = '', library = false, selectedCat = 'all' }) {
   const home = document.getElementById('homeSections')
   const box = document.getElementById('results')
   if (!home || !box) return
   home.hidden = true
-  state.browse = { title: title || '影视列表', cat, area, q, page: 0, items: [] }
-  box.innerHTML = browseShellHTML(title || '影视列表')
+  state.browse = { title: title || '影视列表', cat, area, q, library, selectedCat, page: 0, items: [] }
+  box.innerHTML = browseShellHTML(title || '影视列表', { library, selectedCat })
   const main = document.querySelector('.main')
   if (main) main.scrollTo({ top: 0, behavior: 'smooth' })
   await loadBrowsePage(1, false)
 }
 
+async function fetchShortPage(page) {
+  const data = await proxyList({ cat: 'tv', limit: 60, page, sort: 'heat' })
+  return (data?.items || []).filter((item) => item.kind === 'short_drama' || item.content_kind === 'short_drama')
+}
+
+async function loadShortPool() {
+  await proxyReady
+  const seen = new Set()
+  for (let start = 1; start <= 13 && state.shortPool.length < 48; start += 4) {
+    const batches = await Promise.all([start, start + 1, start + 2, start + 3].map((page) => fetchShortPage(page).catch(() => [])))
+    for (const items of batches) {
+      for (const item of items) {
+        if (seen.has(item.id)) continue
+        seen.add(item.id)
+        state.shortPool.push(item)
+      }
+    }
+  }
+  state.shortLoaded = true
+}
+
+async function loadBrowseItems(b, page) {
+  if (b.cat === 'short') {
+    if (!state.shortLoaded) await loadShortPool()
+    return state.shortPool.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE)
+  }
+  await proxyReady
+  const data = await proxyList({ cat: b.cat, area: b.area, q: b.q, limit: BROWSE_PAGE, page, sort: 'heat' })
+  return data?.items || []
+}
+
 async function loadBrowsePage(page, append) {
   const b = state.browse
   if (!b) return
-  await proxyReady
-  const data = await proxyList({ cat: b.cat, area: b.area, q: b.q, limit: BROWSE_PAGE, page, sort: 'heat' })
-  const items = data?.items || []
+  const items = await loadBrowseItems(b, page)
   if (!append) b.items = []
   b.items.push(...items)
   b.page = page
@@ -425,6 +469,21 @@ async function loadBrowsePage(page, append) {
   if (more) more.hidden = items.length < BROWSE_PAGE
   const empty = document.getElementById('browseEmpty')
   if (empty) empty.hidden = b.items.length > 0
+}
+
+function handleLibraryClick(e) {
+  const chip = e.target.closest('[data-lib-cat]')
+  if (!chip) return false
+  const key = chip.dataset.libCat
+  if (!LIBRARY_CAT_KEYS.has(key)) return false
+  state.cat = key
+  state.q = ''
+  const ta = document.getElementById('q')
+  if (ta) ta.value = ''
+  const url = key === 'all' ? u('/') + '?cat=all' : u('/') + '?cat=' + key
+  history.replaceState(null, '', url)
+  renderResultView()
+  return true
 }
 
 function handleHeroClick(e) {
@@ -479,22 +538,24 @@ function handleRailClick(e) {
 }
 
 function loadMoreRail() {
+  if (state.extra.length >= 6) return
   const pools = ['all', 'kr', 'jp']
   const pool = pools[state.extra.length % pools.length]
   const n = state.extra.length + 1
   let items = allByPool(pool).slice(0, 12)
   if (!items.length && state.rows[0]?.items?.length) items = state.rows[0].items
   if (!items.length) return
-  state.extra.push({
-    id: 'more' + n,
-    title: ['再刷一遍', '今晚继续', '片单补货'][(n - 1) % 3],
-    sub: ['越往后越好看', '换个口味继续看', '按热度挑的下一批'][(n - 1) % 3],
-    items,
-    pool,
-  })
-  document.getElementById('rows').insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
-  const btn = document.getElementById('loadmore')
-  btn?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  state.extra.push({ id: 'more' + n, title: ['更多推荐', '继续探索', '值得一看'][(n - 1) % 3], items, pool })
+  document.getElementById('rows')?.insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
+}
+
+function bindAutoLoad() {
+  const sentinel = document.getElementById('homeSentinel')
+  if (!sentinel || typeof IntersectionObserver !== 'function') return
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) loadMoreRail()
+  }, { rootMargin: '400px' })
+  observer.observe(sentinel)
 }
 
 function handleSearchClick(e) {
@@ -528,6 +589,7 @@ function handleSearchClick(e) {
     state.cat = null
     state.q = ''
     state.browse = null
+    history.replaceState(null, '', u('/'))
     const ta = document.getElementById('q')
     if (ta) ta.value = ''
     renderResultView()
@@ -572,19 +634,21 @@ function bindSearchInputs() {
 function bind() {
   const app = document.getElementById('app')
   app.addEventListener('click', (e) => {
-    if (handleHeroClick(e) || handleWeeklyClick(e) || handleRailClick(e) || handleSearchClick(e)) return
+    if (handleHeroClick(e) || handleWeeklyClick(e) || handleRailClick(e) || handleLibraryClick(e) || handleSearchClick(e)) return
   })
   bindSearchInputs()
+  bindAutoLoad()
 }
 
 initTheme()
 document.body.classList.add('hbo-home')
 const bootCat = new URLSearchParams(location.search).get('cat')
-if (bootCat && CATS[bootCat]) state.cat = bootCat
+if (bootCat && (LIBRARY_CAT_KEYS.has(bootCat) || CATS[bootCat])) state.cat = bootCat
+const activeNav = state.cat ? '片库' : '首页'
 document.getElementById('app').innerHTML = shell({
   body: bodyHTML(),
-  active: '首页',
-  tabActive: '首页',
+  active: activeNav,
+  tabActive: activeNav,
   hbo: true,
 })
 bindShell()
@@ -593,12 +657,12 @@ renderHero()
 renderResultView()
 try {
   if (!localStorage.getItem('kj-notice-seen')) {
-    window.setTimeout(() => {
-      const notice = document.getElementById('noticeWrap')
-      if (!notice) return
-      notice.classList.add('on')
-      notice.setAttribute('aria-hidden', 'false')
-    }, 450)
+    const banner = document.getElementById('noticeBanner')
+    if (banner) {
+      banner.hidden = false
+      banner.classList.add('on')
+      banner.setAttribute('aria-hidden', 'false')
+    }
   }
 } catch {}
 if (new URLSearchParams(location.search).get('search') === '1') {
@@ -814,6 +878,7 @@ function applyFeed(feed) {
   state.heroIndex = 0
   const box = document.getElementById('rows')
   if (box) box.innerHTML = rails.map((row) => railHTML(row)).join('')
+  document.getElementById('homeSkeleton')?.setAttribute('hidden', '')
   renderHero()
   void enrichHero()
 
@@ -893,6 +958,7 @@ async function fetchHomeFeedSameOrigin() {
 async function loadFallbackHomeFeed() {
   await loadCatalogFallback().catch(() => null)
   if (!ROWS.length) return
+  document.getElementById('homeSkeleton')?.setAttribute('hidden', '')
   applyFeed({
     rows: Object.fromEntries(ROWS.map((row) => [row.id, row.items])),
     order: ROWS.map((row) => ({ id: row.id, title: row.title, sub: row.sub })),

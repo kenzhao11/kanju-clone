@@ -1,0 +1,160 @@
+{
+  "checked_at": "2026-12-23 01:38:24 +0800",
+  "results": [
+    {
+      "ok": true,
+      "msg": "desktop detail primary play visible"
+    },
+    {
+      "ok": true,
+      "msg": "desktop detail download visible"
+    },
+    {
+      "ok": true,
+      "msg": "desktop technical rate/quality hidden"
+    },
+    {
+      "ok": true,
+      "msg": "desktop detail hides technical labels"
+    },
+    {
+      "ok": true,
+      "msg": "desktop watch stage visible"
+    },
+    {
+      "ok": true,
+      "msg": "desktop detail template hidden in watch mode"
+    },
+    {
+      "ok": true,
+      "msg": "desktop picture click paused"
+    },
+    {
+      "ok": true,
+      "msg": "desktop stage/play visible after picture pause"
+    },
+    {
+      "ok": true,
+      "msg": "desktop resume via btnPlay"
+    },
+    {
+      "ok": true,
+      "msg": "desktop button pause keeps stage"
+    },
+    {
+      "ok": true,
+      "msg": "desktop space pause keeps stage"
+    },
+    {
+      "ok": true,
+      "msg": "desktop fullscreen pause keeps player"
+    },
+    {
+      "ok": true,
+      "msg": "desktop manual line entry inside settings"
+    },
+    {
+      "ok": true,
+      "msg": "desktop line pop opens from settings"
+    },
+    {
+      "ok": true,
+      "msg": "desktop line labels normalized ['线路 1 · 1080P', '线路 2 · 4K']"
+    },
+    {
+      "ok": true,
+      "msg": "desktop stage visible after line switch"
+    },
+    {
+      "ok": true,
+      "msg": "desktop stage visible after episode switch"
+    },
+    {
+      "ok": true,
+      "msg": "desktop no technical hints visible in watch flow"
+    },
+    {
+      "ok": true,
+      "msg": "desktop no page errors []"
+    },
+    {
+      "ok": true,
+      "msg": "mobile detail primary play visible"
+    },
+    {
+      "ok": true,
+      "msg": "mobile detail download visible"
+    },
+    {
+      "ok": true,
+      "msg": "mobile technical rate/quality hidden"
+    },
+    {
+      "ok": true,
+      "msg": "mobile detail hides technical labels"
+    },
+    {
+      "ok": true,
+      "msg": "mobile watch stage visible"
+    },
+    {
+      "ok": true,
+      "msg": "mobile detail template hidden in watch mode"
+    },
+    {
+      "ok": true,
+      "msg": "mobile picture click paused"
+    },
+    {
+      "ok": true,
+      "msg": "mobile stage/play visible after picture pause"
+    },
+    {
+      "ok": true,
+      "msg": "mobile resume via btnPlay"
+    },
+    {
+      "ok": true,
+      "msg": "mobile button pause keeps stage"
+    },
+    {
+      "ok": true,
+      "msg": "mobile space pause keeps stage"
+    },
+    {
+      "ok": true,
+      "msg": "mobile fullscreen pause keeps player"
+    },
+    {
+      "ok": true,
+      "msg": "mobile manual line entry inside settings"
+    },
+    {
+      "ok": true,
+      "msg": "mobile line pop opens from settings"
+    },
+    {
+      "ok": true,
+      "msg": "mobile line labels normalized ['线路 1 · 1080P', '线路 2 · 4K']"
+    },
+    {
+      "ok": true,
+      "msg": "mobile stage visible after line switch"
+    },
+    {
+      "ok": true,
+      "msg": "mobile stage visible after episode switch"
+    },
+    {
+      "ok": true,
+      "msg": "mobile no technical hints visible in watch flow"
+    },
+    {
+      "ok": true,
+      "msg": "mobile no page errors []"
+    }
+  ],
+  "errors": [],
+  "passed": 38,
+  "total": 38
+}

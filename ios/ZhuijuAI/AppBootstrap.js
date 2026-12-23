@@ -797,12 +797,20 @@
   /* 记录里只存相对路径（`Downloads/文件名`）。沙盒容器的绝对路径会随重装/换包变化：
      存绝对路径的旧记录在真机上删不掉（路径早就不存在），播放也会找不到文件。
      只有确认来路真的指向下载目录的路径才归一：① 裸文件名；② `Downloads/文件名`；
-     ③ 旧容器的 `…/Documents/Downloads/文件名`。其它路径（`/tmp/x.mp4`、`../../outside.mp4`、
-     `Downloads/子目录/x.mp4`）一律返回空串：不能只凭文件名把它们映射成下载目录里的同名文件，
+     ③ 旧容器的 `…/Documents/Downloads/文件名`；④ 旧 HLS 包 `Downloads/hls-<id>/index.m3u8`。
+     其它路径（`/tmp/x.mp4`、`../../outside.mp4`、普通 `Downloads/子目录/x.mp4`）一律返回空串：
+     不能只凭文件名把它们映射成下载目录里的同名文件，
      那样删除时会误删别人的文件。 */
   function relativeDownloadPath(raw) {
     var text = String(raw === undefined || raw === null ? '' : raw).trim();
     if (!text) return '';
+    var hlsMatch = text.match(/(?:^|\/)Downloads\/(hls-[0-9a-fA-F-]{8,})\/index\.m3u8$/);
+    if (hlsMatch) {
+      var hlsPrefix = text.slice(0, text.length - hlsMatch[0].length);
+      var hlsIsRootRelative = text.indexOf('Downloads/') === 0;
+      var hlsIsLegacyContainer = /\/Documents$/.test(hlsPrefix);
+      if (hlsIsRootRelative || hlsIsLegacyContainer) return 'Downloads/' + hlsMatch[1] + '/index.m3u8';
+    }
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
@@ -2594,7 +2602,22 @@
       closeMinePage();
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
-    if (act === 'mine-edit') announce('左滑任意一集即可删除');
+    if (act === 'mine-edit') {
+      var minePage = document.getElementById('iosMinePage');
+      if (minePage) {
+        var editing = String(minePage.className || '').split(/\s+/).indexOf('mine-editing') >= 0;
+        if (editing) {
+          minePage.className = String(minePage.className || '').replace(/\s*mine-editing\b/g, '');
+          target.textContent = '编辑';
+          target.setAttribute('aria-label', '编辑');
+        } else {
+          minePage.className = String(minePage.className || '') + ' mine-editing';
+          target.textContent = '完成';
+          target.setAttribute('aria-label', '完成');
+          announce('左滑任意一集即可删除');
+        }
+      }
+    }
     if (act === 'open-playlists') window.location.href = '/playlists/';
     if (act === 'open-native-library') {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */

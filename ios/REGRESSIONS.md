@@ -1980,3 +1980,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **测试**：新增 `Tests/web-premium-offline.test.mjs` 5 条（全屏入口/无小窗、记录保存海报与大小、缩略图/占位/大小显示、本地源桥 blob+详情守卫、非本地模式不接管 fetch）；更新 `Tests/web-premium-review-fixes.test.mjs` 旧「小窗播放」断言为全屏入口断言。
 - **验证**：构建通过；`check-web-native-deps` 109/109；专项 21/21；全量 `node --test Tests/*.test.mjs` 302/302。真实下载 244,911,950 字节；`evidence/web-premium/mobile/mine-downloads.png`、`mine-offline-play.png` 均为 390×844 完整整页（含顶栏/底栏），`mine-downloads-offline.png` 验证断网首字占位；离线播放 `blob:`、`currentTime≈2.13s`、`duration≈1067.08s`、`readyState=4`、无小窗。
 - **回滚点**：部署前线上版本 `4394b414-c653-427e-b465-c172f51c913f`；回滚命令 `cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`。
+
+## WEB-REG-013 桌面播放页选集缩略图按原图尺寸撑爆面板（fix/web-episode-thumb，2026-12-23）
+
+- **现象**：线上 559d5fd0（main 2a95b8b）桌面播放页选集剧照缩略图按原图尺寸显示，撑满右侧面板、盖住集号并出现横向滚动条，88 集剧目可复现、无法选集。
+- **根因**：`.ep-thumb` 的固定尺寸样式只写在 `@media (max-width: 639px)` 内，且 `styles-premium.css` 从第 82 行 `@media (max-width: 1099px)` 起原有未闭合大括号使后续高级版规则仅 ≤1099px 生效；桌面 1440 没有 `.ep-thumb` 约束，异步装饰生成的 `<img>` 按原图尺寸撑开列表。
+- **修复**：将选集缩略图全局规则移到媒体查询之前：`.ep-thumb` 固定 96×54、16:9、`flex-shrink:0`、`overflow:hidden`，`img` 100% + `object-fit:cover`；桌面播放态右侧选集 `@media (min-width:640px)` 隐藏 `.ep-thumb` 只留集号格子；桌面选集列表/面板 `overflow-x:hidden`。仅改选集样式，未动 `player.js` 播放逻辑、api、auth、runtime、注入层。
+- **测试**：新增 `Tests/web-episode-thumb.test.mjs` 4 条（桌面/手机固定 96×54、桌面播放态隐藏缩略图、异步替换剧照不重建外层 `.ep-thumb`、点击仍走 `[data-ep]` 切集）；测试先行提交 `0d20e84` 在当前代码上 2 条红，修复 `bdae057` 后全绿。
+- **验证**：全量 `node --test Tests/*.test.mjs` **306/306**；`check-web-native-deps` **109/109**；构建通过。本地生产构建真实浏览器 1440/390 实测：初始海报与注入 1600×900 异步剧照后缩略图均 96×54，桌面播放态 `display:none`，无横向滚动；点第 2 集切集成功。
+- **部署**：`deploy-web-guard` 通过（smoke 已带固定 UA）部署 `zhuiju-web`，版本 `fbc23d42-f8ab-44a5-ba40-641c81ae81b8`（message `bdae057`）。线上 1440/390 ×《好一个乖乖女》88 集 /《请再好好活一次》实测：详情缩略图 96×54、无横向滚动；桌面播放态右侧只显示集号格子；手机 390 缩略图 96×54；四组均实际点第 2 集切集成功、无页面错误。
+- **回滚**：冒烟失败回滚命令 `cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`（本次未触发）。

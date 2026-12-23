@@ -1,5 +1,6 @@
 import { icon } from './icons.js'
 import { u } from './base.js'
+import { cardMeta } from './catalog-display.js'
 import {
   fetchUserProgress,
   getCachedUser,
@@ -248,7 +249,8 @@ export function posterArt(show, cls = '') {
   const h = thumb ? 90 : 360
   const fb = posterSVG(show, w, h, true)
   const src = esc(show?.backdrop || show?.poster || fb)
-  return `<img class="poster ${cls}" src="${src}" data-fb="${encodeURIComponent(fb)}"
+  const orientation = thumb ? (show?.backdrop ? ' is-backdrop' : ' is-poster') : ''
+  return `<img class="poster ${cls}${orientation}" src="${src}" data-fb="${encodeURIComponent(fb)}"
     onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt=""
     referrerpolicy="no-referrer"
     width="${w}" height="${h}" loading="lazy" decoding="async" />`
@@ -258,14 +260,21 @@ const shortBadge = (b) => b.replace(/更新至第(\d+)集/, '更新至$1集')
 
 export function posterCard(show) {
   const fresh = /新片|首播|最新上线|新剧/.test(String(show.badge || show.remarks || ''))
-  const meta = [show.year || '', (show.genres || [])[0] || show.area || ''].filter(Boolean).join(' · ')
+  const meta = cardMeta(show)
+  const poster = posterSrc(show, 270, 405, false)
+  const fb = posterSVG(show, 270, 405)
+  const realPoster = !!show?.poster && !/^data:/i.test(String(show.poster))
+  const blur = realPoster ? `<span class="p-blur" style="background-image:url('${esc(show.poster)}')" aria-hidden="true"></span>` : ''
   return `<article class="pcard">
     <a class="pcard-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}">
-      ${posterArt(show)}
+      <span class="p-media">${blur}<img class="poster" src="${esc(poster)}" data-fb="${encodeURIComponent(fb)}"
+        onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt="${esc(show.title)}海报"
+        width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>
       ${fresh ? '<span class="p-new">新</span>' : ''}
-      <span class="p-shade"></span>
-      <h3 class="p-title">${esc(show.title)}</h3>
-      <p class="p-meta">${esc(meta)}</p>
+      <span class="p-info">
+        <h3 class="p-title" title="${esc(show.title)}">${esc(show.title)}</h3>
+        <p class="p-meta">${esc(meta)}</p>
+      </span>
     </a>
   </article>`
 }

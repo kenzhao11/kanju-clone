@@ -283,3 +283,17 @@ curl -X POST "https://kanju-api.kenzhao123.workers.dev/api/sync?max=20&pages=3" 
   - 讨论来自 Worker `/api/comments`（原站 `/v1/comments`），实测 30 条
 - 下方：简介、主创（导演/主演）、相关推荐
 - 桌面端内容区已正确避开固定侧栏，右侧面板不再被裁切
+
+### 片库展示与分页门禁（送审前必跑）
+
+任何改网页外观或片库的任务送审前，先跑常驻门禁：
+
+```bash
+node scripts/check-web-catalog-display.mjs
+# 数据/浏览器检查（可选）：
+node scripts/check-web-catalog-display.mjs --api <api-base> --url <site-url>
+```
+
+门禁覆盖：卡片片名/小字常显（card-title）、竖版海报完整不裁且分辨率达标（poster）、
+《交锋》等抽查集数不超官方（episode）、分类分页 ≥100 且无重复及电视剧地区子分类（category）。
+

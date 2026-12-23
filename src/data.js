@@ -3,6 +3,8 @@
 // 数据来自 server/kanju-crawl.mjs 抓取的原站公开片库，由 server/kanju-export.mjs 导出。
 // 采集流程：node server/kanju-crawl.mjs  →  node server/kanju-export.mjs
 
+import { mergeEpisodeList } from './episode-list.js'
+
 export const CATS = {
   tv: '电视剧',
   anime: '动漫',
@@ -69,7 +71,9 @@ export function loadCatalogFallback() {
 function mapCatalog(catalog) {
   return catalog
   .filter(usable)
-  .map((s, i) => ({
+  .map((s, i) => {
+    const merged = mergeEpisodeList(s.episodes || [], { remarks: s.remarks, episodeCount: s.episodeCount, availableEpisodeCount: s.availableEpisodeCount })
+    return {
     id: s.id,
     title: s.title,
     originalTitle: s.originalTitle || '',
@@ -91,10 +95,11 @@ function mapCatalog(catalog) {
     backdrop: s.backdrop,
     synopsis: s.synopsis || '',
     desc: s.desc || s.synopsis || '',
-    episodeCount: s.episodeCount || (s.episodes || []).length,
-    availableEpisodeCount: s.availableEpisodeCount || (s.episodes || []).length,
+    episodeCount: merged.episodes.length || s.episodeCount || 0,
+    availableEpisodeCount: merged.episodes.filter((e) => e.playable !== false).length || s.availableEpisodeCount || 0,
     playableCount: s.playableCount || 0,
-    episodes: s.episodes,
+    episodes: merged.episodes,
+    extras: merged.extras,
     groups: s.groups || [],
     availability: s.availability,
     vip: !!s.availability && s.availability.state === 'login_required',
@@ -102,7 +107,8 @@ function mapCatalog(catalog) {
     hue: HUES[i % HUES.length],
     day: (i % 7) + 1,
     seed: i,
-  }))
+    }
+  })
 }
 
 const byCat = (c) => shows.filter((s) => s.cat === c)

@@ -4,6 +4,7 @@ import { icon } from '../icons.js'
 import { setBackdrop } from '../backdrop.js'
 import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, showToast } from '../shell.js'
 import { findShow, shows, loadCatalogFallback } from '../data.js'
+import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
@@ -36,7 +37,9 @@ const KIND_LABEL = { series: '电视剧', short_drama: '短剧', movie: '电影'
 async function loadRemoteShow(showId) {
   const s = await proxyShowFresh(showId)
   if (!s) return null
-  const eps = (s.episodes || []).map((e) => ({ idx: e.idx, number: e.number, label: e.label, url: '', quality: e.quality, line: e.line }))
+  const rawEps = (s.episodes || []).map((e) => ({ idx: e.idx, number: e.number, label: e.label, url: '', quality: e.quality, line: e.line }))
+  const merged = mergeEpisodeList(rawEps, { remarks: s.remarks, episodeCount: s.episodeCount, availableEpisodeCount: s.availableEpisodeCount })
+  const eps = merged.episodes
   return {
     id: s.id,
     title: s.title,
@@ -60,10 +63,11 @@ async function loadRemoteShow(showId) {
     heat: '',
     heatValue: s.heatValue || 0,
     playbackCount: 0,
-    episodeCount: s.episodeCount || eps.length,
-    availableEpisodeCount: s.availableEpisodeCount || eps.length,
+    episodeCount: eps.length,
+    availableEpisodeCount: eps.filter((e) => e.playable !== false).length,
     playableCount: eps.length,
     episodes: eps,
+    extras: merged.extras,
     groups: [],
     availability: { state: 'playable', label: '可播放', playable: true },
     vip: false,
@@ -86,6 +90,11 @@ if (!show) {
   throw new Error('show not found')
 }
 let eps = show.episodes || []
+const mergedShowEpisodes = mergeEpisodeList(eps, { remarks: show.remarks, episodeCount: show.episodeCount, availableEpisodeCount: show.availableEpisodeCount })
+eps = mergedShowEpisodes.episodes
+show.episodes = eps
+show.extras = mergedShowEpisodes.extras
+show.episodeCount = eps.length
 if (await authReady) {
   const saved = await fetchShowProgress(show.id).catch(() => null)
   if (saved && Number.isInteger(Number(saved.idx))) {

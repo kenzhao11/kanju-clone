@@ -22,6 +22,7 @@ const state = {
   q: '',
   mode: 'quick',
   cat: null,
+  tvArea: '',
   extra: [],
   calendar: [],
   selectedDate: '',
@@ -46,8 +47,17 @@ const LIBRARY_CATS = [
   ['short', '短剧'],
 ]
 const LIBRARY_CAT_KEYS = new Set(LIBRARY_CATS.map(([key]) => key))
+const LIBRARY_REGIONS = [
+  ['', '全部'],
+  ['cn', '国产'],
+  ['kr', '韩国'],
+  ['jp', '日本'],
+  ['west', '欧美'],
+]
+const TV_AREA_STORAGE = 'kj-lib-tv-area'
+const SCROLL_PREFIX = 'kj-lib-scroll:'
 const CALENDAR_KIND = { tv: 'series', anime: 'anime', variety: 'variety', movie: 'movie' }
-const BROWSE_PAGE = 24
+const BROWSE_PAGE = 60
 let searchTimer = null
 let heroTimer = null
 
@@ -197,6 +207,7 @@ function heroSlideHTML(show, index) {
     ? `<img class="hero-logo" src="${escAttr(logo)}" alt="${escAttr(show.title)}" onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.hidden=false;" /><h1 class="hero-title" hidden>${esc(show.title)}</h1>`
     : `<h1 class="hero-title">${esc(show.title)}</h1>`
   return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${active ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${active ? 'false' : 'true'}">
+    ${hasBackdrop ? '' : `<div class="hero-blur" style="background-image:url('${escAttr(poster)}')" aria-hidden="true"></div>`}
     <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
     <div class="hero-scrim" aria-hidden="true"></div>
     <div class="hero-copy">
@@ -385,13 +396,19 @@ function renderResultView() {
     q: state.q.trim(),
     library: !state.q && !!state.cat,
     selectedCat: state.cat || 'all',
+    tvArea: state.cat === 'tv' ? state.tvArea : '',
   })
 }
 
-function browseShellHTML(title, { library = false, selectedCat = 'all' } = {}) {
+function browseShellHTML(title, { library = false, selectedCat = 'all', tvArea = '' } = {}) {
   const chips = library
     ? `<div class="library-filters" role="group" aria-label="片库分类">${LIBRARY_CATS.map(
         ([key, label]) => `<button class="lib-filter${key === selectedCat ? ' on' : ''}" type="button" data-lib-cat="${escAttr(key)}" aria-pressed="${key === selectedCat}">${esc(label)}</button>`
+      ).join('')}</div>`
+    : ''
+  const regions = library && selectedCat === 'tv'
+    ? `<div class="library-filters tv-regions" role="group" aria-label="电视剧地区">${LIBRARY_REGIONS.map(
+        ([key, label]) => `<button class="lib-filter tv-region${key === tvArea ? ' on' : ''}" type="button" data-tv-area="${escAttr(key)}" aria-pressed="${key === tvArea}">${esc(label)}</button>`
       ).join('')}</div>`
     : ''
   const clearBtn = library ? '' : `<button class="more-btn" type="button" id="clearView" style="margin-left:auto">返回首页</button>`
@@ -401,9 +418,11 @@ function browseShellHTML(title, { library = false, selectedCat = 'all' } = {}) {
       <span id="browseCount">正在同步…</span>
       ${clearBtn}
     </div>
-    ${chips}
+    ${chips}${regions}
     <div class="browse-grid" id="browseGrid"></div>
     <button class="loadmore" type="button" id="browseMore" hidden>加载更多</button>
+    <div class="browse-sentinel" id="browseSentinel" aria-hidden="true"></div>
+    <div class="browse-end" id="browseEnd" hidden>已经到底了</div>
     <div class="empty-note" id="browseEmpty" hidden>没有找到相关影片，换个关键词试试</div>
   </section>`
 }
@@ -416,16 +435,61 @@ function browseGridFill(items, start, append) {
   else grid.innerHTML = html
 }
 
-async function openBrowse({ title, cat = '', area = '', q = '', library = false, selectedCat = 'all' }) {
+let browseObserver = null
+function browseScrollKey(b) {
+  return SCROLL_PREFIX + [b.library ? b.selectedCat : 'q', b.areaGroup || '', b.q || ''].join(':')
+}
+function saveBrowseScroll() {
+  const b = state.browse
+  if (!b) return
+  try {
+    const y = Math.round(window.scrollY || document.querySelector('.main')?.scrollTop || 0)
+    sessionStorage.setItem(browseScrollKey(b), String(y))
+  } catch {}
+}
+function restoreBrowseScroll() {
+  const b = state.browse
+  if (!b) return
+  let y = 0
+  try { y = Number(sessionStorage.getItem(browseScrollKey(b)) || 0) } catch {}
+  if (!(y > 0)) return
+  requestAnimationFrame(() => {
+    window.scrollTo(0, y)
+    document.querySelector('.main')?.scrollTo?.(0, y)
+  })
+}
+function observeBrowseSentinel() {
+  if (browseObserver) browseObserver.disconnect()
+  const sentinel = document.getElementById('browseSentinel')
+  if (!sentinel || typeof IntersectionObserver !== 'function') return
+  browseObserver = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) loadMoreBrowse()
+  }, { rootMargin: '800px' })
+  browseObserver.observe(sentinel)
+}
+function loadMoreBrowse() {
+  const b = state.browse
+  if (!b || b.loading || b.done) return
+  loadBrowsePage(b.page + 1, true)
+}
+
+async function openBrowse({ title, cat = '', area = '', areaGroup = '', q = '', library = false, selectedCat = 'all', tvArea = '' }) {
   const home = document.getElementById('homeSections')
   const box = document.getElementById('results')
   if (!home || !box) return
   home.hidden = true
-  state.browse = { title: title || '影视列表', cat, area, q, library, selectedCat, page: 0, items: [] }
-  box.innerHTML = browseShellHTML(title || '影视列表', { library, selectedCat })
+  const ag = areaGroup || (selectedCat === 'tv' && library ? tvArea : '')
+  state.browse = { title: title || '影视列表', cat, area, areaGroup: ag, q, library, selectedCat, tvArea: ag, page: 0, items: [], seen: new Set(), total: null, done: false, loading: false }
+  const b = state.browse
+  box.innerHTML = browseShellHTML(title || '影视列表', { library, selectedCat, tvArea: ag })
+  observeBrowseSentinel()
   const main = document.querySelector('.main')
   if (main) main.scrollTo({ top: 0, behavior: 'smooth' })
   await loadBrowsePage(1, false)
+  while (state.browse === b && !b.done && b.items.length < 100 && b.page < 4) {
+    await loadBrowsePage(b.page + 1, true)
+  }
+  restoreBrowseScroll()
 }
 
 async function fetchShortPage(page) {
@@ -452,30 +516,70 @@ async function loadShortPool() {
 async function loadBrowseItems(b, page) {
   if (b.cat === 'short') {
     if (!state.shortLoaded) await loadShortPool()
-    return dropPlaceholderDuplicates(state.shortPool.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE))
+    const items = dropPlaceholderDuplicates(state.shortPool.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE))
+    return { items, total: state.shortPool.length, rawCount: items.length }
   }
   await proxyReady
-  const data = await proxyList({ cat: b.cat, area: b.area, q: b.q, limit: BROWSE_PAGE, page, sort: 'heat' })
-  return dropPlaceholderDuplicates(data?.items || [])
+  const params = new URLSearchParams({ sort: 'heat', limit: String(BROWSE_PAGE), page: String(page) })
+  if (b.cat) params.set('cat', b.cat)
+  if (b.areaGroup) params.set('areaGroup', b.areaGroup)
+  if (b.q) params.set('q', b.q)
+  let data = null
+  try {
+    const r = await fetch('/api/list?' + params, { signal: AbortSignal.timeout(12000), cache: 'no-store' })
+    if (r.ok) data = await r.json()
+  } catch {}
+  const raw = data?.items || []
+  return { items: dropPlaceholderDuplicates(raw), total: Number(data?.total) || 0, rawCount: raw.length }
 }
 
 async function loadBrowsePage(page, append) {
   const b = state.browse
-  if (!b) return
-  const items = await loadBrowseItems(b, page)
-  if (!append) b.items = []
-  b.items.push(...items)
-  b.page = page
-  browseGridFill(items, b.items.length - items.length, append && b.items.length > items.length)
-  const count = document.getElementById('browseCount')
-  if (count) count.textContent = b.items.length ? `已显示 ${b.items.length} 部` : '共 0 部'
-  const more = document.getElementById('browseMore')
-  if (more) more.hidden = items.length < BROWSE_PAGE
-  const empty = document.getElementById('browseEmpty')
-  if (empty) empty.hidden = b.items.length > 0
+  if (!b || b.loading) return
+  if (b.done && page > b.page) return
+  b.loading = true
+  try {
+    const { items, total, rawCount } = await loadBrowseItems(b, page)
+    if (state.browse !== b) return
+    if (!append) { b.items = []; b.seen = new Set() }
+    const fresh = []
+    for (const item of items) {
+      if (!item?.id || b.seen.has(item.id)) continue
+      b.seen.add(item.id)
+      fresh.push(item)
+    }
+    b.items.push(...fresh)
+    b.page = page
+    if (total) b.total = total
+    browseGridFill(fresh, b.items.length - fresh.length, append && b.items.length > fresh.length)
+    const count = document.getElementById('browseCount')
+    if (count) count.textContent = b.items.length ? `已显示 ${b.items.length} 部${b.total ? ` / 共 ${b.total} 部` : ''}` : '共 0 部'
+    b.done = (b.total > 0 && b.items.length >= b.total) || rawCount < BROWSE_PAGE || rawCount === 0
+    const end = document.getElementById('browseEnd')
+    if (end) end.hidden = !(b.done && b.items.length > 0)
+    const more = document.getElementById('browseMore')
+    if (more) more.hidden = b.done || rawCount < BROWSE_PAGE
+    const empty = document.getElementById('browseEmpty')
+    if (empty) empty.hidden = b.items.length > 0
+  } finally {
+    b.loading = false
+  }
 }
 
 function handleLibraryClick(e) {
+  const areaChip = e.target.closest('[data-tv-area]')
+  if (areaChip) {
+    const next = areaChip.dataset.tvArea || ''
+    state.tvArea = LIBRARY_REGIONS.some(([key]) => key === next) ? next : ''
+    try { sessionStorage.setItem(TV_AREA_STORAGE, state.tvArea) } catch {}
+    state.cat = 'tv'
+    state.q = ''
+    const ta = document.getElementById('q')
+    if (ta) ta.value = ''
+    history.replaceState(null, '', u('/') + '?cat=tv' + (state.tvArea ? '&area=' + state.tvArea : ''))
+    renderResultView()
+    return true
+  }
   const chip = e.target.closest('[data-lib-cat]')
   if (!chip) return false
   const key = chip.dataset.libCat
@@ -484,7 +588,7 @@ function handleLibraryClick(e) {
   state.q = ''
   const ta = document.getElementById('q')
   if (ta) ta.value = ''
-  const url = key === 'all' ? u('/') + '?cat=all' : u('/') + '?cat=' + key
+  const url = key === 'all' ? u('/') + '?cat=all' : key === 'tv' && state.tvArea ? u('/') + '?cat=tv&area=' + state.tvArea : u('/') + '?cat=' + key
   history.replaceState(null, '', url)
   renderResultView()
   return true
@@ -531,7 +635,7 @@ function handleRailClick(e) {
     return true
   }
   if (e.target.closest('#browseMore')) {
-    if (state.browse) loadBrowsePage(state.browse.page + 1, true)
+    loadMoreBrowse()
     return true
   }
   if (e.target.closest('#loadmore')) {
@@ -642,12 +746,19 @@ function bind() {
   })
   bindSearchInputs()
   bindAutoLoad()
+  window.addEventListener('scroll', saveBrowseScroll, { passive: true })
+  window.addEventListener('beforeunload', saveBrowseScroll)
 }
 
 initTheme()
 document.body.classList.add('hbo-home')
 const bootCat = new URLSearchParams(location.search).get('cat')
 if (bootCat && (LIBRARY_CAT_KEYS.has(bootCat) || CATS[bootCat])) state.cat = bootCat
+let bootArea = new URLSearchParams(location.search).get('area') || ''
+if (!bootArea && bootCat === 'tv') {
+  try { bootArea = sessionStorage.getItem(TV_AREA_STORAGE) || '' } catch {}
+}
+state.tvArea = LIBRARY_REGIONS.some(([key]) => key === bootArea) ? bootArea : ''
 const activeNav = state.cat ? '片库' : '首页'
 document.getElementById('app').innerHTML = shell({
   body: bodyHTML(),
@@ -790,14 +901,16 @@ async function loadContinue() {
     const duration = Math.max(0, Number(item.duration) || 0)
     const percent = duration ? Math.min(99, Math.round(seconds / duration * 100)) : 0
     const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
-    const meta = `${episodeLabel} · ${time}${duration ? ` · ${percent}%` : ''}`
+    const meta = `看到${episodeLabel}${seconds ? ` · ${time}` : ''}${duration ? ` · ${percent}%` : ''}`
     const fallback = posterSrc({ ...show, poster: '' }, 640, 360, true)
-    const src = show.backdrop || show.poster || fallback
+    const hasBackdrop = !!show.backdrop
+    const src = hasBackdrop ? show.backdrop : (show.poster || fallback)
+    const media = hasBackdrop
+      ? `<span class="continue-media"><img class="continue-bg" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
+      : `<span class="continue-media continue-poster-fallback"><span class="continue-blur" style="background-image:url('${escAttr(show.poster || fallback)}')" aria-hidden="true"></span><img class="continue-poster" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
     return `<article class="continue-card"><a class="continue-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&ep=${Number(item.idx) || 0}&t=${Math.floor(seconds)}&v=live">
-      <img class="continue-bg" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-      <span class="continue-shade" aria-hidden="true"></span>
-      <span class="continue-play" aria-hidden="true">${icon('play', 18)}</span>
-      <span class="continue-info"><h3>${esc(show.title)}</h3><p>${esc(meta)}</p><span class="continue-bar"><i style="width:${percent}%"></i></span></span>
+      ${media}
+      <span class="continue-info"><h3 title="${escAttr(show.title)}">${esc(show.title)}</h3><p>${esc(meta)}</p><span class="continue-bar"><i style="width:${percent}%"></i></span></span>
     </a></article>`
   }).join('')
   row.hidden = false

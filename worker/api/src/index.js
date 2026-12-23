@@ -14,6 +14,7 @@ import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGues
 import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
 import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
+import { mergeEpisodes, officialEpisodeCount } from './episode-merge.js'
 import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
@@ -24,6 +25,18 @@ const PROVIDER_PRIORITY = ['hongniu','xinlang','hhzy','subo','jinying','jszy','i
 const priorityOf = (p) => {
   const i = PROVIDER_PRIORITY.indexOf(p)
   return i < 0 ? 90 : i
+}
+const AREA_GROUPS = {
+  cn: ['中国大陆'],
+  kr: ['韩国'],
+  jp: ['日本'],
+  west: [
+    '美国', '英国', '加拿大', '澳大利亚', '欧美', '欧洲',
+    '法国', '德国', '意大利', '西班牙', '俄罗斯', '爱尔兰', '新西兰',
+    '瑞典', '丹麦', '挪威', '芬兰', '荷兰', '比利时', '奥地利', '瑞士',
+    '葡萄牙', '波兰', '捷克', '希腊', '土耳其', '以色列', '冰岛',
+    '卢森堡', '罗马尼亚', '匈牙利', '保加利亚', '乌克兰',
+  ],
 }
 const isOfficial = (p) => /^(official|bytevod|bytedance)/i.test(String(p || ''))
 
@@ -1367,21 +1380,24 @@ const parseJSON = (v, d) => {
   }
 }
 // 列表项统一结构（分类热榜直查 / 普通查询共用，避免前端拿到原始行）
-const listItemOf = (r) => ({
-  id: r.id,
-  title: r.title,
-  year: r.year,
-  kind: r.kind,
-  area: r.area,
-  language: r.language,
-  genres: Array.isArray(r.genres) ? r.genres : parseJSON(r.genres, []),
-  poster: r.poster,
-  remarks: r.remarks,
-  episodeCount: r.episode_count,
-  availableEpisodeCount: r.available_episode_count,
-  heatValue: r.heat_value,
-  updatedAt: textOf(r.updated_at),
-})
+const listItemOf = (r) => {
+  const official = officialEpisodeCount(r.remarks, r.episode_count, r.available_episode_count)
+  return {
+    id: r.id,
+    title: r.title,
+    year: r.year,
+    kind: r.kind,
+    area: r.area,
+    language: r.language,
+    genres: Array.isArray(r.genres) ? r.genres : parseJSON(r.genres, []),
+    poster: r.poster,
+    remarks: r.remarks,
+    episodeCount: official || r.episode_count,
+    availableEpisodeCount: official || r.available_episode_count,
+    heatValue: r.heat_value,
+    updatedAt: textOf(r.updated_at),
+  }
+}
 
 const textOf = (v) => {
   if (!v) return null
@@ -1828,11 +1844,12 @@ export default {
       if (u.pathname === '/api/list') {
         // v=2：热榜直查上线后换了返回结构，旧缓存键作废
         const cacheKey = new Request(new URL('/api/list?v=2&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
-        const cache = caches.default
-        const cached = await cache.match(cacheKey)
+        const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null
+        const cached = cache ? await cache.match(cacheKey) : null
         if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' } })
         const cat = u.searchParams.get('cat') || ''
         const area = (u.searchParams.get('area') || '').trim()
+        const areaGroup = (u.searchParams.get('areaGroup') || '').trim()
         const genre = (u.searchParams.get('genre') || '').trim()
         const minEpisodes = Math.max(0, Number(u.searchParams.get('minEpisodes') || 0))
         const q = (u.searchParams.get('q') || '').trim()
@@ -1850,6 +1867,11 @@ export default {
           where.push('area LIKE ?')
           args.push(`%${area}%`)
         }
+        if (areaGroup && AREA_GROUPS[areaGroup]) {
+          const areas = AREA_GROUPS[areaGroup]
+          where.push(`area IN (${areas.map(() => '?').join(',')})`)
+          args.push(...areas)
+        }
         if (genre) {
           where.push('genres LIKE ?')
           args.push(`%${genre}%`)
@@ -1863,73 +1885,43 @@ export default {
           args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
         }
         const orderBy = sort === 'updated'
-          ? 'synced_at IS NULL, synced_at DESC, updated_ts DESC, heat_value DESC'
+          ? 'synced_at IS NULL, synced_at DESC, updated_ts DESC, heat_value DESC, id ASC'
           : sort === 'playback'
-            ? 'playback_count DESC, heat_value DESC, updated_ts DESC'
-            : 'heat_value DESC, updated_ts DESC'
+            ? 'playback_count DESC, heat_value DESC, updated_ts DESC, id ASC'
+            : 'heat_value DESC, updated_ts DESC, id ASC'
         const filter = where.length ? `WHERE ${where.join(' AND ')}` : ''
-        // 分类热榜：按原站 heat_desc 的分类名次排序，保证第一屏与原站一致
+        const totalRow = await dbFirst(env, `SELECT COUNT(*) n FROM shows ${filter}`, ...args).catch(() => null)
+        const total = Number(totalRow?.n || 0)
+        // 分类热榜：按原站 heat_desc 的分类名次排序；hot_rank 只覆盖前 100，
+        // 之后的条目按热度补足，整条排序对所有页保持同一口径，避免跨页重复/跳条。
         const hotKind = { tv: 'series', movie: 'movie', variety: 'variety', anime: 'anime' }[cat]
         const offset = (page - 1) * limit
-        if (hotKind && !q && !area && !genre && !minEpisodes && sort === 'heat' && offset < 100) {
-          const ranked = await dbAll(
+        const useHotRank = hotKind && !q && !area && !areaGroup && !genre && !minEpisodes && sort === 'heat'
+        let rows = []
+        if (useHotRank) {
+          const kindClause = kinds[cat] ? `WHERE s.content_kind IN (${kinds[cat].map(() => '?').join(',')})` : ''
+          rows = await dbAll(
             env,
             `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
-             FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind=? ORDER BY r.rank LIMIT ? OFFSET ?`,
+             FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
+             ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
             hotKind,
+            ...(kinds[cat] || []),
             limit,
             offset
           ).catch(() => [])
-          const seen = new Set(ranked.map((r) => r.id))
-          const missing = limit - ranked.length
-          const fill =
-            missing > 0
-              ? await dbAll(
-                  env,
-                  `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at
-                   FROM shows WHERE content_kind IN (${kinds[cat].map(() => '?').join(',')})
-                   ${seen.size ? `AND id NOT IN (${[...seen].map(() => '?').join(',')})` : ''}
-                   ORDER BY heat_value DESC, updated_ts DESC LIMIT ?`,
-                  ...kinds[cat],
-                  ...seen,
-                  missing
-                )
-              : []
-          const items = [...ranked, ...fill].map(listItemOf)
-          const response = json({ object: 'list', total: items.length, page, limit, items }, 200, 'public, max-age=600')
-          await cache.put(cacheKey, response.clone())
-          return response
+        } else {
+          rows = await dbAll(
+            env,
+            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at
+             FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+            ...args,
+            limit,
+            offset
+          ).catch(() => [])
         }
-        const rows = await dbAll(
-          env,
-          `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at
-           FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-          ...args,
-          limit,
-          (page - 1) * limit
-        )
-        const response = json({
-          object: 'list',
-          total: rows.length,
-          page,
-          limit,
-          items: rows.map((r) => ({
-            id: r.id,
-            title: r.title,
-            year: r.year,
-            kind: r.kind,
-            area: r.area,
-            language: r.language,
-            genres: parseJSON(r.genres, []),
-            poster: r.poster,
-            remarks: r.remarks,
-            episodeCount: r.episode_count,
-            availableEpisodeCount: r.available_episode_count,
-            heatValue: r.heat_value,
-            updatedAt: textOf(r.updated_at),
-          })),
-        }, 200, 'public, max-age=900')
-        await cache.put(cacheKey, response.clone())
+        const response = json({ object: 'list', total, page, limit, items: rows.map(listItemOf) }, 200, 'public, max-age=600')
+        if (cache) await cache.put(cacheKey, response.clone())
         return response
       }
 
@@ -1943,7 +1935,12 @@ export default {
           const page = await fetchJson(env, `/v1/catalog/${id}/episodes?limit=48&offset=0`)
           const liveEps = page.episodes || []
           const c = d.catalog || d.card || d
-          const episodes = liveEps.map((e, i) => ({ idx: i, label: e.title || `第${e.number || i + 1}集`, playable: !!e.token }))
+          const merged = mergeEpisodes(
+            liveEps.map((e, i) => ({ idx: i, number: e.number, label: e.title || `第${e.number || i + 1}集`, token: e.token })),
+            { remarks: c.remarks || s?.remarks, episodeCount: c.episode_count, availableEpisodeCount: c.available_episode_count }
+          )
+          const episodes = merged.episodes.map((e) => ({ idx: e.idx, label: e.label, playable: !!e.token }))
+          const extras = merged.extras.map((e) => ({ idx: e.idx, label: e.label, playable: !!e.token }))
           const defaultEpisode = pickOriginDefaultEpisode(episodes, await loadOriginDefault(env, id))
           return json({
             object: 'show',
@@ -1960,16 +1957,22 @@ export default {
             backdrop: c.backdrop_url || c.backdrop || s?.backdrop || '',
             synopsis: c.description || s?.description || '',
             remarks: c.remarks || s?.remarks || '',
-            episodeCount: c.episode_count || liveEps.length,
-            availableEpisodeCount: c.available_episode_count || liveEps.length,
+            episodeCount: episodes.length,
+            availableEpisodeCount: episodes.filter((e) => e.playable).length,
             providers: health,
             episodes,
+            extras,
             defaultEpisode,
           })
         }
         // 集数表超过 6 小时未更新：本次先按库里返回，后台刷新最新集列表写回 D1。
         scheduleEpisodeRefreshIfStale(env, id, ctx, s)
-        const episodes = eps.map((e) => ({ idx: e.idx, label: e.title || `第${e.number || e.idx + 1}集`, playable: !!e.token, quality: e.quality, line: e.line_label }))
+        const merged = mergeEpisodes(
+          eps.map((e) => ({ ...e, label: e.title || `第${e.number || e.idx + 1}集` })),
+          { remarks: s.remarks, episodeCount: s.episode_count, availableEpisodeCount: s.available_episode_count }
+        )
+        const episodes = merged.episodes.map((e) => ({ idx: e.idx, label: e.label, playable: !!e.token, quality: e.quality, line: e.line_label }))
+        const extras = merged.extras.map((e) => ({ idx: e.idx, label: e.label, playable: !!e.token, quality: e.quality, line: e.line_label }))
         const defaultEpisode = pickOriginDefaultEpisode(episodes, await loadOriginDefault(env, id))
         return json({
           object: 'show',
@@ -1986,12 +1989,13 @@ export default {
           backdrop: s.backdrop,
           synopsis: s.description,
           remarks: s.remarks,
-          episodeCount: s.episode_count,
-          availableEpisodeCount: s.available_episode_count,
+          episodeCount: episodes.length,
+          availableEpisodeCount: episodes.filter((e) => e.playable).length,
           heatValue: s.heat_value,
           updatedAt: textOf(s.updated_at),
           providers: health,
           episodes,
+          extras,
           defaultEpisode,
         })
       }

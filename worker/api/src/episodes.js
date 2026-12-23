@@ -32,6 +32,15 @@ export async function episodeCount(env, showId) {
 export async function syncEpisodes(env, fetchJson, card, { existing = 0 } = {}) {
   const out = { episodes: 0, complete: false }
   const expected = expectedEpisodes(card)
+  // 已有分集数达到标称集数：不再翻页追加；多出来的旧重复行直接裁掉。
+  if (expected > 0 && existing >= expected) {
+    if (existing > expected) {
+      await env.DB.prepare('DELETE FROM episodes WHERE show_id=? AND idx>=?').bind(card.id, expected).run().catch(() => {})
+      out.trimmedTo = expected
+    }
+    out.complete = true
+    return out
+  }
   // 已有分集时从最后一个整页开始翻，长剧不会被从 0 重翻
   let offset = existing > 48 ? Math.floor(existing / 48) * 48 : 0
   let fetched = 0
@@ -42,8 +51,11 @@ export async function syncEpisodes(env, fetchJson, card, { existing = 0 } = {}) 
     const eps = page.episodes || []
     for (let i = 0; i < eps.length; i++) {
       const e = eps[i]
+      // 上游按集号返回时用集号落 idx，避免 offset 翻页错位/重复写入。
+      const number = Number(e.number)
+      const idx = Number.isFinite(number) && number > 0 ? number - 1 : offset + i
       stmts.push(
-        env.DB.prepare(UPSERT_EP).bind(card.id, offset + i, e.number ?? offset + i + 1, e.key ?? null, e.title ?? null, e.token ?? null, e.playback_count ?? null)
+        env.DB.prepare(UPSERT_EP).bind(card.id, idx, Number.isFinite(number) && number > 0 ? number : offset + i + 1, e.key ?? null, e.title ?? null, e.token ?? null, e.playback_count ?? null)
       )
     }
     fetched += eps.length

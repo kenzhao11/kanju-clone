@@ -200,8 +200,6 @@ test('前端卡片：片名与小字常显、竖版海报完整不裁、继续�
 
 test('分类页：首屏 ≥100、滚动自动分页、到底提示、电视剧地区子分类与记忆', () => {
   const home = read('src/pages/home.js')
-  const runtime = read('src/runtime.js')
-  const css = read('src/styles-premium.css')
   assert.match(home, /BROWSE_PAGE\s*=\s*60/)
   assert.match(home, /已经到底了/)
   assert.match(home, /browseSentinel/)
@@ -211,7 +209,8 @@ test('分类页：首屏 ≥100、滚动自动分页、到底提示、电视剧�
   for (const label of ['全部', '国产', '韩国', '日本', '欧美']) assert.match(home, new RegExp(label))
   assert.match(home, /kj-lib-tv-area/)
   assert.match(home, /scrollTop|scrollY|scrollTo/, '返回时恢复滚动位置')
-  assert.match(runtime, /areaGroup/)
+  assert.match(home, /params\.set\('areaGroup', b\.areaGroup\)/, '列表请求携带 areaGroup')
+  const css = read('src/styles-premium.css')
   assert.match(css, /\.browse-end/)
 })
 

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { rankDownloadLines, nextDownloadLine } from '../../src/download-line-policy.js'
+import { rankDownloadLines, nextDownloadLine, iosDownloadMessage } from '../../src/download-line-policy.js'
 
 const fixture = JSON.parse(readFileSync(new URL('./Fixtures/download-line-policy-cases.json', import.meta.url), 'utf8'))
 
@@ -101,4 +101,28 @@ test('所有线路都失败时列出试过的线路和各自原因', async () =>
       return true
     },
   )
+})
+
+test('iOS 播放页单集下载消息带上剧集标识和当前线路，原生入口可据此统一重选线路', () => {
+  const message = iosDownloadMessage({
+    url: 'https://cdn.example/ep2.mp4',
+    name: '某剧 第2集.mp4',
+    showId: 'show-1',
+    epKey: 0,
+    epLabel: '第2集',
+    title: '某剧',
+    line: 'official|1080P-官方R',
+    lineLabel: '1080P-官方R',
+  })
+  assert.deepEqual(message, {
+    action: 'download',
+    url: 'https://cdn.example/ep2.mp4',
+    name: '某剧 第2集.mp4',
+    showId: 'show-1',
+    epKey: '0',
+    epLabel: '第2集',
+    title: '某剧',
+    line: 'official|1080P-官方R',
+    lineLabel: '1080P-官方R',
+  })
 })

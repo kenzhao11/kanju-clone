@@ -18,4 +18,13 @@ final class DownloadLinePolicyTests: XCTestCase {
         let sorted = DownloadLinePolicy.ordered(lines, label: { $0.1 }, quality: { _ in 1080 })
         XCTAssertEqual(sorted.map(\.0), ["B", "A", "C"])
     }
+
+    func testSingleEpisodeDownloadEntryRoutesThroughLineResolverWhenShowAndEpisodeKnown() {
+        XCTAssertEqual(DownloadEntryPolicy.route(showId: "show-1", epKey: "2"),
+                       .resolveLines(showId: "show-1", epKey: "2"))
+        XCTAssertEqual(DownloadEntryPolicy.route(showId: " show-1 ", epKey: " 2 "),
+                       .resolveLines(showId: "show-1", epKey: "2"))
+        XCTAssertEqual(DownloadEntryPolicy.route(showId: "show-1", epKey: ""), .direct)
+        XCTAssertEqual(DownloadEntryPolicy.route(showId: "", epKey: "2"), .direct)
+    }
 }

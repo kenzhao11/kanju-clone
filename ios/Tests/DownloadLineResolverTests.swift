@@ -31,9 +31,10 @@ final class DownloadLineResolverTests: XCTestCase {
     }
 
     func testUsesPageOriginForLineAndPlaybackRequests() {
-        let resolver = DownloadLineResolver(baseURL: "http://127.0.0.1:8765") { request, completion in
-            XCTAssertEqual(request.url?.host, "127.0.0.1")
-            XCTAssertEqual(request.url?.port, 8765)
+        let expectedOrigin = URL(string: "http://127.0.0.1:8765")!
+        var requestedURLs: [URL] = []
+        let resolver = DownloadLineResolver(baseURL: "https://zhuiju.dpdns.org") { request, completion in
+            if let url = request.url { requestedURLs.append(url) }
             if request.url?.path == "/api/lines" {
                 self.complete(request, object: ["options": [["lineKey": "fixture", "label": "官方1080P"]]], completion)
             } else {
@@ -44,11 +45,15 @@ final class DownloadLineResolverTests: XCTestCase {
             }
         }
         let done = expectation(description: "resolve using page origin")
+        var resolvedSuccessfully = false
         resolver.resolve(showId: "show-1", epKey: "2", referer: "http://127.0.0.1:8765/player/") { result in
-            if case .failure(let error) = result { XCTFail("unexpected failure: \\(error.message)") }
+            if case .success = result { resolvedSuccessfully = true }
             done.fulfill()
         }
         wait(for: [done], timeout: 3)
+        XCTAssertTrue(resolvedSuccessfully)
+        XCTAssertEqual(requestedURLs.map(\\.path), ["/api/lines", "/api/play"])
+        XCTAssertTrue(requestedURLs.allSatisfy { $0.scheme == expectedOrigin.scheme && $0.host == expectedOrigin.host && $0.port == expectedOrigin.port })
     }
 
     func testResolvesInDownloadOrderAndFallsBackAfterFirstLineFailure() {

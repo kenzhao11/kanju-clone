@@ -1,0 +1,784 @@
+{
+  "before": {
+    "stage": "before",
+    "views": {
+      "desktop": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "home": {
+          "total": 100,
+          "titled": 0,
+          "coverage": 0,
+          "cropped": 11,
+          "under": 3,
+          "metaSamples": [
+            "2026 · 中国大陆",
+            "中国大陆",
+            "中国大陆"
+          ]
+        },
+        "continue": {
+          "visible": true,
+          "count": 1,
+          "info": [
+            {
+              "title": "火场追凶",
+              "meta": "第3集 · 2:00 · 4%",
+              "titleVisible": true
+            }
+          ]
+        },
+        "libraryAll": {
+          "initial": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 3,
+            "metaSamples": [
+              "2026 · 国产剧",
+              "2026 · 大陆综艺",
+              "2026 · 科幻"
+            ]
+          }
+        },
+        "search": {
+          "total": 24,
+          "titled": 0,
+          "coverage": 0,
+          "cropped": 23,
+          "under": 1,
+          "metaSamples": [
+            "2026 · 国产剧",
+            "2026 · 动作",
+            "2022 · 国产剧"
+          ]
+        },
+        "cat:tv": {
+          "top": {
+            "total": 23,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 1,
+            "metaSamples": [
+              "2026 · 国产剧",
+              "2026 · 国产剧",
+              "2026 · 国产剧"
+            ]
+          },
+          "count": 23,
+          "unique": 23,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:movie": {
+          "top": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 2,
+            "metaSamples": [
+              "2026 · 科幻",
+              "2026 · 剧情",
+              "2026 · 科幻"
+            ]
+          },
+          "count": 24,
+          "unique": 24,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:variety": {
+          "top": {
+            "total": 23,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 21,
+            "under": 3,
+            "metaSamples": [
+              "2026 · 大陆综艺",
+              "2026 · 综艺",
+              "2026 · 大陆综艺"
+            ]
+          },
+          "count": 23,
+          "unique": 23,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:anime": {
+          "top": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 24,
+            "under": 1,
+            "metaSamples": [
+              "2023 · 国产动漫",
+              "2020 · 国产动漫",
+              "2020 · 国产动漫"
+            ]
+          },
+          "count": 24,
+          "unique": 24,
+          "endVisible": false,
+          "endText": ""
+        },
+        "regionsMissing": true,
+        "jiaofeng": {
+          "buttons": 176,
+          "unique": 48,
+          "labels": [
+            "第1集",
+            "第2集",
+            "第3集",
+            "第4集",
+            "第5集",
+            "第6集",
+            "第7集",
+            "第8集",
+            "第9集",
+            "第10集",
+            "第11集",
+            "第12集",
+            "第13集",
+            "第14集",
+            "第15集",
+            "第16集",
+            "第17集",
+            "第18集",
+            "第19集",
+            "第20集",
+            "第21集",
+            "第22集",
+            "第23集",
+            "第24集",
+            "第25集",
+            "第26集",
+            "第27集",
+            "第28集",
+            "第29集",
+            "第30集",
+            "第31集",
+            "第32集",
+            "第33集",
+            "第34集",
+            "第35集",
+            "第36集",
+            "第37集",
+            "第38集",
+            "第39集",
+            "第40集",
+            "第41集",
+            "第42集",
+            "第43集",
+            "第44集",
+            "第45集"
+          ]
+        }
+      },
+      "mobile": {
+        "viewport": [
+          390,
+          844
+        ],
+        "home": {
+          "total": 90,
+          "titled": 0,
+          "coverage": 0,
+          "cropped": 6,
+          "under": 0,
+          "metaSamples": [
+            "2026 · 国产剧",
+            "2026 · 国产剧",
+            "2026 · 国产剧"
+          ]
+        },
+        "continue": {
+          "visible": true,
+          "count": 1,
+          "info": [
+            {
+              "title": "火场追凶",
+              "meta": "第3集 · 2:00 · 4%",
+              "titleVisible": true
+            }
+          ]
+        },
+        "libraryAll": {
+          "initial": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 0,
+            "metaSamples": [
+              "2026 · 国产剧",
+              "2026 · 大陆综艺",
+              "2026 · 科幻"
+            ]
+          }
+        },
+        "search": {
+          "total": 24,
+          "titled": 0,
+          "coverage": 0,
+          "cropped": 23,
+          "under": 1,
+          "metaSamples": [
+            "2026 · 国产剧",
+            "2026 · 动作",
+            "2022 · 国产剧"
+          ]
+        },
+        "cat:tv": {
+          "top": {
+            "total": 23,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 0,
+            "metaSamples": [
+              "2026 · 国产剧",
+              "2026 · 国产剧",
+              "2026 · 国产剧"
+            ]
+          },
+          "count": 23,
+          "unique": 23,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:movie": {
+          "top": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 23,
+            "under": 0,
+            "metaSamples": [
+              "2026 · 科幻",
+              "2026 · 剧情",
+              "2026 · 科幻"
+            ]
+          },
+          "count": 24,
+          "unique": 24,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:variety": {
+          "top": {
+            "total": 23,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 21,
+            "under": 0,
+            "metaSamples": [
+              "2026 · 大陆综艺",
+              "2026 · 综艺",
+              "2026 · 大陆综艺"
+            ]
+          },
+          "count": 23,
+          "unique": 23,
+          "endVisible": false,
+          "endText": ""
+        },
+        "cat:anime": {
+          "top": {
+            "total": 24,
+            "titled": 0,
+            "coverage": 0,
+            "cropped": 24,
+            "under": 0,
+            "metaSamples": [
+              "2023 · 国产动漫",
+              "2020 · 国产动漫",
+              "2020 · 国产动漫"
+            ]
+          },
+          "count": 24,
+          "unique": 24,
+          "endVisible": false,
+          "endText": ""
+        },
+        "regionsMissing": true,
+        "jiaofeng": {
+          "buttons": 176,
+          "unique": 48,
+          "labels": [
+            "第1集",
+            "第2集",
+            "第3集",
+            "第4集",
+            "第5集",
+            "第6集",
+            "第7集",
+            "第8集",
+            "第9集",
+            "第10集",
+            "第11集",
+            "第12集",
+            "第13集",
+            "第14集",
+            "第15集",
+            "第16集",
+            "第17集",
+            "第18集",
+            "第19集",
+            "第20集",
+            "第21集",
+            "第22集",
+            "第23集",
+            "第24集",
+            "第25集",
+            "第26集",
+            "第27集",
+            "第28集",
+            "第29集",
+            "第30集",
+            "第31集",
+            "第32集",
+            "第33集",
+            "第34集",
+            "第35集",
+            "第36集",
+            "第37集",
+            "第38集",
+            "第39集",
+            "第40集",
+            "第41集",
+            "第42集",
+            "第43集",
+            "第44集",
+            "第45集"
+          ]
+        }
+      }
+    }
+  },
+  "after": {
+    "stage": "after",
+    "views": {
+      "desktop": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "home": {
+          "total": 100,
+          "titled": 100,
+          "coverage": 1,
+          "cropped": 0,
+          "under": 0,
+          "metaSamples": [
+            "剧 · 2026",
+            "剧",
+            "剧"
+          ]
+        },
+        "continue": {
+          "visible": true,
+          "count": 1,
+          "info": [
+            {
+              "title": "火场追凶",
+              "meta": "看到第3集 · 2:00 · 4%",
+              "titleVisible": true
+            }
+          ]
+        },
+        "libraryAll": {
+          "initial": {
+            "total": 119,
+            "titled": 119,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "剧 · 更新至第19集",
+              "剧 · 更新至第24集",
+              "剧 · 更新至第12集"
+            ]
+          }
+        },
+        "search": {
+          "total": 5,
+          "titled": 5,
+          "coverage": 1,
+          "cropped": 0,
+          "under": 0,
+          "metaSamples": [
+            "剧 · 更新至第40集",
+            "剧 · 全 8 集",
+            "动漫 · 全 26 集"
+          ]
+        },
+        "cat:tv": {
+          "top": {
+            "total": 119,
+            "titled": 119,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "剧 · 更新至第19集",
+              "剧 · 更新至第24集",
+              "剧 · 更新至第12集"
+            ]
+          },
+          "count": 119,
+          "unique": 119,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:movie": {
+          "top": {
+            "total": 120,
+            "titled": 120,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "电影 · 2026",
+              "电影 · 2026",
+              "电影 · 2026"
+            ]
+          },
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:variety": {
+          "top": {
+            "total": 118,
+            "titled": 118,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "综艺 · 2026-12-20 加更",
+              "综艺 · 2026",
+              "综艺 · 2026"
+            ]
+          },
+          "count": 118,
+          "unique": 118,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:anime": {
+          "top": {
+            "total": 120,
+            "titled": 120,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "动漫 · 更新至第172集",
+              "动漫 · 更新至第205集",
+              "动漫 · 更新至第255集"
+            ]
+          },
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:cn": {
+          "count": 117,
+          "unique": 117,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:kr": {
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:jp": {
+          "count": 71,
+          "unique": 71,
+          "endVisible": true,
+          "endText": "已经到底了"
+        },
+        "tv:west": {
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "apiTotals": {
+          "tv": 2320,
+          "movie": 1237,
+          "variety": 1033,
+          "anime": 1011,
+          "tv:cn": 1738,
+          "tv:kr": 136,
+          "tv:jp": 71,
+          "tv:west": 276
+        },
+        "jiaofeng": {
+          "buttons": 80,
+          "unique": 40,
+          "labels": [
+            "第1集",
+            "第2集",
+            "第3集",
+            "第4集",
+            "第5集",
+            "第6集",
+            "第7集",
+            "第8集",
+            "第9集",
+            "第10集",
+            "第11集",
+            "第12集",
+            "第13集",
+            "第14集",
+            "第15集",
+            "第16集",
+            "第17集",
+            "第18集",
+            "第19集",
+            "第20集",
+            "第21集",
+            "第22集",
+            "第23集",
+            "第24集",
+            "第25集",
+            "第26集",
+            "第27集",
+            "第28集",
+            "第29集",
+            "第30集",
+            "第31集",
+            "第32集",
+            "第33集",
+            "第34集",
+            "第35集",
+            "第36集",
+            "第37集",
+            "第38集",
+            "第39集",
+            "第40集"
+          ]
+        }
+      },
+      "mobile": {
+        "viewport": [
+          390,
+          844
+        ],
+        "home": {
+          "total": 100,
+          "titled": 100,
+          "coverage": 1,
+          "cropped": 0,
+          "under": 0,
+          "metaSamples": [
+            "剧 · 2026",
+            "剧",
+            "剧"
+          ]
+        },
+        "continue": {
+          "visible": true,
+          "count": 1,
+          "info": [
+            {
+              "title": "火场追凶",
+              "meta": "看到第3集 · 2:00 · 4%",
+              "titleVisible": true
+            }
+          ]
+        },
+        "libraryAll": {
+          "initial": {
+            "total": 119,
+            "titled": 119,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "剧 · 更新至第19集",
+              "剧 · 更新至第24集",
+              "剧 · 更新至第12集"
+            ]
+          }
+        },
+        "search": {
+          "total": 5,
+          "titled": 5,
+          "coverage": 1,
+          "cropped": 0,
+          "under": 0,
+          "metaSamples": [
+            "剧 · 更新至第40集",
+            "剧 · 全 8 集",
+            "动漫 · 全 26 集"
+          ]
+        },
+        "cat:tv": {
+          "top": {
+            "total": 119,
+            "titled": 119,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "剧 · 更新至第19集",
+              "剧 · 更新至第24集",
+              "剧 · 更新至第12集"
+            ]
+          },
+          "count": 119,
+          "unique": 119,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:movie": {
+          "top": {
+            "total": 120,
+            "titled": 120,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "电影 · 2026",
+              "电影 · 2026",
+              "电影 · 2026"
+            ]
+          },
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:variety": {
+          "top": {
+            "total": 118,
+            "titled": 118,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "综艺 · 2026-12-20 加更",
+              "综艺 · 2026",
+              "综艺 · 2026"
+            ]
+          },
+          "count": 118,
+          "unique": 118,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "cat:anime": {
+          "top": {
+            "total": 120,
+            "titled": 120,
+            "coverage": 1,
+            "cropped": 0,
+            "under": 0,
+            "metaSamples": [
+              "动漫 · 更新至第172集",
+              "动漫 · 更新至第205集",
+              "动漫 · 更新至第255集"
+            ]
+          },
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:cn": {
+          "count": 117,
+          "unique": 117,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:kr": {
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "tv:jp": {
+          "count": 71,
+          "unique": 71,
+          "endVisible": true,
+          "endText": "已经到底了"
+        },
+        "tv:west": {
+          "count": 120,
+          "unique": 120,
+          "endVisible": false,
+          "endText": "已经到底了"
+        },
+        "apiTotals": {
+          "tv": 2320,
+          "movie": 1237,
+          "variety": 1033,
+          "anime": 1011,
+          "tv:cn": 1738,
+          "tv:kr": 136,
+          "tv:jp": 71,
+          "tv:west": 276
+        },
+        "jiaofeng": {
+          "buttons": 80,
+          "unique": 40,
+          "labels": [
+            "第1集",
+            "第2集",
+            "第3集",
+            "第4集",
+            "第5集",
+            "第6集",
+            "第7集",
+            "第8集",
+            "第9集",
+            "第10集",
+            "第11集",
+            "第12集",
+            "第13集",
+            "第14集",
+            "第15集",
+            "第16集",
+            "第17集",
+            "第18集",
+            "第19集",
+            "第20集",
+            "第21集",
+            "第22集",
+            "第23集",
+            "第24集",
+            "第25集",
+            "第26集",
+            "第27集",
+            "第28集",
+            "第29集",
+            "第30集",
+            "第31集",
+            "第32集",
+            "第33集",
+            "第34集",
+            "第35集",
+            "第36集",
+            "第37集",
+            "第38集",
+            "第39集",
+            "第40集"
+          ]
+        }
+      }
+    }
+  }
+}

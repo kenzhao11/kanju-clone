@@ -2012,3 +2012,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **审核/合并部署**：审核开发复审通过（问题清单：无）；Ken 确认后 `perf/web-high-speed` 合并 `main` 提交 `24ce60d` 已推送。Cloudflare `zhuiju-web` 部署版本 `f1d85096-4fb0-4b18-87e8-85d673d83ed8`（部署守卫通过，部署前回滚点 `d35474bf-ca6a-4941-be5e-a92803ce9090`）。
 - **线上冒烟（1440/390）**：桌面 1440 与手机 390 播放设置菜单均显示 2.5x / 3x（`data-speed=2.5/3`），选择 2.5x 后刷新仍选中且 `#pgRate` 为 `2.5x`；片库胶囊筛选与选中态正常、无返回首页；无页面错误。证据：`online-evidence/online-24ce60d-*`（含播放页菜单/2.5x 及片库截图）。
 - **回滚**：部署前 100% 版本 `d35474bf-ca6a-4941-be5e-a92803ce9090`，回滚命令 `cd cloud/web && npx wrangler rollback d35474bf-ca6a-4941-be5e-a92803ce9090`（本次未触发）。
+
+## WEB-REG-016 网页卡片片名/海报/集数/分类分页整改（fix/web-catalog-display，2026-12-23）
+
+- **现象**：桌面首页卡片无片名；竖版海报被塞进 16:9 cover 裁剪/放大；《交锋》显示 88 集（实际官方 40 集）；分类页只有 23–24 部，无电视剧地区子分类。
+- **根因**：`styles-premium.css` 的 `.p-title/.p-meta` 绝对定位且 `opacity:0` 仅 hover 显示；卡片/相关推荐/继续观看用 16:9 cover 裁竖图；`worker/api/src/episodes.js` 按 offset 追加重复集（1–48 + 1–40 共 88 行）且 `/api/show` 未去重/未按官方集数收口；前端 `BROWSE_PAGE=24` 无自动分页、占位去重后 23<24 隐藏加载按钮，`/api/list` 返回 `total=rows.length` 且 hot_rank 在 offset 100 切换排序造成跨页重复，无 areaGroup。
+- **修复**：新增 `src/catalog-display.js`、`src/episode-list.js`、`worker/api/src/episode-merge.js`；卡片改 2:3 contain 竖版海报 + 常显片名/类型状态小字 + 模糊背景/占位兜底；继续观看显示「看到第N集」；`/api/show` 按集号去重、过滤花絮/预告、按 remarks 官方集数收口，`syncEpisodes` 不再追加重复并裁剪旧重复行；`/api/list` 返回真实 COUNT total、稳定 hot_rank 排序（id tiebreak）、支持 `areaGroup`；前端首屏补足 ≥100 + IntersectionObserver 自动分页 + 「已经到底了」+ 电视剧 全部/国产/韩国/日本/欧美 子分类与 sessionStorage 记忆/滚动恢复。
+- **验收**：`Tests/web-catalog-display.test.mjs` 10 条先红后绿（测试提交 `75fa7ac`，修复 `63825e6`）；全量 **328/328**、`check-web-native-deps` **109/109**、构建通过。改前改后脚本数据见 `evidence/web-catalog-display/measure.json`：首页可见片名 0%→100%；竖图裁切 11→0（桌面首页）/6→0（手机）；《交锋》88 行/48 唯一集名→40 行/40 集；分类改前 23–24→改后首屏 117–120、全库 tv 2320 / movie 1237 / variety 1033 / anime 1011（tv 子分类 国产 1738 / 韩国 136 / 日本 71（片库不足）/ 欧美 276），重复 0；抽查 20 剧+5 综艺+5 动漫改后均不超官方（改前 5 部超官方已修正）。常驻门禁 `scripts/check-web-catalog-display.mjs` 静态 14/14、本地 after API+真实浏览器 91/91，已写入 README 送审清单；截图与报告见 `evidence/web-catalog-display/`。
+- **停点**：未合并 `main`、未部署；等 Ken 确认后再合并部署。
+

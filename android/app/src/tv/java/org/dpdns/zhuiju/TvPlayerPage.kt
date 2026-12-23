@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -160,8 +162,8 @@ internal fun PlayerPage(
                         }
                         HboPlayerActionButton("上一集", HboControlGlyphKind.PREV, showIcon = true) { onAction(PlayerAction.PreviousEpisode) }
                         HboPlayerActionButton("下一集", HboControlGlyphKind.NEXT, showIcon = true) { onAction(PlayerAction.NextEpisode) }
-                        HboPlayerActionButton("选集", HboControlGlyphKind.LIST, Modifier.focusRequester(linePickerFocus).testTag("line-picker"), showIcon = true) { onAction(PlayerAction.OpenEpisodePicker) }
-                        HboPlayerActionButton("设置", HboControlGlyphKind.MENU, Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button"), showIcon = true) { onAction(PlayerAction.OpenMenu) }
+                        HboPlayerActionButton("选集", HboControlGlyphKind.LIST, Modifier.focusRequester(linePickerFocus).testTag("player-episode-picker"), showIcon = true) { onAction(PlayerAction.OpenEpisodePicker) }
+                        HboPlayerActionButton("设置", HboControlGlyphKind.MENU, Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button").semantics { contentDescription = "播放设置" }, showIcon = true) { onAction(PlayerAction.OpenMenu) }
                     }
                 }
                 Text("${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption, modifier = Modifier.padding(top = TvHboTheme.SpaceXxs).testTag("player-clock"))

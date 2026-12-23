@@ -197,7 +197,7 @@ class TvAccountUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         rule.onNodeWithTag("detail-start").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("player-controls-toggle").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.waitForIdle()
     }
@@ -330,7 +330,7 @@ class TvAccountUiTest {
         rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.any { it.idx == 0 && it.positionMs == 185_000L } } }
         rule.runOnIdle { player.positionMs = 240_000L }
         val beforeExit = synchronized(account.uploads) { account.uploads.size }
-        rule.onNodeWithText("返回详情").performClick()
+        rule.activity.onBackPressedDispatcher.onBackPressed()
         rule.waitForIdle()
         rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.size > beforeExit } }
         assertTrue(synchronized(account.uploads) { account.uploads.any { it.idx == 1 && it.positionMs == 240_000L } })
@@ -354,7 +354,7 @@ class TvAccountUiTest {
         rule.onNodeWithText("暂停").performClick()
         rule.onNodeWithText("下一集").performClick()
         rule.waitUntil(5_000) { player.prepared >= 2 }
-        rule.onNodeWithText("返回详情").performClick()
+        rule.activity.onBackPressedDispatcher.onBackPressed()
         rule.waitForIdle()
         assertEquals(0, account.requestCount)
         assertTrue(account.uploads.isEmpty())

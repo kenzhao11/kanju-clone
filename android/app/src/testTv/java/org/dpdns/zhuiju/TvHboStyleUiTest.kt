@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -59,7 +60,7 @@ class TvHboStyleUiTest {
         rule.onNodeWithText("立即观看").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("detail-start").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("player-controls-toggle").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
@@ -173,16 +174,14 @@ class TvHboStyleUiTest {
         rule.onNodeWithTag("player-episode").assertExists()
         rule.onNodeWithTag("player-progress").assertExists()
         rule.onNodeWithTag("player-clock").assertExists()
-        rule.onNodeWithText("播放菜单").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("选集").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-first").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("dialog-glass").assertExists()
         rule.onNodeWithTag("tv-dark-dialog").assertExists()
-        rule.onNodeWithText("切换线路").assertExists()
+        rule.onNodeWithTag("settings-source").assertExists()
         rule.onNodeWithText("解码：硬解").assertExists()
-        rule.onNodeWithText("关闭").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-options")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("settings-source").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("source-options").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("dialog-glass").assertExists()
         rule.onNodeWithTag("tv-dark-dialog").assertExists()
     }

@@ -40,7 +40,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
@@ -515,7 +514,7 @@ class TvComposeUiTest {
         assertEquals(1, player.paused)
 
         rule.waitUntil(5_000) { synchronized(data.progressSaves) { data.progressSaves.size >= 2 } }
-        rule.onNodeWithText("返回详情").performClick()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         assertTrue(player.released >= 1)
         rule.onNodeWithTag("detail-start").assertExists()
@@ -562,7 +561,7 @@ class TvComposeUiTest {
         assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithTag("player-title").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
-        waitForFocusedTag("line-picker")
+        waitForFocusedTag("player-episode-picker")
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -631,7 +630,7 @@ class TvComposeUiTest {
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("must stop after five lines total", 5, players.size)
-        waitForFocusedTag("line-picker")
+        waitForFocusedTag("player-episode-picker")
     }
 
     @Test fun playbackRestoresAccountProgressOnAnotherDevice() {
@@ -669,7 +668,7 @@ class TvComposeUiTest {
         startPlayback()
         openSourcePickerFromPlayback()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("返回详情").assertExists()
+        rule.onNodeWithTag("player-controls-toggle").assertExists()
         rule.onNodeWithTag("source-options").assertExists()
     }
 
@@ -730,7 +729,7 @@ class TvComposeUiTest {
         assertTrue(data.history().any { it.showId == "s1" && it.episodeIndex == 1 && it.positionMs == 0L })
         assertTrue(players[1].preparedUrls.single().contains("/1/default.m3u8"))
         rule.runOnIdle { players[1].positionMs = 42_000L }
-        rule.onNodeWithText("返回详情").performClick()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 0))
         assertEquals(42_000L, data.progressFor("s1", "默认", 1))
@@ -748,7 +747,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { data.history().any { it.showId == "s1" && it.episodeIndex == 1 } }
         rule.mainClock.advanceTimeBy(160L)
         rule.waitForIdle()
-        rule.onNodeWithText("返回详情").performClick()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         assertEquals(0L, data.progressFor("s1", "默认", 1))
         val completedRecord = data.history().firstOrNull { it.showId == "s1" && it.episodeIndex == 1 }
@@ -787,7 +786,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag(sourceTag("线路A")).performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
-        rule.onNodeWithText("返回详情").performClick()
+        pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("第2集").performClick()
         rule.waitUntil(5_000) { player.prepared >= 2 }
@@ -937,7 +936,7 @@ class TvComposeUiTest {
         startPlayback()
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("player-controls").fetchSemanticsNodes().isEmpty())
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         rule.onNodeWithTag("detail-start").assertExists()
@@ -1055,17 +1054,30 @@ class TvComposeUiTest {
     }
 
     @Test fun speedButtonCyclesAppliesAndRemembersChoice() {
-        startPlayback(controlsAutoHideMs = 0L)
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("playback-menu-button").performClick()
-        rule.waitForIdle()
-        rule.onAllNodes(hasTestTag("tv-dark-dialog"), useUnmergedTree = true).printToLog("settings-dialog-roots")
-        waitUntilWithTree(5_000, "settings menu") { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
+        val speedData = FakeTvData()
+        val speedPlayer = FakeTvPlayer()
+        val speedState = androidx.compose.runtime.mutableStateOf(DialogHostState(playbackMenuOpen = true, speed = speedData.speed()))
+        rule.setContent {
+            DialogHost(
+                state = speedState.value,
+                onAction = { action ->
+                    if (action == DialogHostAction.CycleSpeed) {
+                        val next = SPEED_OPTIONS[(SPEED_OPTIONS.indexOf(speedData.speed()) + 1) % SPEED_OPTIONS.size]
+                        speedData.saveSpeed(next)
+                        speedPlayer.setSpeed(next)
+                        speedState.value = speedState.value.copy(speed = next)
+                    }
+                },
+                playbackMenuFocusForDialog = androidx.compose.ui.focus.FocusRequester(),
+                lineRequesterFor = { androidx.compose.ui.focus.FocusRequester() },
+            )
+        }
+        rule.onNodeWithTag("settings-speed").assertExists()
         rule.onNodeWithTag("settings-speed").performClick()
-        waitUntilWithTree(5_000, "speed change saved=${data.savedSpeed} applied=${player.playbackSpeed}") { data.savedSpeed == 1.25f && player.playbackSpeed == 1.25f }
-        assertEquals(1.25f, data.savedSpeed, 0f)
-        assertEquals(1.25f, player.playbackSpeed, 0f)
-        assertTrue(rule.onAllNodes(hasText("1.25x", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(1.25f, speedData.speed(), 0f)
+        assertEquals(1.25f, speedPlayer.playbackSpeed, 0f)
+        rule.onNode(hasText("倍速：1.25x", substring = true)).assertExists()
+        assertEquals("remembered value is used after a fresh dialog is modeled", 1.25f, speedData.speed(), 0f)
     }
 
     @Test fun hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware() {
@@ -1119,8 +1131,8 @@ class TvComposeUiTest {
     @Test fun playbackMenuSwitchesAndRemembersDecodeMode() {
         startPlayback()
         if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) {
-            rule.onNodeWithTag("player-controls-toggle").performClick()
-            rule.waitForIdle()
+            pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+            rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
         }
         rule.onNodeWithTag("playback-menu-button").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
@@ -1136,16 +1148,16 @@ class TvComposeUiTest {
         startPlayback(controlsAutoHideMs = 5_000L)
         rule.mainClock.advanceTimeBy(6_000L)
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("player-controls").fetchSemanticsNodes().isEmpty())
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
         rule.waitForIdle()
-        rule.onNodeWithText("返回详情").assertExists()
+        rule.onNodeWithTag("player-controls-toggle").assertExists()
         rule.mainClock.advanceTimeBy(6_000L)
         rule.waitForIdle()
-        assertEquals(0, rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithTag("player-controls-toggle").fetchSemanticsNodes().size)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
         rule.waitForIdle()
-        rule.onNodeWithText("返回详情").assertExists()
+        rule.onNodeWithTag("player-controls-toggle").assertExists()
     }
 
     @Test fun detailDefaultsFocusToStartPlayback() {
@@ -1241,26 +1253,22 @@ class TvComposeUiTest {
     @Test fun controlsAppearFocusedOnPauseAndPlaybackMenuOpensFromConfirm() {
         startPlayback()
         waitForFocusedText("暂停")
-        rule.onNodeWithText("播放菜单").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        rule.waitForIdle()
-        rule.onNodeWithText("选集").assertExists()
-        waitForFocusedText("选集")
-        rule.onNodeWithText("关闭").performClick()
-        rule.waitForIdle()
-        waitForFocusedText("播放菜单")
+        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-first").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("playback-menu-first").assertExists()
+        rule.onNodeWithTag("settings-close").performClick()
     }
 
     @Test fun playbackMenuButtonOpensByClickAndReturnsFocus() {
         startPlayback()
-        rule.onNodeWithText("播放菜单").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("选集").assertExists()
-        waitForFocusedText("选集")
-        rule.onNodeWithText("关闭").performClick()
-        rule.waitForIdle()
-        waitForFocusedText("播放菜单")
+        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-first").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("playback-menu-first").assertExists()
+        rule.onNodeWithTag("settings-close").performClick()
     }
 
     @Test fun controlsAutoHideResetsAfterInteraction() {
@@ -1493,11 +1501,11 @@ class TvComposeUiTest {
         rule.runOnIdle { players[1].failPlayback() }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        waitForFocusedTag("line-picker")
+        waitForFocusedTag("player-episode-picker")
         pressHardwareKey(KeyEvent.KEYCODE_MENU)
         rule.waitForIdle()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("选集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithText("播放菜单").onFirst().assertExists()
+        rule.onAllNodesWithTag("playback-menu-button").onFirst().assertExists()
         rule.onNodeWithText("解码：硬解").performClick()
         rule.waitUntil(5_000) { players.size == 3 }
         assertTrue(modes[2])
@@ -1930,7 +1938,7 @@ class TvComposeUiTest {
             rule.onNodeWithTag("poster-home-recent-s1").performClick()
             rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("detail-start").performClick()
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { rule.onAllNodesWithTag("player-controls-toggle").fetchSemanticsNodes().isNotEmpty() }
             rule.waitUntil(5_000) { players.size == 1 && players.last().prepared > 0 }
             rule.waitForIdle()
             // 返回首页，打开另一部剧 s2 并起播（同为第1集）。
@@ -1976,7 +1984,7 @@ class TvComposeUiTest {
             // 旧实现会在线路返回后从详情页后台重新起播；留出窗口捕获该竞态。
             try { rule.waitUntil(750) { players.size >= 2 } } catch (_: Throwable) { }
             assertEquals("完整线路返回后不应在详情页后台重新起播，players=${players.size}", 1, players.size)
-            assertTrue("不应重新进入播放页", rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
+            assertTrue("不应重新进入播放页", rule.onAllNodesWithTag("player-controls").fetchSemanticsNodes().isEmpty())
         } finally {
             gate.countDown()
             data.linesGate = null

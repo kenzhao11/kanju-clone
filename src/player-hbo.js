@@ -410,13 +410,27 @@ function episodePosterURL() {
 
 // 手机选集用：左侧缩略图（有剧照用剧照，没有就用海报裁切）+ 右侧完整集名。
 // 只改展示节点，点击仍由 player.js 的 [data-ep] 委托处理。
-function decorateEpisodes(stills = {}) {
+// 剧照可能在初次装饰之后才异步返回，因此既有 .ep-thumb 也要能更新图片。
+let episodeStills = {}
+function decorateEpisodes(nextStills = {}) {
+  if (nextStills && Object.keys(nextStills).length) episodeStills = { ...episodeStills, ...nextStills }
+  const stills = episodeStills
   const poster = episodePosterURL()
   document.querySelectorAll('#pwEpList .ep, #pwEpGrid .ep, #plEpsGrid .ep').forEach((button) => {
-    if (button.querySelector('.ep-thumb')) return
     const idx = Number(button.dataset.ep)
-    const label = (button.textContent || '').trim()
     const src = safeImageUrl(stills[idx] || '') || poster
+    const existing = button.querySelector('.ep-thumb')
+    if (existing) {
+      if (!src) return
+      const img = existing.querySelector('img')
+      if (img) {
+        if (img.getAttribute('src') !== src) img.setAttribute('src', src)
+      } else {
+        existing.innerHTML = `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`
+      }
+      return
+    }
+    const label = (button.textContent || '').trim()
     const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''
     button.innerHTML = `<span class="ep-thumb" aria-hidden="true">${img}</span><span class="ep-name">${esc(label)}</span>`
   })
@@ -448,6 +462,7 @@ function setupDetailPage() {
   if (!pw || !grid || !side) return
   pw.classList.add('hbo-detail')
   const { root, info } = insertDetailView(pw, grid)
+  episodeStills = {}
   decorateEpisodes()
   watchEpisodeLists()
   addCastBackButton(document.getElementById('pwCast'))

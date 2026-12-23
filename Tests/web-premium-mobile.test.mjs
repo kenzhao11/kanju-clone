@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8')
 const css = read('src/styles-premium.css')
@@ -64,4 +65,58 @@ test('手机首页本周更新：日期横滑+当天海报，无数据时整块�
   assert.match(css, /\.week-rail\[hidden\]\s*\{\s*display:\s*none\s*!important/)
   assert.match(css, /\.week-rail \.days\s*\{[^}]*overflow-x:\s*auto/)
   assert.match(css, /\.week-rail \.days\s*\{[^}]*display:\s*flex/)
+})
+
+
+test('选集先按海报装饰，异步剧照返回后仍会替换缩略图', () => {
+  const code = playerHbo.slice(playerHbo.indexOf('function safeImageUrl'), playerHbo.indexOf('function watchEpisodeLists'))
+  const makeImg = (src) => ({
+    src,
+    getAttribute(k) { return k === 'src' ? this.src : null },
+    setAttribute(k, v) { if (k === 'src') this.src = v },
+  })
+  const makeButton = (idx, label) => {
+    const button = { dataset: { ep: String(idx) }, textContent: label, _thumb: null, _name: '' }
+    button.querySelector = (sel) => {
+      if (sel === '.ep-thumb') return button._thumb
+      if (sel === 'img') return button._thumb?.querySelector('img') ?? null
+      return null
+    }
+    Object.defineProperty(button, 'innerHTML', {
+      get() { return '' },
+      set(html) {
+        const src = html.match(/<img src="([^"]*)"/)?.[1]
+        button._name = html.match(/class="ep-name">([^<]*)</)?.[1] ?? ''
+        const thumb = { _img: src ? makeImg(src) : null }
+        thumb.querySelector = (sel) => (sel === 'img' ? thumb._img : null)
+        Object.defineProperty(thumb, 'innerHTML', {
+          get() { return '' },
+          set(html) {
+            const s = html.match(/<img src="([^"]*)"/)?.[1]
+            thumb._img = s ? makeImg(s) : null
+          },
+        })
+        button._thumb = thumb
+      },
+    })
+    return button
+  }
+  const buttons = [makeButton(0, '第1集'), makeButton(1, '第2集')]
+  const context = {
+    esc: (s) => String(s),
+    document: {
+      getElementById: () => ({ getAttribute: (name) => (name === 'poster' ? 'https://cdn/poster.jpg' : '') }),
+      querySelectorAll: () => buttons,
+    },
+  }
+  vm.runInNewContext(code, context)
+  context.decorateEpisodes()
+  assert.equal(buttons[0].querySelector('.ep-thumb').querySelector('img').src, 'https://cdn/poster.jpg')
+  // 先装饰、后异步拿到剧照：既有缩略图必须被替换
+  context.decorateEpisodes({ 0: 'https://cdn/still0.jpg' })
+  assert.equal(buttons[0].querySelector('.ep-thumb').querySelector('img').src, 'https://cdn/still0.jpg')
+  assert.equal(buttons[1].querySelector('.ep-thumb').querySelector('img').src, 'https://cdn/poster.jpg')
+  // 列表重渲染触发无参装饰时，已返回的剧照不能丢
+  context.decorateEpisodes()
+  assert.equal(buttons[0].querySelector('.ep-thumb').querySelector('img').src, 'https://cdn/still0.jpg')
 })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nextDownloadLine, rankDownloadLines } from '../src/download-line-policy.js'
+import { nextDownloadLine, rankDownloadLines } from '../../src/download-line-policy.js'
 
 const table = [
   { label: '1080P-普通', provider: 'normal-1080', quality: 1080 },

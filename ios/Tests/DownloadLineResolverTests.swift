@@ -52,7 +52,7 @@ final class DownloadLineResolverTests: XCTestCase {
         }
         wait(for: [done], timeout: 3)
         XCTAssertTrue(resolvedSuccessfully)
-        XCTAssertEqual(requestedURLs.map(\\.path), ["/api/lines", "/api/play"])
+        XCTAssertEqual(requestedURLs.map { $0.path }, ["/api/lines", "/api/play"])
         XCTAssertTrue(requestedURLs.allSatisfy { $0.scheme == expectedOrigin.scheme && $0.host == expectedOrigin.host && $0.port == expectedOrigin.port })
     }
 

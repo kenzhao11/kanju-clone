@@ -1,6 +1,6 @@
 # 阿噗影视网页版高级感改版（feat/web-premium）自查与验收
 
-- **分支 / 提交**：`feat/web-premium` → `d5b726b`（最新返修；`25decfd` 为审核意见修复，前序实现 `b63d0d9`、证据 `b1500e6`；规范单独提交 `3c5ba65`）；未合入 main、未部署。
+- **分支 / 提交**：`feat/web-premium` → `17ec44d`（最新复审范围说明；核心返修 `25decfd`、下载持久化 `d5b726b`、基线说明 `43badb9`；规范单独提交 `3c5ba65`）；未合入 main、未部署。
 - **基线**：最新 `main` `736b984`。
 - **红线**：`player.js`、`player-policy.js`、`player-ctrl.js`、`runtime.js`、`api.js`、`auth.js`、`catalog.gen.js`、`worker/` 均未改；原生注入层脚本未改；注入层自绘 `#iosDlPage` / `#iosMinePage` / `#iosSettingsSheet` 样式未动。
 

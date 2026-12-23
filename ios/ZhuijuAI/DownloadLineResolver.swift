@@ -55,7 +55,8 @@ final class DownloadLineResolver {
         let pageOrigin: String
         if let components = URLComponents(string: ref),
            let scheme = components.scheme, let host = components.host {
-            pageOrigin = scheme + "://" + host + (components.port.map { ":\($0)" ?? "")
+            let portSuffix = components.port.map { ":\($0)" } ?? ""
+            pageOrigin = scheme + "://" + host + portSuffix
         } else {
             pageOrigin = baseURL
         }

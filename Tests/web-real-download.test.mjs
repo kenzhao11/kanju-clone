@@ -828,6 +828,13 @@ test('复审回归: 我的下载恢复后续下会申请 readwrite 权限，而�
   assert.match(readFileSync(new URL('../src/pages/mine.js', import.meta.url), 'utf8'), /queryPermission\?\.\(\{ mode: 'readwrite' \}\)/)
 })
 
+test('复审回归: 同剧多集只按精确文件名关联，不使用片名前缀猜测', () => {
+  const mineSrc = readFileSync(new URL('../src/pages/mine.js', import.meta.url), 'utf8')
+  const itemsFn = mineSrc.slice(mineSrc.indexOf('function downloadItems'), mineSrc.indexOf('function renderDownloads'))
+  assert.match(itemsFn, /r\.fileName && r\.fileName === file\.name/)
+  assert.doesNotMatch(itemsFn, /startsWith\(String\(r\.title/)
+})
+
 test('复审回归: 下载记录读改写必须串行，避免并发 onChange 互相覆盖', () => {
   const storeSrc = readFileSync(new URL('../src/download-store.js', import.meta.url), 'utf8')
   assert.match(storeSrc, /recordWriteQueue|serialize|串行/)

@@ -896,6 +896,7 @@ export class EpisodeDownloadQueue {
           task.status = 'done'
           task.percent = 100
           task.result = result || null
+          task.fileName = result?.fileName || task.fileName || ''
           if (result?.sourceLabel) task.lineLabel = result.sourceLabel
           else if (source?.label) task.lineLabel = source.label
         }

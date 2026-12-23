@@ -110,7 +110,8 @@ function playLocalFile(file) {
 
 function downloadItems() {
   const items = localFiles.map((file) => {
-    const record = downloadRecords.find((r) => r.fileName === file.name || file.name.startsWith(String(r.title || '').slice(0, 8)))
+    // 只按下载完成时保存的精确文件名关联；同剧多集不能用片名模糊匹配。
+    const record = downloadRecords.find((r) => r.fileName && r.fileName === file.name)
     return {
       key: record?.key || `file:${file.name}`,
       title: record?.title || file.name.replace(/\.[^.]+$/, ''),
@@ -170,14 +171,35 @@ function ensureDownloadQueue() {
       signal: opts.signal,
     }),
     onChange: (tasks) => {
-      for (const task of tasks) if (task.status === 'done') void upsertDownloadRecord({ key: task.key, status: 'done' })
+      for (const task of tasks) if (task.status === 'done') {
+        void upsertDownloadRecord({
+          key: task.key,
+          showId: task.showId,
+          epIdx: task.epIdx,
+          title: task.title,
+          label: task.label,
+          fileName: task.fileName || task.result?.fileName || '',
+          status: 'done',
+          percent: 100,
+        })
+      }
       renderDownloads()
     },
   })
   return dlQueue
 }
 
-function resumeDownload(record) {
+async function resumeDownload(record) {
+  if (!downloadDir?.requestPermission) {
+    showToast('请先允许读写下载目录')
+    return
+  }
+  const permission = await downloadDir.requestPermission({ mode: 'readwrite' }).catch(() => 'denied')
+  if (permission !== 'granted') {
+    showToast('需要允许读写下载目录才能继续下载')
+    renderDownloads(true)
+    return
+  }
   ensureDownloadQueue().enqueue([{
     key: record.key, showId: record.showId, epIdx: Number(record.epIdx) || 0,
     title: record.title, label: record.label,
@@ -190,7 +212,7 @@ async function restoreDownloads() {
   const saved = await getSaved('directory').catch(() => null)
   if (!saved) { renderDownloads(); return }
   downloadDir = saved
-  const perm = await saved.queryPermission?.({ mode: 'read' }).catch(() => 'denied')
+  const perm = await saved.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')
   if (perm === 'granted') {
     localFiles = await collectVideoFiles(saved)
     renderDownloads()
@@ -207,7 +229,7 @@ async function restoreDownloads() {
 async function openLocalDownloads() {
   try {
     if (downloadDir?.requestPermission) {
-      const permission = await downloadDir.requestPermission({ mode: 'read' })
+      const permission = await downloadDir.requestPermission({ mode: 'readwrite' })
       if (permission === 'granted') {
         localFiles = await collectVideoFiles(downloadDir)
         renderDownloads()

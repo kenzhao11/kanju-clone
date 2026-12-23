@@ -3,6 +3,8 @@ const DB_NAME = 'kj-premium-downloads'
 const STORE = 'kv'
 const RECORDS_KEY = 'records'
 let dbPromise = null
+// IndexedDB 的读-改-写必须串行；播放页每次 onChange 都会触发异步持久化。
+let recordWriteQueue = Promise.resolve()
 
 function openDb() {
   if (dbPromise) return dbPromise
@@ -48,15 +50,23 @@ export async function listDownloadRecords() {
 
 export async function upsertDownloadRecord(record) {
   if (!record?.key) return false
-  const rows = await listDownloadRecords()
-  const index = rows.findIndex((item) => item.key === record.key)
-  const next = { ...(index >= 0 ? rows[index] : {}), ...record, time: record.time || Date.now() }
-  if (index >= 0) rows[index] = next
-  else rows.unshift(next)
-  return setSaved(RECORDS_KEY, rows.slice(0, 100))
+  const write = recordWriteQueue.then(async () => {
+    const rows = await listDownloadRecords()
+    const index = rows.findIndex((item) => item.key === record.key)
+    const next = { ...(index >= 0 ? rows[index] : {}), ...record, time: record.time || Date.now() }
+    if (index >= 0) rows[index] = next
+    else rows.unshift(next)
+    return setSaved(RECORDS_KEY, rows.slice(0, 100))
+  })
+  recordWriteQueue = write.catch(() => {})
+  return write
 }
 
 export async function removeDownloadRecord(key) {
-  const rows = (await listDownloadRecords()).filter((item) => item.key !== key)
-  return setSaved(RECORDS_KEY, rows)
+  const write = recordWriteQueue.then(async () => {
+    const rows = (await listDownloadRecords()).filter((item) => item.key !== key)
+    return setSaved(RECORDS_KEY, rows)
+  })
+  recordWriteQueue = write.catch(() => {})
+  return write
 }

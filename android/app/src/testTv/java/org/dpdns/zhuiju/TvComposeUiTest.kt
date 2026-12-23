@@ -312,14 +312,14 @@ class TvComposeUiTest {
     private fun openDetail(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
         openHome(syncIntervalMs, controlsAutoHideMs)
         rule.onAllNodes(hasText("立即观看") and hasClickAction()).onFirst().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
     private fun startPlayback(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
         openDetail(syncIntervalMs, controlsAutoHideMs)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.waitForIdle()

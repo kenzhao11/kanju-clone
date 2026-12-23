@@ -180,7 +180,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                     else -> false
                 }
             }.padding(TvHboTheme.SpaceXxs)) {
-                Text("为你精选", color = TvHboTheme.Accent, style = TvHboTheme.Meta, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("home-hero-label"))
+                Text("为你精选", color = TvHboTheme.Accent, style = TvHboTheme.Meta, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("home-hero-label"))
                 val heroTitle = selected?.title ?: "欢迎来到阿噗影视"
                 val titleStyle = if (compact) TvHboTheme.CompactHeroTitle else when {
                     heroTitle.length > 12 -> TvHboTheme.HeroTitleXLong

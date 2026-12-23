@@ -157,7 +157,7 @@ internal fun PlayerPage(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = TvHboTheme.SpaceMd)) {
                         Text(ui.title.ifBlank { "播放" }, color = TvHboTheme.TextPrimary, style = TvHboTheme.PlayerTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-title"))
-                        Text("${state.episodeLabel} · ${state.line.ifBlank { "默认" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.PlayerMeta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-episode"))
+                        Text(state.episodeLabel, color = TvHboTheme.TextSecondary, style = TvHboTheme.PlayerMeta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-episode"))
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), verticalAlignment = Alignment.CenterVertically) {
                         HboPlayerActionButton(if (state.isPlaying) "暂停" else "播放", if (state.isPlaying) HboControlGlyphKind.PAUSE else HboControlGlyphKind.PLAY, Modifier.focusRequester(playPauseFocus), showIcon = true) {

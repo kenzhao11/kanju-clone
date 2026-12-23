@@ -124,7 +124,7 @@ internal fun HboFocusButton(
                 color = if (hideLabel) Color.Transparent else foreground,
                 style = textStyle ?: if (compact) TvHboTheme.ButtonCompact else TvHboTheme.Button,
                 modifier = if (hideLabel) Modifier.semantics { contentDescription = label } else Modifier,
-                fontWeight = if (focused || selected || style == HboButtonStyle.Primary) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (focused || selected || style == HboButtonStyle.Primary) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -266,8 +266,12 @@ internal fun HboNavRail(
         listOf(
             HboNavEntry("首页", "首页", HboIconKind.HOME),
             HboNavEntry("片库", "片库", HboIconKind.MOVIE),
-            HboNavEntry("观看记录", "历史", HboIconKind.HISTORY),
+            HboNavEntry("历史", "历史", HboIconKind.HISTORY),
             HboNavEntry("片单", "片单", HboIconKind.TV),
+        )
+    }
+    val secondaryEntries = remember {
+        listOf(
             HboNavEntry("搜索", "搜索", HboIconKind.SEARCH),
             HboNavEntry("设置", "设置", HboIconKind.SETTINGS),
             HboNavEntry("登录账号", "账号", HboIconKind.ACCOUNT),
@@ -293,7 +297,11 @@ internal fun HboNavRail(
         horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(itemGap),
     ) {
-        entries.forEach { entry ->
+        (entries + secondaryEntries).forEachIndexed { index, entry ->
+            if (index == entries.size) {
+                Spacer(Modifier.fillMaxWidth().padding(vertical = TvHboTheme.SpaceXs).height(TvHboTheme.BorderThin).background(TvHboTheme.Outline))
+                if (expanded) Text("更多", color = TvHboTheme.TextTertiary, style = TvHboTheme.Caption, modifier = Modifier.padding(start = TvHboTheme.SpaceSm))
+            }
             val active = page == entry.label
             var focused by remember { mutableStateOf(false) }
             val itemShape = RoundedCornerShape(TvHboTheme.RadiusMd)
@@ -327,7 +335,7 @@ internal fun HboNavRail(
                     text = if (expanded) entry.label else entry.shortLabel,
                     color = if (expanded) TvHboTheme.TextPrimary else Color.Transparent,
                     style = if (expanded) TvHboTheme.NavLabel else TvHboTheme.NavLabel.copy(fontSize = 20.sp),
-                    fontWeight = if (active || focused) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
                     modifier = if (expanded) Modifier.weight(1f) else Modifier.width(0.dp).height(0.dp),
@@ -682,7 +690,7 @@ internal fun HboPlayerActionButton(
         modifier = modifier.height(TvHboTheme.SpaceXxl * 1.5f),
         style = HboButtonStyle.Secondary,
         compact = true,
-        textStyle = TvHboTheme.ButtonCompact.copy(fontSize = if (showIcon) 16.sp else 18.sp),
+        textStyle = TvHboTheme.ButtonCompact,
         leading = if (showIcon) ({ HboControlGlyph(glyph) }) else null,
         contentPadding = PaddingValues(horizontal = if (showIcon) TvHboTheme.SpaceSm else TvHboTheme.SpaceXs, vertical = TvHboTheme.SpaceXs),
         hideLabel = showIcon,

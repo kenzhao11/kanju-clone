@@ -66,6 +66,9 @@ internal sealed interface DetailAction {
     data class SelectLine(val lineName: String) : DetailAction
     data class SelectEpisode(val episode: TvEpisode) : DetailAction
     data object OpenSynopsis : DetailAction
+    data object AddToWatchlist : DetailAction
+    data object OpenMoreMenu : DetailAction
+    /** Kept for existing callers; detail no longer exposes line selection. */
     data object OpenLineDialog : DetailAction
 }
 
@@ -102,8 +105,8 @@ internal fun DetailPage(
                 HboFocusButton(continueLabel ?: "播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
                     onAction(if (continueLabel == null) DetailAction.StartPrimary else DetailAction.ContinueWatching)
                 }
-                HboFocusButton("片单", Modifier.testTag("detail-watchlist"), HboButtonStyle.Secondary) { }
-                HboFocusButton("更多", Modifier.testTag("detail-more"), HboButtonStyle.Secondary) { onAction(DetailAction.OpenLineDialog) }
+                HboFocusButton("片单", Modifier.testTag("detail-watchlist"), HboButtonStyle.Secondary) { onAction(DetailAction.AddToWatchlist) }
+                HboFocusButton("更多", Modifier.testTag("detail-more"), HboButtonStyle.Secondary) { onAction(DetailAction.OpenMoreMenu) }
             }
             val lines = state.detail?.lines.orEmpty()
             Text("选择剧集", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))

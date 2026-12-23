@@ -343,6 +343,8 @@ internal interface TvDataSource {
     fun progressFor(showId: String, line: String, episodeIndex: Int): Long
     fun saveProgress(record: TvWatchRecord)
     fun clearProgress(showId: String, line: String, episodeIndex: Int)
+    fun watchlist(): List<String> = emptyList()
+    fun saveWatchlist(showIds: List<String>) {}
     fun speed(): Float
     fun saveSpeed(speed: Float)
     /** 软解开关（默认硬解 MediaCodec）。 */
@@ -553,6 +555,16 @@ internal class TvRepository(
         }
     }
 
+    override fun watchlist(): List<String> = runCatching {
+        JSONArray(prefs.getString(KEY_WATCHLIST, "[]") ?: "[]").let { json ->
+            (0 until json.length()).mapNotNull { json.optString(it).takeIf(String::isNotBlank) }
+        }
+    }.getOrDefault(emptyList())
+
+    override fun saveWatchlist(showIds: List<String>) {
+        prefs.edit().putString(KEY_WATCHLIST, JSONArray(showIds.distinct()).toString()).apply()
+    }
+
     override fun speed(): Float = prefs.getFloat(KEY_SPEED, 1f).coerceIn(1f, 3f)
 
     override fun saveSpeed(speed: Float) {
@@ -570,6 +582,7 @@ internal class TvRepository(
         const val KEY_SECRET = "apiKey"
         const val KEY_CUSTOM = "apiKeyCustom"
         const val KEY_HISTORY = "watchHistory"
+        const val KEY_WATCHLIST = "watchlist"
         const val KEY_SPEED = "playbackSpeed"
         const val KEY_SOFTWARE_DECODING = "softwareDecoding"
     }

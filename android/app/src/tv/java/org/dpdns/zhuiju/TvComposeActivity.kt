@@ -205,6 +205,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var featuredIndex by remember { mutableIntStateOf(0) }
     var carouselPaused by remember { mutableStateOf(false) }
     var recentShows by remember { mutableStateOf(emptyList<TvShow>()) }
+    var watchlistShows by remember { mutableStateOf(emptyList<TvShow>()) }
     var continueShows by remember { mutableStateOf(emptyList<TvShow>()) }
     var continueProgress by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var synopsisOpen by remember { mutableStateOf(false) }
@@ -216,6 +217,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var detailProgress by remember { mutableStateOf<TvResolvedProgress?>(null) }
     var selectedLine by remember { mutableStateOf("") }
     var showPlaybackMenu by remember { mutableStateOf(false) }
+    var detailMoreMenuOpen by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
     var lineDialogOpen by remember { mutableStateOf(false) }
     var lineDialogLoading by remember { mutableStateOf(false) }
@@ -329,7 +331,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 categoryShelves = loaded
                 val hero = (loaded[1].orEmpty() + loaded[2].orEmpty()).distinctBy { it.id }
                     .sortedByDescending { if (it.backdrop.isNotBlank()) 1 else 0 }
-                    .take(10).ifEmpty { first.shows.take(10) }
+                    .take(5).ifEmpty { first.shows.take(5) }
                 featuredShows = hero
                 featuredIndex = 0
                 featured = hero.firstOrNull()
@@ -587,7 +589,12 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
             }
         }
     }
-    LaunchedEffect(page) {
+    LaunchedEffect(page, data) {
+        if (page == "片单") {
+            watchlistShows = data.watchlist().mapNotNull { id ->
+                runCatching { withContext(Dispatchers.IO) { data.detail(id).show } }.getOrNull()
+            }
+        }
         if (page == "登录账号") {
             delay(60)
             if (accountUser == null) runCatching { accountUsernameFocus.requestFocus() }
@@ -596,7 +603,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     LaunchedEffect(page, featuredShows, carouselPaused) {
         if (page != "首页" || carouselPaused || featuredShows.size <= 1) return@LaunchedEffect
         while (true) {
-            delay(6_000L)
+            delay(8_000L)
             if (page == "首页" && featuredShows.isNotEmpty()) {
                 val next = (featuredIndex + 1) % featuredShows.size
                 featuredIndex = next
@@ -824,12 +831,16 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     retryFocus = retryFocus,
                     playerViewFactory = { p -> playback.createPlayerView(p) },
                 )
-                page == "观看记录" -> TvWatchHistoryPage(
+                page == "片单" -> TvWatchlistPage(
+                    shows = watchlistShows,
+                    onOpen = ::openShow,
+                )
+                page == "历史" -> TvWatchHistoryPage(
                     records = data.history(),
                     onContinue = { record ->
                         selected = record.asShow()
                         selectedLine = record.line
-                        detailReturnPage = "观看记录"
+                        detailReturnPage = "历史"
                         page = "详情"
                         scope.launch {
                             try {
@@ -889,7 +900,16 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             is DetailAction.SelectLine -> selectedLine = action.lineName
                             is DetailAction.SelectEpisode -> startEpisode(action.episode, selectedLine)
                             DetailAction.OpenSynopsis -> synopsisOpen = true
-                            DetailAction.OpenLineDialog -> openLineDialog()
+                            DetailAction.AddToWatchlist -> selected?.let { show ->
+                                val ids = data.watchlist().toMutableList()
+                                val added = if (show.id in ids) { ids.remove(show.id); false } else { ids.add(0, show.id); true }
+                                data.saveWatchlist(ids)
+                                if (page == "片单") watchlistShows = watchlistShows.filterNot { it.id == show.id }
+                                else if (added && page == "详情") watchlistShows = listOf(show) + watchlistShows.filterNot { it.id == show.id }
+                                status = if (added) "已加入片单" else "已从片单移除"
+                            }
+                            DetailAction.OpenMoreMenu -> detailMoreMenuOpen = true
+                            DetailAction.OpenLineDialog -> Unit
                         }
                     },
                     detailStartFocus = detailStartFocus,
@@ -1028,11 +1048,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
-                    "观看记录" -> page = "观看记录"
-                    "片单" -> { page = "片单"; status = "片单功能即将上线" }
-                    "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
+                    "历史" -> page = "历史"
+                    "片单" -> page = "片单"
                     "片库" -> openLibrary()
-                    else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
+                    else -> page = label
                 }
             },
             modifier = Modifier.align(Alignment.CenterStart),
@@ -1045,12 +1064,14 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
             synopsisOpen = synopsisOpen && selected != null,
             synopsis = selected?.synopsis?.ifBlank { "暂无剧情简介" } ?: "",
             playbackMenuOpen = showPlaybackMenu,
+            detailMoreMenuOpen = detailMoreMenuOpen,
             softwareDecoding = playbackUi.softwareDecoding,
             lineDialogOpen = lineDialogOpen,
             lineDialogLoading = lineDialogLoading,
             lineDialogLines = lineDialogLines,
             currentLine = playbackUi.line,
             currentLineKey = playbackUi.lineKey,
+            speed = speed,
             selectedLine = selectedLine,
             settingsOpen = settingsOpen,
             settingsError = settingsError,
@@ -1062,8 +1083,23 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
             when (action) {
                 DialogHostAction.DismissSynopsis -> synopsisOpen = false
                 DialogHostAction.DismissPlaybackMenu -> closePlaybackMenu()
+                DialogHostAction.DismissDetailMoreMenu -> detailMoreMenuOpen = false
+                DialogHostAction.AddToWatchlist -> selected?.let { show ->
+                    val ids = data.watchlist().toMutableList()
+                    val added = if (show.id in ids) { ids.remove(show.id); false } else { ids.add(0, show.id); true }
+                    data.saveWatchlist(ids)
+                    if (added) watchlistShows = listOf(show) + watchlistShows.filterNot { it.id == show.id }
+                    else watchlistShows = watchlistShows.filterNot { it.id == show.id }
+                    status = if (added) "已加入片单" else "已从片单移除"
+                    detailMoreMenuOpen = false
+                }
                 DialogHostAction.OpenEpisodePicker -> { closePlaybackMenu(false); exitPlayback() }
                 DialogHostAction.OpenLinePickerFromMenu -> { closePlaybackMenu(false); openLineDialog() }
+                DialogHostAction.CycleSpeed -> {
+                    val idx = SPEED_OPTIONS.indexOf(speed)
+                    val next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+                    speed = next; data.saveSpeed(next); playback.setSpeed(next)
+                }
                 is DialogHostAction.ToggleDecode -> { closePlaybackMenu(); switchDecodeMode(action.software) }
                 DialogHostAction.DismissLineDialog -> { lineDialogOpen = false; lineDialogLoading = false }
                 is DialogHostAction.ChooseLine -> chooseLine(action.lineName)

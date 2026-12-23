@@ -28,12 +28,14 @@ internal data class DialogHostState(
     val synopsisOpen: Boolean = false,
     val synopsis: String = "",
     val playbackMenuOpen: Boolean = false,
+    val detailMoreMenuOpen: Boolean = false,
     val softwareDecoding: Boolean = false,
     val lineDialogOpen: Boolean = false,
     val lineDialogLoading: Boolean = false,
     val lineDialogLines: List<TvLine> = emptyList(),
     val currentLine: String = "",
     val currentLineKey: String = "",
+    val speed: Float = 1f,
     val selectedLine: String = "",
     val settingsOpen: Boolean = false,
     val settingsError: String = "",
@@ -50,8 +52,11 @@ private fun displayLineName(index: Int, line: TvLine): String {
 internal sealed interface DialogHostAction {
     data object DismissSynopsis : DialogHostAction
     data object DismissPlaybackMenu : DialogHostAction
+    data object DismissDetailMoreMenu : DialogHostAction
+    data object AddToWatchlist : DialogHostAction
     data object OpenEpisodePicker : DialogHostAction
     data object OpenLinePickerFromMenu : DialogHostAction
+    data object CycleSpeed : DialogHostAction
     data class ToggleDecode(val software: Boolean) : DialogHostAction
     data object DismissLineDialog : DialogHostAction
     data class ChooseLine(val lineName: String) : DialogHostAction
@@ -80,13 +85,25 @@ internal fun DialogHost(
         }
     }
 
-    if (state.playbackMenuOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissPlaybackMenu) }, title = "播放菜单") {
+    if (state.detailMoreMenuOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissDetailMoreMenu) }, title = "更多") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+            HboFocusButton("加入片单", Modifier.fillMaxWidth().testTag("detail-more-watchlist"), HboButtonStyle.DialogOption) {
+                onAction(DialogHostAction.AddToWatchlist)
+            }
+            HboFocusButton("关闭", Modifier.fillMaxWidth(), HboButtonStyle.Secondary) { onAction(DialogHostAction.DismissDetailMoreMenu) }
+        }
+    }
+
+    if (state.playbackMenuOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissPlaybackMenu) }, title = "播放设置") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
             HboFocusButton("选集", Modifier.fillMaxWidth().focusRequester(playbackMenuFocusForDialog).testTag("playback-menu-first"), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.OpenEpisodePicker)
             }
             HboFocusButton("切换线路", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.OpenLinePickerFromMenu)
+            }
+            HboFocusButton("倍速：${formatSpeed(state.speed)}×", Modifier.fillMaxWidth().testTag("settings-speed"), HboButtonStyle.DialogOption) {
+                onAction(DialogHostAction.CycleSpeed)
             }
             HboFocusButton("解码：${if (state.softwareDecoding) "软解" else "硬解"}", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.ToggleDecode(!state.softwareDecoding))

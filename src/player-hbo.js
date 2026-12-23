@@ -309,6 +309,9 @@ function wireDetailActions(pw, root, info) {
     }
     if (event.target.closest('[data-pw-act="dl"]')) {
       noteDownloadIntent(info)
+      // 下载是明确的用户动作：放行详情守卫挂起的 /api/play 取源请求，否则网页下载会一直等到超时。
+      if (guard) guard.allow = true
+      window.__hboReleasePlay?.()
       return
     }
     if (event.target.closest('[data-premium-more]')) {
@@ -385,8 +388,44 @@ async function enrichDetailInfo(root, info) {
     logo: remote.logo || remote.logo_zh || remote.logo_en || info.logo || '',
   }
   paintDetailInfo(root, merged)
+  const stills = {}
+  ;(remote.episodes || []).forEach((ep, i) => {
+    const idx = Number(ep?.idx ?? i)
+    const raw = ep?.still || ep?.still_url || ep?.thumb || ep?.pic || ep?.episode_pic || ''
+    if (raw) stills[idx] = raw
+  })
+  decorateEpisodes(stills)
   const detailBg = document.querySelector('.pw-detail-bg')
   if (detailBg && remote.backdrop) setBackdrop(detailBg, remote.backdrop)
+}
+
+function safeImageUrl(raw) {
+  const value = String(raw || '').trim()
+  return /^https?:\/\//i.test(value) || /^data:image\//i.test(value) ? value : ''
+}
+
+function episodePosterURL() {
+  return safeImageUrl(document.getElementById('video')?.getAttribute('poster') || '')
+}
+
+// 手机选集用：左侧缩略图（有剧照用剧照，没有就用海报裁切）+ 右侧完整集名。
+// 只改展示节点，点击仍由 player.js 的 [data-ep] 委托处理。
+function decorateEpisodes(stills = {}) {
+  const poster = episodePosterURL()
+  document.querySelectorAll('#pwEpList .ep, #pwEpGrid .ep, #plEpsGrid .ep').forEach((button) => {
+    if (button.querySelector('.ep-thumb')) return
+    const idx = Number(button.dataset.ep)
+    const label = (button.textContent || '').trim()
+    const src = safeImageUrl(stills[idx] || '') || poster
+    const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''
+    button.innerHTML = `<span class="ep-thumb" aria-hidden="true">${img}</span><span class="ep-name">${esc(label)}</span>`
+  })
+}
+
+function watchEpisodeLists() {
+  const lists = ['pwEpList', 'pwEpGrid', 'plEpsGrid'].map((id) => document.getElementById(id)).filter(Boolean)
+  const observer = new MutationObserver(() => decorateEpisodes())
+  lists.forEach((list) => observer.observe(list, { childList: true }))
 }
 
 function insertDetailView(pw, grid) {
@@ -409,6 +448,8 @@ function setupDetailPage() {
   if (!pw || !grid || !side) return
   pw.classList.add('hbo-detail')
   const { root, info } = insertDetailView(pw, grid)
+  decorateEpisodes()
+  watchEpisodeLists()
   addCastBackButton(document.getElementById('pwCast'))
   setupWatchingState(pw)
   wirePlayerOverlays()

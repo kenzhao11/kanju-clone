@@ -90,8 +90,34 @@ html[data-theme='light'] .btn-login { background: var(--text); color: #fff; }
 body.is-native-app .tabbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 body.is-native-app .tabbar [data-web-mine] { display: none !important; }
 .tabbar .tab { color: var(--text-tertiary); background: transparent; box-shadow: none; border-radius: 0; }
-.tabbar .tab.on { color: var(--text); background: transparent; box-shadow: none; }
-.tabbar .tab.on .tb-ico { color: var(--accent); }
+/* 选中态只保留 #9B5CFF 图标+文字，去掉旧主题的金/棕色底框；用更高优先级覆盖 styles.css 的 !important。 */
+html[data-theme] body .tabbar .tab,
+html[data-theme='light'] body .tabbar .tab {
+  color: var(--text-tertiary) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .tabbar .tab.on,
+html[data-theme='light'] body .tabbar .tab.on {
+  color: var(--accent) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .tabbar .tab.on .tb-ico,
+html[data-theme] body .tabbar .tab.on .tb-label,
+html[data-theme='light'] body .tabbar .tab.on .tb-ico,
+html[data-theme='light'] body .tabbar .tab.on .tb-label {
+  color: var(--accent) !important;
+}
+/* 键盘聚焦才显示紫色细描边，鼠标/触摸点击不显示。 */
+.tabbar .tab:focus { outline: none !important; }
+.tabbar .tab:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+.tabbar .tab:focus-visible {
+  outline: 1px solid var(--accent) !important;
+  outline-offset: -1px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
 .tabbar .tab.center .tab-circle { background: var(--surface-raised); background-image: none !important; box-shadow: none; color: var(--text); border: 1px solid var(--divider); }
 .tabbar .tab.center .tab-circle>svg { display: block !important; }
 .tabbar .tab.center .tb-label { color: var(--text-tertiary); }
@@ -206,7 +232,13 @@ html[data-theme='light'] .hero-dot.on { background: var(--accent); }
 .continue-bar i { background: var(--accent); }
 
 /* 本周更新 */
-.week-rail .days { gap: 8px; margin-top: 0; padding: 2px 0 10px; }
+.week-rail[hidden] { display: none !important; }
+.week-rail .days {
+  display: flex; flex-wrap: nowrap; gap: 8px; margin-top: 0; padding: 2px 0 10px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.week-rail .days::-webkit-scrollbar { display: none; }
+.week-rail .day { flex: 0 0 auto; }
 .hbo-home .day { flex: 0 0 auto; min-width: 72px; height: 56px; padding: 6px 14px; border-radius: 6px; background: transparent; border: 1px solid transparent; color: var(--text-secondary); }
 .hbo-home .day:hover { background: var(--surface); border-color: var(--divider); color: var(--text); }
 .hbo-home .day .dow { font-size: 12px; color: var(--text-tertiary); }
@@ -636,8 +668,44 @@ html[data-theme='light'] .hbo-subpage .searchbar { background: var(--surface); b
   .premium-detail-copy { padding: 80px 16px 32px; }
   .premium-title-text { font-size: 28px; }
   .premium-detail-synopsis { font-size: 14px; }
-  .btn-premium-primary, .btn-premium-secondary, .btn-premium-more { min-height: 40px; padding: 0 14px; font-size: 12px; }
-  .btn-premium-more span { display: none; }
+  /* 播放单独一行满宽；第二行 下载 / 加入片单 / 更多 三等分。 */
+  .premium-detail-actions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+    width: 100%; align-self: stretch; align-items: stretch;
+  }
+  .premium-detail-actions .btn-premium-primary,
+  .premium-detail-actions .btn-premium-secondary,
+  .premium-detail-actions .btn-premium-more {
+    min-width: 0; min-height: 44px; padding: 0 8px; font-size: 14px; gap: 6px; white-space: nowrap;
+  }
+  .premium-detail-actions .btn-premium-primary { grid-column: 1 / -1; width: 100%; padding: 0 16px; order: 1; }
+  .premium-detail-actions .btn-premium-secondary[data-pw-act='dl'] { order: 2; }
+  .premium-detail-actions .btn-premium-secondary[data-pw-act='fav'] { order: 3; }
+  .premium-detail-actions .btn-premium-more { order: 4; }
+  .premium-detail-actions .btn-premium-more span { display: inline; }
+  /* 手机选集：一列列表，左缩略图右集名完整显示。 */
+  .hbo-detail .pw-eplist,
+  .hbo-detail .pw-epgrid {
+    display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important;
+    max-height: none !important; overflow: visible !important; padding: 2px 0 8px !important;
+  }
+  .hbo-detail .pw-eplist .ep,
+  .hbo-detail .pw-epgrid .ep {
+    display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+    width: 100%; min-height: 62px; padding: 6px 8px; text-align: left;
+    white-space: normal; overflow: visible;
+  }
+  .pw-eplist .ep-thumb, .pw-epgrid .ep-thumb {
+    flex: 0 0 96px; width: 96px; aspect-ratio: 16 / 9; border-radius: 4px; overflow: hidden;
+    display: block; background: var(--surface-raised);
+  }
+  .pw-eplist .ep-thumb img, .pw-epgrid .ep-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .pw-eplist .ep-name, .pw-epgrid .ep-name {
+    flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+    font-size: 14px; line-height: 1.45; text-align: left;
+  }
+  .hbo-detail .pw-ephead { font-size: 14px !important; }
+  .hbo-detail:not(.hbo-watching) .pw-eplist .ep.on { box-shadow: inset 3px 0 0 var(--accent); }
   .premium-sheet { padding: 0; align-items: end; }
   .premium-sheet-card { width: 100%; max-height: 72vh; border-radius: 8px 8px 0 0; }
   .pw.hbo-detail .pw-related .strip { padding-right: 16px; margin-right: -16px; }
@@ -721,3 +789,6 @@ body.hbo-home .hbo-hero h1.hero-title { font-size: 48px !important; font-weight:
   .hbo-page-head h1 { font-size: 20px !important; }
 }
 .tabbar .tb-label { font-size: 12px !important; font-weight: 500 !important; }
+@media (max-width: 639px) {
+  .hbo-detail:not(.hbo-watching) .pw-ephead { font-size: 14px !important; }
+}

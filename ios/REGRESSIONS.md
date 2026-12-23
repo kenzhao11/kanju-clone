@@ -1955,3 +1955,19 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **复现测试**：`Tests/web-real-download.test.mjs` 新增 4 条「复审回归」：完成任务保留 `fileName`、恢复续下申请 `readwrite`、同剧多集只按精确文件名关联、记录读改写串行。先行提交 `8050fa0` 在旧代码下 **3 条失败**（精确关联用例随后补入，旧代码同样不满足）。
 - **修复**：队列完成态同步 `task.fileName`；「我的下载」恢复、点击续下及重新授权统一申请 `readwrite`；`download-store.js` 以串行 Promise 队列保护记录的读-改-写。
 - **验证**：专项回归 **4/4**；审核前完整网页测试 **474 通过 / 7 失败**，7 条为 `main` 已知基线（Windows 符号链接权限 5 条、旧 HLS 包路径 1 条、iOS 下载编辑态 1 条）；构建通过，原生依赖 109/109。
+
+
+## WEB-REG-011 网页手机端高级版 390 宽整改与真实下载证据（fix/web-premium-mobile，2026-12-23）
+
+- **现象**：390 宽下手机底栏选中项带金/棕色方框；详情页播放/加入片单/下载/更多挤在一行，下载被压；选集是两列文字按钮且「当前：xx/共 N 集」只有 12px；首页「本周更新」在 home-feed 未返回时只剩空标题；「我的」页 mine.png 与 mine-downloads.png 是同一张空态图。
+- **根因**：`styles.css` 的 `html[data-theme] body .tabbar .tab.on` 以 `!important` 写死金色底框，优先级高于高级版覆盖；`.premium-detail-actions` 在手机仍是一行 flex；`#pwEpList .ep` 由 `player.js` 只渲染文字且手机仍两列；`week-rail` 初始可见而日历数据来自较慢的 `/api/home-feed`；真实下载链路被详情守卫挂起（见下）。
+- **修复**：
+  - 底栏：`styles-premium.css` 以同级更高优先级覆盖选中态为透明底、无阴影、`#9B5CFF` 图标+文字；`:focus-visible` 才显示 1px 紫色细描边，鼠标/触摸点击不显示。
+  - 详情按钮：手机媒体查询内改三列网格，播放 `grid-column: 1/-1` 满宽；第二行按 下载(2)/加入片单(3)/更多(4) 三等分，「更多」文字恢复显示。
+  - 手机选集：`player-hbo.js` 装饰 `.ep` 为左缩略图+右完整集名（`decorateEpisodes`，有剧照用剧照、没有用海报 `object-fit: cover` 裁切），手机 CSS 强制单列、集名不截断、`pw-ephead` 14px。
+  - 首页本周更新：`#weekRail` 初始 `hidden`，`renderCalendarDay` 按当天是否有条目整块显隐（无数据不留空标题）；日期条横向滚动，数据到达后显示当天海报。
+  - 真实下载阻塞：详情守卫把 `/api/play` 挂起到播放/选集点击，详情页「下载」不在放行列表导致取源一直等到超时。`player-hbo.js` 在详情下载点击时 `guard.allow = true` 并调用 `window.__hboReleasePlay?.()`，不改 `player.js`。
+- **测试**：新增 `Tests/web-premium-mobile.test.mjs` 6 条（底栏、focus-visible、详情按钮布局、选集单列+缩略图+字号、下载放行守卫、本周更新显隐/横滑）。
+- **验证**：构建通过；`check-web-native-deps` **109/109**；专项 6/6；全量 `node --test Tests/*.test.mjs` 见本轮报告。
+- **真实下载证据**（390 宽，浏览器自动化，真实片源 244,911,950 字节）：`evidence/web-premium/mobile/mine.png`（我的显示《请再好好活一次》第1集）、`mine-downloads.png`（刷新后仍在，下载区块视图）、`mine-offline-play.png`（断网后点击生成 blob 视频并播放）。自动化无法点系统目录选择框，下载目录由浏览器私有目录句柄（OPFS）代替，下载走应用真实下载队列/真实 fetch/真实写文件。
+- **证据与停点**：390 前后对比见 `evidence/web-premium/compare-390/`，详细报告 `evidence/web-premium/阶段2_mobile.md`。按 Ken 要求：审核通过后只推分支，不合并、不部署，等 Ken 看图确认。

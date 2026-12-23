@@ -146,11 +146,14 @@ function renderCalendarDay() {
     })
   })
   const strip = document.getElementById('weekStrip')
+  const rail = document.getElementById('weekRail')
   if (strip) {
     strip.innerHTML = items.length
       ? items.map((show) => posterCard(show)).join('')
       : '<p class="rail-empty">当天暂无更新</p>'
   }
+  // 当天没有更新就整块隐藏（含标题与日期条），不留空标题。
+  if (rail) rail.hidden = items.length === 0
 }
 
 function railHTML(row) {
@@ -333,7 +336,7 @@ function bodyHTML() {
           <div class="rail-track continue-track" id="continueStrip"></div>
         </section>
 
-        <section class="rail week-rail">
+        <section class="rail week-rail" id="weekRail" hidden>
           <div class="rail-head">
             <div class="rail-titles"><h2>本周更新</h2></div>
             <div class="rail-tools">

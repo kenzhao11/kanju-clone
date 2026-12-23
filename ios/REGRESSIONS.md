@@ -2002,3 +2002,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **合并/部署**：审核开发复审通过（问题清单：无）；`fix/web-player-polish` 合并 `main` 提交 `652ebd8` 已推送；Cloudflare `zhuiju-web` 部署版本 `d35474bf-ca6a-4941-be5e-a92803ce9090`（message `deploy zhuiju-web @ 652ebd8 — web player polish`）。
 - **线上冒烟（1440/390）**：桌面 1440 详情头 48px、旧信息卡隐藏、按钮/更多菜单符合需求、无「换源/热度/导演/主演」；片库 6 个胶囊筛选（999px、选中态）、顶距 96px、无返回首页；历史 `/library/history/` 200、搜索打开 `/?search=1`，搜索《请再好好活一次》仅 1 条真实海报（naturalWidth=579）。手机 390 点播放 185–188ms 进入播放态且播放器在视口内；强制 `/api/play` 502 点击后请求 2 次并显示「暂时播不了，点此重试」、播放器在视口内；片库同上。另复验《请再好好活一次》真实播放 `readyState=4 / paused=false`；《现在就出发 第4季》真实取源首个 200 流在 headless Chrome 报 `NotSupportedError`、官方线路 502（片源/编码差异，前端 502 换线/提示逻辑已由强制 502 用例覆盖）。证据：`online-evidence/online-652ebd8-*`。
 - **回滚**：冒烟失败回滚 `fbc23d42-f8ab-44a5-ba40-641c81ae81b8`，命令 `cd cloud/web && npx wrangler rollback fbc23d42-f8ab-44a5-ba40-641c81ae81b8`（本次未触发）。
+
+## WEB-REG-015 网页版 2.5x / 3x 倍速流畅播放（perf/web-high-speed，2026-12-23）
+
+- **需求**：桌面与手机倍速菜单提供 2.5x / 3x（紧凑文案），刷新/切集/自动下一集/换源后保持；高倍速按倍率放大 HLS 预加载与缓冲，低缓冲降档、充足回升；MP4 源 `preload=auto`，显式 `preservesPitch`；不动播放线路竞速/自动换源、api/auth/runtime/catalog.gen.js/worker/注入层。
+- **定位与实测**：改前改后各 12 组 5 分钟实测（1x/2.5x/3x × 桌面 1440 / 手机 390 × MP4《请再好好活一次》/ HLS《好一个乖乖女》）。MP4 缓冲始终充足、无卡顿，2.5x/3x 丢帧约 15%/26% 为显示呈现上限；HLS 为单画质档源，源站分片下载均值 0.78–1.1s 且波动大，配置放大已生效（2.5x=75/1500、3x=90/1800、1x=30/600），3x 桌面等待 58 次/31.5s → 26 次/19.0s、均缓冲 6.65→24.45s，其余部分组合受源站更慢分片影响等待未降；1x 不变差。逐秒累计丢帧详见 `evidence/web-high-speed/report.md`。
+- **修复**：`src/settings.js` 新增 `speedLabel()`；`src/player-policy.js` 新增 `hlsBufferConfig()` 与 `nextBufferQualityCap()`；`src/pages/player.js` 菜单改紧凑 `2.5x/3x`、持久化并在刷新/切集/换源/HLS attach 重应用、HLS 缓冲配置随倍速缩放/恢复、低缓冲逐档降画质/充足升回、`preload=auto`、显式 `preservesPitch`；`src/player-ctrl.js` 文案同步。
+- **测试与门禁**：新增 `Tests/web-high-speed.test.mjs` 5 条（先把 `b2b817e` 推分支全红，再以 `0c57df3` 全绿）；专项 5/5、全量 `node --test Tests/*.test.mjs` **318/318**、`check-web-native-deps` **109/109**、构建通过。
+- **审核/合并部署**：审核开发复审通过（问题清单：无）；Ken 确认后 `perf/web-high-speed` 合并 `main` 提交 `24ce60d` 已推送。Cloudflare `zhuiju-web` 部署版本 `f1d85096-4fb0-4b18-87e8-85d673d83ed8`（部署守卫通过，部署前回滚点 `d35474bf-ca6a-4941-be5e-a92803ce9090`）。
+- **线上冒烟（1440/390）**：桌面 1440 与手机 390 播放设置菜单均显示 2.5x / 3x（`data-speed=2.5/3`），选择 2.5x 后刷新仍选中且 `#pgRate` 为 `2.5x`；片库胶囊筛选与选中态正常、无返回首页；无页面错误。证据：`online-evidence/online-24ce60d-*`（含播放页菜单/2.5x 及片库截图）。
+- **回滚**：部署前 100% 版本 `d35474bf-ca6a-4941-be5e-a92803ce9090`，回滚命令 `cd cloud/web && npx wrangler rollback d35474bf-ca6a-4941-be5e-a92803ce9090`（本次未触发）。

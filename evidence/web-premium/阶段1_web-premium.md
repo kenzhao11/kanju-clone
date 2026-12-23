@@ -1,6 +1,6 @@
 # 阿噗影视网页版高级感改版（feat/web-premium）自查与验收
 
-- **分支 / 提交**：`feat/web-premium` → `25decfd`（返修；前序实现 `b63d0d9`、证据 `b1500e6`；规范单独提交 `3c5ba65`）；未合入 main、未部署。
+- **分支 / 提交**：`feat/web-premium` → `d5b726b`（最新返修；`25decfd` 为审核意见修复，前序实现 `b63d0d9`、证据 `b1500e6`；规范单独提交 `3c5ba65`）；未合入 main、未部署。
 - **基线**：最新 `main` `736b984`。
 - **红线**：`player.js`、`player-policy.js`、`player-ctrl.js`、`runtime.js`、`api.js`、`auth.js`、`catalog.gen.js`、`worker/` 均未改；原生注入层脚本未改；注入层自绘 `#iosDlPage` / `#iosMinePage` / `#iosSettingsSheet` 样式未动。
 
@@ -53,12 +53,12 @@
 
 - `npm run build` 通过；`node scripts/check-web-native-deps.mjs` **109/109**。
 - `node --test Tests/web-premium-review-fixes.test.mjs`：**9/9 通过**。
-- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**471 通过 / 7 失败**，与 main `736b984` 基线逐项一致（基线日志 `evidence/web-premium/baseline-main-tests.log`，本次日志 `current-main-test-run.log`），零新增失败。
+- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**471 通过 / 7 失败**。这 7 条失败名称与 main `736b984` 基线一致（见 `baseline-main-tests.log` 与 `current-main-test-run.log`），但基线 pass 数为 462，本分支新增 9 条返修专项测试均通过；不是声称全套零失败。
 - 播放流程（桌面 1440 + 手机 390）：**38/38 通过**（首页→详情→播放→点画面暂停→按钮暂停→空格暂停→继续→全屏中暂停→换线→切集→详情下载入口可见；暂停后播放器始终可见；无技术提示）。
 - 导航与片库：**22/22 通过**（顶栏/底栏文字、六个筛选、默认全部、各分类 URL 与结果、无报错）。
 - 字号/字重审计：桌面与手机各 5 个核心页面可见文字全部落在规范允许集合内。
 - 本地生产构建首屏出内容：桌面 1440 **1.48s**、手机 390 **1.30s**；CSS 合计 **388 KB**，MiSans 分片字体 **5.6 MB**（按字符范围按需加载）。
-- 新增/改过的函数均 ≤80 行；设计变量集中在 `src/tokens.css`。
+- 新增/改过的返修函数均 ≤80 行；设计变量集中在 `src/tokens.css`。
 
 ## 截图与对照
 

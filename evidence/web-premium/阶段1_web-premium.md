@@ -1,6 +1,6 @@
 # 阿噗影视网页版高级感改版（feat/web-premium）自查与验收
 
-- **分支 / 提交**：`feat/web-premium` → `b63d0d9`（规范单独提交 `3c5ba65`）；未合入 main、未部署。
+- **分支 / 提交**：`feat/web-premium` → `25decfd`（返修；前序实现 `b63d0d9`、证据 `b1500e6`；规范单独提交 `3c5ba65`）；未合入 main、未部署。
 - **基线**：最新 `main` `736b984`。
 - **红线**：`player.js`、`player-policy.js`、`player-ctrl.js`、`runtime.js`、`api.js`、`auth.js`、`catalog.gen.js`、`worker/` 均未改；原生注入层脚本未改；注入层自绘 `#iosDlPage` / `#iosMinePage` / `#iosSettingsSheet` 样式未动。
 
@@ -52,7 +52,8 @@
 ## 验收结果
 
 - `npm run build` 通过；`node scripts/check-web-native-deps.mjs` **109/109**。
-- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**462 通过 / 7 失败**，与 main `736b984` 基线逐项一致（基线日志 `evidence/web-premium/baseline-main-tests.log`），零新增失败；`Tests/web-premium-review-fixes.test.mjs` **9/9 通过**。
+- `node --test Tests/web-premium-review-fixes.test.mjs`：**9/9 通过**。
+- `node --test ios/Tests/*.test.mjs Tests/*.test.mjs`：**471 通过 / 7 失败**，与 main `736b984` 基线逐项一致（基线日志 `evidence/web-premium/baseline-main-tests.log`，本次日志 `current-main-test-run.log`），零新增失败。
 - 播放流程（桌面 1440 + 手机 390）：**38/38 通过**（首页→详情→播放→点画面暂停→按钮暂停→空格暂停→继续→全屏中暂停→换线→切集→详情下载入口可见；暂停后播放器始终可见；无技术提示）。
 - 导航与片库：**22/22 通过**（顶栏/底栏文字、六个筛选、默认全部、各分类 URL 与结果、无报错）。
 - 字号/字重审计：桌面与手机各 5 个核心页面可见文字全部落在规范允许集合内。

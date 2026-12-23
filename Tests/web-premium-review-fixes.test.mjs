@@ -39,6 +39,10 @@ test('我的下载持久化目录句柄和下载记录，接入 EpisodeDownloadQ
   assert.match(mine, /playLocalFile\(await picked\.handle\.getFile\(\)\)/, '点已下载项直接离线播放')
   assert.doesNotMatch(mine, /点「打开本地目录」即可查看/, '不应再要求每次重新打开目录')
   assert.match(playerHbo, /noteDownloadIntent/, '详情下载入口需写入下载记录')
+  assert.match(playerJs, /getSaved\('directory'\)/, '播放器下载页需复用已授权下载目录')
+  assert.match(playerJs, /setSaved\('directory', downloadDirHandle\)/, '播放器选择目录后需持久化句柄')
+  assert.match(playerJs, /upsertDownloadRecord\(/, '队列任务状态需持久化到我的下载')
+  assert.match(playerJs, /showId:\s*show\.id/, '下载任务需存片名 ID 供我的页续下')
 })
 
 test('头像 SVG 单色无渐变，theme-color 使用规范背景色', () => {

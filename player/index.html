@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>播放 - 阿噗影视</title>
+    <link rel="icon" href="/kanju-clone/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/kanju-clone/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/kanju-clone/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/kanju-clone/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="阿噗影视" />
+    <link rel="manifest" href="/kanju-clone/manifest.webmanifest" />
+      <meta name="theme-color" content="#0b1f2b" />
+    <script>
+      // 首屏就定好主题，避免白色主题先闪一下深色
+      try {
+        var q = new URLSearchParams(location.search).get('theme')
+        var m = ['dark', 'light', 'auto'].indexOf(q) >= 0 ? q : (localStorage.getItem('kj-theme-mode') || localStorage.getItem('kj-theme') || 'dark')
+        document.documentElement.dataset.theme = m === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : m
+        document.documentElement.dataset.themeMode = m
+      } catch (e) {}
+    </script>
+    <script>
+      // 详情页（不带 v=live）先不自动播放；用户点播放 / 选集后再放行。
+      // 只做这一层展示守卫，不修改 player.js 的播放、选线、进度逻辑。
+      (function () {
+        var params = new URLSearchParams(location.search)
+        var live = params.get('v') === 'live'
+        var guard = window.__hboDetailGuard = { enabled: !live, allow: false }
+        var pendingPlayFetches = []
+        function releasePlayFetches() {
+          var list = pendingPlayFetches.splice(0)
+          for (var i = 0; i < list.length; i++) list[i]()
+        }
+        window.__hboReleasePlay = releasePlayFetches
+        function isPlayApi(url) {
+          var idx = url.indexOf('/api/play')
+          if (idx < 0) return false
+          var rest = url.slice(idx + '/api/play'.length)
+          return rest === '' || rest.charAt(0) === '?'
+        }
+        var nativeFetch = window.fetch
+        if (typeof nativeFetch === 'function') {
+          window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || ''
+            if (guard.enabled && !guard.allow && isPlayApi(url)) {
+              return new Promise(function (resolve, reject) {
+                var signal = init && init.signal
+                if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+                var onAbort = function () { reject(new DOMException('Aborted', 'AbortError')) }
+                if (signal) signal.addEventListener('abort', onAbort, { once: true })
+                pendingPlayFetches.push(function () {
+                  if (signal) signal.removeEventListener('abort', onAbort)
+                  nativeFetch.call(window, input, init).then(resolve, reject)
+                })
+              })
+            }
+            return nativeFetch.apply(this, arguments)
+          }
+        }
+        function allowPlayFrom(event) {
+          var g = window.__hboDetailGuard
+          if (!g || !g.enabled) return
+          if (event.target && event.target.closest && event.target.closest('#player, #bigPlay, #btnPlay, [data-hbo-play], .ep')) {
+            g.allow = true
+            releasePlayFetches()
+          }
+        }
+        document.addEventListener('pointerdown', allowPlayFrom, true)
+        document.addEventListener('touchstart', allowPlayFrom, true)
+        document.addEventListener('mousedown', allowPlayFrom, true)
+        document.addEventListener('click', allowPlayFrom, true)
+        document.addEventListener('play', function (event) {
+          var g = window.__hboDetailGuard
+          if (g && g.enabled && !g.allow && event.target && event.target.id === 'video') {
+            try { event.target.pause() } catch (e) {}
+          }
+        }, true)
+      })()
+    </script>
+  <script type="module" crossorigin src="/kanju-clone/assets/player-BhxZiO3j.js"></script>
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/styles-Cnou2WYk.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/download-store-DqzyPAHp.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/shell-CmhGQzky.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/data-DnUPVMx-.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/watch-history-CwwdmeHD.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/episode-download-NRNAKsKd.js">
+  <link rel="modulepreload" crossorigin href="/kanju-clone/assets/settings-panel-B55P0rVi.js">
+  <link rel="stylesheet" crossorigin href="/kanju-clone/assets/styles-tI5OAbGq.css">
+  <link rel="stylesheet" crossorigin href="/kanju-clone/assets/shell-vSdfFwcc.css">
+  <link rel="stylesheet" crossorigin href="/kanju-clone/assets/settings-panel-Bleu3_Ol.css">
+  <link rel="stylesheet" crossorigin href="/kanju-clone/assets/player-Cm7rc9Jm.css">
+</head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

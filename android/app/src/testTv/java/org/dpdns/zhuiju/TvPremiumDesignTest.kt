@@ -49,8 +49,12 @@ class TvPremiumDesignTest {
         val dialogs = java.io.File("src/tv/java/org/dpdns/zhuiju/TvDialogHost.kt").readText()
         val detail = java.io.File("src/tv/java/org/dpdns/zhuiju/TvDetailPage.kt").readText()
         assertTrue(dialogs.contains("settings-speed"))
-        assertTrue(dialogs.contains("切换线路"))
+        assertTrue(dialogs.contains("settings-source"))
+        assertTrue(dialogs.contains("播放源"))
         assertTrue(dialogs.contains("OpenLinePickerFromMenu"))
+        val player = java.io.File("src/tv/java/org/dpdns/zhuiju/TvPlayerPage.kt").readText()
+        assertTrue(player.contains("0.75f, 1.0f, 1.25f, 1.5f, 2.0f"))
+        assertTrue(player.contains("removeSuffix(\".0\")"))
         assertTrue(!detail.contains("DetailAction.OpenLineDialog)"))
         assertTrue(detail.contains("DetailAction.OpenMoreMenu"))
     }

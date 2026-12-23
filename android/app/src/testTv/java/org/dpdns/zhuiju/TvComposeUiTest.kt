@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipe
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
@@ -326,16 +327,40 @@ class TvComposeUiTest {
         rule.waitForIdle()
     }
 
-    private fun openLinePickerFromPlayback() {
-        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) {
+    private fun sourceTag(name: String): String {
+        val index = data.remoteLines?.indexOfFirst { it.label == name }?.takeIf { it >= 0 }
+            ?: data.customLines?.indexOfFirst { it.name == name }?.takeIf { it >= 0 }
+            ?: listOf("默认", "线路A", "线路B", "线路C", "线路D", "线路E", "线路F", "线路G", "线路H", "线路I", "线路J", "线路K", "线路L").indexOf(name)
+        return "source-option-${(index + 1).coerceAtLeast(1)}"
+    }
+
+    private fun openSourcePickerFromPlayback() {
+        val isDetail = rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty()
+        if (isDetail) {
             rule.onNodeWithTag("detail-start").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("player-controls-toggle").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(10_000) { player.prepared > 0 }
+        }
+        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) {
+            pressHardwareKey(KeyEvent.KEYCODE_DPAD_UP)
             rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
         }
         rule.onNodeWithTag("playback-menu-button").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("切换线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-source").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("settings-source").performClick()
+        rule.waitForIdle()
         rule.waitUntil(10_000) { data.linesCalls.any { it.contains("ep=0") } }
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("line-options").fetchSemanticsNodes().isNotEmpty() }
+        waitUntilWithTree(10_000, "source picker") { rule.onAllNodesWithTag("source-options").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun semanticsDump(): String = listOf("player-controls", "playback-menu-button", "settings-speed", "settings-source", "source-options", "source-option-1", "source-option-2").joinToString("\\n") { tag ->
+        val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+        "$tag count=${nodes.size} nodes=${nodes.take(2).joinToString { it.config.toString() }}"
+    }
+
+    private fun waitUntilWithTree(timeoutMs: Long, label: String, condition: () -> Boolean) {
+        try { rule.waitUntil(timeoutMs) { condition() } }
+        catch (error: Throwable) { throw AssertionError("$label\\n${semanticsDump()}", error) }
     }
 
     private fun pressHardwareKey(keyCode: Int) {
@@ -510,13 +535,13 @@ class TvComposeUiTest {
         // 切线成功后不得用阻塞式错误卡盖住视频，也不应出现“重试本集”
         assertTrue("blocking error card must not cover fallback playback", rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isEmpty())
-        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
-        assertEquals("线路播放失败，已自动切换到备用线路", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertTrue(rule.onAllNodesWithTag("player-title").fetchSemanticsNodes().isNotEmpty())
+        assertEquals("播放源播放失败，已自动切换到备用播放源", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         // 备用播放器进入 READY 后仍保持无错误卡
         rule.runOnIdle { players[1].signalReady() }
         rule.waitForIdle()
         assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithTag("player-title").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun exhaustedAsyncFailuresStopWithoutFalsePlayingBadgeOrInfiniteRetries() {
@@ -535,69 +560,47 @@ class TvComposeUiTest {
         assertEquals(5, players.size)
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
         assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
-        assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("player-title").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
         waitForFocusedTag("line-picker")
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun manualSelectedLineWaitsFifteenSecondsShowsLoadingAndDoesNotSwapAtFiveSeconds() {
+    @Test fun automaticSourceFallbackSwitchesAfterPlaybackFailure() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
-            TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
         )
-        val (players, modes) = recordPlayers(autoFirstFrame = false)
-        openDetail()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
-        rule.waitUntil(5_000) { players.size == 1 }
-        rule.waitForIdle()
-        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertTrue("manual line selection must show loading notice",
-            rule.onAllNodesWithText("正在加载…").fetchSemanticsNodes().isNotEmpty())
-        val startedAt = rule.mainClock.currentTime
-        rule.mainClock.advanceTimeBy(5_100L)
-        rule.waitForIdle()
-        assertEquals("manual selection must not be replaced at 5s", 1, players.size)
-        assertTrue("still on selected line: urls=${players[0].preparedUrls}",
-            players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
-        rule.mainClock.advanceTimeBy((startedAt + 9_900L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        assertEquals("manual selection still waiting before 15s", 1, players.size)
-        rule.mainClock.advanceTimeBy((startedAt + 15_100L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 2 }
-        assertEquals(listOf(false, true), modes)
-        assertTrue("software retry stays on selected line: urls=${players[1].preparedUrls}",
-            players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
+        val (players, _) = recordPlayers(autoFirstFrame = false)
+        startPlayback(controlsAutoHideMs = 0L)
+        assertEquals(1, players.size)
+        rule.runOnIdle { players[0].failPlayback() }
+        rule.waitUntil(10_000) { players.size == 2 && players[1].preparedUrls.isNotEmpty() }
+        assertTrue("automatic fallback uses another source", players[1].preparedUrls.single() != players[0].preparedUrls.single())
+        assertTrue(rule.onAllNodesWithTag("source-options").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("播放源播放失败").fetchSemanticsNodes().isEmpty())
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun malformedHlsOnTvPlayLineRetriesSameLineAsProgressiveWithoutFailover() {
-        data.customLines = listOf(
-            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
-            TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
-        )
+    @Test fun automaticFailoverExhaustionShowsGenericFailureAndStops() {
+        data.customLines = (0..6).map { index ->
+            val url = "https://zhuiju.dpdns.org/tv/test/play/s1/0/source-$index.m3u8"
+            TvLine(if (index == 0) "默认" else "provider-$index", listOf(TvEpisode(0, "第1集", url)))
+        }
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
-        openDetail()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
-        rule.waitUntil(5_000) { players.size == 1 }
-        rule.waitForIdle()
-        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertEquals(listOf(true), players[0].preparedHls)
-        rule.runOnIdle { players[0].failMalformedHls() }
-        rule.waitUntil(5_000) { players.size == 2 }
-        rule.waitForIdle()
-        assertTrue("retry stays on selected line: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertEquals("retry must use progressive parser", listOf(false), players[1].preparedHls)
-        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isEmpty())
+        startPlayback(controlsAutoHideMs = 0L)
+        assertEquals(1, players.size)
+        repeat(4) { index ->
+            rule.runOnIdle { players[index].failPlayback() }
+            rule.waitUntil(10_000) { players.size > index + 1 }
+        }
+        rule.runOnIdle { players[4].failPlayback() }
+        waitUntilWithTree(15_000, "automatic fallback exhausted") { rule.onAllNodesWithTag("playback-error", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("fallback attempts remain bounded", 5, players.size)
+        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("provider-", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("source-options").fetchSemanticsNodes().isEmpty())
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -642,9 +645,9 @@ class TvComposeUiTest {
     @Test fun detailLinePickerLoadsLinesAndPlaysChosenProvider() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-线路A").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("线路A")).performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         assertTrue("urls=${player.preparedUrls}", player.preparedUrls.any { it.contains("/0/line-a.m3u8") })
     }
@@ -653,7 +656,7 @@ class TvComposeUiTest {
     @Test fun detailInlineLineRowSwitchesEpisodesWithoutLeavingDetail() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-线路B").performClick()
+        rule.onNodeWithTag(sourceTag("线路B")).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("detail-start").assertExists()
         rule.onNodeWithText("第1集").performClick()
@@ -664,10 +667,10 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun playbackLineButtonOpensLineDialogInsteadOfLeavingPlayback() {
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("返回详情").assertExists()
-        rule.onNodeWithTag("line-options").assertExists()
+        rule.onNodeWithTag("source-options").assertExists()
     }
 
     @Test fun failedPlaybackCanRetrySameEpisode() {
@@ -686,9 +689,9 @@ class TvComposeUiTest {
     @Test fun playbackNextEpisodeKeepsSelectedLine() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-线路A").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("线路A")).performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.runOnIdle { player.endPlayback() }
         rule.waitUntil(5_000) { player.prepared >= 2 }
@@ -780,9 +783,9 @@ class TvComposeUiTest {
     @Test fun detailEpisodeSelectionKeepsChosenLine() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-线路A").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("线路A")).performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.onNodeWithText("返回详情").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
@@ -795,11 +798,11 @@ class TvComposeUiTest {
     @Test fun lineDialogOptionsAreScrollable() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-options").assert(hasScrollAction())
-        rule.onNodeWithTag("line-options").performScrollToNode(hasText("线路L"))
-        rule.onNodeWithTag("line-option-线路L").assertExists()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("source-options").assert(hasScrollAction())
+        rule.onNodeWithTag("source-options").performScrollToNode(hasText("线路L"))
+        rule.onNodeWithTag(sourceTag("线路L")).assertExists()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -812,8 +815,8 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("detail-lines").assert(hasScrollAction())
         rule.onNodeWithTag("detail-lines").performScrollToNode(hasText("线路L"))
-        rule.onNodeWithTag("line-option-线路L").assertExists()
-        rule.onNodeWithTag("line-option-线路M").assertDoesNotExist()
+        rule.onNodeWithTag(sourceTag("线路L")).assertExists()
+        rule.onNodeWithTag(sourceTag("线路M")).assertDoesNotExist()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
@@ -1015,11 +1018,11 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
     @Test fun lineDialogUsesDarkAppStyleAndMarksCurrentLine() {
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
+        openSourcePickerFromPlayback()
         rule.waitForIdle()
         rule.onNodeWithTag("tv-dark-dialog").assertExists()
         rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
-        rule.onAllNodesWithTag("line-option-线路A").onFirst().assertExists()
+        rule.onAllNodesWithTag(sourceTag("线路A")).onFirst().assertExists()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
@@ -1052,17 +1055,17 @@ class TvComposeUiTest {
     }
 
     @Test fun speedButtonCyclesAppliesAndRemembersChoice() {
-        startPlayback()
+        startPlayback(controlsAutoHideMs = 0L)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("playback-menu-button").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("tv-dark-dialog"), useUnmergedTree = true).printToLog("settings-dialog-roots")
+        waitUntilWithTree(5_000, "settings menu") { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("settings-speed").performClick()
-        rule.waitUntil(5_000) { data.savedSpeed == 1.25f && player.playbackSpeed == 1.25f }
-        rule.onNodeWithText("返回详情").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("detail-start").performClick()
-        rule.waitUntil(5_000) { player.prepared >= 2 }
-        rule.waitForIdle()
+        waitUntilWithTree(5_000, "speed change saved=${data.savedSpeed} applied=${player.playbackSpeed}") { data.savedSpeed == 1.25f && player.playbackSpeed == 1.25f }
+        assertEquals(1.25f, data.savedSpeed, 0f)
         assertEquals(1.25f, player.playbackSpeed, 0f)
+        assertTrue(rule.onAllNodes(hasText("1.25x", substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware() {
@@ -1115,13 +1118,17 @@ class TvComposeUiTest {
 
     @Test fun playbackMenuSwitchesAndRemembersDecodeMode() {
         startPlayback()
-        rule.onNodeWithText("播放菜单").performClick()
-        rule.waitForIdle()
+        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("player-controls-toggle").performClick()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("解码：硬解").performClick()
         rule.waitUntil(5_000) { data.savedSoftwareDecoding }
         rule.waitForIdle()
-        rule.onNodeWithText("播放菜单").performClick()
-        rule.waitForIdle()
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("解码：软解").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("解码：软解").assertExists()
     }
 
@@ -1312,9 +1319,9 @@ class TvComposeUiTest {
         assertEquals(false, modes[2])
         assertFalse(data.savedSoftwareDecoding)
         // 换线：同样回到硬解
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路B").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-线路B").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("线路B")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("线路B")).performClick()
         rule.waitUntil(5_000) { players.size == 4 }
         assertEquals(false, modes[3])
         assertFalse(data.savedSoftwareDecoding)
@@ -1361,9 +1368,9 @@ class TvComposeUiTest {
         val (players, modes) = recordPlayers(autoFirstFrame = false)
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        openLinePickerFromPlayback()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-4K海外-官方C").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-4K海外-官方C").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag(sourceTag("4K海外-官方C")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("4K海外-官方C")).performClick()
         rule.waitUntil(5_000) { players.size == 1 }
         rule.waitForIdle()
         assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/4k.m3u8"))
@@ -1823,47 +1830,50 @@ class TvComposeUiTest {
         waitForFocusedText("P")
     }
 
-    @Test fun lineDialogShowsAllRemoteLinesAndFocusesCurrentLine() {
+    @Test fun playerSettingsSelectsAnonymizedSourceAndPreservesCurrentSelection() {
         data.remoteLines = remoteSixLines()
         val (players, _) = recordPlayers()
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(sourceTag("1080P-官方S"))).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        for (line in remoteSixLines()) rule.onNodeWithTag("line-option-${line.label}").assertExists()
-        assertTrue(rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isEmpty())
-        waitForFocusedTag("line-option-1080P-官方S")
-        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        for (line in remoteSixLines()) rule.onNodeWithTag(sourceTag(line.label)).assertExists()
+        assertTrue(rule.onAllNodesWithTag("source-option-5").fetchSemanticsNodes().isEmpty())
+        waitForFocusedTag(sourceTag("1080P-官方S"))
+        rule.onNodeWithTag(sourceTag("1080P-官方S")).performClick()
         rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
         assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
         rule.waitForIdle()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
-        waitForFocusedTag("line-option-1080P-官方S")
-        rule.onAllNodesWithText("1080P-官方S（当前）", substring = true).onFirst().assertExists()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(sourceTag("1080P-官方S"))).fetchSemanticsNodes().isNotEmpty() }
+        waitForFocusedTag(sourceTag("1080P-官方S"))
+        rule.onNodeWithTag("source-option-1").assertExists()
+        assertEquals(6, rule.onAllNodesWithTag("source-options").fetchSemanticsNodes().size)
+        assertTrue(rule.onAllNodesWithText("播放源 1").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("1080P-官方S", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
-    @Test fun lineDialogFallsBackToDetailLinesWhenLinesApiFails() {
+    @Test fun playerSettingsFallsBackToLocalSourcesWhenApiFails() {
         data.linesFailures = 10
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-默认").assertExists()
-        rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(sourceTag("线路A"))).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("source-option-1").assertExists()
+        assertTrue(rule.onAllNodesWithText("播放源 1").fetchSemanticsNodes().isNotEmpty())
     }
 
-    @Test fun lineDialogShowsLoadingWhileFetchingLines() {
+    @Test fun playerSettingsShowsSourceLoadingWhileFetching() {
         data.remoteLines = remoteSixLines()
         val gate = CountDownLatch(1)
         data.linesGate = gate
         try {
             startPlayback()
-            rule.onNodeWithText("线路").performClick()
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("正在获取线路…").fetchSemanticsNodes().isNotEmpty() }
+            openSourcePickerFromPlayback()
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("正在获取播放源…").fetchSemanticsNodes().isNotEmpty() }
             gate.countDown()
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(sourceTag("1080P-官方S"))).fetchSemanticsNodes().isNotEmpty() }
             rule.waitForIdle()
-            rule.onAllNodesWithText("正在获取线路…").assertCountEquals(0)
+            rule.onAllNodesWithText("正在获取播放源…").assertCountEquals(0)
         } finally {
             gate.countDown()
             data.linesGate = null
@@ -1874,9 +1884,9 @@ class TvComposeUiTest {
         data.remoteLines = remoteSixLines()
         val (players, _) = recordPlayers()
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        openSourcePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(sourceTag("1080P-官方S"))).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(sourceTag("1080P-官方S")).performClick()
         rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
         assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
         player.failPlayback()

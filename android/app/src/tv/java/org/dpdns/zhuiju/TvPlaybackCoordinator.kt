@@ -397,7 +397,7 @@ internal class PlaybackCoordinator(
                 startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
                 setNotice("正在换线路…")
                 if (uiState.error.isBlank()) {
-                    host.onToast("线路播放失败，已自动切换到：${fallback.name}")
+                    host.onToast("播放源播放失败，已自动切换到备用播放源")
                 }
             } else {
                 setNotice("")

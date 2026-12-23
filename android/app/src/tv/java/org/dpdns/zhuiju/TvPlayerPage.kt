@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
-internal val SPEED_OPTIONS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
+internal val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 internal fun formatTime(positionMs: Long): String {
     if (positionMs <= 0L) return "00:00"
@@ -54,12 +54,7 @@ internal fun formatTime(positionMs: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
 }
 
-internal fun formatSpeed(speed: Float): String {
-    val tenths = (speed * 10f).toInt()
-    val value = if (kotlin.math.abs(speed * 10f - tenths) < 0.001f) "${tenths / 10}.${tenths % 10}"
-        else speed.toString().trimEnd('0').trimEnd('.')
-    return "$value×"
-}
+internal fun formatSpeed(speed: Float): String = "${speed.toString().removeSuffix(".0")}x"
 
 /** 播放页不可变 UI 快照；播放器实例与任务在 PlaybackCoordinator 私有持有。 */
 internal data class PlayerUiState(

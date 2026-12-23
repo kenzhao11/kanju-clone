@@ -44,10 +44,7 @@ internal data class DialogHostState(
     val usingBuiltInKey: Boolean = false,
 )
 
-private fun displayLineName(index: Int, line: TvLine): String {
-    val quality = Regex("\\b(?:4K|2160P|1080P|720P|480P)\\b", RegexOption.IGNORE_CASE).find(line.name)?.value ?: "自动"
-    return "线路 ${index + 1} · $quality"
-}
+private fun displaySourceName(index: Int): String = "播放源 ${index + 1}"
 
 internal sealed interface DialogHostAction {
     data object DismissSynopsis : DialogHostAction
@@ -99,30 +96,30 @@ internal fun DialogHost(
             HboFocusButton("选集", Modifier.fillMaxWidth().focusRequester(playbackMenuFocusForDialog).testTag("playback-menu-first"), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.OpenEpisodePicker)
             }
-            HboFocusButton("切换线路", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
+            HboFocusButton("播放源", Modifier.fillMaxWidth().testTag("settings-source"), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.OpenLinePickerFromMenu)
             }
-            HboFocusButton("倍速：${formatSpeed(state.speed)}×", Modifier.fillMaxWidth().testTag("settings-speed"), HboButtonStyle.DialogOption) {
+            HboFocusButton("倍速：${formatSpeed(state.speed)}", Modifier.fillMaxWidth().testTag("settings-speed"), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.CycleSpeed)
             }
             HboFocusButton("解码：${if (state.softwareDecoding) "软解" else "硬解"}", Modifier.fillMaxWidth(), HboButtonStyle.DialogOption) {
                 onAction(DialogHostAction.ToggleDecode(!state.softwareDecoding))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                HboFocusButton("关闭", Modifier, HboButtonStyle.Secondary) { onAction(DialogHostAction.DismissPlaybackMenu) }
+                HboFocusButton("完成", Modifier.testTag("settings-close"), HboButtonStyle.Secondary) { onAction(DialogHostAction.DismissPlaybackMenu) }
             }
         }
     }
 
-    if (state.lineDialogOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissLineDialog) }, title = "选择线路") {
+    if (state.lineDialogOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissLineDialog) }, title = "播放源") {
         Column(Modifier.fillMaxWidth()) {
-            if (state.lineDialogLoading) Text("正在获取线路…", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall, modifier = Modifier.padding(bottom = TvHboTheme.SpaceXs).testTag("line-loading"))
-            if (state.lineDialogLines.isEmpty() && !state.lineDialogLoading) Text("暂无可选线路", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = TvHboTheme.LineListMaxHeight).testTag("line-options"), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
+            if (state.lineDialogLoading) Text("正在获取播放源…", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall, modifier = Modifier.padding(bottom = TvHboTheme.SpaceXs).testTag("source-loading"))
+            if (state.lineDialogLines.isEmpty() && !state.lineDialogLoading) Text("暂无可选播放源", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = TvHboTheme.LineListMaxHeight).testTag("source-options"), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
                 items(state.lineDialogLines) { line ->
                     val index = state.lineDialogLines.indexOf(line)
                     val option = line.name
-                    val displayName = displayLineName(index, line)
+                    val displayName = displaySourceName(index)
                     val isCurrent = when {
                         state.currentLine.isNotBlank() -> option == state.currentLine ||
                             (state.currentLineKey.isNotBlank() && line.lineKey == state.currentLineKey && option == state.currentLine)
@@ -131,7 +128,7 @@ internal fun DialogHost(
                     }
                     HboFocusButton(
                         label = if (isCurrent) "✓  $displayName（当前）" else displayName,
-                        modifier = Modifier.fillMaxWidth().focusRequester(lineRequesterFor(option)).testTag("line-option-$option"),
+                        modifier = Modifier.fillMaxWidth().focusRequester(lineRequesterFor(option)).testTag("source-option-${index + 1}"),
                         style = HboButtonStyle.DialogOption,
                         selected = isCurrent,
                         textStyle = TvHboTheme.LineOption,

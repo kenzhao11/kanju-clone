@@ -148,6 +148,7 @@ html[data-theme='light'] body .tabbar .tab.on .tb-label {
 .tabbar .tab.center .tab-circle { background: var(--surface-raised); background-image: none !important; box-shadow: none; color: var(--text); border: 1px solid var(--divider); }
 .tabbar .tab.center .tab-circle>svg { display: block !important; }
 .tabbar .tab.center .tb-label { color: var(--text-tertiary); }
+}
 
 /* 公告横幅 */
 .notice-banner {
@@ -286,10 +287,10 @@ html[data-theme='light'] .hero-dot.on { background: var(--accent); }
 /* 浏览 / 搜索结果 / 片库 */
 .library-filters { display: flex; gap: 8px; margin: 0 0 24px; padding: 2px 0 4px; overflow-x: auto; scrollbar-width: none; }
 .library-filters::-webkit-scrollbar { display: none; }
-.lib-filter { flex: 0 0 auto; min-height: 36px; padding: 0 16px; border-radius: 6px; background: var(--surface); border: 1px solid var(--divider); color: var(--text-secondary); font-size: 14px; font-weight: 500; }
+.lib-filter { flex: 0 0 auto; min-height: 36px; padding: 0 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--divider); color: var(--text-secondary); font-size: 14px; font-weight: 500; }
 .lib-filter:hover { background: var(--surface-raised); color: var(--text); }
-.lib-filter.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
-.hbo-home .browse { padding: 32px var(--pad-x) 72px; }
+.lib-filter.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.hbo-home .browse { padding: 96px var(--pad-x) 72px; }
 .hbo-home .browse-head h2 { font-size: 28px; font-weight: 600; }
 .hbo-home .browse-head #browseCount { font-size: 12px; color: var(--text-tertiary); }
 .hbo-home .more-btn { padding: 8px 14px; border-radius: 6px; background: transparent; border: 1px solid var(--divider); color: var(--text-secondary); font-size: 12px; }
@@ -393,7 +394,7 @@ body.hbo-detail-page.hbo-watching .topbar.hbo-nav { background: var(--bg) !impor
 .pw.hbo-detail .pw-related .poster { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-card); background: var(--surface-raised); }
 
 /* 播放态 */
-.hbo-detail.hbo-watching .pw-grid { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 16px; padding: 80px var(--pad-x) 40px; align-items: start; }
+.hbo-detail.hbo-watching .pw-grid { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 16px; padding: 80px var(--pad-x) 40px; align-items: start; scroll-margin-top: 72px; }
 .hbo-detail.hbo-watching .pw-stage { display: block; min-width: 0; }
 .hbo-detail.hbo-watching .pw-side { position: sticky; top: 80px; background: var(--surface); border: 1px solid var(--divider); border-radius: 8px; box-shadow: none; }
 .hbo-detail.hbo-watching .pw-tabs { display: none !important; }

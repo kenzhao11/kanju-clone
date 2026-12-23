@@ -1990,3 +1990,13 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证**：全量 `node --test Tests/*.test.mjs` **306/306**；`check-web-native-deps` **109/109**；构建通过。本地生产构建真实浏览器 1440/390 实测：初始海报与注入 1600×900 异步剧照后缩略图均 96×54，桌面播放态 `display:none`，无横向滚动；点第 2 集切集成功。
 - **部署**：`deploy-web-guard` 通过（smoke 已带固定 UA）部署 `zhuiju-web`，版本 `fbc23d42-f8ab-44a5-ba40-641c81ae81b8`（message `bdae057`）。线上 1440/390 ×《好一个乖乖女》88 集 /《请再好好活一次》实测：详情缩略图 96×54、无横向滚动；桌面播放态右侧只显示集号格子；手机 390 缩略图 96×54；四组均实际点第 2 集切集成功、无页面错误。
 - **回滚**：冒烟失败回滚命令 `cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`（本次未触发）。
+
+## WEB-REG-014 桌面详情/片库高级版样式失效、502 重试与片库占位海报（fix/web-player-polish，2026-12-23）
+
+- **现象**：桌面 1440 播放页顶部裸文字压在顶栏下、旧信息卡仍显示导演/主演/热度与五按钮；手机 390《现在就出发 第4季》点播放 14s 不出播放器且 `/api/play` 502；桌面片库筛选为纯文字、标题贴顶栏、有返回首页；《请再好好活一次》片库无海报；需确认顶栏历史/搜索不 404。
+- **根因**：`styles-premium.css` 第 82 行 `@media (max-width:1099px)` 缺少闭合 `}`，后续所有高级版桌面样式只在 ≤1099px 生效；详情守卫在 `video playing` 前隐藏播放器，502 时永不进入 `hbo-watching`；`/api/play` 502 存在无 `retryable:true` 的响应未被前端重试；片库同名重复条目中一条 poster 为 `placeholder-poster.svg`，被当真实海报渲染。
+- **修复**：闭合 `styles-premium.css` 媒体查询；旧 `.pw-card` 去导演/主演/热度，按钮收为加入片单/下载（保留 `pw-title/pw-card-bg/pw-acts/data-pw-act` 与简介行）；premium 更多菜单与弹层文案改「换个播放源」；`player-hbo.js` 安装 `/api/play` 502 单次重试包装（跳过 runtime 已处理的 retryable），失败显示可点击「暂时播不了，点此重试」；点播放/重试立即加 `hbo-watching` 并 `scrollIntoView`（`.pw-grid` 留 72px 顶栏滚动边距）；片库 `.lib-filter` 改 999px 胶囊+选中态、`.hbo-home .browse` 顶距 96px、片库不渲染返回首页；`placeholder-poster.svg` 视为无海报，片库同名有真实海报时丢弃占位重复项。
+- **502 频率实测**：生产 `/api/play` 共采样 22 次：第一同名条目第0/1集 16 次全部 200；第二同名条目第0集 3 次中 2 次 502（`HTTP 404 playback_line_unavailable`，`retryable:true`，耗时 2.8/3.5s），第1集 3 次全 200；合计 **2/22（9.1%）**，第二同名条目第0集 **2/3**。
+- **测试**：新增 `Tests/web-player-polish.test.mjs` 7 条，先行提交 `0038e49` 在旧代码上 7 条全红；修复后 7/7 通过。全量 `node --test Tests/*.test.mjs` **313/313**；`check-web-native-deps` **109/109**；构建通过。
+- **本地真实浏览器验证**：桌面 1440 详情头 48px、旧信息卡隐藏、按钮为播放/加入片单/下载/更多、更多菜单含换个播放源/投屏/分享、可见文本无换源/热度/导演/主演；搜索跳 `/?search=1` 并打开搜索层；片库筛选 999px 胶囊且有选中态、顶距 96px、无返回首页；搜索《请再好好活一次》仅 1 条真实海报（naturalWidth=579）；手机 390 强制 502 时 `/api/play` 请求 2 次、显示「暂时播不了，点此重试」、播放器在视口内。
+- **回滚**：冒烟失败回滚 `fbc23d42-f8ab-44a5-ba40-641c81ae81b8`，命令 `cd cloud/web && npx wrangler rollback fbc23d42-f8ab-44a5-ba40-641c81ae81b8`（本次未触发）。

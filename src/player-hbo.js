@@ -78,7 +78,7 @@ function detailViewTemplate(info) {
         <button class="btn-premium-more" type="button" data-premium-more aria-expanded="false">⋯<span>更多</span></button>
       </div>
       <div class="premium-more-menu" data-premium-menu hidden>
-        <button type="button" data-premium-line>${icon('swap', 16)}<span>换源</span></button>
+        <button type="button" data-premium-line>${icon('swap', 16)}<span>换个播放源</span></button>
         <button type="button" data-premium-cast>${icon('tv', 16)}<span>投屏</span></button>
         <button type="button" data-pw-act="share">${icon('share', 16)}<span>分享</span></button>
       </div>
@@ -152,6 +152,7 @@ function hideTechnicalHints() {
   const badToast = /已自动切换到|正在重新获取线路|所选线路|当前集的其他线路|线路不可用|播放速度/
   const autoHint = /已自动切换到|正在重新获取线路|当前线路都不可用/
   const failHint = /所有可用线路均播放失败|当前集的其他线路也不可用|没有通过真实首片验证|没有可选线路/
+  const retryFail = /这一集的片源暂时取不到|这一集暂时取不到片源|本集没有通过真实首片验证|播放遇到问题|所有可用线路均播放失败|当前集的其他线路也不可用|没有可选线路/
   const friendly = (raw) => {
     if (/会员片源|login_required|等级不足/.test(raw)) return '该片源暂时无法播放，请换一部试试。'
     if (failHint.test(raw)) return '播放遇到问题，请换一条线路。'
@@ -165,6 +166,19 @@ function hideTechnicalHints() {
     if (autoHint.test(raw)) {
       status.hidden = true
       status.textContent = ''
+      return
+    }
+    if (retryFail.test(raw)) {
+      status.textContent = ''
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'pl-status-action'
+      button.dataset.hboRetryPlay = '1'
+      button.textContent = '暂时播不了，点此重试'
+      button.addEventListener('click', () => { document.querySelector('[data-hbo-play]')?.click() })
+      status.appendChild(button)
+      status.dataset.hboRaw = '暂时播不了，点此重试'
+      toast?.classList.remove('on')
       return
     }
     status.textContent = friendly(raw)
@@ -294,6 +308,11 @@ function noteDownloadIntent(info) {
 function wireDetailActions(pw, root, info) {
   const guard = window.__hboDetailGuard
   const isFirstDetailPlay = () => !!(guard && guard.enabled && !pw.classList.contains('hbo-watching'))
+  const revealPlayer = () => {
+    pw.classList.add('hbo-watching')
+    const target = document.getElementById('player') || pw.querySelector('.pw-grid')
+    requestAnimationFrame(() => target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+  }
   document.getElementById('video')?.addEventListener('playing', () => {
     const status = document.getElementById('playStatus')
     if (status) { status.hidden = true; status.textContent = '' }
@@ -301,7 +320,10 @@ function wireDetailActions(pw, root, info) {
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-hbo-play]')) {
       event.preventDefault()
-      if (isFirstDetailPlay()) {
+      const firstPlay = isFirstDetailPlay()
+      if (guard) guard.allow = true
+      revealPlayer()
+      if (firstPlay) {
         window.__hboReleasePlay?.()
         return
       }
@@ -333,7 +355,7 @@ function wireDetailActions(pw, root, info) {
       return
     }
     if (event.target.closest('[data-premium-line]')) {
-      openPremiumSheet(root, '换源', lineSheetHTML())
+      openPremiumSheet(root, '换个播放源', lineSheetHTML())
       return
     }
     if (event.target.closest('[data-premium-cast]')) {
@@ -452,8 +474,32 @@ function insertDetailView(pw, grid) {
   return { root, info }
 }
 
+function installPlayFetchRetry() {
+  if (window.__hboPlayRetryInstalled) return
+  window.__hboPlayRetryInstalled = true
+  const nativeFetch = window.fetch
+  if (typeof nativeFetch !== 'function') return
+  const isPlayApi = (url) => /\/api\/play(?:\?|$)/.test(url)
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || ''
+    if (!isPlayApi(url)) return nativeFetch.apply(this, arguments)
+    const call = () => nativeFetch.call(window, input, init)
+    return call().then(async (res) => {
+      if (res.status !== 502) return res
+      let retryable = false
+      try {
+        const body = await res.clone().json().catch(() => null)
+        retryable = !!(body && body.retryable)
+      } catch {}
+      if (retryable || init?.signal?.aborted) return res
+      return call()
+    })
+  }
+}
+
 function setupDetailPage() {
   document.body.classList.add('hbo-detail-page')
+  installPlayFetchRetry()
   const app = document.getElementById('app')
   ensureTopbar(app)
   const pw = document.querySelector('.pw')

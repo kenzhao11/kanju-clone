@@ -394,11 +394,12 @@ function browseShellHTML(title, { library = false, selectedCat = 'all' } = {}) {
         ([key, label]) => `<button class="lib-filter${key === selectedCat ? ' on' : ''}" type="button" data-lib-cat="${escAttr(key)}" aria-pressed="${key === selectedCat}">${esc(label)}</button>`
       ).join('')}</div>`
     : ''
+  const clearBtn = library ? '' : `<button class="more-btn" type="button" id="clearView" style="margin-left:auto">返回首页</button>`
   return `<section class="browse${library ? ' is-library' : ''}">
     <div class="browse-head">
       <h2>${esc(title)}</h2>
       <span id="browseCount">正在同步…</span>
-      <button class="more-btn" type="button" id="clearView" style="margin-left:auto">返回首页</button>
+      ${clearBtn}
     </div>
     ${chips}
     <div class="browse-grid" id="browseGrid"></div>
@@ -451,11 +452,11 @@ async function loadShortPool() {
 async function loadBrowseItems(b, page) {
   if (b.cat === 'short') {
     if (!state.shortLoaded) await loadShortPool()
-    return state.shortPool.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE)
+    return dropPlaceholderDuplicates(state.shortPool.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE))
   }
   await proxyReady
   const data = await proxyList({ cat: b.cat, area: b.area, q: b.q, limit: BROWSE_PAGE, page, sort: 'heat' })
-  return data?.items || []
+  return dropPlaceholderDuplicates(data?.items || [])
 }
 
 async function loadBrowsePage(page, append) {
@@ -688,6 +689,21 @@ function heatText(value) {
   return v ? String(Math.round(v)) : ''
 }
 
+function isPlaceholderPoster(url) {
+  return /placeholder-poster\.svg/i.test(String(url || ''))
+}
+
+function dropPlaceholderDuplicates(items) {
+  const list = Array.isArray(items) ? items : []
+  const realTitles = new Set(
+    list
+      .filter((item) => item && item.poster && !isPlaceholderPoster(item.poster))
+      .map((item) => String(item.title || '').trim())
+      .filter(Boolean)
+  )
+  return list.filter((item) => !(item && isPlaceholderPoster(item.poster) && realTitles.has(String(item.title || '').trim())))
+}
+
 function feedShow(r, i) {
   return {
     id: r.id,
@@ -695,7 +711,7 @@ function feedShow(r, i) {
     year: r.year || '',
     area: r.area || '中国大陆',
     genres: r.genres?.length ? r.genres : [],
-    poster: r.poster || '',
+    poster: isPlaceholderPoster(r.poster) ? '' : (r.poster || ''),
     backdrop: r.backdrop || r.backdrop_url || '',
     synopsis: r.synopsis || r.desc || r.description || '',
     badge: r.remarks || '最近更新',

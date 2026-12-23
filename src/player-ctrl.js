@@ -74,7 +74,7 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
   seek.setAttribute('aria-label', '播放进度')
   bar.appendChild(seek)
   button('ppCast', '外放', '用其他 App 播放或投屏')
-  const rateButton = button('ppRate', '1×', '倍速')
+  const rateButton = button('ppRate', '1x', '倍速')
   const fullButton = button('ppFull', '全屏', '全屏播放')
 
   const castMenu = document.createElement('div')
@@ -111,7 +111,7 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     option.type = 'button'
     option.className = 'pc-rate-opt'
     option.dataset.rate = String(value)
-    option.textContent = `${value}×`
+    option.textContent = `${value}x`
     menu.appendChild(option)
   })
   bar.appendChild(menu)
@@ -127,7 +127,7 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
 
   const syncRate = () => {
     const real = effectiveRate()
-    rateButton.textContent = `${real}×`
+    rateButton.textContent = `${real}x`
     menu.querySelectorAll('.pc-rate-opt').forEach((option) => {
       option.classList.toggle('on', Math.abs(Number(option.dataset.rate) - real) < 0.001)
     })
@@ -158,8 +158,8 @@ export function mountPlayerCtrl({ player, video, announce = () => {}, onFullscre
     syncRate()
     if (quiet) return
     closeMenu()
-    if (Math.abs(real - wanted) > 0.05) say(`本机最高只支持 ${real}×，${wanted}× 被系统夹回`)
-    else say(`已切到 ${real}×`)
+    if (Math.abs(real - wanted) > 0.05) say(`本机最高只支持 ${real}x，${wanted}x 被系统夹回`)
+    else say(`已切到 ${real}x`)
   }
 
   // 真正能交给外部 App 的地址；同时把「还没有地址」和「地址不可交」分开。

@@ -100,6 +100,12 @@ export function rateText(value) {
   return clampRate(value).toFixed(2)
 }
 
+export function speedLabel(value) {
+  const rate = clampRate(value)
+  const text = Number.isInteger(rate) ? String(rate) : String(Number(rate.toFixed(2)))
+  return `${text}x`
+}
+
 export const FILL_MODES = [
   ['contain', '默认'],
   ['fill', '拉伸'],

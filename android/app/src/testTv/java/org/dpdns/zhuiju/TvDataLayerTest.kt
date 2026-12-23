@@ -418,6 +418,16 @@ class TvDataLayerTest {
         assertEquals("custom99", reopened.apiKeyField())
     }
 
+    @Test fun watchlistPersistsUniqueShowIdsAcrossRepositoryInstances() {
+        val prefs = prefs()
+        val repo = TvRepository(prefs)
+        repo.saveWatchlist(listOf("show-a", "show-b", "show-a"))
+        assertEquals(listOf("show-a", "show-b"), repo.watchlist())
+        assertEquals(listOf("show-a", "show-b"), TvRepository(prefs).watchlist())
+        repo.saveWatchlist(listOf("show-b"))
+        assertEquals(listOf("show-b"), repo.watchlist())
+    }
+
     @Test fun searchRanksExactPrefixInitialsAndDeduplicatesById() {
         val prefs = prefs()
         prefs.edit().putString(TvRepository.KEY_SECRET, "key").commit()

@@ -78,7 +78,7 @@ function calendarItems(day, cat) {
 function daysHTML() {
   return state.calendar.map((day) => `<button class="day ${day.date === state.selectedDate ? 'on' : ''}" type="button" role="tab"
     aria-selected="${day.date === state.selectedDate}" data-day="${day.date}">
-    <span class="dow">${day.weekday_label}</span>
+    <span class="dow">${esc(day.weekday_label)}</span>
     <span class="dnum">${Number(day.date.slice(-2))}日</span>
   </button>`).join('')
 }
@@ -157,7 +157,7 @@ function railHTML(row) {
   const stripId = `strip-${row.id}`
   return `<section class="rail" data-row="${row.id}">
     <div class="rail-head">
-      <div class="rail-titles"><h2>${row.title}</h2></div>
+      <div class="rail-titles"><h2>${esc(row.title)}</h2></div>
       <div class="rail-tools">
         <button class="rail-btn" type="button" data-scroll="${row.id}:-1" aria-label="向左翻页">${icon('chevronLeft', 18)}</button>
         <button class="rail-btn" type="button" data-scroll="${row.id}:1" aria-label="向右翻页">${icon('chevronRight', 18)}</button>
@@ -388,7 +388,7 @@ function renderResultView() {
 function browseShellHTML(title, { library = false, selectedCat = 'all' } = {}) {
   const chips = library
     ? `<div class="library-filters" role="group" aria-label="片库分类">${LIBRARY_CATS.map(
-        ([key, label]) => `<button class="lib-filter${key === selectedCat ? ' on' : ''}" type="button" data-lib-cat="${key}" aria-pressed="${key === selectedCat}">${label}</button>`
+        ([key, label]) => `<button class="lib-filter${key === selectedCat ? ' on' : ''}" type="button" data-lib-cat="${escAttr(key)}" aria-pressed="${key === selectedCat}">${esc(label)}</button>`
       ).join('')}</div>`
     : ''
   return `<section class="browse${library ? ' is-library' : ''}">

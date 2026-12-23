@@ -16,22 +16,9 @@ const NAV = [
 ]
 
 const AVATAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-<defs>
-<radialGradient id="s" cx="0.32" cy="0.26" r="0.75">
-<stop offset="0" stop-color="#f3e4c6"/>
-<stop offset="0.35" stop-color="#8fb8ae"/>
-<stop offset="0.7" stop-color="#33414d"/>
-<stop offset="1" stop-color="#111820"/>
-</radialGradient>
-<linearGradient id="f" x1="0" y1="0" x2="1" y2="1">
-<stop offset="0" stop-color="#0d1216" stop-opacity="0.15"/>
-<stop offset="1" stop-color="#0d1216" stop-opacity="0.85"/>
-</linearGradient>
-</defs>
-<rect width="96" height="96" fill="url(#s)"/>
-<path d="M48 26c8 0 13 6 13 14s-5 15-13 15-13-7-13-15 5-14 13-14z" fill="#1a222a" opacity="0.55"/>
-<path d="M16 96c3-19 15-28 32-28s29 9 32 28z" fill="#1a222a" opacity="0.6"/>
-<rect width="96" height="96" fill="url(#f)"/>
+<rect width="96" height="96" fill="#202028"/>
+<circle cx="48" cy="38" r="15" fill="rgba(255,255,255,.45)"/>
+<path d="M16 96c3-19 15-30 32-30s29 11 32 30z" fill="rgba(255,255,255,.45)"/>
 </svg>`
 
 const esc = (value) =>
@@ -184,7 +171,7 @@ export function pageHead({ title, subtitle = '', nav = null, back = null, big = 
           : ''
       }
     </div>
-    <h1 class="ph-title">${title}${subtitle ? '<span class="ph-subtitle">' + esc(subtitle) + '</span>' : ''}</h1>
+    <h1 class="ph-title">${esc(title)}${subtitle ? '<span class="ph-subtitle">' + esc(subtitle) + '</span>' : ''}</h1>
     <div class="ph-right">
       <button class="ph-menu ph-theme" type="button" data-theme-cycle aria-label="切换主题" title="切换主题">
         <span class="tt-dark">${icon('moon', 18)}</span>
@@ -260,7 +247,7 @@ export function posterArt(show, cls = '') {
   const w = thumb ? 160 : 640
   const h = thumb ? 90 : 360
   const fb = posterSVG(show, w, h, true)
-  const src = show?.backdrop || show?.poster || fb
+  const src = esc(show?.backdrop || show?.poster || fb)
   return `<img class="poster ${cls}" src="${src}" data-fb="${encodeURIComponent(fb)}"
     onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt=""
     referrerpolicy="no-referrer"
@@ -273,11 +260,11 @@ export function posterCard(show) {
   const fresh = /新片|首播|最新上线|新剧/.test(String(show.badge || show.remarks || ''))
   const meta = [show.year || '', (show.genres || [])[0] || show.area || ''].filter(Boolean).join(' · ')
   return `<article class="pcard">
-    <a class="pcard-link" href="${u('/player/')}?id=${show.id}">
+    <a class="pcard-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}">
       ${posterArt(show)}
       ${fresh ? '<span class="p-new">新</span>' : ''}
       <span class="p-shade"></span>
-      <h3 class="p-title">${show.title}</h3>
+      <h3 class="p-title">${esc(show.title)}</h3>
       <p class="p-meta">${esc(meta)}</p>
     </a>
   </article>`
@@ -287,10 +274,10 @@ export function compactCard(show) {
   return `<article class="ccard">
     ${posterArt(show, 'thumb')}
     <span class="ctxt">
-      <h4>${show.title}</h4>
-      <p>${show.badge}</p>
+      <h4>${esc(show.title)}</h4>
+      <p>${esc(show.badge)}</p>
     </span>
-    <a class="ccard-hit" href="${u('/player/')}?id=${show.id}&v=live" aria-label="${show.title}"></a>
+    <a class="ccard-hit" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&v=live" aria-label="${esc(show.title)}"></a>
   </article>`
 }
 
@@ -607,7 +594,7 @@ export function applyTheme(mode = 'dark', { persist = true, toast = false } = {}
     btn.setAttribute('aria-pressed', String(on))
   })
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#0b1f2b')
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#F5F5F7' : '#0B0B0F')
   if (toast) showToast(`已切换到${THEME_LABEL[safeMode]}`)
   return resolved
 }

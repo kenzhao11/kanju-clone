@@ -7,6 +7,12 @@ import { u } from '../base.js'
 import { shows, loadCatalogFallback } from '../data.js'
 import { readWatchHistory } from '../watch-history.js'
 import { getCachedUser } from '../auth.js'
+import {
+  EpisodeDownloadQueue, createDirectorySinkFactory, downloadEpisode,
+  pickDownloadDirectory, createSegmentLimiter,
+} from '../episode-download.js'
+import { resolvePlay } from '../runtime.js'
+import { getSaved, setSaved, listDownloadRecords, upsertDownloadRecord } from '../download-store.js'
 
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -25,10 +31,10 @@ const body = `<section class="page-body"><div class="hbo-page mine-page">
   <section class="mine-section" id="downloads" aria-label="我的下载">
     <div class="mine-section-head">
       <h2>我的下载</h2>
-      <button class="mine-action" type="button" id="openDlDir">${icon('download', 16)}打开本地目录</button>
+      <button class="mine-action" type="button" id="openDlDir">${icon('download', 16)}<span id="openDlDirLabel">选择下载目录</span></button>
     </div>
     <div class="mine-download-list" id="downloadList">
-      <p class="mine-empty">浏览器下载保存在你选择的本地目录，点「打开本地目录」即可查看并离线播放。</p>
+      <p class="mine-empty">正在读取已下载影片…</p>
     </div>
   </section>
 
@@ -57,6 +63,11 @@ document.getElementById('app').innerHTML = shell({
   hbo: true,
 })
 bindShell()
+
+let downloadDir = null
+let localFiles = []
+let downloadRecords = []
+let dlQueue = null
 
 async function renderHistory() {
   const box = document.getElementById('mineHistory')
@@ -97,33 +108,117 @@ function playLocalFile(file) {
   box.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-function renderDownloadFiles(files) {
+function downloadItems() {
+  const items = localFiles.map((file) => {
+    const record = downloadRecords.find((r) => r.fileName === file.name || file.name.startsWith(String(r.title || '').slice(0, 8)))
+    return {
+      key: record?.key || `file:${file.name}`,
+      title: record?.title || file.name.replace(/\.[^.]+$/, ''),
+      detail: record?.label || '已下载 · 可离线播放',
+      status: 'done',
+      handle: file.handle,
+    }
+  })
+  const known = new Set(items.map((item) => item.key))
+  for (const record of downloadRecords) {
+    if (known.has(record.key)) continue
+    items.push({ ...record, status: record.status || 'pending', title: record.title || '影片', detail: record.label || '等待下载' })
+  }
+  return items
+}
+
+function renderDownloads(needsPermission = false) {
   const list = document.getElementById('downloadList')
+  const btn = document.getElementById('openDlDirLabel')
   if (!list) return
-  if (!files.length) {
-    list.innerHTML = '<p class="mine-empty">这个目录里还没有已下载影片。</p>'
+  if (btn) btn.textContent = downloadDir ? '更换下载目录' : '选择下载目录'
+  const items = downloadItems()
+  if (!items.length) {
+    list.innerHTML = `<p class="mine-empty">${downloadDir
+      ? '这个目录里还没有已下载影片，在详情页点「下载」即可保存到这里。'
+      : '选择一次下载目录后，已下载影片会自动显示在这里，点进去可直接离线播放。'}</p>`
     return
   }
-  list.innerHTML = files
-    .map((item, index) => `<button class="mine-download-item" type="button" data-dl-index="${index}">${icon('play', 16)}<span>${esc(item.name)}</span></button>`)
-    .join('')
+  list.innerHTML = items.map((item, index) => `<button class="mine-download-item" type="button" data-dl-index="${index}">
+    ${icon('play', 16)}<span class="mine-download-copy"><b>${esc(item.title)}</b><small>${esc(item.detail)}${needsPermission ? ' · 需允许读取目录' : ''}</small></span>
+  </button>`).join('')
   list.onclick = async (event) => {
     const btn = event.target.closest('[data-dl-index]')
     if (!btn) return
-    const picked = files[Number(btn.dataset.dlIndex)]
+    const picked = items[Number(btn.dataset.dlIndex)]
     if (!picked) return
-    playLocalFile(await picked.handle.getFile())
+    if (picked.handle) playLocalFile(await picked.handle.getFile())
+    else if (picked.showId && downloadDir) resumeDownload(picked)
+    else showToast('请先允许读取下载目录')
+  }
+}
+
+function ensureDownloadQueue() {
+  if (dlQueue) return dlQueue
+  const limiter = createSegmentLimiter(8)
+  dlQueue = new EpisodeDownloadQueue({
+    concurrency: 2,
+    resolveSource: (task) => resolvePlay(task.showId, task.epIdx, '', { quality: 1080 }).then((r) => {
+      if (!r?.url || r.error) throw new Error(r?.error || '这一集暂时取不到地址')
+      return { url: r.url, kind: r.kind || '', label: r.provider || '' }
+    }),
+    downloadOne: (task, opts) => downloadEpisode(opts.source, {
+      title: task.title,
+      episodeLabel: task.label,
+      segmentLimiter: limiter,
+      sinkFactory: createDirectorySinkFactory(downloadDir),
+      signal: opts.signal,
+    }),
+    onChange: (tasks) => {
+      for (const task of tasks) if (task.status === 'done') void upsertDownloadRecord({ key: task.key, status: 'done' })
+      renderDownloads()
+    },
+  })
+  return dlQueue
+}
+
+function resumeDownload(record) {
+  ensureDownloadQueue().enqueue([{
+    key: record.key, showId: record.showId, epIdx: Number(record.epIdx) || 0,
+    title: record.title, label: record.label,
+  }])
+  showToast('已开始下载，完成后可离线播放')
+}
+
+async function restoreDownloads() {
+  downloadRecords = await listDownloadRecords().catch(() => [])
+  const saved = await getSaved('directory').catch(() => null)
+  if (!saved) { renderDownloads(); return }
+  downloadDir = saved
+  const perm = await saved.queryPermission?.({ mode: 'read' }).catch(() => 'denied')
+  if (perm === 'granted') {
+    localFiles = await collectVideoFiles(saved)
+    renderDownloads()
+  } else if (perm === 'prompt') {
+    renderDownloads(true)
+    const label = document.getElementById('openDlDirLabel')
+    if (label) label.textContent = '允许读取目录'
+  } else {
+    downloadDir = null
+    renderDownloads()
   }
 }
 
 async function openLocalDownloads() {
-  if (typeof window.showDirectoryPicker !== 'function') {
-    showToast('当前浏览器不支持打开本地目录，请在 Chrome 桌面端使用')
-    return
-  }
   try {
-    const dir = await window.showDirectoryPicker({ mode: 'read' })
-    renderDownloadFiles(await collectVideoFiles(dir))
+    if (downloadDir?.requestPermission) {
+      const permission = await downloadDir.requestPermission({ mode: 'read' })
+      if (permission === 'granted') {
+        localFiles = await collectVideoFiles(downloadDir)
+        renderDownloads()
+        return
+      }
+    }
+    const dir = await pickDownloadDirectory()
+    if (!dir) return
+    downloadDir = dir
+    await setSaved('directory', dir)
+    await restoreDownloads()
   } catch (error) {
     if (error?.name !== 'AbortError') showToast('无法读取该目录')
   }
@@ -140,3 +235,4 @@ document.addEventListener('kj-auth-changed', () => {
   void renderHistory()
 })
 void renderHistory()
+void restoreDownloads()

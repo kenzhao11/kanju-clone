@@ -1,7 +1,7 @@
 // 高级版详情 / 播放模板层：只重排展示和绑定展示按钮，不改 player.js 的播放 / 选线 / 进度逻辑。
 import './tokens.css'
 import './styles-premium.css'
-import { hboTopbar } from './shell.js'
+import { hboTopbar, isNativeHost } from './shell.js'
 import { icon } from './icons.js'
 import { setBackdrop } from './backdrop.js'
 import { proxyReady, proxyShow } from './runtime.js'
@@ -257,12 +257,19 @@ function closePremiumSheet(root) {
 
 function lineSheetHTML() {
   const items = [...document.querySelectorAll('#lineList .pl-line')].map((line, index) => {
-    const text = line.querySelector('span')?.textContent || ''
-    const label = lineDisplayName(text, index)
+    const raw = line.querySelector('span')?.dataset.hboRaw || line.querySelector('span')?.textContent || ''
+    const label = lineDisplayName(raw, index)
     const disabled = line.disabled ? ' disabled' : ''
-    return `<button class="premium-line-option" type="button" data-line="${esc(line.dataset.line || '')}"${disabled}>${esc(label)}</button>`
+    return `<button class="premium-line-option" type="button" data-premium-line-key="${esc(line.dataset.line || '')}"${disabled}>${esc(label)}</button>`
   })
   return items.length ? items.join('') : '<p class="premium-sheet-empty">线路加载中，请稍后再试。</p>'
+}
+
+function selectPremiumLine(key, guard) {
+  if (guard) guard.allow = true
+  window.__hboReleasePlay?.()
+  const target = [...document.querySelectorAll('#lineList .pl-line')].find((line) => line.dataset.line === key)
+  if (target && !target.disabled) target.click()
 }
 
 function castSheetHTML() {
@@ -270,7 +277,20 @@ function castSheetHTML() {
     <a class="btn-premium-secondary" href="/download/">${icon('download', 16)}<span>获取 TV / 手机 App</span></a>`
 }
 
-function wireDetailActions(pw, root) {
+function noteDownloadIntent(info) {
+  if (!info?.id || isNativeHost()) return
+  const epIdx = Number(new URLSearchParams(location.search).get('idx') || 0)
+  void import('./download-store.js').then((m) => m.upsertDownloadRecord({
+    key: `${info.id}:${epIdx}`,
+    showId: info.id,
+    epIdx,
+    title: info.title,
+    label: epIdx ? `第 ${epIdx + 1} 集` : '正片',
+    status: 'pending',
+  })).catch(() => {})
+}
+
+function wireDetailActions(pw, root, info) {
   const guard = window.__hboDetailGuard
   const isFirstDetailPlay = () => !!(guard && guard.enabled && !pw.classList.contains('hbo-watching'))
   document.getElementById('video')?.addEventListener('playing', () => {
@@ -285,6 +305,10 @@ function wireDetailActions(pw, root) {
         return
       }
       document.getElementById('bigPlay')?.click()
+      return
+    }
+    if (event.target.closest('[data-pw-act="dl"]')) {
+      noteDownloadIntent(info)
       return
     }
     if (event.target.closest('[data-premium-more]')) {
@@ -317,8 +341,8 @@ function wireDetailActions(pw, root) {
       return
     }
     if (event.target.closest('.premium-line-option')) {
-      if (guard) guard.allow = true
-      window.__hboReleasePlay?.()
+      const option = event.target.closest('.premium-line-option')
+      selectPremiumLine(option.dataset.premiumLineKey || '', guard)
       closePremiumSheet(root)
       root.querySelector('[data-premium-menu]')?.setAttribute('hidden', '')
       return
@@ -390,7 +414,7 @@ function setupDetailPage() {
   wirePlayerOverlays()
   prepareSettingsMenu()
   renameLineOptions()
-  wireDetailActions(pw, root)
+  wireDetailActions(pw, root, info)
   paintDetailInfo(root, info)
   void enrichDetailInfo(root, info)
   const id = new URLSearchParams(location.search).get('id')

@@ -60,9 +60,14 @@
   - `evidence/web-premium/mobile/mine-offline-play.png`：**390×844 完整整页**（含顶栏与底栏），阻断外网后点击条目进入全屏播放页，点播放后 `video.currentSrc=blob:http://127.0.0.1:5211/…`、`paused=false`、`currentTime≈2.13s`、`duration≈1067.08s`、`readyState=4`、`error=null`、无 `#minePlayer`；外部请求仅拦截到海报图，其余全部由本地源桥响应。
 - 说明：自动化无法点击系统目录选择框，下载目录由浏览器私有目录句柄（OPFS）代替；下载仍走真实片源、真实下载队列/fetch/写文件。断网证据以阻断全部外网请求（仅保留本地静态站点）模拟，避免本地静态页也被 Playwright offline 一并阻断。
 
-### 合并/部署（待审核通过后填写）
+### 合并/部署
 
-- 合并提交号：待填
-- 部署版本 ID：待填
-- 回滚点：`4394b414-c653-427e-b465-c172f51c913f`；回滚命令：`cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`
-- 线上冒烟截图：待填
+- 审核：审核开发复审通过（问题清单：无）。
+- 合并提交号：`2a95b8b`（`main` fast-forward 合并，已推送；`merge-base --is-ancestor ff859b3 HEAD` 通过）。
+- 部署版本 ID：`559d5fd0-e182-435d-80a7-6140a5bc75ec`（100%，`wrangler deployments status` 已确认）。
+- 部署过程：`deploy-web-guard` 部署前烟测因请求未带 UA 被 Cloudflare 1010 拦截（无 UA 返回 `403 error code: 1010`，带固定 UA 返回预期 `401`）；按约定回退为干净 `main` 上普通 `npx wrangler deploy`，随后手动带 UA `ApuVideo-DeployGuard/1.0` 跑预/后烟测全部通过（`tv-list` total 5850、`lines` 34 一致、`cookie-homepage`/`cookie-playback-page` 200）。
+- 回滚点：`4394b414-c653-427e-b465-c172f51c913f`；回滚命令：`cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`。
+- 线上冒烟（桌面 1440 + 手机 390）全部通过：首页出内容（hero 5 / 110 个播放链接 / 104 张已加载图）、详情页 30 集、点击播放后 `playing=true / paused=false / readyState=4`、下载第 1 集完成（`downloadOk=true`）、「我的」显示下载条目（海报加载 `naturalWidth=579`，文案含「请再好好活一次 / 第1集 · 233.6 MB」），无页面错误。
+- 冒烟截图与 JSON 路径（均位于 `C:/Users/kenzh/.openmausbot/task-workspaces/aa861c3b-a7cc-430a-bf1c-38249cd022bd/b8961a9c-e178-486d-8fd2-9ad4a8ce01be/online-evidence/`）：
+  - 桌面 1440：`online-2a95b8b-desktop-1440-home.png`、`online-2a95b8b-desktop-1440-detail.png`、`online-2a95b8b-desktop-1440-play.png`、`online-2a95b8b-desktop-1440-mine.png`、`online-2a95b8b-desktop-1440-smoke.json`。
+  - 手机 390：`online-2a95b8b-mobile-390-home.png`、`online-2a95b8b-mobile-390-detail.png`、`online-2a95b8b-mobile-390-play.png`、`online-2a95b8b-mobile-390-mine.png`、`online-2a95b8b-mobile-390-smoke.json`。

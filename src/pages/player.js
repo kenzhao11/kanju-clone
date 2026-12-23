@@ -1420,29 +1420,42 @@ function dlTaskState(epIdx) {
   return ''
 }
 
-async function nextSourceForEpisode(epIdx, triedLabels) {
+async function nextSourceForEpisode(epIdx, triedLines) {
   await ensureLines(epIdx).catch(() => null)
-  const options = rankPlayableLines(lineOptions(epIdx), { targetQuality: actualQuality || 1080 })
-    .filter((o) => !triedLabels.has(o.label) && o.status !== 'dead' && o.status !== 'dup')
+  const tried = triedLines instanceof Set ? triedLines : new Set(triedLines || [])
+  const options = rankDownloadLines(lineOptions(epIdx))
+    .filter((o) => o.status !== 'dead' && o.status !== 'dup' && !tried.has(downloadLineKey(o)) && !tried.has(o.label))
   for (const candidate of options) {
     const resolved = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
     if (resolved?.url && !resolved.error) {
-      return { url: resolved.url, kind: resolved.kind || '', label: candidate.label }
+      return { url: resolved.url, kind: resolved.kind || '', label: candidate.label, lineKey: downloadLineKey(candidate) }
     }
   }
   return null
 }
 
 async function resolveEpisodeSource(task) {
-  const preferred = task.preferredLine || ''
-  const resolved = await resolvePlay(show.id, task.epIdx, preferred, preferred ? { strict: true } : { quality: 1080 }).catch(() => null)
-  if (!resolved?.url || resolved.error) throw new Error(resolved?.error === 'login_required' ? '这一集需要登录/会员' : '这一集暂时取不到地址')
-  const option = lineOptions(task.epIdx).find((o) => o.provider === resolved.provider)
-  return {
-    url: resolved.url,
-    kind: resolved.kind || '',
-    label: option?.label || resolved.provider || task.lineLabel || '',
+  await ensureLines(task.epIdx).catch(() => null)
+  const options = rankDownloadLines(lineOptions(task.epIdx))
+    .filter((o) => o.status !== 'dead' && o.status !== 'dup' && o.status !== 'member')
+  const candidates = options
+  const failures = []
+  let needsLogin = false
+  for (const candidate of candidates) {
+    const resolved = await resolvePlay(show.id, task.epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
+    if (resolved?.url && !resolved.error) {
+      return {
+        url: resolved.url,
+        kind: resolved.kind || '',
+        label: candidate.label || resolved.provider || task.lineLabel || '',
+        lineKey: downloadLineKey(candidate),
+      }
+    }
+    if (resolved?.error === 'login_required') needsLogin = true
+    failures.push(`${candidate.label || candidate.provider || '其他线路'}：${resolved?.detail || resolved?.error || '解析失败'}`)
   }
+  if (needsLogin) throw new Error('这一集需要登录/会员')
+  throw new Error(failures.length ? `本集暂无可下载线路；试过线路：${failures.join('；')}` : '本集暂无可下载线路')
 }
 
 async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter, onSourceLabel }) {
@@ -1456,8 +1469,13 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
     confirmLargeDownload: (size) => window.confirm(`这一集约 ${(size / 1048576).toFixed(0)} MB，下载可能占用较多内存，继续吗？`),
     nextSource: (tried) => nextSourceForEpisode(task.epIdx, tried),
     reResolve: async () => {
-      const resolved = await resolvePlay(show.id, task.epIdx, task.preferredLine || '', task.preferredLine ? { strict: true } : {}).catch(() => null)
-      return resolved?.url ? { url: resolved.url, kind: resolved.kind || '', label: task.lineLabel } : null
+      const candidates = rankDownloadLines(lineOptions(task.epIdx))
+        .filter((o) => o.status !== 'dead' && o.status !== 'dup' && o.status !== 'member')
+      for (const candidate of candidates) {
+        const resolved = await resolvePlay(show.id, task.epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
+        if (resolved?.url && !resolved.error) return { url: resolved.url, kind: resolved.kind || '', label: candidate.label, lineKey: downloadLineKey(candidate) }
+      }
+      return null
     },
     onProgress,
     onSourceLabel,

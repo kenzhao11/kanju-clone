@@ -2,6 +2,7 @@ package org.dpdns.zhuiju;
 
 import android.content.Context;
 import android.webkit.CookieManager;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -12,6 +13,8 @@ import java.net.URL;
 import java.net.UnknownHostException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Resolves episode sources only through the site's own verified playback endpoint. */
 public final class PhoneDownloadResolver {
@@ -149,6 +152,42 @@ public final class PhoneDownloadResolver {
         }
         return Boolean.FALSE;
     }
+    private static JSONArray fetchDownloadLines(String showId,String epKey,String referer) throws Exception {
+        String address="https://zhuiju.dpdns.org/api/lines?show="+URLEncoder.encode(showId,"UTF-8")+"&ep="+URLEncoder.encode(epKey,"UTF-8");
+        ConnectionFactory factory=testConnectionFactory;
+        HttpURLConnection connection=factory==null?(HttpURLConnection)new URL(address).openConnection():factory.open(new URL(address));
+        try {
+            connection.setConnectTimeout(12000);connection.setReadTimeout(20000);connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("GET");connection.setRequestProperty("Accept","application/json");
+            connection.setRequestProperty("Referer",referer==null||referer.isEmpty()?"https://zhuiju.dpdns.org/":referer);
+            String cookies=CookieManager.getInstance().getCookie("https://zhuiju.dpdns.org/");if(cookies!=null)connection.setRequestProperty("Cookie",cookies);
+            if(connection.getResponseCode()!=200)return new JSONArray();
+            ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=connection.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IllegalStateException("线路列表过大");out.write(b,0,n);}}
+            JSONObject body=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
+            return body.optJSONArray("options")==null?new JSONArray():body.optJSONArray("options");
+        } finally {connection.disconnect();}
+    }
+
+    public static JSONObject resolveBestForDownload(Context context,String showId,String epKey,String fallbackLine,String title,String label,String referer) throws Exception {
+        JSONArray returned=fetchDownloadLines(showId,epKey,referer);
+        List<JSONObject> lines=PhoneDownloadLinePolicy.ordered(returned);
+        if(lines.isEmpty() && fallbackLine!=null && !fallbackLine.trim().isEmpty()) {
+            JSONObject resolved=resolve(context,showId,epKey,fallbackLine.trim(),title,label,referer);
+            resolved.put("line",fallbackLine.trim());resolved.put("lineLabel",fallbackLine.trim());return resolved;
+        }
+        List<String> failures=new ArrayList<>();
+        for(JSONObject option:lines){
+            String line=option.optString("lineKey",option.optString("provider",""));
+            String lineLabel=option.optString("label",line);
+            if(line.isEmpty())continue;
+            try {
+                JSONObject resolved=resolve(context,showId,epKey,line,title,label,referer);
+                resolved.put("line",line);resolved.put("lineLabel",lineLabel);return resolved;
+            } catch(Exception failed){failures.add(lineLabel+"："+(failed.getMessage()==null?"解析失败":failed.getMessage()));}
+        }
+        throw new IllegalStateException(failures.isEmpty()?"本集暂无可下载线路":"本集暂无可下载线路；试过线路："+String.join("；",failures));
+    }
+
     public static JSONObject resolve(Context context,String showId,String epKey,String line,String title,String label,String referer) throws Exception {
         try {
             JSONObject resolved=fetchValidatedPlay(showId,epKey,line,referer,false);

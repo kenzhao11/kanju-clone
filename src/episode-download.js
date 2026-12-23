@@ -620,6 +620,8 @@ export async function downloadEpisode(source, options = {}) {
   for (;;) {
     const label = current?.label || ''
     if (label) tried.add(label)
+    if (current?.lineKey) tried.add(current.lineKey)
+    if (current?.provider) tried.add(current.provider)
     try {
       const result = await downloadFromSource(current, baseOpts)
       return { ...result, attempts }
@@ -628,9 +630,16 @@ export async function downloadEpisode(source, options = {}) {
       if (error?.code === 'aborted' || options.signal?.aborted) throw error
       const next = options.nextSource ? await resolveLimiter.run(() => options.nextSource(new Set(tried))).catch(() => null) : null
       if (!next?.url || tried.has(next.label || '')) {
-        if (error?.code === 'unsupported-encryption') {
+        if (error?.code === 'unsupported-encryption' && attempts.length === 1) {
           const err = new EpisodeDownloadError('这条线路加密，换一条', 'unsupported-encryption')
           // 挂上最后试过的线路：上层队列在失败时据此把任务标成实际用过的线，而不是旧线。
+          err.sourceLabel = label
+          err.attempts = attempts
+          throw err
+        }
+        if (attempts.length > 1) {
+          const details = attempts.map((item) => `${item.label || '其他线路'}：${item.message || '下载失败'}`).join('；')
+          const err = new EpisodeDownloadError(`本集暂无可下载线路；试过线路：${details}`, 'all-lines-failed')
           err.sourceLabel = label
           err.attempts = attempts
           throw err

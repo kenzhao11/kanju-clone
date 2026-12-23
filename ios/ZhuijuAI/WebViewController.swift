@@ -735,6 +735,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         if let kind = body["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
         if let referer = body["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }
         if let line = body["line"] as? String { meta["line"] = line }
+        if let lineLabel = body["lineLabel"] as? String, !lineLabel.isEmpty { meta["lineLabel"] = lineLabel }
         if let resolvedAt = body["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
         if let refreshAttempted = body["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
         downloader.start(
@@ -770,6 +771,63 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         return "dl-" + UUID().uuidString
     }
 
+    /// App 原生入口再次按同一排序表重选线路，避免网页单集/旧版请求和批量请求绕过规则。
+    private func resolveBestDownloadSource(showId: String, episodeKey: String, title: String, episodeLabel: String, referer: String) -> ([String: Any]?, String?) {
+        guard let endpoint = URL(string: "https://zhuiju.dpdns.org/api/lines?show=\(showId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? showId)&ep=\(episodeKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? episodeKey)") else {
+            return (nil, "线路列表地址无效")
+        }
+        var request = URLRequest(url: endpoint)
+        request.timeoutInterval = 20
+        request.setValue(referer.isEmpty ? "https://zhuiju.dpdns.org/" : referer, forHTTPHeaderField: "Referer")
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            guard let self else { return }
+            guard error == nil, let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let data, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rawOptions = object["options"] as? [[String: Any]] else {
+                DispatchQueue.main.async { self.sendDownloadEvent(["event": "failed", "id": "dl-\(showId)-\(episodeKey)", "showId": showId, "epKey": episodeKey, "reason": "本集暂无可下载线路；线路列表获取失败"] ) }
+                return
+            }
+            let options = DownloadLinePolicy.ordered(rawOptions,
+                label: { $0["label"] as? String ?? "" },
+                quality: { $0["quality"] as? Int ?? 0 })
+            var failures: [String] = []
+            func tryLine(_ index: Int) {
+                guard index < options.count else {
+                    let reason = failures.isEmpty ? "本集暂无可下载线路" : "本集暂无可下载线路；试过线路：" + failures.joined(separator: "；")
+                    self.sendDownloadEvent(["event": "failed", "id": "dl-\(showId)-\(episodeKey)", "showId": showId, "epKey": episodeKey, "reason": reason])
+                    return
+                }
+                let option = options[index]
+                let line = option["lineKey"] as? String ?? ""
+                let lineLabel = option["label"] as? String ?? line
+                guard !line.isEmpty, let url = URL(string: "https://zhuiju.dpdns.org/api/play?show=\(showId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? showId)&ep=\(episodeKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? episodeKey)&line=\(line.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? line)&strict=1") else {
+                    failures.append("\(lineLabel)：线路地址无效"); tryLine(index + 1); return
+                }
+                var playRequest = URLRequest(url: url); playRequest.timeoutInterval = 45
+                playRequest.setValue(referer.isEmpty ? "https://zhuiju.dpdns.org/" : referer, forHTTPHeaderField: "Referer")
+                URLSession.shared.dataTask(with: playRequest) { sourceData, sourceResponse, sourceError in
+                    guard sourceError == nil, let sourceHttp = sourceResponse as? HTTPURLResponse, sourceHttp.statusCode == 200,
+                          let sourceData, let resolved = try? JSONSerialization.jsonObject(with: sourceData) as? [String: Any],
+                          let media = resolved["url"] as? String, let mediaURL = Self.shareableURL(media),
+                          (resolved["showId"] as? String) == showId,
+                          (resolved["idx"] as? NSNumber)?.intValue == Int(episodeKey) else {
+                        failures.append("\(lineLabel)：\(sourceError?.localizedDescription ?? "解析失败")")
+                        tryLine(index + 1); return
+                    }
+                    var item: [String: Any] = ["id": Self.downloadIdentifier(explicit: nil, showId: showId, epKey: episodeKey, name: title + " " + episodeLabel),
+                        "showId": showId, "epKey": episodeKey, "epLabel": episodeLabel, "title": title,
+                        "url": mediaURL.absoluteString, "kind": resolved["kind"] as? String ?? "mp4",
+                        "line": line, "lineLabel": lineLabel, "referer": referer]
+                    if let meta = resolved["meta"] as? [String: Any] { item["meta"] = meta }
+                    let show: [String: Any] = ["id": showId, "title": title]
+                    DispatchQueue.main.async { self.beginBatchDownload(["show": show, "items": [item]]) }
+                }.resume()
+            }
+            tryLine(0)
+        }.resume()
+        return (nil, nil)
+    }
+
     /// 批量入队：一条消息带整批选集，原生层负责去重、并发上限和持久化。
     /// 不看登录态（新站没有 App 登录态）；某条缺 id 就按剧号+集号补，绝不整条丢掉。
     fileprivate func beginBatchDownload(_ body: [String: Any]) {
@@ -797,6 +855,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             meta["title"] = (item["title"] as? String) ?? meta["title"] ?? ""
             if let kind = item["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
             if let line = item["line"] as? String { meta["line"] = line }
+            if let lineLabel = item["lineLabel"] as? String, !lineLabel.isEmpty { meta["lineLabel"] = lineLabel }
             if let resolvedAt = item["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
             if let refreshAttempted = item["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
             if let referer = item["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }

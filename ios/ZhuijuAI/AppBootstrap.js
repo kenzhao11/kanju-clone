@@ -806,6 +806,15 @@
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
+    var parts = text.split('/');
+    if (parts.length >= 3 && parts[parts.length - 1] === 'index.m3u8'
+        && /^hls-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(parts[parts.length - 2])) {
+      var hlsRelative = DOWNLOADS_FOLDER + '/' + parts[parts.length - 2] + '/index.m3u8';
+      if (text === hlsRelative) return hlsRelative;
+      var legacyHlsSuffix = '/Documents/' + hlsRelative;
+      if (text.length >= legacyHlsSuffix.length && text.slice(-legacyHlsSuffix.length) === legacyHlsSuffix) return hlsRelative;
+      return '';
+    }
     if (text.indexOf('/') < 0) return relative;
     if (text === relative) return relative;
     var legacySuffix = '/Documents/' + DOWNLOADS_FOLDER + '/' + name;
@@ -1398,6 +1407,7 @@
     if (payload.epKey !== undefined) task.epKey = String(payload.epKey);
     if (payload.epLabel) task.epLabel = String(payload.epLabel);
     if (payload.title) task.title = String(payload.title);
+    if (payload.lineLabel) task.lineLabel = String(payload.lineLabel);
     saveQueue();
     syncDownloadPage();
     renderMinePageIfOpen();
@@ -1464,7 +1474,8 @@
         title: downloadState.show,
         epLabel: downloadState.ep,
         received: downloadState.received,
-        total: downloadState.total
+        total: downloadState.total,
+        lineLabel: downloadState.lineLabel || ''
       });
     }
     rows.sort(function (left, right) {
@@ -1519,14 +1530,15 @@
       inner.appendChild(progress);
       var meta = document.createElement('div');
       meta.className = 'ios-dl-task-meta';
+      var lineText = task.lineLabel ? ' · ' + String(task.lineLabel) : '';
       if (status === 'running') {
         meta.textContent = (total > 0 ? percent + '% · ' : '') + megabyte(received)
-          + (total > 0 ? ' / ' + megabyte(total) : '');
+          + (total > 0 ? ' / ' + megabyte(total) : '') + lineText;
       } else if (status === 'failed') {
         var reason = String(task.reason || task.error || '').trim();
-        meta.textContent = '失败' + (reason ? ' · ' + reason : '');
+        meta.textContent = '失败' + (reason ? ' · ' + reason : '') + lineText;
       } else {
-        meta.textContent = QUEUE_TEXT[status] || '';
+        meta.textContent = (QUEUE_TEXT[status] || '') + lineText;
       }
       inner.appendChild(meta);
       row.appendChild(inner);
@@ -1591,6 +1603,78 @@
   function extensionOf(url) {
     var match = /\.(mp4|m4v|mov|mkv|ts)(?:[?#]|$)/i.exec(String(url || ''));
     return match ? '.' + match[1].toLowerCase() : '.mp4';
+  }
+
+  /* 下载专用线路策略：不复用在线播放排序或自动换源规则。稳定排序保留接口原顺序。 */
+  function downloadQuality(line) {
+    var quality = Number(line && line.quality) || 0;
+    if (quality > 0) return quality;
+    var label = String(line && line.label || '');
+    if (/4K|UHD/i.test(label)) return 2160;
+    var match = label.match(/(\d{3,4})\s*[pP]?/);
+    if (match) return Number(match[1]);
+    return /高清|HD/i.test(label) ? 720 : 0;
+  }
+  function downloadLineRank(line) {
+    var label = String(line && line.label || '');
+    if (/官方/i.test(label) && downloadQuality(line) === 1080) return 0;
+    if (downloadQuality(line) === 1080) return 1;
+    if (/官方/i.test(label)) return 2;
+    return 3;
+  }
+  function orderedDownloadLines(lines) {
+    return (Array.isArray(lines) ? lines : []).map(function (line, index) { return { line: line, index: index }; })
+      .sort(function (a, b) { return downloadLineRank(a.line) - downloadLineRank(b.line) || a.index - b.index; })
+      .map(function (item) { return item.line; });
+  }
+  function downloadLineId(line) { return String(line && (line.lineKey || line.key || line.line) || ''); }
+  function downloadLinesForEpisode(showIdValue, key, fallbackLine) {
+    var rendered = [];
+    var buttons = document.querySelectorAll ? document.querySelectorAll('.pl-line') : [];
+    for (var b = 0; b < buttons.length; b++) {
+      var lineKey = buttons[b].dataset && buttons[b].dataset.line ? String(buttons[b].dataset.line) : '';
+      if (!lineKey) continue;
+      var first = buttons[b].querySelector ? buttons[b].querySelector('span') : null;
+      var label = String(first && first.textContent || buttons[b].textContent || lineKey).trim();
+      rendered.push({ lineKey: lineKey, label: label, provider: lineKey.split('|')[0] });
+    }
+    if (rendered.length) return Promise.resolve(orderedDownloadLines(rendered));
+    if (!fallbackLine) return Promise.resolve([]);
+    var url = '/api/lines?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key);
+    return window.fetch(url).then(function (response) { return response && response.ok ? response.json() : null; })
+      .then(function (data) {
+        var lines = orderedDownloadLines(data && data.options);
+        if (!lines.length) lines = [{ lineKey: fallbackLine, label: fallbackLine }];
+        return lines;
+      }).catch(function () { return [{ lineKey: fallbackLine, label: fallbackLine }]; });
+  }
+  function resolveDownloadEpisode(showIdValue, key, fallbackLine, failedLine) {
+    function tryLines(lines, initialFailures) {
+      function attempt(index, failures) {
+        if (index >= lines.length) return Promise.resolve({ reason: failures.length ? failures.join('；') : '本集暂无可下载线路' });
+        var candidate = lines[index];
+        var line = downloadLineId(candidate);
+        return resolveEpisodeUrl(showIdValue, key, line).then(function (result) {
+          if (result && result.url) return Object.assign({}, result, { line: line, lineLabel: String(candidate.label || line) });
+          failures.push(String(candidate.label || line || '其他线路') + '：' + String(result && result.reason || '解析失败'));
+          return attempt(index + 1, failures);
+        });
+      }
+      return attempt(0, initialFailures || []);
+    }
+    if (failedLine) {
+      return resolveEpisodeUrl(showIdValue, key, failedLine).then(function (result) {
+        if (result && result.url) return Object.assign({}, result, { line: failedLine, lineLabel: result.lineLabel || failedLine });
+        var failure = String(result && result.reason || '解析失败');
+        return downloadLinesForEpisode(showIdValue, key, '').then(function (lines) {
+          return tryLines(lines.filter(function (candidate) { return downloadLineId(candidate) !== String(failedLine); }), [failedLine + '：' + failure]);
+        });
+      });
+    }
+    return downloadLinesForEpisode(showIdValue, key, fallbackLine).then(function (lines) {
+      if (!lines.length) return resolveEpisodeUrl(showIdValue, key, fallbackLine);
+      return tryLines(lines, []);
+    });
   }
 
   /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号；
@@ -1775,7 +1859,7 @@
         (function (node) {
           var key = epKeyOf(node);
           if (isDeletedEpisode(id, key)) clearDeletedEpisode(id, key);
-          resolveEpisodeUrl(id, key, line).then(function (result) {
+          resolveDownloadEpisode(id, key, line).then(function (result) {
             if (!result.url) {
               skipped.push(result.reason);
               markFailed(key, result.reason);
@@ -1792,7 +1876,8 @@
               url: result.url,
               kind: result.kind || 'mp4',
               referer: window.location.origin,
-              line: line || '',
+              line: result.line || line || '',
+              lineLabel: result.lineLabel || '',
               resolvedAt: String(Math.round(Date.now() / 1000)),
               name: safeName(String(meta.title || '未命名') + ' ' + label) + (result.kind === 'hls' ? '.mp4' : extensionOf(result.url))
             };
@@ -1833,7 +1918,7 @@
     renderDownloadLibrary();
     syncDownloadPage();
     announce('下载链接已过期，正在重新获取第' + key + '集…');
-    resolveEpisodeUrl(showId, key, String(payload.line || '')).then(function (result) {
+    resolveDownloadEpisode(showId, key, String(payload.line || ''), String(payload.line || '')).then(function (result) {
       delete refreshPending[dedupeKey];
       if (!result.url) {
         if (task) { task.status = 'failed'; task.reason = result.reason || '重新解析失败'; }
@@ -1860,7 +1945,8 @@
           url: result.url,
           kind: result.kind || payload.kind || 'mp4',
           referer: window.location.origin,
-          line: String(payload.line || ''),
+          line: result.line || String(payload.line || ''),
+          lineLabel: result.lineLabel || '',
           resolvedAt: String(Math.round(Date.now() / 1000)),
           /* 换过一次链的记录原生不再重复触发换链：第二次失败就如实失败，不循环。 */
           refreshAttempted: '1',
@@ -2594,7 +2680,15 @@
       closeMinePage();
       if (mine.__iosReturnToDownloads) openDownloadPage();
     }
-    if (act === 'mine-edit') announce('左滑任意一集即可删除');
+    if (act === 'mine-edit') {
+      var minePage = document.getElementById('iosMinePage');
+      if (minePage) {
+        var editing = String(minePage.className || '').split(/\s+/).indexOf('mine-editing') >= 0;
+        minePage.className = editing ? String(minePage.className || '').split('mine-editing').join('').replace(/\s+/g, ' ').trim() : (String(minePage.className || '') + ' mine-editing').trim();
+        var editButton = target.closest ? target.closest('[data-ios-act="mine-edit"]') : null;
+        if (editButton) { editButton.textContent = editing ? '编辑' : '完成'; editButton.setAttribute('aria-label', editing ? '编辑' : '完成'); }
+      }
+    }
     if (act === 'open-playlists') window.location.href = '/playlists/';
     if (act === 'open-native-library') {
       /* 原生片库不依赖当前网页：先关掉面板再交给原生，回来时不会盖着一个空面板。 */

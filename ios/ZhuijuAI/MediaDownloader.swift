@@ -1286,6 +1286,7 @@ final class MediaDownloader: NSObject {
                     /* 网页片库靠这些字段把完成项并回同一部剧（重启后也不依赖当前页面） */
                     "title": record.title, "epLabel": record.ep,
                     "cover": record.meta["cover"] ?? "", "showTotal": record.meta["total"] ?? "",
+                    "line": record.meta["line"] ?? "", "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
                 ])
             case "cancelled":
                 events.append(["event": "cancelled", "id": record.id,
@@ -1301,6 +1302,7 @@ final class MediaDownloader: NSObject {
                         "showId": record.showId ?? "", "epKey": record.epKey ?? "",
                         "epLabel": record.ep, "title": record.title,
                         "kind": record.meta["kind"] ?? "", "line": record.meta["line"] ?? "",
+                        "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
                         "reason": record.reason,
                     ])
                 }
@@ -1340,6 +1342,8 @@ final class MediaDownloader: NSObject {
                 "reason": record.reason,
                 "coverPath": record.coverPath ?? localCoverPath(showId: showId, title: record.title) ?? "",
                 "showTotal": record.meta["total"] ?? "",
+                "line": record.meta["line"] ?? "",
+                "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
             ]
         }
     }
@@ -1653,6 +1657,7 @@ final class MediaDownloader: NSObject {
         var event: [String: Any] = [
             "event": "progress", "id": id, "showId": latest.showId ?? "",
             "epKey": latest.epKey ?? "", "epLabel": latest.ep, "title": latest.title,
+            "line": latest.meta["line"] ?? "", "lineLabel": latest.meta["lineLabel"] ?? latest.meta["line"] ?? "",
             "received": latest.received, "total": latest.total,
         ]
         event["cover"] = latest.meta["cover"] ?? ""
@@ -1686,6 +1691,7 @@ final class MediaDownloader: NSObject {
             "showId": record.showId ?? "", "epKey": record.epKey ?? "",
             "epLabel": record.ep, "title": record.title,
             "kind": record.meta["kind"] ?? "", "line": record.meta["line"] ?? "",
+            "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
             "reason": reason,
         ]])
     }

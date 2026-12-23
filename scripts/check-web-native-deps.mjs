@@ -18,6 +18,8 @@ const webFiles = [
   'src/icons.js',
   'src/pages/home.js',
   'src/pages/player.js',
+  'src/api.js',
+  'src/runtime.js',
   'src/player-hbo.js',
   'player/index.html',
   'src/pages/history.js',

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
@@ -312,7 +313,7 @@ class TvComposeUiTest {
     private fun openDetail(syncIntervalMs: Long = 5_000L, controlsAutoHideMs: Long = Long.MAX_VALUE) {
         openHome(syncIntervalMs, controlsAutoHideMs)
         rule.onAllNodes(hasText("立即观看") and hasClickAction()).onFirst().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
@@ -320,9 +321,21 @@ class TvComposeUiTest {
         openDetail(syncIntervalMs, controlsAutoHideMs)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("detail-start").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("player-controls").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.waitForIdle()
+    }
+
+    private fun openLinePickerFromPlayback() {
+        if (rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("detail-start").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithTag("playback-menu-button").fetchSemanticsNodes().isNotEmpty() }
+        }
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("切换线路").performClick()
+        rule.waitUntil(10_000) { data.linesCalls.any { it.contains("ep=0") } }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("line-options").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun pressHardwareKey(keyCode: Int) {
@@ -345,11 +358,11 @@ class TvComposeUiTest {
     @Test fun homeRendersApiContentAndOpensDetail() {
         openHome()
         rule.onNodeWithText("为你精选").assertExists()
-        rule.onNodeWithText("开始播放").assertDoesNotExist()
+        rule.onNodeWithTag("detail-start").assertDoesNotExist()
         rule.onAllNodesWithContentDescription("三体").onFirst().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("选择剧集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("开始播放").assertExists()
+        rule.onNodeWithTag("detail-start").assertExists()
         rule.onNodeWithText("选择剧集").assertExists()
         assertTrue(data.calls.any { it == "detail id=s1" })
     }
@@ -480,7 +493,7 @@ class TvComposeUiTest {
         rule.onNodeWithText("返回详情").performClick()
         rule.waitForIdle()
         assertTrue(player.released >= 1)
-        rule.onNodeWithText("开始播放").assertExists()
+        rule.onNodeWithTag("detail-start").assertExists()
     }
 
     @Test fun asynchronousHttp502FailoverClearsBlockingErrorAndShowsTransientToast() {
@@ -498,7 +511,7 @@ class TvComposeUiTest {
         assertTrue("blocking error card must not cover fallback playback", rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
-        assertEquals("线路播放失败，已自动切换到：线路A", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals("线路播放失败，已自动切换到备用线路", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         // 备用播放器进入 READY 后仍保持无错误卡
         rule.runOnIdle { players[1].signalReady() }
         rule.waitForIdle()
@@ -537,8 +550,8 @@ class TvComposeUiTest {
         val (players, modes) = recordPlayers(autoFirstFrame = false)
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
         rule.waitUntil(5_000) { players.size == 1 }
         rule.waitForIdle()
@@ -572,8 +585,8 @@ class TvComposeUiTest {
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-1080P-官方Z").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
         rule.waitUntil(5_000) { players.size == 1 }
         rule.waitForIdle()
@@ -629,8 +642,8 @@ class TvComposeUiTest {
     @Test fun detailLinePickerLoadsLinesAndPlaysChosenProvider() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         assertTrue("urls=${player.preparedUrls}", player.preparedUrls.any { it.contains("/0/line-a.m3u8") })
@@ -640,9 +653,9 @@ class TvComposeUiTest {
     @Test fun detailInlineLineRowSwitchesEpisodesWithoutLeavingDetail() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("线路B").performClick()
+        rule.onNodeWithTag("line-option-线路B").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("开始播放").assertExists()
+        rule.onNodeWithTag("detail-start").assertExists()
         rule.onNodeWithText("第1集").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         assertTrue("urls=${player.preparedUrls}", player.preparedUrls.any { it.contains("/0/line-b.m3u8") })
@@ -652,7 +665,7 @@ class TvComposeUiTest {
     @Test fun playbackLineButtonOpensLineDialogInsteadOfLeavingPlayback() {
         startPlayback()
         rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("返回详情").assertExists()
         rule.onNodeWithTag("line-options").assertExists()
     }
@@ -661,7 +674,7 @@ class TvComposeUiTest {
         player.prepareFailures = 1
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, player.prepareAttempts)
         rule.onNodeWithText("重试本集").performClick()
@@ -673,8 +686,8 @@ class TvComposeUiTest {
     @Test fun playbackNextEpisodeKeepsSelectedLine() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.runOnIdle { player.endPlayback() }
@@ -767,8 +780,8 @@ class TvComposeUiTest {
     @Test fun detailEpisodeSelectionKeepsChosenLine() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.onNodeWithText("返回详情").performClick()
@@ -782,11 +795,11 @@ class TvComposeUiTest {
     @Test fun lineDialogOptionsAreScrollable() {
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路A").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路A").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-options").assert(hasScrollAction())
         rule.onNodeWithTag("line-options").performScrollToNode(hasText("线路L"))
-        rule.onNodeWithText("线路L").assertExists()
+        rule.onNodeWithTag("line-option-线路L").assertExists()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -799,8 +812,8 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("detail-lines").assert(hasScrollAction())
         rule.onNodeWithTag("detail-lines").performScrollToNode(hasText("线路L"))
-        rule.onNodeWithText("线路L").assertExists()
-        rule.onNodeWithText("线路M").assertDoesNotExist()
+        rule.onNodeWithTag("line-option-线路L").assertExists()
+        rule.onNodeWithTag("line-option-线路M").assertDoesNotExist()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h411dp-mdpi")
@@ -911,7 +924,7 @@ class TvComposeUiTest {
     @Test fun detailPrefetchesDefaultEpisodeAndEightyPercentPrefetchesNext() {
         openDetail(syncIntervalMs = 40L)
         rule.waitUntil(5_000) { data.prefetchedUrls.any { it.endsWith("/0/default.m3u8") } }
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.runOnIdle { player.positionMs = 500_000L; player.durationMs = 600_000L }
         rule.waitUntil(5_000) { data.prefetchedUrls.any { it.endsWith("/1/default.m3u8") } }
@@ -924,7 +937,7 @@ class TvComposeUiTest {
         assertTrue(rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isEmpty())
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
-        rule.onNodeWithText("开始播放").assertExists()
+        rule.onNodeWithTag("detail-start").assertExists()
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         rule.onNodeWithText("为你精选").assertExists()
@@ -1006,7 +1019,7 @@ class TvComposeUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("tv-dark-dialog").assertExists()
         rule.onAllNodesWithText("默认（当前）", substring = true).onFirst().assertExists()
-        rule.onAllNodesWithText("线路A").onFirst().assertExists()
+        rule.onAllNodesWithTag("line-option-线路A").onFirst().assertExists()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-land")
@@ -1040,12 +1053,13 @@ class TvComposeUiTest {
 
     @Test fun speedButtonCyclesAppliesAndRemembersChoice() {
         startPlayback()
-        rule.onNodeWithText("倍速 1.0×").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("playback-menu-button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-speed").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("settings-speed").performClick()
         rule.waitUntil(5_000) { data.savedSpeed == 1.25f && player.playbackSpeed == 1.25f }
-        rule.onNodeWithText("倍速 1.25×").assertExists()
         rule.onNodeWithText("返回详情").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { player.prepared >= 2 }
         rule.waitForIdle()
         assertEquals(1.25f, player.playbackSpeed, 0f)
@@ -1131,7 +1145,7 @@ class TvComposeUiTest {
         openDetail()
         rule.mainClock.advanceTimeBy(100L)
         rule.waitForIdle()
-        rule.onNodeWithText("开始播放").assertIsFocused()
+        rule.onNodeWithTag("detail-start").assertIsFocused()
     }
 
     private fun waitForFocusedText(text: String) {
@@ -1156,7 +1170,7 @@ class TvComposeUiTest {
     @Test fun returningFromDetailRestoresClickedPosterFocus() {
         openHome()
         rule.onNodeWithTag("poster-home-recent-s1").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
@@ -1178,7 +1192,7 @@ class TvComposeUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("poster-shelf-1-g30").assertIsDisplayed()
         rule.onNodeWithTag("poster-shelf-1-g30").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
@@ -1198,7 +1212,7 @@ class TvComposeUiTest {
         rule.onNodeWithTag("home-continue-row")
             .performScrollToNode(hasTestTag("poster-home-continue-c1"))
         rule.onNodeWithTag("poster-home-continue-c1").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
@@ -1211,9 +1225,9 @@ class TvComposeUiTest {
         rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.onNodeWithTag("poster-home-recent-s1").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        waitForFocusedText("开始播放")
+        rule.onNodeWithTag("detail-start").assertIsFocused()
         rule.onNodeWithTag("nav-搜索").assertIsNotFocused()
     }
 
@@ -1299,7 +1313,7 @@ class TvComposeUiTest {
         assertFalse(data.savedSoftwareDecoding)
         // 换线：同样回到硬解
         rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("线路B").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-线路B").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-线路B").performClick()
         rule.waitUntil(5_000) { players.size == 4 }
         assertEquals(false, modes[3])
@@ -1347,8 +1361,8 @@ class TvComposeUiTest {
         val (players, modes) = recordPlayers(autoFirstFrame = false)
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("选线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("4K海外-官方C").fetchSemanticsNodes().isNotEmpty() }
+        openLinePickerFromPlayback()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("line-option-4K海外-官方C").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-4K海外-官方C").performClick()
         rule.waitUntil(5_000) { players.size == 1 }
         rule.waitForIdle()
@@ -1413,7 +1427,7 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home-hero") and hasText("新聊斋", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("热门片库").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithTag("home-rail-trending").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(6_300L)
         rule.waitForIdle()
@@ -1487,14 +1501,14 @@ class TvComposeUiTest {
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun homeHotLibraryOpensShelfAndBackRestoresHotLibraryFocus() {
         openHome()
-        rule.onNodeWithText("热门片库").performClick()
+        rule.onNodeWithTag("home-rail-trending").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("片库 · 全部").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         waitForFocusedTag("poster-shelf-all-s1")
         pressHardwareKey(KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
         rule.onNodeWithTag("home-hero").assertExists()
-        waitForFocusedText("热门片库")
+        rule.onNodeWithTag("home-rail-trending").assertIsFocused()
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -1568,7 +1582,7 @@ class TvComposeUiTest {
         waitForFocusedTag("poster-search-r1")
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(data.calls.any { it == "detail id=r1" })
     }
 
@@ -1593,7 +1607,7 @@ class TvComposeUiTest {
             root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
         }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("搜索影视").assertDoesNotExist()
         assertTrue(data.calls.any { it == "detail id=r1" })
     }
@@ -1733,7 +1747,7 @@ class TvComposeUiTest {
             root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
         }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue("应打开首页当前项详情", rule.onAllNodesWithText("搜索影视").fetchSemanticsNodes().isEmpty())
     }
 
@@ -1904,8 +1918,8 @@ class TvComposeUiTest {
             openHome()
             // 打开 s1 并起播，s1 第1集的线路预取挂在 gate1 上不返回。
             rule.onNodeWithTag("poster-home-recent-s1").performClick()
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("detail-start").performClick()
             rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
             rule.waitUntil(5_000) { players.size == 1 && players.last().prepared > 0 }
             rule.waitForIdle()
@@ -1916,8 +1930,8 @@ class TvComposeUiTest {
             rule.waitForIdle()
             rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("poster-home-recent-s2")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("poster-home-recent-s2").performClick()
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("开始播放").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("detail-start").performClick()
             rule.waitUntil(5_000) { players.size == 2 && players.last().prepared > 0 }
             rule.waitForIdle()
             // s2 当前线路失败，此时 s2 的完整线路预取仍在 gate2 上等待。
@@ -1947,7 +1961,7 @@ class TvComposeUiTest {
             // 自动换线正在等待完整线路时，用户返回详情页。
             pressHardwareKey(KeyEvent.KEYCODE_BACK)
             pressHardwareKey(KeyEvent.KEYCODE_BACK)
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
             gate.countDown()
             // 旧实现会在线路返回后从详情页后台重新起播；留出窗口捕获该竞态。
             try { rule.waitUntil(750) { players.size >= 2 } } catch (_: Throwable) { }

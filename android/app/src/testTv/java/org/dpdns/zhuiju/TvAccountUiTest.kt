@@ -194,9 +194,9 @@ class TvAccountUiTest {
     private fun startPlaybackWithAccount(intervalMs: Long = 60L) {
         openHome(syncIntervalMs = 40L, accountSyncIntervalMs = intervalMs)
         rule.onAllNodes(hasText("立即观看") and androidx.compose.ui.test.hasClickAction()).onFirst().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { player.prepared > 0 }
         rule.waitForIdle()
@@ -335,7 +335,7 @@ class TvAccountUiTest {
         rule.waitUntil(5_000) { synchronized(account.uploads) { account.uploads.size > beforeExit } }
         assertTrue(synchronized(account.uploads) { account.uploads.any { it.idx == 1 && it.positionMs == 240_000L } })
 
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { player.prepared >= 3 }
         rule.runOnIdle { player.positionMs = 300_000L }
         val beforeBackground = synchronized(account.uploads) { account.uploads.size }
@@ -397,7 +397,7 @@ class TvAccountUiTest {
 
     private fun openDetailFromHome() {
         rule.onAllNodes(hasText("立即观看") and androidx.compose.ui.test.hasClickAction()).onFirst().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("detail-start").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 

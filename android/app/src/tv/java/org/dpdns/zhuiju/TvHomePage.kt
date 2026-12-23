@@ -250,7 +250,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             }
             Text(if (status.isNotBlank()) status else "热门影视", color = TvHboTheme.TextPrimary, style = if (compact) TvHboTheme.CompactSectionTitle else TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceMd))
             LazyRow(state = recentListState, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm),
-                modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactRecentRowHeight else TvHboTheme.RecentRowHeight).onGloballyPositioned { recentRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(recentBring)) {
+                modifier = Modifier.padding(top = TvHboTheme.SpaceSm).height(if (compact) TvHboTheme.CompactRecentRowHeight else TvHboTheme.RecentRowHeight).onGloballyPositioned { recentRowBounds = it.fullBoundsInRoot() }.bringIntoViewRequester(recentBring).testTag("home-rail-trending")) {
                 items(recentVisible) { item ->
                     val key = "home-recent-${item.id}"
                     HboPosterCard(item, if (compact) TvHboTheme.CompactPosterWidth else TvHboTheme.RecentPosterWidth, "poster-$key", onFocus = recentOnFocus, onClick = { openWithFocus(item, key) },

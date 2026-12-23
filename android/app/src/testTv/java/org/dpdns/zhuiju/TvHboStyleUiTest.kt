@@ -57,8 +57,8 @@ class TvHboStyleUiTest {
 
     private fun startPlayback() {
         rule.onNodeWithText("立即观看").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("开始播放").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("detail-start").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("返回详情").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
@@ -112,7 +112,7 @@ class TvHboStyleUiTest {
         )
         openHome()
         rule.onNodeWithText("立即观看").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("开始播放").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("detail-start")).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         rule.onNodeWithTag("detail-backdrop").assertExists()
         rule.onNodeWithTag("detail-title").assert(hasText("三体"))

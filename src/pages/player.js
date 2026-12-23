@@ -1460,6 +1460,8 @@ function renderDownloadList(tasks) {
       title: show.title,
       label: task.label,
       fileName: task.fileName || '',
+      size: task.result?.size || 0,
+      poster: show.poster || '',
       status: task.status,
       percent: task.percent || 0,
       error: task.error || '',

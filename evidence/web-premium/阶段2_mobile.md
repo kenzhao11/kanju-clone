@@ -1,8 +1,8 @@
 # 阿噗影视网页版手机端整改（fix/web-premium-mobile，2026-12-23）
 
 - **分支 / 基线**：`fix/web-premium-mobile`，从 `origin/main` `ff859b3` 拉出（`merge-base --is-ancestor ff859b3 HEAD` 为真）。
-- **停点**：审核通过后只推分支，**不合并 main、不部署**；等 Ken 看 390 前后对比图确认后再合并/部署。上一轮未经确认合入 main 的情况不再发生。
-- **红线核对**：未改 `player.js`、`player-policy`、`player-ctrl`、`runtime`、`api`、`auth`、`catalog.gen.js`、`worker`、注入层 `#iosDlPage/#iosMinePage/#iosSettingsSheet`。改动仅：`src/styles-premium.css`、`src/pages/home.js`、`src/player-hbo.js`、新增 `Tests/web-premium-mobile.test.mjs`、`ios/REGRESSIONS.md`、`evidence/web-premium/` 截图。
+- **续做（2026-12-23）**：Ken 已看图确认 `27cccb6`，本轮在其上补两项：①「我的下载」点条目进入与在线一致的全屏播放页，用本地 blob 作源；②下载条目增加海报缩略图（保存海报 URL，断网回退片名首字占位）并显示片名、集数、文件大小。审核通过后合并 main、部署并冒烟；当前线上回滚点 `4394b414-c653-427e-b465-c172f51c913f`。
+- **红线核对**：未改 `player-policy`、`player-ctrl`、`runtime`、`api`、`auth`、`catalog.gen.js`、`worker`、注入层 `#iosDlPage/#iosMinePage/#iosSettingsSheet`；未改 `player.js` 的播放/选线/进度逻辑（仅在下载记录写入时补 `poster`/`size` 字段）。新增 `src/player-local.js`（播放页本地源桥），`player/index.html` 在 `player.js` 前加载它；改动 `src/pages/mine.js`、`src/styles-premium.css`、`src/player-hbo.js`、`src/pages/player.js`（仅记录字段）、测试与证据。
 
 ## 逐项结果
 
@@ -39,3 +39,30 @@
 
 - 分支：`fix/web-premium-mobile`（提交号见本轮回报/推送后分支头）。
 - 回归记录：`ios/REGRESSIONS.md` 追加 `WEB-REG-011`。
+
+
+## 本轮补充：离线全屏播放与下载条目海报（2026-12-23，基于 27cccb6）
+
+1. **离线播放进入全屏播放页**：`src/pages/mine.js` 点已下载条目不再在「我的」页底部开小窗，改为跳转 `/player/?id=…&ep=…&local=1&file=…&title=…&label=…&poster=…`（`localPlayerUrl/openLocalPlayer`）。`src/player-local.js` 在 `player.js` 之前加载，本地模式下只拦截本页的 `/api/health`、`/api/show`、`/api/play`、`/api/lines`、`/api/danmaku`、`/api/playback-result` 等接口：从已保存的下载目录句柄找到同名文件，`URL.createObjectURL(file)` 生成 `blob:` 源交给原播放器；遵守详情守卫，首次仍需用户点播放，不修改 `player.js` 播放逻辑。断网时剧照加载失败会移除破图，保留深色占位。
+2. **下载条目海报/信息**：`player.js`、`player-hbo.js`、`mine.js` 写入下载记录时保存 `poster`（海报 URL）与 `size`；`mine.js` 渲染 48×64 海报缩略图（无海报或图片加载失败时移除 `<img>`，露出片名首字占位），同时显示片名、集数、文件大小（如「第1集 · 233.6 MB」）。`styles-premium.css` 增加缩略图样式，字号仍只用 12/14/16/20/28/48。
+
+### 本轮验证
+
+- `npx vite build`：通过。
+- `node scripts/check-web-native-deps.mjs`：**109/109**。
+- 专项：`Tests/web-premium-mobile.test.mjs` 7/7、`Tests/web-premium-offline.test.mjs` 5/5、`Tests/web-premium-review-fixes.test.mjs` 9/9（三文件共 **21/21**）。
+- 全量：`node --test Tests/*.test.mjs` **302 通过 / 0 失败**。
+- 本地 390 宽浏览器验证：点条目进入 `/player/?…local=1`，`video.currentSrc` 为 `blob:`，播放到 0.51s / 3s，`readyState=4`，无 `#minePlayer` 小窗。
+- 真实片源 390 宽证据（同一轮重新下载《请再好好活一次》第1集 244,911,950 字节，记录 `size=244911950`、`poster` 为百度图床海报 URL）：
+  - `evidence/web-premium/mobile/mine-downloads.png`：**390×844 完整整页**（含顶栏与底栏），海报缩略图加载成功（`naturalWidth=579`），显示「请再好好活一次 / 第1集 · 233.6 MB」。
+  - `evidence/web-premium/mobile/mine.png`：完整「我的」页，含同一条目。
+  - `evidence/web-premium/mobile/mine-downloads-offline.png`：阻断全部外网（仅保留本地静态站点）后重载，海报请求失败被移除，露出首字「请」占位。
+  - `evidence/web-premium/mobile/mine-offline-play.png`：**390×844 完整整页**（含顶栏与底栏），阻断外网后点击条目进入全屏播放页，点播放后 `video.currentSrc=blob:http://127.0.0.1:5211/…`、`paused=false`、`currentTime≈2.13s`、`duration≈1067.08s`、`readyState=4`、`error=null`、无 `#minePlayer`；外部请求仅拦截到海报图，其余全部由本地源桥响应。
+- 说明：自动化无法点击系统目录选择框，下载目录由浏览器私有目录句柄（OPFS）代替；下载仍走真实片源、真实下载队列/fetch/写文件。断网证据以阻断全部外网请求（仅保留本地静态站点）模拟，避免本地静态页也被 Playwright offline 一并阻断。
+
+### 合并/部署（待审核通过后填写）
+
+- 合并提交号：待填
+- 部署版本 ID：待填
+- 回滚点：`4394b414-c653-427e-b465-c172f51c913f`；回滚命令：`cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`
+- 线上冒烟截图：待填

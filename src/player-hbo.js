@@ -286,6 +286,7 @@ function noteDownloadIntent(info) {
     epIdx,
     title: info.title,
     label: epIdx ? `第 ${epIdx + 1} 集` : '正片',
+    poster: safeImageUrl(document.getElementById('video')?.getAttribute('poster') || ''),
     status: 'pending',
   })).catch(() => {})
 }

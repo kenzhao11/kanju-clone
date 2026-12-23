@@ -1971,3 +1971,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证**：构建通过；`check-web-native-deps` **109/109**；专项 6/6；全量 `node --test Tests/*.test.mjs` 见本轮报告。
 - **真实下载证据**（390 宽，浏览器自动化，真实片源 244,911,950 字节）：`evidence/web-premium/mobile/mine.png`（我的显示《请再好好活一次》第1集）、`mine-downloads.png`（刷新后仍在，下载区块视图）、`mine-offline-play.png`（断网后点击生成 blob 视频并播放）。自动化无法点系统目录选择框，下载目录由浏览器私有目录句柄（OPFS）代替，下载走应用真实下载队列/真实 fetch/真实写文件。
 - **证据与停点**：390 前后对比见 `evidence/web-premium/compare-390/`，详细报告 `evidence/web-premium/阶段2_mobile.md`。按 Ken 要求：审核通过后只推分支，不合并、不部署，等 Ken 看图确认。
+
+
+## WEB-REG-012 我的下载离线播放进入全屏播放页与下载条目海报/大小（fix/web-premium-mobile，2026-12-23）
+
+- **需求**：Ken 确认 27cccb6 后要求：①点「我的下载」条目打开与在线一致的全屏播放页，用本地 blob 做源，不在「我的」页底部开小窗；不改 `player.js` 播放逻辑；②下载条目加海报缩略图（保存海报 URL，断网加载失败显示片名首字占位），显示片名、集数、文件大小。
+- **实现**：新增 `src/player-local.js`，`player/index.html` 在 `player.js` 之前加载；本地模式只拦截本页片源/展示接口，从已保存下载目录句柄取同名文件生成 `blob:` 源，遵守详情守卫。`mine.js` 改为跳转 `/player/?…local=1&file=…`；`player.js`/`player-hbo.js`/`mine.js` 下载记录补 `poster`/`size`；`mine.js` 渲染 48×64 缩略图与首字占位，显示片名、集数、大小；`styles-premium.css` 增缩略图样式。
+- **测试**：新增 `Tests/web-premium-offline.test.mjs` 5 条（全屏入口/无小窗、记录保存海报与大小、缩略图/占位/大小显示、本地源桥 blob+详情守卫、非本地模式不接管 fetch）；更新 `Tests/web-premium-review-fixes.test.mjs` 旧「小窗播放」断言为全屏入口断言。
+- **验证**：构建通过；`check-web-native-deps` 109/109；专项 21/21；全量 `node --test Tests/*.test.mjs` 302/302。真实下载 244,911,950 字节；`evidence/web-premium/mobile/mine-downloads.png`、`mine-offline-play.png` 均为 390×844 完整整页（含顶栏/底栏），`mine-downloads-offline.png` 验证断网首字占位；离线播放 `blob:`、`currentTime≈2.13s`、`duration≈1067.08s`、`readyState=4`、无小窗。
+- **回滚点**：部署前线上版本 `4394b414-c653-427e-b465-c172f51c913f`；回滚命令 `cd cloud/web && npx wrangler rollback 4394b414-c653-427e-b465-c172f51c913f`。

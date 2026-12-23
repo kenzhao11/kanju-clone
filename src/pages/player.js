@@ -12,13 +12,14 @@ import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '
 import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
-import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
+import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap } from '../player-policy.js'
 import {
   FILL_MODES,
+  SPEED_OPTIONS,
   clampRate,
   getSetting,
   onSettingChange,
-  rateText,
+  speedLabel,
   setSetting,
 } from '../settings.js'
 
@@ -116,14 +117,14 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
     <div class="pw-stage">
       <div class="pl" id="player" data-controls="on">
         <div class="pl-top">
-          <span class="pl-rate" id="rateNum" aria-label="播放速度">1.00</span>
+          <span class="pl-rate" id="rateNum" aria-label="播放速度">1x</span>
           <button class="pl-quality pl-quality-pill" id="qualityPill" type="button" aria-label="线路与清晰度" title="线路与清晰度">
             <span class="pl-quality-dot" aria-hidden="true"></span><span data-quality-text>1080P-官方R</span><span class="pl-quality-auto">自动</span>
           </button>
         </div>
 
         <div class="pl-picture">
-          <video id="video" playsinline preload="metadata" poster="${show.poster || ''}"></video>
+          <video id="video" playsinline preload="auto" poster="${show.poster || ''}"></video>
           <div class="dm-layer" id="dmLayer"></div>
           <button class="pl-bigplay" id="bigPlay" type="button" aria-label="播放">${icon('play', 30)}</button>
           <button class="pl-epov" id="epOverlay" type="button">≡▷ <span id="playerLabel">${epLabel(startIdx)}</span> ›</button>
@@ -171,7 +172,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
 
         <div class="pl-pop pl-gear" id="plGear" hidden>
           <div class="pg-main">
-            <button class="pg-row" type="button" data-pg-go="speed"><span>播放速度</span><em id="pgRate">1.00</em><i>›</i></button>
+            <button class="pg-row" type="button" data-pg-go="speed"><span>播放速度</span><em id="pgRate">1x</em><i>›</i></button>
             <button class="pg-row" type="button" data-pg-go="fill"><span>画面填充</span><em id="pgFill">默认</em><i>›</i></button>
             <div class="pg-row"><span>画质增强</span><button class="set-sw" type="button" role="switch" data-pg-switch="enhance" aria-checked="false"><i></i></button></div>
             <div class="pg-row"><span>P2P 共享加速</span><button class="set-sw" type="button" role="switch" data-pg-switch="p2p" aria-checked="false"><i></i></button></div>
@@ -644,7 +645,7 @@ video.addEventListener('volumechange', () => {
 let rate = clampRate(getSetting('speed'))
 
 function applyRateUI() {
-  const text = rateText(rate)
+  const text = speedLabel(rate)
   rateNum.textContent = text
   const pgRate = document.getElementById('pgRate')
   if (pgRate) pgRate.textContent = text
@@ -656,6 +657,10 @@ function applyRateUI() {
 function applyRate() {
   try {
     video.playbackRate = rate
+    video.defaultPlaybackRate = rate
+    video.preservesPitch = true
+    video.webkitPreservesPitch = true
+    video.mozPreservesPitch = true
     // iOS 等平台会把 >2x 钳制到 2x，界面按真实值回显
     const real = video.playbackRate
     if (real && Math.abs(real - rate) > 0.01) {
@@ -663,6 +668,7 @@ function applyRate() {
       setSetting('speed', rate)
     }
   } catch {}
+  applyHlsRuntimeConfig()
   applyRateUI()
 }
 
@@ -672,7 +678,7 @@ function setRate(value, { persist = true } = {}) {
   rate = next
   if (persist) setSetting('speed', rate)
   applyRate()
-  showToast(`播放速度 ${rateText(rate)}×`)
+  showToast(`播放速度 ${speedLabel(rate)}`)
 }
 
 /* ---------------- 画质增强 / 画面填充 ---------------- */
@@ -910,13 +916,13 @@ gear.addEventListener('click', (event) => {
 function renderSpeedList() {
   const list = document.getElementById('pgSpeedList')
   if (!list) return
-  const values = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-  if (!values.includes(rate)) values.push(rate)
+  const values = [...SPEED_OPTIONS]
+  if (!values.some((value) => Math.abs(value - rate) < 0.001)) values.push(rate)
   values.sort((a, b) => a - b)
   list.innerHTML = values
     .map(
       (value) =>
-        `<button class="pg-opt${Math.abs(value - rate) < 0.001 ? ' on' : ''}" type="button" data-speed="${value}">${value.toFixed(2)}×</button>`
+        `<button class="pg-opt${Math.abs(value - rate) < 0.001 ? ' on' : ''}" type="button" data-speed="${value}">${speedLabel(value)}</button>`
     )
     .join('')
 }
@@ -1197,6 +1203,55 @@ onSettingChange((key) => {
 
 let hls = null
 let hlsLoading = null
+let lastBufferQualityStep = 0
+
+function applyHlsRuntimeConfig() {
+  if (!hls) return
+  const cfg = hlsBufferConfig(rate)
+  if (hls.config) {
+    hls.config.maxBufferLength = cfg.maxBufferLength
+    hls.config.maxMaxBufferLength = cfg.maxMaxBufferLength
+  }
+  if (!(rate > 1.5) && hls.autoLevelCapping !== -1) hls.autoLevelCapping = -1
+}
+
+function bufferAheadSeconds() {
+  const ct = Number(video.currentTime) || 0
+  let end = ct
+  try {
+    const buffered = video.buffered
+    for (let i = 0; i < buffered.length; i++) {
+      const start = buffered.start(i)
+      const stop = buffered.end(i)
+      if (stop < end - 0.01) continue
+      if (start > end + 0.25) break
+      end = Math.max(end, stop)
+    }
+  } catch {}
+  return Math.max(0, end - ct)
+}
+
+function maybeAdaptHlsQuality() {
+  if (!hls || !(rate > 1.5) || !Array.isArray(hls.levels) || hls.levels.length < 2) return
+  const now = Date.now()
+  const currentLevel = Number.isInteger(hls.currentLevel) && hls.currentLevel >= 0
+    ? hls.currentLevel
+    : Number.isInteger(hls.loadLevel) && hls.loadLevel >= 0 ? hls.loadLevel : 0
+  const step = nextBufferQualityCap({
+    cap: hls.autoLevelCapping,
+    levelCount: hls.levels.length,
+    currentLevel,
+    bufferAhead: bufferAheadSeconds(),
+    rate,
+    now,
+    lastActionAt: lastBufferQualityStep,
+  })
+  if (step.action === 'down' || step.action === 'up') {
+    hls.autoLevelCapping = step.cap
+    lastBufferQualityStep = now
+    updateQuality()
+  }
+}
 
 function loadHls() {
   if (window.Hls) return Promise.resolve(window.Hls)
@@ -1221,6 +1276,7 @@ function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {
     hls.destroy()
     hls = null
   }
+  video.preload = 'auto'
   video.removeAttribute('src')
   video.load()
   if (!url) return
@@ -1238,9 +1294,13 @@ function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {
       .then((Hls) => {
         if (attempt !== playbackAttemptId) return
         if (!Hls?.isSupported()) throw new Error('HLS unsupported')
-        hls = new Hls({ maxBufferLength: 30 })
+        hls = new Hls({ ...hlsBufferConfig(rate) })
         hls.on(Hls.Events.ERROR, (_e, data) => { if (attempt === playbackAttemptId && data?.fatal) onFatal() })
-        hls.on(Hls.Events.MEDIA_ATTACHED, () => { if (attempt === playbackAttemptId) onAttached() })
+        hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+          if (attempt !== playbackAttemptId) return
+          applyRate()
+          onAttached()
+        })
         hls.loadSource(url)
         hls.attachMedia(video)
       })
@@ -2073,6 +2133,7 @@ video.addEventListener('timeupdate', () => {
   pumpDm()
   paintProgress()
   if (!mediaStarted || pending || switchingAutomatically || activeEpisode !== currentEpIdx()) return
+  maybeAdaptHlsQuality()
   if (Number.isFinite(video.duration) && video.duration > 0) scheduleNextEpisode()
   const second = Math.floor(video.currentTime)
   if (second > 0 && second - lastSavedSecond >= 10) {

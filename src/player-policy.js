@@ -163,3 +163,34 @@ export function shouldPreferHlsJs({ hasMediaSource = false, hasManagedMediaSourc
   if (appleMobile || appleDesktopSafari) return false
   return !!(hasMediaSource || hasManagedMediaSource)
 }
+
+// 高倍速下内容消耗更快：>1.5x 按倍率放大 HLS 预加载目标，≤1.5x 保持原来的 30/600。
+export const HLS_BASE_BUFFER = Object.freeze({ maxBufferLength: 30, maxMaxBufferLength: 600 })
+
+export function hlsBufferConfig(rate, base = HLS_BASE_BUFFER) {
+  const numeric = Number(rate) || 1
+  const factor = numeric > 1.5 ? numeric : 1
+  return {
+    maxBufferLength: Math.round(base.maxBufferLength * factor),
+    maxMaxBufferLength: Math.round(base.maxMaxBufferLength * factor),
+  }
+}
+
+// 缓冲不足时逐档降低 HLS 画质上限；缓冲恢复后逐档升回，冷却期内不连续切换。
+export function nextBufferQualityCap({ cap = -1, levelCount = 0, currentLevel = 0, bufferAhead = 0, rate = 1, now = 0, lastActionAt = 0, cooldownMs = 1000 } = {}) {
+  const numeric = Number(rate) || 1
+  if (numeric <= 1.5 || levelCount < 2) return { cap: -1, action: cap === -1 ? 'none' : 'reset' }
+  const max = levelCount - 1
+  const currentCap = cap < 0 || cap > max ? max : cap
+  if (now - lastActionAt < cooldownMs) return { cap: cap < 0 ? currentCap : cap, action: 'none' }
+  const low = 6 * numeric
+  const high = 12 * numeric
+  if (bufferAhead < low) {
+    const active = currentLevel >= 0 && currentLevel <= currentCap ? currentLevel : currentCap
+    const next = Math.max(0, Math.min(currentCap, active) - 1)
+    if (next < currentCap) return { cap: next, action: 'down' }
+    return { cap: currentCap, action: 'none' }
+  }
+  if (bufferAhead >= high && currentCap < max) return { cap: currentCap + 1, action: 'up' }
+  return { cap: cap < 0 ? -1 : currentCap, action: 'none' }
+}

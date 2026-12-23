@@ -9,16 +9,16 @@ import androidx.compose.ui.unit.sp
 
 /** HBO Max 风格视觉常量；仅界面外观，不承载业务逻辑。 */
 internal object TvHboTheme {
-    val Background = Color(0xFF08080C)
-    val Surface = Color(0xFF121218)
-    val SurfaceElevated = Color(0xFF1B1B23)
+    val Background = Color(0xFF0B0B0F)
+    val Surface = Color(0xFF16161C)
+    val SurfaceElevated = Color(0xFF202028)
     val SurfaceGlass = Color(0xEB14141B)
     val GlassBorder = Color(0x2EFFFFFF)
     val Scrim = Color(0xB8000000)
     val TextPrimary = Color.White
-    val TextSecondary = Color(0xFFC8C8CD)
-    val TextTertiary = Color(0xFF96969E)
-    val Accent = Color(0xFFFFD678)
+    val TextSecondary = Color(0xADFFFFFF)
+    val TextTertiary = Color(0x73FFFFFF)
+    val Accent = Color(0xFF9B5CFF)
     val Outline = Color(0x38FFFFFF)
     val FocusedBackground = Color.White
     val FocusedText = Color(0xFF08080C)
@@ -31,12 +31,12 @@ internal object TvHboTheme {
     const val FocusScale = 1.08f
     const val ButtonFocusScale = 1.06f
     const val CardFocusScale = 1.08f
-    const val FocusAnimationMs = 150
-    const val HomeHeroFadeMs = 500
+    const val FocusAnimationMs = 200
+    const val HomeHeroFadeMs = 600
     const val NavExpandMs = 200
 
-    val ScreenPaddingHorizontal: Dp = 56.dp
-    val ScreenPaddingVertical: Dp = 36.dp
+    val ScreenPaddingHorizontal: Dp = 58.dp
+    val ScreenPaddingVertical: Dp = 28.dp
     val ScreenPaddingCompact: Dp = 28.dp
     val NavCollapsedWidth: Dp = 96.dp
     val NavExpandedWidth: Dp = 300.dp
@@ -47,15 +47,15 @@ internal object TvHboTheme {
     val NavIconSize: Dp = 30.dp
     val NavDotSize: Dp = 7.dp
 
-    val SpaceXxs: Dp = 4.dp
+    val SpaceXxs: Dp = 8.dp
     /** 焦点放大 1.08x + 阴影时为最右列预留的安全边距，避免聚焦后被屏幕右边界裁切。 */
     val FocusClipPadding: Dp = 18.dp
     val SpaceXs: Dp = 8.dp
-    val SpaceSm: Dp = 12.dp
+    val SpaceSm: Dp = 16.dp
     val SpaceMd: Dp = 16.dp
     val SpaceLg: Dp = 24.dp
     val SpaceXl: Dp = 32.dp
-    val SpaceXxl: Dp = 44.dp
+    val SpaceXxl: Dp = 48.dp
     val SpaceHeroTop: Dp = 240.dp
     val SpaceHeroLeft: Dp = 74.dp
     val BrandTopPadding: Dp = 8.dp
@@ -95,26 +95,26 @@ internal object TvHboTheme {
     val LineListMaxHeight: Dp = 680.dp
     val ErrorMaxWidth: Dp = 960.dp
 
-    val HeroTitle = TextStyle(fontSize = 108.sp, fontWeight = FontWeight.Bold, lineHeight = 112.sp)
-    val HeroTitleLong = TextStyle(fontSize = 78.sp, fontWeight = FontWeight.Bold, lineHeight = 84.sp)
-    val HeroTitleXLong = TextStyle(fontSize = 58.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
-    val DetailTitle = TextStyle(fontSize = 68.sp, fontWeight = FontWeight.Bold, lineHeight = 74.sp)
-    val SectionTitle = TextStyle(fontSize = 38.sp, fontWeight = FontWeight.Bold)
-    val DialogTitle = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold)
-    val Body = TextStyle(fontSize = 24.sp, lineHeight = 34.sp)
-    val Synopsis = TextStyle(fontSize = 26.sp, lineHeight = 38.sp)
+    val HeroTitle = TextStyle(fontSize = 64.sp, fontWeight = FontWeight.SemiBold, lineHeight = 72.sp)
+    val HeroTitleLong = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 44.sp)
+    val HeroTitleXLong = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp)
+    val DetailTitle = TextStyle(fontSize = 64.sp, fontWeight = FontWeight.SemiBold, lineHeight = 72.sp)
+    val SectionTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
+    val DialogTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
+    val Body = TextStyle(fontSize = 24.sp, lineHeight = 36.sp)
+    val Synopsis = TextStyle(fontSize = 24.sp, lineHeight = 36.sp)
     val Meta = TextStyle(fontSize = 24.sp)
-    val MetaSmall = TextStyle(fontSize = 18.sp)
-    val Caption = TextStyle(fontSize = 16.sp, lineHeight = 20.sp)
-    val CardTitle = TextStyle(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
-    val Button = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    val ButtonCompact = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    val NavLabel = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium)
-    val SearchKey = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    val SearchKeySmall = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    val LineOption = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium)
-    val PlayerTitle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    val PlayerMeta = TextStyle(fontSize = 18.sp)
+    val MetaSmall = TextStyle(fontSize = 20.sp)
+    val Caption = TextStyle(fontSize = 20.sp, lineHeight = 28.sp)
+    val CardTitle = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium)
+    val Button = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+    val ButtonCompact = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    val NavLabel = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Medium)
+    val SearchKey = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    val SearchKeySmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    val LineOption = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Medium)
+    val PlayerTitle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+    val PlayerMeta = TextStyle(fontSize = 20.sp)
 
     val CompactNavCollapsedWidth: Dp = 64.dp
     val CompactNavExpandedWidth: Dp = 120.dp
@@ -127,7 +127,7 @@ internal object TvHboTheme {
     val CompactContinueRowHeight: Dp = 196.dp
     val CompactRecentRowHeight: Dp = 178.dp
     val CompactShelfRowHeight: Dp = 178.dp
-    val CompactHeroTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp)
-    val CompactSectionTitle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    val CompactDetailTitle = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
+    val CompactHeroTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 44.sp)
+    val CompactSectionTitle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    val CompactDetailTitle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp)
 }

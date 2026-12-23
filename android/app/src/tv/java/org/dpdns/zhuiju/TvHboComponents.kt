@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +68,7 @@ internal fun HboFocusButton(
     textStyle: TextStyle? = null,
     leading: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues? = null,
+    hideLabel: Boolean = false,
     action: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -119,8 +121,9 @@ internal fun HboFocusButton(
             }
             Text(
                 text = label,
-                color = foreground,
+                color = if (hideLabel) Color.Transparent else foreground,
                 style = textStyle ?: if (compact) TvHboTheme.ButtonCompact else TvHboTheme.Button,
+                modifier = if (hideLabel) Modifier.semantics { contentDescription = label } else Modifier,
                 fontWeight = if (focused || selected || style == HboButtonStyle.Primary) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -261,15 +264,13 @@ internal fun HboNavRail(
     val iconSize = if (compact) TvHboTheme.CompactNavIconSize else TvHboTheme.NavIconSize
     val entries = remember {
         listOf(
-            HboNavEntry("搜索", "搜索", HboIconKind.SEARCH),
             HboNavEntry("首页", "首页", HboIconKind.HOME),
-            HboNavEntry("电视剧", "剧集", HboIconKind.TV),
-            HboNavEntry("电影", "电影", HboIconKind.MOVIE),
-            HboNavEntry("动漫", "动漫", HboIconKind.ANIME),
-            HboNavEntry("综艺", "综艺", HboIconKind.VARIETY),
+            HboNavEntry("片库", "片库", HboIconKind.MOVIE),
+            HboNavEntry("观看记录", "历史", HboIconKind.HISTORY),
+            HboNavEntry("片单", "片单", HboIconKind.TV),
+            HboNavEntry("搜索", "搜索", HboIconKind.SEARCH),
             HboNavEntry("设置", "设置", HboIconKind.SETTINGS),
             HboNavEntry("登录账号", "账号", HboIconKind.ACCOUNT),
-            HboNavEntry("观看记录", "记录", HboIconKind.HISTORY),
         )
     }
     Column(
@@ -325,7 +326,7 @@ internal fun HboNavRail(
                 Text(
                     text = if (expanded) entry.label else entry.shortLabel,
                     color = if (expanded) TvHboTheme.TextPrimary else Color.Transparent,
-                    style = if (expanded) (if (compact) TvHboTheme.NavLabel.copy(fontSize = 15.sp) else TvHboTheme.NavLabel) else TvHboTheme.NavLabel.copy(fontSize = 1.sp),
+                    style = if (expanded) TvHboTheme.NavLabel else TvHboTheme.NavLabel.copy(fontSize = 20.sp),
                     fontWeight = if (active || focused) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -684,6 +685,7 @@ internal fun HboPlayerActionButton(
         textStyle = TvHboTheme.ButtonCompact.copy(fontSize = if (showIcon) 16.sp else 18.sp),
         leading = if (showIcon) ({ HboControlGlyph(glyph) }) else null,
         contentPadding = PaddingValues(horizontal = if (showIcon) TvHboTheme.SpaceSm else TvHboTheme.SpaceXs, vertical = TvHboTheme.SpaceXs),
+        hideLabel = showIcon,
         action = action,
     )
 }
@@ -725,13 +727,17 @@ internal fun HboBadge(label: String, modifier: Modifier = Modifier, accent: Bool
 
 @Composable
 internal fun HboBrandTopRight(modifier: Modifier = Modifier) {
-    Text(
-        "阿噗影视",
-        color = TvHboTheme.TextPrimary,
-        style = TvHboTheme.SectionTitle.copy(fontWeight = FontWeight.Bold),
+    Row(
         modifier = modifier
             .background(TvHboTheme.Background.copy(alpha = 0.35f), RoundedCornerShape(TvHboTheme.RadiusSm))
             .padding(horizontal = TvHboTheme.SpaceSm, vertical = TvHboTheme.SpaceXxs)
             .testTag("brand-top-right"),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs),
+    ) {
+        Box(Modifier.size(28.dp).clip(RoundedCornerShape(TvHboTheme.RadiusSm)).background(TvHboTheme.TextPrimary.copy(alpha = 0.82f)).testTag("brand-logo-mark").semantics { contentDescription = "阿噗影视 Logo" }, contentAlignment = Alignment.Center) {
+            Text("A", color = TvHboTheme.Background, style = TvHboTheme.Meta, fontWeight = FontWeight.SemiBold)
+        }
+        Text("阿噗影视", color = TvHboTheme.TextPrimary.copy(alpha = 0.58f), style = TvHboTheme.Meta)
+    }
 }

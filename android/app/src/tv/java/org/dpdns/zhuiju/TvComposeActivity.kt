@@ -108,7 +108,7 @@ private val GreenAccent = TvHboTheme.Accent
 private val Ink = TvHboTheme.TextPrimary
 private val Muted = TvHboTheme.TextSecondary
 
-private val CATEGORY_LABELS = listOf("电视剧" to 1, "电影" to 2, "动漫" to 3, "综艺" to 4)
+private val CATEGORY_LABELS = listOf("电视剧" to 1, "动漫" to 3, "综艺" to 4, "电影" to 2, "短剧" to 5)
 
 /** 全新 Compose for TV 客户端界面；数据全部走 TvDataSource（苹果CMS v10 兼容接口 + 本地续播）。 */
 class TvComposeActivity : ComponentActivity() {
@@ -197,7 +197,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var expanded by remember { mutableStateOf(false) }
     var activeType by remember { mutableStateOf<Int?>(null) }
     var categories by remember {
-        mutableStateOf(CATEGORY_LABELS.map { TvCategory(it.second, it.first) })
+        mutableStateOf(listOf(TvCategory(0, "全部")) + CATEGORY_LABELS.map { TvCategory(it.second, it.first) })
     }
     var shows by remember { mutableStateOf(emptyList<TvShow>()) }
     var featured by remember { mutableStateOf<TvShow?>(null) }
@@ -795,6 +795,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             PlayerAction.PreviousEpisode -> playback.episodeAt(-1)?.let { startEpisode(it, playbackUi.line) }
                             PlayerAction.NextEpisode -> playback.episodeAt(1)?.let { startEpisode(it, playbackUi.line) }
                             PlayerAction.OpenLines -> openLineDialog()
+                            PlayerAction.OpenEpisodePicker -> { showPlaybackMenu = true; playbackMenuReturnPending = false }
                             PlayerAction.CycleSpeed -> {
                                 val idx = SPEED_OPTIONS.indexOf(speed)
                                 val next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
@@ -1027,9 +1028,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
-                    "观看记录" -> page = label
+                    "观看记录" -> page = "观看记录"
+                    "片单" -> { page = "片单"; status = "片单功能即将上线" }
                     "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
-                    "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
+                    "片库" -> openLibrary()
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
                 }
             },

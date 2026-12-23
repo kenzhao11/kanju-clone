@@ -321,3 +321,10 @@
 
 - **TV 阶段 2 模块化单体拆分（refactor/tv-modular，2026-12-21）**：保持单 Android module、现有 Activity 与后端契约不变，只拆结构不改界面与行为。基线 `TvComposeActivity.kt` 1923 行、`TvApp$1.invoke` 17204 条指令（18590 上限余 1386）；新增 `scripts/check-tv-method-budget.mjs` 锁 18590 上限、达到 18000 报错（`Tests/tv-method-budget.test.mjs` 先红后绿；基线 `6bb5a98`）。抽纯规则 `TvPlaybackRules.kt`（候选线路排序、attempt 身份/单次日志、首帧超时、硬解切软解、失败回退、进度/续播边界；`48ad976`）。按片库→搜索→详情拆出 `TvCatalogPage.kt`/`TvSearchPage.kt`/`TvDetailPage.kt`，各自不可变 UiState + Action（`161abd2`）。最后拆 `TvPlaybackCoordinator.kt`（私有持有播放器/监听器/Job/超时/重试/释放，PlaybackUiState 只放可观察数据）、`TvFocusCoordinator.kt`、`TvDialogHost.kt`，首页/网格/播放页迁出 `TvHomePage.kt`/`TvShelfGrid.kt`/`TvPlayerPage.kt`；最终 Activity 文件 918 行、`TvApp$1.invoke` 6463 条指令。门禁：TV JVM 全量 **204/204**、`lintTvDebug`、`assembleTvDebug`、Node 全量 **256/256**、`git diff --check` 全过；行为回归覆盖首页/搜索/详情/播放/设置返回、遥控器焦点进入/返回/边界、首帧超时与硬解切软解、线路失败不重复起播、离开播放页旧任务不恢复播放。证据：`evidence/tv-modular-20261221/`（`baseline.md`、`report.md`、红绿日志、预算 JSON、模拟器截图）。未改后端/D1/播放协议，未出正式包。
 - **审核返修（2026-12-21，`refactor/tv-modular`）**：审核开发指出 `TvComposeActivity.kt` 的 `tvKeyAction` 误传 `playbackUi.hasPlayer`，导致暂停或播放器已创建但未播放时左右键仍可能触发快进/快退；旧行为只在实际播放时处理。新增红测 `TvComposeUiTest.pausedPlaybackIgnoresDpadSeekKeysEvenWithProgressFocused`（暂停后聚焦进度条按左右键，旧代码红，`step4-review-paused-seek-red.log`），修复为传 `playbackUi.isPlaying`。复跑门禁：TV 全量 **205/205**、`lintTvDebug`、`assembleTvDebug`、Node 全量 **256/256**、指令预算与 `git diff --check` 全过（`step4-review-gated.log`、`step4-review-node-full.log`、`step4-review-budget.log`）。
+
+## TV Premium 设计规范改版（2026-12-23，feat/tv-premium）
+- **复现**：TV 详情页暴露线路横排与演员/导演长串；播放栏文字按钮过多且常显“播放中”；导航存在分类入口混用；字号与颜色不符合共享设计规范。
+- **红测**：新增 `TvPremiumDesignTest`，先锁定规范色板、TV 安全区、20sp 最小字号、1.08 聚焦、导航入口和播放器图标集合。
+- **修复**：仅改 TV 界面层；详情页收敛为播放/片单/更多，线路移入播放器设置；剧集改为大卡片 rail；导航统一片库/历史/片单；片库过滤固定全部/电视剧/动漫/综艺/电影/短剧；播放栏改图标并移除“播放中”标签；颜色、字号、间距和动效按 `docs/design-spec.md`。
+- **验证**：`TvPremiumDesignTest` 3/3 通过；完整 TV 门禁待继续复跑。
+- **边界**：未改 `TvPlayer` 播放、选线、自动切线、进度同步逻辑；未做模拟器截图、遥控器流程或真机测试。

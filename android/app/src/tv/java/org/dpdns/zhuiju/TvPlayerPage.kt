@@ -78,6 +78,7 @@ internal sealed interface PlayerAction {
     data object PreviousEpisode : PlayerAction
     data object NextEpisode : PlayerAction
     data object OpenLines : PlayerAction
+    data object OpenEpisodePicker : PlayerAction
     data object CycleSpeed : PlayerAction
     data object OpenMenu : PlayerAction
     data object ToggleFullscreen : PlayerAction
@@ -131,9 +132,7 @@ internal fun PlayerPage(
                     onAction(PlayerAction.Retry)
                 }
             }
-            if (state.hasPlayer && state.error.isBlank() && state.firstFrameRendered) Text("播放中", color = TvHboTheme.TextPrimary, style = TvHboTheme.Caption,
-                modifier = Modifier.align(Alignment.TopEnd).padding(TvHboTheme.SpaceMd).background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusPill)).padding(horizontal = TvHboTheme.SpaceSm, vertical = TvHboTheme.SpaceXxs))
-            else if (state.hasPlayer && state.error.isBlank() && !state.firstFrameRendered) Text("正在加载画面…", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption,
+            if (state.hasPlayer && state.error.isBlank() && !state.firstFrameRendered) Text("正在加载画面…", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption,
                 modifier = Modifier.align(Alignment.TopEnd).padding(TvHboTheme.SpaceMd).background(TvHboTheme.SurfaceGlass, RoundedCornerShape(TvHboTheme.RadiusPill)).padding(horizontal = TvHboTheme.SpaceSm, vertical = TvHboTheme.SpaceXxs))
             if (state.notice.isNotBlank()) Text(state.notice, color = TvHboTheme.TextPrimary, style = TvHboTheme.MetaSmall,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = TvHboTheme.SpaceMd)
@@ -161,16 +160,13 @@ internal fun PlayerPage(
                         Text("${state.episodeLabel} · ${state.line.ifBlank { "默认" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.PlayerMeta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("player-episode"))
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), verticalAlignment = Alignment.CenterVertically) {
-                        HboPlayerActionButton("返回详情", HboControlGlyphKind.BACK, showIcon = !ui.compactUi) { onAction(PlayerAction.Exit) }
-                        HboPlayerActionButton(if (state.isPlaying) "暂停" else "播放", if (state.isPlaying) HboControlGlyphKind.PAUSE else HboControlGlyphKind.PLAY, Modifier.focusRequester(playPauseFocus), showIcon = !ui.compactUi) {
+                        HboPlayerActionButton(if (state.isPlaying) "暂停" else "播放", if (state.isPlaying) HboControlGlyphKind.PAUSE else HboControlGlyphKind.PLAY, Modifier.focusRequester(playPauseFocus), showIcon = true) {
                             onAction(PlayerAction.TogglePlayPause)
                         }
-                        HboPlayerActionButton("上一集", HboControlGlyphKind.PREV, showIcon = !ui.compactUi) { onAction(PlayerAction.PreviousEpisode) }
-                        HboPlayerActionButton("下一集", HboControlGlyphKind.NEXT, showIcon = !ui.compactUi) { onAction(PlayerAction.NextEpisode) }
-                        HboPlayerActionButton("线路", HboControlGlyphKind.LIST, Modifier.focusRequester(linePickerFocus).testTag("line-picker"), showIcon = !ui.compactUi) { onAction(PlayerAction.OpenLines) }
-                        HboPlayerActionButton("倍速 ${formatSpeed(ui.speed)}", HboControlGlyphKind.SPEED, showIcon = !ui.compactUi) { onAction(PlayerAction.CycleSpeed) }
-                        HboPlayerActionButton("播放菜单", HboControlGlyphKind.MENU, Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button"), showIcon = !ui.compactUi) { onAction(PlayerAction.OpenMenu) }
-                        HboPlayerActionButton(if (ui.fullScreen) "退出全屏" else "全屏", HboControlGlyphKind.FULLSCREEN, Modifier.testTag("player-fullscreen-toggle"), showIcon = !ui.compactUi) { onAction(PlayerAction.ToggleFullscreen) }
+                        HboPlayerActionButton("上一集", HboControlGlyphKind.PREV, showIcon = true) { onAction(PlayerAction.PreviousEpisode) }
+                        HboPlayerActionButton("下一集", HboControlGlyphKind.NEXT, showIcon = true) { onAction(PlayerAction.NextEpisode) }
+                        HboPlayerActionButton("选集", HboControlGlyphKind.LIST, Modifier.focusRequester(linePickerFocus).testTag("line-picker"), showIcon = true) { onAction(PlayerAction.OpenEpisodePicker) }
+                        HboPlayerActionButton("设置", HboControlGlyphKind.MENU, Modifier.focusRequester(playbackMenuFocus).testTag("playback-menu-button"), showIcon = true) { onAction(PlayerAction.OpenMenu) }
                     }
                 }
                 Text("${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Caption, modifier = Modifier.padding(top = TvHboTheme.SpaceXxs).testTag("player-clock"))

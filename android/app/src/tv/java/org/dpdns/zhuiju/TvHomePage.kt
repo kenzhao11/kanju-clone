@@ -203,7 +203,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                         true
                     } else false
                 }, HboButtonStyle.Primary, leading = { HboPlayGlyph() }) { openDisplayedHero() }
-                HboFocusButton("热门片库", Modifier.focusRequester(libraryFocus).onFocusChanged { libraryFocused = it.isFocused }.onPreviewKeyEvent { e ->
+                HboFocusButton("片库", Modifier.focusRequester(libraryFocus).onFocusChanged { libraryFocused = it.isFocused }.onPreviewKeyEvent { e ->
                     if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         try { navHomeFocus.requestFocus() } catch (_: Exception) { }
                         true
@@ -257,7 +257,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                         focusRequester = focusRequesterFor(key), meta = item.remarks.ifBlank { item.year }, modifier = navLeftModifier)
                 }
             }
-            listOf(1 to "电视剧", 2 to "电影", 3 to "动漫", 4 to "综艺").forEach { (type, title) ->
+            listOf(1 to "电视剧", 3 to "动漫", 4 to "综艺", 2 to "电影").forEach { (type, title) ->
                 val group = shelves[type].orEmpty()
                 if (group.isNotEmpty()) key(type) {
                     HomeShelfRow(type, title, group, focusRevealRegistry, focusRequesterFor, openWithFocus, choose, compact, navLeftModifier, homeScrollState, { homeViewport })

@@ -45,9 +45,10 @@ internal fun CatalogPage(
     Column(Modifier.fillMaxSize().padding(top = TvHboTheme.SpaceLg)) {
         Text(state.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(horizontal = TvHboTheme.SpaceLg).testTag("library-title"))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = TvHboTheme.SpaceLg, vertical = TvHboTheme.SpaceSm), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(TvHboTheme.SpaceXs)) {
-            HboFocusButton("全部", Modifier.testTag("library-cat-all").semantics { this.selected = state.activeType == null }, HboButtonStyle.Category, selected = state.activeType == null, compact = true, textStyle = TvHboTheme.ButtonCompact) { onAction(CatalogAction.SelectCategory(null)) }
-            state.categories.forEach { cat ->
-                HboFocusButton(cat.name, Modifier.testTag("library-cat-${cat.id}").semantics { this.selected = state.activeType == cat.id }, HboButtonStyle.Category, selected = state.activeType == cat.id, compact = true, textStyle = TvHboTheme.ButtonCompact) { onAction(CatalogAction.SelectCategory(cat.id)) }
+            val filters = listOf(0 to "全部", 1 to "电视剧", 3 to "动漫", 4 to "综艺", 2 to "电影", 5 to "短剧")
+            filters.forEach { (id, label) ->
+                val typeId = id.takeIf { it != 0 }
+                HboFocusButton(label, Modifier.testTag(if (typeId == null) "library-cat-all" else "library-cat-$typeId").semantics { this.selected = state.activeType == typeId }, HboButtonStyle.Category, selected = state.activeType == typeId, compact = true, textStyle = TvHboTheme.ButtonCompact) { onAction(CatalogAction.SelectCategory(typeId)) }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

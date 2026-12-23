@@ -42,6 +42,11 @@ internal data class DialogHostState(
     val usingBuiltInKey: Boolean = false,
 )
 
+private fun displayLineName(index: Int, line: TvLine): String {
+    val quality = Regex("\\b(?:4K|2160P|1080P|720P|480P)\\b", RegexOption.IGNORE_CASE).find(line.name)?.value ?: "自动"
+    return "线路 ${index + 1} · $quality"
+}
+
 internal sealed interface DialogHostAction {
     data object DismissSynopsis : DialogHostAction
     data object DismissPlaybackMenu : DialogHostAction
@@ -98,7 +103,9 @@ internal fun DialogHost(
             if (state.lineDialogLines.isEmpty() && !state.lineDialogLoading) Text("暂无可选线路", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = TvHboTheme.LineListMaxHeight).testTag("line-options"), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXxs)) {
                 items(state.lineDialogLines) { line ->
+                    val index = state.lineDialogLines.indexOf(line)
                     val option = line.name
+                    val displayName = displayLineName(index, line)
                     val isCurrent = when {
                         state.currentLine.isNotBlank() -> option == state.currentLine ||
                             (state.currentLineKey.isNotBlank() && line.lineKey == state.currentLineKey && option == state.currentLine)
@@ -106,7 +113,7 @@ internal fun DialogHost(
                         else -> false
                     }
                     HboFocusButton(
-                        label = if (isCurrent) "✓  $option（当前）" else option,
+                        label = if (isCurrent) "✓  $displayName（当前）" else displayName,
                         modifier = Modifier.fillMaxWidth().focusRequester(lineRequesterFor(option)).testTag("line-option-$option"),
                         style = HboButtonStyle.DialogOption,
                         selected = isCurrent,

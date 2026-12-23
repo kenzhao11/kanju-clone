@@ -24,13 +24,16 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -91,36 +94,18 @@ internal fun DetailPage(
                 if (s.remarks.isNotBlank()) HboBadge(s.remarks)
                 Text(listOf(s.year, s.category, s.raw.optString("vod_area").trim()).filter { it.isNotBlank() }.joinToString(" · "), color = TvHboTheme.TextSecondary, style = TvHboTheme.Meta)
             }
-            val actor = s.raw.optString("vod_actor").trim()
-            val director = s.raw.optString("vod_director").trim()
-            Text("主演：${actor.ifBlank { "暂无" }}  ·  导演：${director.ifBlank { "暂无" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = TvHboTheme.SpaceXs).widthIn(max = 860.dp).testTag("detail-cast"))
             Box(Modifier.padding(top = TvHboTheme.SpaceSm).widthIn(max = 780.dp).focusable().clickable { onAction(DetailAction.OpenSynopsis) }.testTag("detail-synopsis")) {
-                Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
-                HboFocusButton("开始播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
-                    onAction(DetailAction.StartPrimary)
+                val continueLabel = TvAccountRules.continueLabel(state.detail, state.resolvedProgress)
+                HboFocusButton(continueLabel ?: "播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
+                    onAction(if (continueLabel == null) DetailAction.StartPrimary else DetailAction.ContinueWatching)
                 }
-                val historyRecord = state.historyRecord
-                val continueLabel = TvAccountRules.continueLabel(state.detail, state.resolvedProgress) ?: "继续观看"
-                HboFocusButton(continueLabel, Modifier.testTag("detail-continue"), HboButtonStyle.Secondary) {
-                    onAction(DetailAction.ContinueWatching)
-                }
-                HboFocusButton("选线路", Modifier, HboButtonStyle.Secondary) { onAction(DetailAction.OpenLineDialog) }
+                HboFocusButton("片单", Modifier.testTag("detail-watchlist"), HboButtonStyle.Secondary) { }
+                HboFocusButton("更多", Modifier.testTag("detail-more"), HboButtonStyle.Secondary) { onAction(DetailAction.OpenLineDialog) }
             }
             val lines = state.detail?.lines.orEmpty()
-            if (lines.isNotEmpty()) {
-                Text("播放线路", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")
-                    .then(if (state.lineDialogOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
-                    items(lines) { line ->
-                        HboFocusButton(line.name, Modifier.widthIn(min = 96.dp), HboButtonStyle.Category, selected = line.name == state.selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
-                            onAction(DetailAction.SelectLine(line.name))
-                        }
-                    }
-                }
-            }
             Text("选择剧集", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceLg))
             val eps = lines.firstOrNull { it.name == state.selectedLine }?.episodes ?: lines.firstOrNull()?.episodes.orEmpty()
             if (eps.isEmpty()) Text(if (state.status.isBlank()) "暂无剧集" else state.status, color = TvHboTheme.TextSecondary, modifier = Modifier.padding(top = TvHboTheme.SpaceSm))
@@ -141,10 +126,22 @@ internal fun DetailPage(
                     }
                 }
                 val shownEps = groups.getOrElse(segment) { groups.first() }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("episode-list")) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceMd), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("episode-list")) {
                     items(shownEps) { ep ->
-                        HboFocusButton(ep.label, Modifier.widthIn(min = 96.dp).testTag("detail-ep-${ep.index}").semantics { this.selected = ep.index == activeIdx }, HboButtonStyle.Category, selected = ep.index == activeIdx, compact = true, textStyle = TvHboTheme.ButtonCompact) {
-                            onAction(DetailAction.SelectEpisode(ep))
+                        var focused by remember(ep.index) { mutableStateOf(false) }
+                        val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) TvHboTheme.CardFocusScale else 1f, animationSpec = androidx.compose.animation.core.tween(TvHboTheme.FocusAnimationMs), label = "episodeCardScale")
+                        Column(
+                            Modifier.width(240.dp).scale(scale).clip(RoundedCornerShape(TvHboTheme.RadiusSm))
+                                .background(TvHboTheme.Surface).border(if (focused) 2.dp else 1.dp, if (focused) TvHboTheme.TextPrimary else TvHboTheme.Outline, RoundedCornerShape(TvHboTheme.RadiusSm))
+                                .onFocusChanged { focused = it.isFocused }
+                                .clickable { onAction(DetailAction.SelectEpisode(ep)) }
+                                .semantics { this.selected = ep.index == activeIdx }
+                                .testTag("detail-ep-${ep.index}")
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(132.dp).background(TvHboTheme.SurfaceElevated), contentAlignment = Alignment.Center) {
+                                Text("▶", color = TvHboTheme.TextTertiary, style = TvHboTheme.SectionTitle)
+                            }
+                            Text(ep.label, color = TvHboTheme.TextPrimary, style = TvHboTheme.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = TvHboTheme.SpaceMd, vertical = TvHboTheme.SpaceSm))
                         }
                     }
                 }

@@ -77,6 +77,33 @@ html[data-theme='light'] .btn-login { background: var(--text); color: #fff; }
 .theme-switch button { height: 28px; border-radius: 4px; font-size: 12px; color: var(--text-tertiary); }
 .theme-switch button.on { background: var(--surface); color: var(--text); font-weight: 500; }
 
+/* 选集缩略图：任何宽度都固定 96×54，避免剧照按原图尺寸撑开选集面板 */
+.pw-eplist .ep-thumb,
+.pw-epgrid .ep-thumb,
+#plEpsGrid .ep-thumb {
+  display: block; flex: 0 0 96px; flex-shrink: 0; width: 96px; max-width: 96px;
+  height: 54px; max-height: 54px; aspect-ratio: 16 / 9; border-radius: 4px;
+  overflow: hidden; background: var(--surface-raised);
+}
+.pw-eplist .ep-thumb img,
+.pw-epgrid .ep-thumb img,
+#plEpsGrid .ep-thumb img {
+  display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: cover;
+}
+.hbo-detail:not(.hbo-watching) .pw-eplist .ep,
+.hbo-detail:not(.hbo-watching) .pw-epgrid .ep {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+}
+.hbo-detail:not(.hbo-watching) .pw-eplist { overflow-x: hidden; }
+.hbo-detail.hbo-watching .pw-pane { overflow-x: hidden; }
+/* 桌面播放态右侧选集面板较窄：不显示缩略图，只保留集号格子。 */
+@media (min-width: 640px) {
+  .hbo-detail.hbo-watching .pw-eplist .ep-thumb,
+  .hbo-detail.hbo-watching .pw-epgrid .ep-thumb { display: none; }
+  .hbo-detail.hbo-watching .pw-eplist .ep,
+  .hbo-detail.hbo-watching .pw-epgrid .ep { display: flex; align-items: center; justify-content: center; }
+}
+
 /* 移动底栏：桌面隐藏，仅窄屏显示四等宽 */
 .tabbar { display: none !important; }
 @media (max-width: 1099px) {
@@ -343,6 +370,7 @@ body.hbo-detail-page.hbo-watching .topbar.hbo-nav { background: var(--bg) !impor
 .hbo-detail:not(.hbo-watching) .pw-ephead { padding: 8px 0 14px; color: var(--text-tertiary); font-size: 12px; }
 .hbo-detail:not(.hbo-watching) .pw-eplist {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; max-height: 420px; padding: 2px 8px 8px 0;
+  overflow-x: hidden; overflow-y: auto;
 }
 .hbo-detail:not(.hbo-watching) .pw-eplist .ep,
 .hbo-detail:not(.hbo-watching) .pw-epgrid .ep {
@@ -369,7 +397,7 @@ body.hbo-detail-page.hbo-watching .topbar.hbo-nav { background: var(--bg) !impor
 .hbo-detail.hbo-watching .pw-stage { display: block; min-width: 0; }
 .hbo-detail.hbo-watching .pw-side { position: sticky; top: 80px; background: var(--surface); border: 1px solid var(--divider); border-radius: 8px; box-shadow: none; }
 .hbo-detail.hbo-watching .pw-tabs { display: none !important; }
-.hbo-detail.hbo-watching .pw-pane { padding: 12px; max-height: calc(100vh - 180px); overflow: auto; }
+.hbo-detail.hbo-watching .pw-pane { padding: 12px; max-height: calc(100vh - 180px); overflow: auto; overflow-x: hidden; }
 .hbo-detail.hbo-watching .pw-ephead { display: flex; justify-content: space-between; padding: 4px 2px 10px; color: var(--text-tertiary); font-size: 12px; }
 .hbo-detail.hbo-watching .pw-eplist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow: visible; }
 .hbo-detail.hbo-watching .pw-eplist .ep,

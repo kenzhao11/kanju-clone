@@ -45,13 +45,27 @@ npm run dev                # http://localhost:5173
 想换片源服务地址：在浏览器控制台执行
 `localStorage.setItem('kj-proxy', 'http://你的地址:8899')`，或在构建时设 `VITE_PROXY_BASE`。
 
-## 部署到 GitHub Pages
+## 生产部署（Cloudflare Workers）
+
+网页生产环境是 **`cloud/web` 的 `zhuiju-web` Worker**，访问地址：`https://zhuiju.dpdns.org`。
+网页生产部署必须从已推送的干净 `main` 构建，`gh-pages` **不算生产环境**：
+
+```powershell
+VITE_PROXY_BASE=https://zhuiju.dpdns.org npx vite build
+cd cloud/web
+npx wrangler deploy --message "deploy zhuiju-web @ <main提交号> — <说明>"
+```
+
+后端生产环境是 `kanju-api` Worker，统一使用 `npm --prefix worker/api run deploy` 的部署门禁；
+任何「已部署」报告必须同时写明 `zhuiju-web` 与 `kanju-api` 的版本号和部署前回滚版本。
+
+## 部署到 GitHub Pages（非生产）
 
 ```bash
 bash scripts/deploy.sh     # 构建 dist 并推到 gh-pages 分支
 ```
 
-Pages 已指向 `gh-pages` 分支根目录，推送后一两分钟生效。
+`gh-pages` 仅用于独立预览站，不是 Ken 使用的生产站。
 
 ## 接口一览
 

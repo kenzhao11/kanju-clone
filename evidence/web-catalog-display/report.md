@@ -4,7 +4,7 @@
 - 测试先行提交：`75fa7ac`（新增 `Tests/web-catalog-display.test.mjs`，旧代码上全红）
 - 修复提交：`63825e6`
 - 审核结论：审核开发复审通过（问题清单：无；专项 10/10、全量 328/328、构建通过、原生依赖 109/109、门禁静态 14/14）
-- 停点：审核通过后推分支，**未合并、未部署**（`main` 未动，生产仍为原版本）
+- 生产部署：`main` `e5ec2ec` 已部署到 `kanju-api` 与 `zhuiju-web`；`gh-pages` 不算生产。
 - 门禁：专项 10/10；全量 `node --test Tests/*.test.mjs` **328/328**；`check-web-native-deps` **109/109**；构建通过
 - 常驻门禁：`scripts/check-web-catalog-display.mjs`（静态 14/14；本地 after API+真实浏览器 **91/91**）
 
@@ -101,6 +101,8 @@
 - 常驻脚本：`scripts/check-web-catalog-display.mjs`（配套 `scripts/catalog-browser-audit.py`），已写入 `README.md` 送审清单。
   - 检查项：`card-title` 片名覆盖率、`poster` 分辨率/裁切、`episode` 抽查集数不超官方与《交锋》40 集、`category` 每类 ≥100 且无重复 + 地区归类 + 到底提示。
 - 本地 after 门禁结果：**91/91 passed**（含 API 与真实浏览器 DOM 检查）。
+- 线上真实浏览器验收（`https://zhuiju.dpdns.org`）：桌面/手机卡片标题覆盖 100%，海报硬放大与裁切均 0；电视/电影/综艺/动漫滚动后 118–120 部且重复 0；国产 117、韩国 120、日本 76（实际总数不足 100）、欧美 120，重复 0；《交锋》40 集。
+- 线上滚动截图校验：桌面/手机顶部与滚动截图 SHA-256 均不同，滚动位置实际变化；播放器可见第 1/20/40 集，设置菜单含 2.5x/3x。
 - 回归测试：`Tests/web-catalog-display.test.mjs` 10 条（旧代码红、修复后全绿）。
 - 全量：`node --test Tests/*.test.mjs` **328/328**；`check-web-native-deps` **109/109**；`npx vite build` 通过。
 - 未改红线：`src/runtime.js`（字节未变）、`src/catalog.gen.js`、播放器缓冲/倍速逻辑、线路竞速/自动换源、下载线路排序、注入层、auth/数据库结构/中转。

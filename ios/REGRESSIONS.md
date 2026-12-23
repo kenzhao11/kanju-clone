@@ -1948,3 +1948,10 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证**：`npm run build` 通过；`check-web-native-deps` **109/109**；`node --test ios/Tests/*.test.mjs Tests/*.test.mjs` **451 通过 / 7 失败**（7 项为 main 已知失败）；新增 `Tests/web-hbo-stage2-contract.test.mjs` 5/5。截图见 `evidence/web-hbo-final/`（桌面 1440 / 手机 390 / 浅色 / 安卓模拟器 home/detail/player/history）。Android 模拟器临时测试包注入层下布局正常；`#androidCastBtn` 仍在播放器 DOM。
 - **性能**：首页核心 JS 84,958→99,068 B；CSS 134,379→225,392 B；5 次中位首卡 373→316 ms，FCP 172→108 ms（生产构建本地 preview，屏蔽外部请求）。
 - **边界**：模拟器无法访问正式 API，安卓截图使用本地 catalog 兜底与本地测试视频；未改 `src/pages/player.js`、原生/注入脚本、worker、API；审核通过后合入 main 并部署。
+
+## WEB-REG-010 网页「我的下载」完成记录与续下载一致性（feat/web-premium，2026-12-23）
+
+- **现象**：下载真实写盘完成后，任务仅在 `task.result.fileName` 保存文件名，持久化记录的 `fileName` 为空；「我的下载」按片名模糊匹配，同剧多集可能关联错记录。重进页面后续下只申请 `read` 权限，目录处于 `prompt` 时可能无法写入；多个 `onChange` 并发持久化还会互相覆盖下载记录。
+- **复现测试**：`Tests/web-real-download.test.mjs` 新增 4 条「复审回归」：完成任务保留 `fileName`、恢复续下申请 `readwrite`、同剧多集只按精确文件名关联、记录读改写串行。先行提交 `8050fa0` 在旧代码下 **3 条失败**（精确关联用例随后补入，旧代码同样不满足）。
+- **修复**：队列完成态同步 `task.fileName`；「我的下载」恢复、点击续下及重新授权统一申请 `readwrite`；`download-store.js` 以串行 Promise 队列保护记录的读-改-写。
+- **验证**：专项回归 **4/4**；审核前完整网页测试 **474 通过 / 7 失败**，7 条为 `main` 已知基线（Windows 符号链接权限 5 条、旧 HLS 包路径 1 条、iOS 下载编辑态 1 条）；构建通过，原生依赖 109/109。

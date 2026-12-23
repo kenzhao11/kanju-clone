@@ -1,4 +1,6 @@
 import '../styles.css'
+import '../tokens.css'
+import '../styles-premium.css'
 import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, pageHead, showToast } from '../shell.js'
 
@@ -9,7 +11,7 @@ const body = `<section class="page-body"><div class="hbo-page hbo-sessions-page"
       <h1>会话记录</h1>
       <p class="hbo-page-sub">本机最近聊过的内容</p>
     </div>
-    <div class="hbo-head-chips"><span class="count-chip">0</span><span class="src-chip">本机</span></div>
+    <span class="count-chip">0</span>
   </div>
   <label class="searchbar hbo-searchbar">
     ${icon('search', 15)}

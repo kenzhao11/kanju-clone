@@ -1,4 +1,6 @@
 import '../styles.css'
+import '../tokens.css'
+import '../styles-premium.css'
 import { icon } from '../icons.js'
 import { shell, bindShell, initTheme, pageHead, showToast, openModal } from '../shell.js'
 import { u } from '../base.js'
@@ -8,7 +10,6 @@ const body = `<section class="page-body"><div class="hbo-page hbo-playlists-page
     <div>
       <p class="hbo-eyebrow">我的片库</p>
       <h1>片单</h1>
-      <p class="hbo-page-sub">收藏与自建片单</p>
     </div>
   </div>
   <div class="pl-top">
@@ -23,7 +24,7 @@ const body = `<section class="page-body"><div class="hbo-page hbo-playlists-page
   <a class="pl-card" href="${u('/library/history/')}">
     <span class="pl-ico">${icon('bookmark', 30)}</span>
     <span>
-      <span class="pl-title">我的收藏<span class="pl-chip">默认片单</span></span>
+      <span class="pl-title">我的收藏</span>
       <span class="pl-sub">${icon('film', 14)}<span>0 部影片</span></span>
     </span>
     <span class="pl-go">${icon('chevronRight', 18)}</span>

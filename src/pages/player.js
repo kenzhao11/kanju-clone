@@ -9,6 +9,7 @@ import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
 import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode } from '../episode-download.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
+import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry } from '../player-policy.js'
@@ -1450,7 +1451,20 @@ function renderDownloadList(tasks) {
       ${t.status === 'handed-off' && t.nativeUrl ? `<a class="web-dl-direct" href="${esc(t.nativeUrl)}"${t.fileName ? ` download="${esc(t.fileName)}"` : ''} target="_blank" rel="noopener">点击直链下载</a>` : ''}
       ${['failed', 'cancelled', 'handed-off'].includes(t.status) ? `<button type="button" data-dl-retry="${esc(t.id)}">重试</button>` : ''}
     </div>`).join('')}`
-  for (const t of tasks) if (t.status === 'done') completedDownloadKeys.add(t.key)
+  for (const task of tasks) {
+    if (task.status === 'done') completedDownloadKeys.add(task.key)
+    void upsertDownloadRecord({
+      key: task.key,
+      showId: show.id,
+      epIdx: task.epIdx,
+      title: show.title,
+      label: task.label,
+      fileName: task.fileName || '',
+      status: task.status,
+      percent: task.percent || 0,
+      error: task.error || '',
+    })
+  }
   if (downloadQueue && !downloadQueue.busy && tasks.length) {
     const signature = tasks.map((t) => `${t.key}:${t.status}`).join('|')
     if (downloadIdleNotifiedFor !== signature) {
@@ -1543,9 +1557,15 @@ async function openEpisodeDownloadPanel() {
     // 写权限必须在点击「开始下载」当下拿：浏览器保存/目录选择器只认用户手势，
     // 队列异步跑起来后（解析要等网络）再弹必失败。单集也先选目录——选中的
     // 目录句柄全程复用，每集在该目录里写文件；用户取消选目录就什么都不排队。
-    if (typeof window.showDirectoryPicker === 'function') {
+    downloadDirHandle = await getSaved('directory').catch(() => null)
+    if (downloadDirHandle) {
+      const permission = await downloadDirHandle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')
+      if (permission !== 'granted') downloadDirHandle = null
+    }
+    if (!downloadDirHandle && typeof window.showDirectoryPicker === 'function') {
       try {
         downloadDirHandle = await pickDownloadDirectory(window)
+        if (downloadDirHandle) await setSaved('directory', downloadDirHandle)
       } catch (error) {
         if (error?.name === 'AbortError') return
         downloadDirHandle = null
@@ -1564,6 +1584,8 @@ async function openEpisodeDownloadPanel() {
       const ep = eps.find((e) => Number(e.idx) === Number(epIdx))
       return {
         key: `${show.id}:${Number(epIdx)}`,
+        showId: show.id,
+        title: show.title,
         epIdx: Number(epIdx),
         label: ep?.label || epLabel(epIdx),
         lineLabel: isCurrent(epIdx) ? currentSource.label : '',

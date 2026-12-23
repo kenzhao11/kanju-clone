@@ -30,6 +30,27 @@ final class DownloadLineResolverTests: XCTestCase {
         }
     }
 
+    func testUsesPageOriginForLineAndPlaybackRequests() {
+        let resolver = DownloadLineResolver(baseURL: "http://127.0.0.1:8765") { request, completion in
+            XCTAssertEqual(request.url?.host, "127.0.0.1")
+            XCTAssertEqual(request.url?.port, 8765)
+            if request.url?.path == "/api/lines" {
+                self.complete(request, object: ["options": [["lineKey": "fixture", "label": "官方1080P"]]], completion)
+            } else {
+                self.complete(request, object: [
+                    "showId": "show-1", "idx": 2,
+                    "url": "http://127.0.0.1:8765/media/fixture.mp4", "kind": "mp4",
+                ], completion)
+            }
+        }
+        let done = expectation(description: "resolve using page origin")
+        resolver.resolve(showId: "show-1", epKey: "2", referer: "http://127.0.0.1:8765/player/") { result in
+            if case .failure(let error) = result { XCTFail("unexpected failure: \\(error.message)") }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 3)
+    }
+
     func testResolvesInDownloadOrderAndFallsBackAfterFirstLineFailure() {
         let options = fixtureOptions()
         var playLines: [String] = []

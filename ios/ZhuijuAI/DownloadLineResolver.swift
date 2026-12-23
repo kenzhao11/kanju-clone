@@ -25,9 +25,10 @@ final class DownloadLineResolver {
     static let shared = DownloadLineResolver()
 
     private let fetch: Fetcher
-    private let baseURL = "https://zhuiju.dpdns.org"
+    private let baseURL: String
 
-    init(fetch: Fetcher? = nil) {
+    init(baseURL: String = "https://zhuiju.dpdns.org", fetch: Fetcher? = nil) {
+        self.baseURL = baseURL
         if let fetch {
             self.fetch = fetch
         } else {
@@ -51,7 +52,14 @@ final class DownloadLineResolver {
         completion: @escaping (Result<Resolved, ResolveError>) -> Void
     ) {
         let ref = referer.isEmpty ? baseURL + "/" : referer
-        guard let linesURL = Self.endpoint(baseURL: baseURL, path: "/api/lines", query: [
+        let pageOrigin: String
+        if let components = URLComponents(string: ref),
+           let scheme = components.scheme, let host = components.host {
+            pageOrigin = scheme + "://" + host + (components.port.map { ":\($0)" ?? "")
+        } else {
+            pageOrigin = baseURL
+        }
+        guard let linesURL = Self.endpoint(baseURL: pageOrigin, path: "/api/lines", query: [
             URLQueryItem(name: "show", value: showId),
             URLQueryItem(name: "ep", value: epKey),
         ]) else {
@@ -86,7 +94,8 @@ final class DownloadLineResolver {
                 let label = (item["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? line
                 return (line, label)
             }
-            self.tryLines(candidates, index: 0, failures: [], showId: showId, epKey: epKey, referer: ref, completion: completion)
+            self.tryLines(candidates, index: 0, failures: [], showId: showId, epKey: epKey,
+                          pageOrigin: pageOrigin, referer: ref, completion: completion)
         }
     }
 
@@ -96,6 +105,7 @@ final class DownloadLineResolver {
         failures: [String],
         showId: String,
         epKey: String,
+        pageOrigin: String,
         referer: String,
         completion: @escaping (Result<Resolved, ResolveError>) -> Void
     ) {
@@ -107,14 +117,14 @@ final class DownloadLineResolver {
             return
         }
         let candidate = lines[index]
-        guard let playURL = Self.endpoint(baseURL: baseURL, path: "/api/play", query: [
+        guard let playURL = Self.endpoint(baseURL: pageOrigin, path: "/api/play", query: [
             URLQueryItem(name: "show", value: showId),
             URLQueryItem(name: "ep", value: epKey),
             URLQueryItem(name: "line", value: candidate.line),
             URLQueryItem(name: "strict", value: "1"),
         ]) else {
             tryLines(lines, index: index + 1, failures: failures + ["\(candidate.label)：线路地址无效"],
-                     showId: showId, epKey: epKey, referer: referer, completion: completion)
+                     showId: showId, epKey: epKey, pageOrigin: pageOrigin, referer: referer, completion: completion)
             return
         }
         var request = URLRequest(url: playURL)
@@ -150,7 +160,7 @@ final class DownloadLineResolver {
             }
             self.tryLines(lines, index: index + 1,
                           failures: failures + ["\(candidate.label)：\(failure ?? "解析失败")"],
-                          showId: showId, epKey: epKey, referer: referer, completion: completion)
+                          showId: showId, epKey: epKey, pageOrigin: pageOrigin, referer: referer, completion: completion)
         }
     }
 }

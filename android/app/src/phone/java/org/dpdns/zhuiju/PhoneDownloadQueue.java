@@ -22,11 +22,13 @@ public final class PhoneDownloadQueue implements Closeable {
     private static final String TABLE = "phone_downloads";
     private static final Pattern EPISODE = Pattern.compile("[0-9]{1,9}");
     private static final class Helper extends SQLiteOpenHelper {
-        Helper(Context context) { super(context, DB, null, 1); }
+        Helper(Context context) { super(context, DB, null, 2); }
         @Override public void onCreate(SQLiteDatabase db) {
-            db.execSQL("CREATE TABLE " + TABLE + " (id TEXT PRIMARY KEY NOT NULL, show_id TEXT NOT NULL, ep_key TEXT NOT NULL, title TEXT NOT NULL, ep_label TEXT NOT NULL, cover TEXT NOT NULL DEFAULT '', show_total INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, received INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL, UNIQUE(show_id,ep_key))");
+            db.execSQL("CREATE TABLE " + TABLE + " (id TEXT PRIMARY KEY NOT NULL, show_id TEXT NOT NULL, ep_key TEXT NOT NULL, title TEXT NOT NULL, ep_label TEXT NOT NULL, cover TEXT NOT NULL DEFAULT '', show_total INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, received INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', line_label TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL, UNIQUE(show_id,ep_key))");
         }
-        @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) { throw new IllegalStateException("No implicit download database migration"); }
+        @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+            if (oldVersion < 2) db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN line_label TEXT NOT NULL DEFAULT ''");
+        }
     }
     private final Helper helper;
     private SQLiteDatabase db;
@@ -65,13 +67,13 @@ public final class PhoneDownloadQueue implements Closeable {
     public synchronized JSONObject enqueue(JSONObject request) {
         ensureOpen(); if (request == null) return null;
         // verified 不再是入队门槛（对齐 iOS build31）；解析器已核 showId/idx/kind/https/无用户名密码。
-        String show=string(request,"showId"), ep=string(request,"epKey"), title=string(request,"title"), label=string(request,"epLabel"), url=string(request,"url"), kind=string(request,"kind");
+        String show=string(request,"showId"), ep=string(request,"epKey"), title=string(request,"title"), label=string(request,"epLabel"), url=string(request,"url"), kind=string(request,"kind"), lineLabel=string(request,"lineLabel");
         if (show.isEmpty() || show.length()>256 || !EPISODE.matcher(ep).matches() || !isValidUrl(url,kind)) return null;
         db.beginTransaction();
         try {
             JSONObject existing=findByEpisode(show,ep); if (existing != null) { db.setTransactionSuccessful(); return existing; }
             String id=UUID.randomUUID().toString(); long now=System.currentTimeMillis();
-            ContentValues values=new ContentValues(); values.put("id",id); values.put("show_id",show); values.put("ep_key",ep); values.put("title",title); values.put("ep_label",label); values.put("cover",string(request,"cover")); values.put("show_total",request.optInt("showTotal",0)); values.put("url",url); values.put("kind",kind); values.put("name",safeName(title,label,kind)); values.put("status","queued"); values.put("generation",0); values.put("updated",now);
+            ContentValues values=new ContentValues(); values.put("id",id); values.put("show_id",show); values.put("ep_key",ep); values.put("title",title); values.put("ep_label",label); values.put("cover",string(request,"cover")); values.put("show_total",request.optInt("showTotal",0)); values.put("url",url); values.put("kind",kind); values.put("name",safeName(title,label,kind)); values.put("status","queued"); values.put("generation",0); values.put("line_label",lineLabel); values.put("updated",now);
             db.insertOrThrow(TABLE,null,values); JSONObject result=findById(id); db.setTransactionSuccessful(); return result;
         } catch (JSONException e) { throw new IllegalStateException(e); } finally { db.endTransaction(); }
     }
@@ -84,8 +86,8 @@ public final class PhoneDownloadQueue implements Closeable {
     private JSONObject findByEpisode(String show,String ep) throws JSONException { try(Cursor c=db.query(TABLE,null,"show_id=? AND ep_key=?",new String[]{show,ep},null,null,null,"1")){ return c.moveToFirst()?row(c):null; } }
     private JSONObject findById(String id) throws JSONException { try(Cursor c=db.query(TABLE,null,"id=?",new String[]{id},null,null,null,"1")){return c.moveToFirst()?row(c):null;} }
     private static JSONObject row(Cursor c) throws JSONException {
-        JSONObject o=new JSONObject(); String[] names={"id","show_id","ep_key","title","ep_label","cover","show_total","url","kind","name","status","received","total","generation","reason","path"};
-        String[] keys={"id","showId","epKey","title","epLabel","cover","showTotal","url","kind","name","status","received","total","generation","reason","path"};
+        JSONObject o=new JSONObject(); String[] names={"id","show_id","ep_key","title","ep_label","cover","show_total","url","kind","name","status","received","total","generation","reason","path","line_label"};
+        String[] keys={"id","showId","epKey","title","epLabel","cover","showTotal","url","kind","name","status","received","total","generation","reason","path","lineLabel"};
         for(int i=0;i<names.length;i++){int ix=c.getColumnIndexOrThrow(names[i]); if(i==6||i>=11&&i<=13)o.put(keys[i],c.getLong(ix));else o.put(keys[i],c.getString(ix));} return o;
     }
     public synchronized JSONArray snapshot() {
@@ -128,7 +130,7 @@ public final class PhoneDownloadQueue implements Closeable {
     public synchronized JSONObject retry(String id,JSONObject freshSource) {
         ensureOpen(); JSONObject old; try{old=findById(id);}catch(JSONException e){throw new IllegalStateException(e);} if(old==null||!"failed".equals(old.optString("status"))||freshSource==null)return null;
         String show=string(freshSource,"showId"),ep=string(freshSource,"epKey"),url=string(freshSource,"url"),kind=string(freshSource,"kind"); if(!old.optString("showId").equals(show)||!old.optString("epKey").equals(ep)||!isValidUrl(url,kind))return null;
-        ContentValues v=new ContentValues();v.put("status","queued");v.put("url",url);v.put("kind",kind);v.put("reason","");v.put("received",0);v.put("total",0);v.put("updated",System.currentTimeMillis());db.update(TABLE,v,"id=? AND status='failed'",new String[]{id});try{return findById(id);}catch(JSONException e){throw new IllegalStateException(e);}
+        ContentValues v=new ContentValues();v.put("status","queued");v.put("url",url);v.put("kind",kind);v.put("line_label",string(freshSource,"lineLabel"));v.put("reason","");v.put("received",0);v.put("total",0);v.put("updated",System.currentTimeMillis());db.update(TABLE,v,"id=? AND status='failed'",new String[]{id});try{return findById(id);}catch(JSONException e){throw new IllegalStateException(e);}
     }
     public synchronized JSONObject retryFailedResolution(String id,String show,String ep,String title,String label,String cover,int showTotal,String reason) {
         ensureOpen();

@@ -704,7 +704,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         return scheme + "://" + host + "/"
     }
 
-    /// 网站自己的下载按钮只带 url / name：这里既不查登录态，也不因缺 id 丢掉请求。
+    /// 网站自己的下载按钮：能认出剧集时统一走下载选线解析，不能认出的旧消息才直下。
     fileprivate func beginDownload(_ body: [String: Any]) {
         let fallbackName = body["name"] as? String ?? "video.mp4"
         let showId = Self.showIdentifier(body)
@@ -715,6 +715,14 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             epKey: epKey,
             name: fallbackName
         )
+        let title = (body["title"] as? String) ?? ((body["show"] as? [String: Any])?["title"] as? String) ?? ""
+        let episodeLabel = body["epLabel"] as? String ?? ""
+        let referer = (body["referer"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? pageOrigin()
+        if case .resolveLines(let resolvedShow, let resolvedEp) = DownloadEntryPolicy.route(showId: showId, epKey: epKey) {
+            resolveBestDownloadSource(body, showId: resolvedShow, epKey: resolvedEp, id: id,
+                                      fallbackName: fallbackName, title: title, episodeLabel: episodeLabel, referer: referer)
+            return
+        }
         guard let link = Self.shareableURL(body["url"] as? String) else {
             sendDownloadEvent(["event": "failed", "id": id, "reason": "这条线路的地址不能下载"])
             return
@@ -735,6 +743,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         if let kind = body["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
         if let referer = body["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }
         if let line = body["line"] as? String { meta["line"] = line }
+        if let lineLabel = body["lineLabel"] as? String, !lineLabel.isEmpty { meta["lineLabel"] = lineLabel }
         if let resolvedAt = body["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
         if let refreshAttempted = body["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
         downloader.start(
@@ -770,6 +779,40 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         return "dl-" + UUID().uuidString
     }
 
+    /// App 原生入口再次按同一排序表重选线路，避免网页单集/旧版请求和批量请求绕过规则。
+    private func resolveBestDownloadSource(_ body: [String: Any], showId: String, epKey: String, id: String,
+                                           fallbackName: String, title: String, episodeLabel: String, referer: String) {
+        DownloadLineResolver.shared.resolve(showId: showId, epKey: epKey, referer: referer) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                self.sendDownloadEvent(["event": "failed", "id": id, "showId": showId, "epKey": epKey, "reason": error.message])
+            case .success(let resolved):
+                let baseName = fallbackName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? (title + " " + episodeLabel).trimmingCharacters(in: .whitespacesAndNewlines)
+                    : fallbackName
+                let name = baseName.isEmpty ? "video.mp4" : baseName
+                var item: [String: Any] = [
+                    "id": id,
+                    "showId": showId,
+                    "epKey": epKey,
+                    "epLabel": episodeLabel,
+                    "title": title,
+                    "url": resolved.url.absoluteString,
+                    "kind": resolved.kind,
+                    "line": resolved.line,
+                    "lineLabel": resolved.lineLabel,
+                    "referer": referer,
+                    "resolvedAt": String(Int(Date().timeIntervalSince1970)),
+                    "name": name,
+                ]
+                if let meta = body["meta"] as? [String: Any] { item["meta"] = meta }
+                let show: [String: Any] = ["id": showId, "title": title]
+                self.beginBatchDownload(["show": show, "items": [item]])
+            }
+        }
+    }
+
     /// 批量入队：一条消息带整批选集，原生层负责去重、并发上限和持久化。
     /// 不看登录态（新站没有 App 登录态）；某条缺 id 就按剧号+集号补，绝不整条丢掉。
     fileprivate func beginBatchDownload(_ body: [String: Any]) {
@@ -797,6 +840,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             meta["title"] = (item["title"] as? String) ?? meta["title"] ?? ""
             if let kind = item["kind"] as? String, !kind.isEmpty { meta["kind"] = kind }
             if let line = item["line"] as? String { meta["line"] = line }
+            if let lineLabel = item["lineLabel"] as? String, !lineLabel.isEmpty { meta["lineLabel"] = lineLabel }
             if let resolvedAt = item["resolvedAt"] as? String { meta["resolvedAt"] = resolvedAt }
             if let refreshAttempted = item["refreshAttempted"] as? String { meta["refreshAttempted"] = refreshAttempted }
             if let referer = item["referer"] as? String, !referer.isEmpty { meta["referer"] = referer }

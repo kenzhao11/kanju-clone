@@ -13,8 +13,8 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-15
-    timeout-minutes: 25
+    runs-on: macos-14
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,8 +27,16 @@ jobs:
           git log -1 --format='%s' | tee -a build-info.log
           grep -n 'MARKETING_VERSION\|CURRENT_PROJECT_VERSION' ios/project.yml | tee -a build-info.log
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen 2.49.1
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          rm -rf "$RUNNER_TEMP/xcodegen"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
 
       - name: Generate Xcode project
         working-directory: ios

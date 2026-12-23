@@ -1098,8 +1098,20 @@ document.addEventListener('click', (event) => {
       // App 内一律交给原生：iOS 走 iosPlayer 桥（地址用真实解析源，不是 blob:），
       // 安卓走 App 自己的注入/下载面板（注入层会先于本处理拦截，这里只兜底不跳页）。
       const bridge = window.webkit?.messageHandlers?.iosPlayer
-      if (bridge) bridge.postMessage({ action: 'download', url: mediaUrl(), name: downloadName() })
-      else if (detectDownloadHost() === 'android-app') { /* 交给安卓 App 下载面板，不走网页下载、不报错 */ }
+      if (bridge) {
+        const idx = currentEpIdx()
+        const option = lineOptions(idx).find((o) => lineKeyOf(o) === currentLineKey)
+        bridge.postMessage(iosDownloadMessage({
+          url: mediaUrl(),
+          name: downloadName(),
+          showId: show.id,
+          epKey: idx,
+          epLabel: epLabel(idx),
+          title: show.title,
+          line: currentLineKey || currentSource.label,
+          lineLabel: option?.label || currentSource.label || '',
+        }))
+      } else if (detectDownloadHost() === 'android-app') { /* 交给安卓 App 下载面板，不走网页下载、不报错 */ }
       else void openEpisodeDownloadPanel(act)
     }
     if (key === 'share') {

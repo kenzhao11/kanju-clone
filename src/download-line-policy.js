@@ -47,3 +47,18 @@ export function nextDownloadLine(lines = [], { failed = new Set() } = {}) {
     return !failedSet.has(key) && !failedSet.has(String(line.provider || '')) && !failedSet.has(String(line.label || ''))
   }) || null
 }
+
+/** iOS 播放页单集下载桥消息：带上剧集标识和当前线路，原生层据此按统一下载规则重选线路。 */
+export function iosDownloadMessage({ url, name, showId, epKey, epLabel, title, line, lineLabel } = {}) {
+  return {
+    action: 'download',
+    url: String(url || ''),
+    name: String(name || ''),
+    showId: String(showId || ''),
+    epKey: String(epKey ?? ''),
+    epLabel: String(epLabel || ''),
+    title: String(title || ''),
+    line: String(line || ''),
+    lineLabel: String(lineLabel || ''),
+  }
+}

@@ -1,6 +1,21 @@
 import Foundation
 
 /// Download-only ordering shared with the web and Android policy tests. Does not participate in playback routing.
+/// 单集下载入口路由：能认出剧集时一律走统一选线解析，只有拿不到剧集标识的旧消息才直下。
+enum DownloadEntryRoute: Equatable {
+    case resolveLines(showId: String, epKey: String)
+    case direct
+}
+
+enum DownloadEntryPolicy {
+    static func route(showId: String, epKey: String) -> DownloadEntryRoute {
+        let show = showId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = epKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !show.isEmpty && !key.isEmpty { return .resolveLines(showId: show, epKey: key) }
+        return .direct
+    }
+}
+
 enum DownloadLinePolicy {
     static func quality(label: String, explicit: Int = 0) -> Int {
         if explicit > 0 { return explicit }

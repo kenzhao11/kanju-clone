@@ -228,28 +228,15 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
           <div class="pw-card-top">
             <div class="pw-card-id">
               <h1 class="pw-title">${esc(show.title)}<span class="pw-caret">›</span></h1>
-              <p class="pw-meta">${esc(heatText)}<i>·</i>${esc(metaText)}</p>
+              <p class="pw-meta">${esc(metaText)}</p>
             </div>
             <button class="pw-more" type="button" data-pw-more>更多推荐 ›</button>
           </div>
           <div class="pw-acts">
-            ${ACT_BTN('fav', 'bookmark', '片单')}
-            ${ACT_BTN('line', 'swap', '换源')}
-            ${ACT_BTN('cast', 'tv', '投屏')}
+            ${ACT_BTN('fav', 'bookmark', '加入片单')}
             ${ACT_BTN('dl', 'download', '下载')}
-            ${ACT_BTN('share', 'share', '分享')}
           </div>
           <div class="pw-crew">
-            ${
-              show.directors?.length
-                ? `<button class="pw-crow" type="button" data-pw-row><span>导演</span><b>${esc(show.directors.join('、'))}</b></button>`
-                : ''
-            }
-            ${
-              show.actors?.length
-                ? `<button class="pw-crow" type="button" data-pw-row><span>主演</span><b>${esc(show.actors.slice(0, 12).join('、'))}</b></button>`
-                : ''
-            }
             ${
               show.synopsis
                 ? `<button class="pw-crow" type="button" data-pw-row><span>简介</span><b>${esc(show.synopsis)}</b></button>`

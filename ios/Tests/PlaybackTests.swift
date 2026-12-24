@@ -145,10 +145,10 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
             replies.push({data:Object.assign({showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',url:'https://example.com/video.mp4'},patch)});
             try{await fetch('https://zhuiju.dpdns.org/api/play?show=fixture&ep=18')}catch(error){rejected++}
           }
-          return JSON.stringify({rejected:rejected,expected:invalid.length});
+          return rejected===invalid.length;
         })()
         """)
-        XCTAssertEqual(result as? String, "{\"rejected\":6,\"expected\":6}", "所有错集、带凭据、明文 HTTP、非视频响应必须被拒绝")
+        XCTAssertEqual(result as? Bool, true, "所有错集、带凭据、明文 HTTP、非视频响应必须被拒绝")
     }
 
     func testStaleEpisodeCannotOverrideNewSelection() async throws {

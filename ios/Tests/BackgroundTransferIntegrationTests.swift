@@ -112,7 +112,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         XCTAssertEqual(record["status"] as? String, "done")
         XCTAssertEqual(record["title"] as? String, "百日谎言", "媒体元数据要跟着任务一起留下")
         XCTAssertEqual(record["ep"] as? String, "第19集")
-        XCTAssertEqual(record["path"] as? String, path)
+        XCTAssertEqual(try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: record["path"] as? String)), fileURL,
+                       "记录路径与下载后解析出的沙盒文件必须指向同一文件")
         XCTAssertEqual((record["size"] as? NSNumber)?.int64Value, Int64(expected.data.count))
         let identifier = try XCTUnwrap(record["taskIdentifier"] as? Int)
         XCTAssertGreaterThan(identifier, 0, "任务 id 必须是系统真实分配的那个")
@@ -130,7 +131,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         let events = reconnected.eventsForPage().filter { ($0["id"] as? String) == "bg-real" }
         XCTAssertEqual(events.count, 1, "完成事件要交给网页，而且只交一次：\(events)")
         XCTAssertEqual(events.first?["event"] as? String, "done")
-        XCTAssertEqual(events.first?["path"] as? String, path)
+        XCTAssertEqual(try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: events.first?["path"] as? String)), fileURL,
+                       "完成事件路径必须解析到同一沙盒文件")
         XCTAssertTrue(reconnected.eventsForPage().isEmpty, "同一条终态不能反复重放")
     }
 

@@ -106,7 +106,8 @@ final class DownloadBackgroundTests: XCTestCase {
         let fileURL = try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path), "完成的文件必须真的在沙盒里：\(path)")
         XCTAssertEqual((record?["size"] as? NSNumber)?.int64Value, 10, "大小要按真实文件记")
-        XCTAssertEqual(payload?["path"] as? String, path)
+        XCTAssertEqual(try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: payload?["path"] as? String)), fileURL,
+                       "delegate 回调路径必须解析到同一沙盒文件")
 
         /* 交回网页一次就够：事件只投一次 */
         XCTAssertEqual(downloader.eventsForPage().first?["event"] as? String, "done")

@@ -15,6 +15,7 @@ final class CastKeepAliveTests: XCTestCase {
         let xml = "<CurrentTransportState>STOPPED</CurrentTransportState>"
         XCTAssertEqual(DLNAProtocol.transportState(xml), "STOPPED")
         XCTAssertEqual(DLNAProtocol.transportState("<CurrentTransportState>PLAYING</CurrentTransportState>"), "PLAYING")
+        XCTAssertEqual(DLNAProtocol.transportState("<u:CurrentTransportState xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">PAUSED_PLAYBACK</u:CurrentTransportState>"), "PAUSED_PLAYBACK")
         XCTAssertNil(DLNAProtocol.transportState("<something>else</something>"))
     }
 

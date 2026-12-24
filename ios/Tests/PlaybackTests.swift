@@ -244,6 +244,7 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
         webView.loadHTMLString("<html><body><video id='video' playsinline></video></body></html>", baseURL: URL(string: "http://127.0.0.1:8765/"))
         await fulfillment(of: [loaded!], timeout: 30)
         let watchdogJS = try String(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "PlaybackStartWatchdog", withExtension: "js")), encoding: .utf8)
+            .replacingOccurrences(of: "export function createPlaybackStartWatchdog", with: "window.createPlaybackStartWatchdog = function createPlaybackStartWatchdog")
         try await execute(watchdogJS)
         let result = try await awaitValue("""
         (async function(){

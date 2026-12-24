@@ -188,6 +188,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         return "ZhuijuAI/\(version) iOS"
     }
 
+    /// 单元测试宿主判定（详见 `Site.isHostedUnitTest`）：测试也能读到这条。
+    static var isHostedUnitTest: Bool { Site.isHostedUnitTest }
+
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -285,7 +288,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
     @objc private func appDidBecomeActive() {
         /* 单元测试宿主里宿主自己的 UI 不碰下载状态，免得抢走测试要断言的事件。 */
-        guard !Site.isHostedUnitTest else { return }
+        guard !Self.isHostedUnitTest else { return }
         flushDownloadEvents()
         downloader.migrateOldDownloads(playingPath: offlinePlayerController?.currentFilePath ?? localPlayerFileURL?.path)
     }
@@ -899,7 +902,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     func flushDownloadEvents() {
         /* 单元测试宿主里宿主网页的 downloadSync 不能消费事件：同一进程的集成测试
            （BackgroundTransferIntegrationTests）正等着从 eventsForPage() 读到这条终态。 */
-        guard !Site.isHostedUnitTest else { return }
+        guard !Self.isHostedUnitTest else { return }
         downloader.restore { [weak self] in
             guard let self = self else { return }
             self.sendDownloadSnapshot()
@@ -1371,7 +1374,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         lastFailedURL = nil
         errorContainer.isHidden = true
         /* 单元测试宿主不需要联网加载线上站点的页面外壳（避免网络时序拖慢/干扰同进程测试）。 */
-        if Site.isHostedUnitTest {
+        if Self.isHostedUnitTest {
             webView.loadHTMLString("<!doctype html><html><body></body></html>", baseURL: nil)
             return
         }

@@ -148,7 +148,7 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
           return rejected===invalid.length;
         })()
         """)
-        XCTAssertEqual(result as? Bool, true, "所有错集、带凭据、明文 HTTP、非视频响应必须被拒绝")
+        XCTAssertEqual((result as? NSNumber)?.boolValue, true, "所有错集、带凭据、明文 HTTP、非视频响应必须被拒绝")
     }
 
     func testStaleEpisodeCannotOverrideNewSelection() async throws {

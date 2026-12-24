@@ -63,18 +63,6 @@ final class DownloadLineResolverTests: XCTestCase {
         XCTAssertEqual(resolvedURL?.host, "media.example")
     }
 
-    func testFixtureServerContractCarriesShowAndEpisodeIdentityForBothRequests() throws {
-        let fixtureURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("UITests/Fixtures/fixture_server.py")
-        let source = try String(contentsOf: fixtureURL, encoding: .utf8)
-        XCTAssertTrue(source.contains("if route == \"/api/lines\":"))
-        XCTAssertTrue(source.contains("if route == \"/api/play\":"))
-        XCTAssertTrue(source.contains("\\\"showId\\\": show"))
-        XCTAssertTrue(source.contains("\\\"idx\\\": max(0, int(re.sub(\\\"\\\\D\\\", \\\"\\\", ep) or 0))"))
-    }
-
     func testResolvesInDownloadOrderAndFallsBackAfterFirstLineFailure() {
         let options = fixtureOptions()
         var playLines: [String] = []

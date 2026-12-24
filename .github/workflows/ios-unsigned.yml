@@ -7,15 +7,11 @@ on:
         description: '运行模拟器回归和截图关卡，false 时只运行 Node 回归并出 IPA'
         type: choice
         options: ['true', 'false']
-        default: 'true'
-  push:
-    paths:
-      - 'ios/**'
-      - '.github/workflows/ios-unsigned.yml'
+        default: 'false'
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - name: Checkout

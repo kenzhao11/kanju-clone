@@ -2,7 +2,7 @@ import '../styles.css'
 import '../tokens.css'
 import '../styles-premium.css'
 import { icon } from '../icons.js'
-import { shell, bindShell, initTheme, avatarHTML, posterCard, showToast } from '../shell.js'
+import { shell, bindShell, initTheme, avatarHTML, posterCard, showToast, refreshAvatarUI } from '../shell.js'
 import { u } from '../base.js'
 import { shows, loadCatalogFallback } from '../data.js'
 import { readWatchHistory } from '../watch-history.js'
@@ -12,7 +12,7 @@ import {
   pickDownloadDirectory, createSegmentLimiter,
 } from '../episode-download.js'
 import { resolvePlay } from '../runtime.js'
-import { getSaved, setSaved, listDownloadRecords, upsertDownloadRecord } from '../download-store.js'
+import { getSaved, setSaved, listDownloadRecords, upsertDownloadRecord, removeDownloadRecord } from '../download-store.js'
 
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -20,7 +20,10 @@ const esc = (value) =>
 const user = getCachedUser()
 const body = `<section class="page-body"><div class="hbo-page mine-page">
   <header class="mine-account">
-    ${avatarHTML('mine-avatar')}
+    <div class="mine-avatar-wrap">
+      ${avatarHTML('mine-avatar')}
+      <button class="mine-avatar-edit" type="button" id="mineAvatarEdit">换头像</button>
+    </div>
     <div class="mine-account-id">
       <p class="mine-name acct-name">${user ? esc(user.username) : '游客账号'}</p>
       <p class="mine-sub">${user ? '已登录 · 观看记录跨设备同步' : '本机使用中 · 登录后可跨设备同步'}</p>
@@ -89,7 +92,7 @@ async function collectVideoFiles(dirHandle, depth = 0) {
     if (handle.kind === 'file' && /\.(mp4|m4v|webm|mkv|ts|mov)$/i.test(name)) {
       let size = 0
       try { size = (await handle.getFile()).size } catch {}
-      out.push({ name, handle, size })
+      out.push({ name, handle, parent: dirHandle, size })
     } else if (handle.kind === 'directory' && depth < 2) {
       out.push(...await collectVideoFiles(handle, depth + 1))
     }
@@ -157,6 +160,7 @@ function downloadItems() {
       poster: record?.poster || '',
       status: 'done',
       handle: file.handle,
+      parent: file.parent || null,
       fileName: file.name,
     }
   })
@@ -175,6 +179,63 @@ function downloadItems() {
   return items
 }
 
+async function ensureWritePermission() {
+  if (!downloadDir) return false
+  if (downloadDir.requestPermission) {
+    const permission = await downloadDir.requestPermission({ mode: 'readwrite' }).catch(() => 'denied')
+    return permission === 'granted'
+  }
+  return true
+}
+
+async function removeLocalFile(item) {
+  if (!item?.handle) return { ok: true }
+  try {
+    if (item.parent?.removeEntry) {
+      if (!(await ensureWritePermission())) return { ok: false, error: 'permission' }
+      await item.parent.removeEntry(item.fileName)
+      return { ok: true }
+    }
+    if (typeof item.handle.remove === 'function') {
+      await item.handle.remove()
+      return { ok: true }
+    }
+    return { ok: false, error: 'unsupported' }
+  } catch (error) {
+    if (error?.name === 'NotFoundError') return { ok: true }
+    return { ok: false, error: error?.name === 'NotAllowedError' ? 'permission' : 'failed' }
+  }
+}
+
+async function deleteDownload(item) {
+  if (!item) return
+  const title = item.title ? `《${item.title}》` : '这条下载'
+  let confirmed = true
+  try {
+    confirmed = typeof window.confirm !== 'function' || window.confirm(`确定删除${title}吗？已下载的本地文件也会一起删除。`)
+  } catch {}
+  if (!confirmed) return
+  if (item.handle) {
+    const removed = await removeLocalFile(item)
+    if (!removed.ok) {
+      showToast(removed.error === 'permission' ? '需要允许读写下载目录才能删除本地文件' : '无法删除本地文件，请到下载目录手动删除')
+      return
+    }
+    localFiles = localFiles.filter((file) => file.handle !== item.handle)
+  }
+  const keys = new Set([item.key])
+  for (const record of downloadRecords) {
+    if (item.fileName && record.fileName && record.fileName === item.fileName) keys.add(record.key)
+  }
+  for (const key of keys) {
+    if (!key || String(key).startsWith('file:')) continue
+    await removeDownloadRecord(key).catch(() => {})
+  }
+  downloadRecords = downloadRecords.filter((record) => !keys.has(record.key))
+  renderDownloads()
+  showToast(item.handle ? '已删除影片和本地文件' : '已删除下载记录')
+}
+
 function renderDownloads(needsPermission = false) {
   const list = document.getElementById('downloadList')
   const btn = document.getElementById('openDlDirLabel')
@@ -191,11 +252,22 @@ function renderDownloads(needsPermission = false) {
     const sizeText = item.size ? formatSize(item.size) : ''
     const stateText = item.status === 'done' ? '' : (item.percent ? `${item.percent}%` : (item.status === 'running' ? '下载中' : item.status === 'failed' ? '下载失败' : '等待下载'))
     const detail = [item.episode, sizeText, stateText].filter(Boolean).join(' · ')
-    return `<button class="mine-download-item" type="button" data-dl-index="${index}">
-    ${thumbHTML(item)}<span class="mine-download-copy"><b>${esc(item.title)}</b><small>${esc(detail)}${needsPermission ? ' · 需允许读取目录' : ''}</small></span>
-  </button>`
+    return `<div class="mine-download-row">
+    <button class="mine-download-item" type="button" data-dl-index="${index}">
+      ${thumbHTML(item)}<span class="mine-download-copy"><b>${esc(item.title)}</b><small>${esc(detail)}${needsPermission ? ' · 需允许读取目录' : ''}</small></span>
+    </button>
+    <button class="mine-download-delete" type="button" data-dl-delete="${index}" aria-label="删除 ${esc(item.title)}" title="删除">${icon('trash', 16)}<span>删除</span></button>
+  </div>`
   }).join('')
   list.onclick = async (event) => {
+    const del = event.target.closest('[data-dl-delete]')
+    if (del) {
+      event.preventDefault()
+      event.stopPropagation()
+      const picked = items[Number(del.dataset.dlDelete)]
+      if (picked) await deleteDownload(picked)
+      return
+    }
     const btn = event.target.closest('[data-dl-index]')
     if (!btn) return
     const picked = items[Number(btn.dataset.dlIndex)]
@@ -305,6 +377,11 @@ document.getElementById('downloadList')?.addEventListener('error', (event) => {
   if (event.target instanceof HTMLImageElement && event.target.closest('.mine-dl-thumb')) event.target.remove()
 }, true)
 document.getElementById('openDlDir')?.addEventListener('click', openLocalDownloads)
+document.getElementById('mineAvatarEdit')?.addEventListener('click', () => {
+  import('../settings-panel.js')
+    .then((m) => m.openSettings({ section: 'account' }))
+    .catch(() => showToast('设置面板加载失败'))
+})
 document.addEventListener('kj-auth-changed', () => {
   const user = getCachedUser()
   const btn = document.querySelector('.mine-account-btn')
@@ -312,6 +389,7 @@ document.addEventListener('kj-auth-changed', () => {
     btn.dataset.action = user ? 'logout' : 'login'
     btn.textContent = user ? '退出登录' : '登录账号'
   }
+  refreshAvatarUI()
   void renderHistory()
 })
 void renderHistory()

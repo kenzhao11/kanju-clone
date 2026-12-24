@@ -69,6 +69,14 @@ body.set-open { overflow: hidden; }
 .set-btn[hidden] { display: none !important; }
 .set-btn-primary { border-color: transparent; background: #16e09d; color: #06211a; }
 .set-note { margin: 14px 6px 0; font-size: 12px; line-height: 1.7; color: #7d8f8a; }
+.set-avatar-card { margin-top: 10px; padding-top: 4px; }
+.set-avatar-card-head { display: flex; align-items: center; padding: 12px 14px 6px; }
+.avatar-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 6px; padding: 4px 12px 14px; }
+.avatar-opt { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 4px 2px; border: 2px solid transparent; border-radius: 14px; background: transparent; color: var(--hbo-text-secondary, #C8C8CD); cursor: pointer; font-family: inherit; }
+.avatar-opt:hover { background: var(--hbo-surface-elevated, rgba(255, 255, 255, .08)); }
+.avatar-opt.on { border-color: var(--hbo-accent, #16e09d); background: var(--hbo-surface-elevated, rgba(255, 255, 255, .08)); }
+.avatar-opt img { display: block; width: 100%; max-width: 56px; aspect-ratio: 1; border-radius: 50%; background: #eef4f1; }
+.avatar-opt-name { font-size: 12px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* 手机：全屏 */
 @media (max-width: 639px) {

@@ -2,6 +2,7 @@ import { icon } from './icons.js'
 import { u } from './base.js'
 import { cardMeta } from './catalog-display.js'
 import { PROXY } from './runtime.js'
+import { avatarDataUri, currentAvatarId } from './avatars.js'
 import {
   fetchUserProgress,
   getCachedUser,
@@ -36,9 +37,24 @@ export function isNativeHost() {
 if (isNativeHost()) document.body.classList.add('is-native-app')
 
 export function avatarHTML(cls = 'avatar') {
-  return `<img class="${cls}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-    AVATAR_SVG
-  )}" alt="" width="44" height="44" decoding="async" />`
+  const src = avatarDataUri(currentAvatarId(getCachedUser()))
+  return `<img class="${cls}" data-avatar src="${src}" alt="" width="44" height="44" decoding="async" />`
+}
+
+/** 账号头像变化后，同步刷新页面里所有头像图片与头像选择器的选中态。 */
+export function refreshAvatarUI() {
+  const activeId = currentAvatarId(getCachedUser())
+  const src = avatarDataUri(activeId)
+  document.querySelectorAll('img[data-avatar]').forEach((img) => {
+    if (img.getAttribute('src') !== src) img.setAttribute('src', src)
+  })
+  document.querySelectorAll('[data-avatar-picker]').forEach((picker) => {
+    picker.querySelectorAll('[data-avatar-pick]').forEach((button) => {
+      const on = button.dataset.avatarPick === activeId
+      button.classList.toggle('on', on)
+      button.setAttribute('aria-pressed', String(on))
+    })
+  })
 }
 
 export function sidebarInner(active = 'history') {
@@ -394,6 +410,7 @@ async function submitAuth() {
 
 export async function refreshAccountUI() {
   const user = getCachedUser()
+  refreshAvatarUI()
   document.querySelectorAll('.sb-name').forEach((el) => {
     el.textContent = user ? user.username : '游客账号'
   })

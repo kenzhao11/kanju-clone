@@ -15,6 +15,7 @@ wrangler d1 execute kanju-db --remote --file=schema.sql
 wrangler d1 execute kanju-db --remote --command="PRAGMA table_info(sources)"
 wrangler d1 execute kanju-db --remote --file=migrate-v7.sql  # 仅当 quality 列不存在
 wrangler d1 execute kanju-db --remote --file=migrate-v8.sql
+wrangler d1 execute kanju-db --remote --file=migrate-v14.sql  # 仅当 users.avatar 列不存在
 wrangler d1 execute kanju-db --remote --file=schema.sql
 # 部署必须经仓库根目录 scripts/deploy-api-guard.mjs 门禁；禁止直接运行 npx wrangler deploy。
 npm run deploy
@@ -69,7 +70,8 @@ node sync-all.mjs update 4    # 最近更新的新剧/新集
 | `/api/progress` | 播放进度读写 |
 | `POST /api/auth/register` | 账号注册，返回 30 天会话令牌 |
 | `POST /api/auth/login` | 账号密码登录 |
-| `GET /api/auth/me` | 校验当前会话 |
+| `GET /api/auth/me` | 校验当前会话（返回 avatar） |
+| `PUT /api/auth/avatar` | 登录用户选择内置头像（白名单 id） |
 | `POST /api/auth/logout` | 注销当前会话 |
 | `GET/PUT/DELETE /api/user/progress` | 登录用户的观看记录与断点进度 |
 | `POST /api/sync` | 手动触发增量同步（需 `x-sync-key`） |

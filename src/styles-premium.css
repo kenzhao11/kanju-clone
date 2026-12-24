@@ -746,7 +746,10 @@ body.is-native-app .tabbar { grid-template-columns: repeat(3, minmax(0, 1fr)) !i
 
 .mine-page { padding-top: 32px; }
 .mine-account { display: flex; align-items: center; gap: 16px; padding: 20px; border-radius: 8px; background: var(--surface); border: 1px solid var(--divider); }
+.mine-avatar-wrap { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .mine-avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.mine-avatar-edit { min-height: 24px; padding: 0 8px; border-radius: 999px; background: var(--surface-raised); border: 1px solid var(--divider); color: var(--text-secondary); font-size: 12px; line-height: 1; }
+.mine-avatar-edit:hover { color: var(--text); border-color: var(--accent); }
 .mine-account-id { flex: 1; min-width: 0; }
 .mine-name { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
 .mine-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-tertiary); }
@@ -758,7 +761,10 @@ html[data-theme='light'] .mine-account-btn { color: #fff; }
 .mine-action { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 6px; background: var(--surface); border: 1px solid var(--divider); color: var(--text-secondary); font-size: 12px; }
 .mine-action:hover { background: var(--surface-raised); color: var(--text); }
 .mine-download-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
-.mine-download-item { display: flex; align-items: center; gap: 12px; min-height: 80px; padding: 8px 12px; border-radius: 6px; background: var(--surface); border: 1px solid var(--divider); color: var(--text); font-size: 14px; text-align: left; }
+.mine-download-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.mine-download-item { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 80px; padding: 8px 12px; border-radius: 6px; background: var(--surface); border: 1px solid var(--divider); color: var(--text); font-size: 14px; text-align: left; }
+.mine-download-delete { flex: 0 0 auto; width: 54px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 4px; border-radius: 6px; background: var(--surface); border: 1px solid var(--divider); color: var(--text-secondary); font-size: 12px; line-height: 1; }
+.mine-download-delete:hover { color: #ff7b7b; border-color: rgba(255, 123, 123, .6); background: rgba(255, 123, 123, .08); }
 .mine-download-item .mine-dl-thumb { position: relative; flex: 0 0 auto; width: 48px; height: 64px; border-radius: 4px; overflow: hidden; background: var(--surface-raised); display: flex; align-items: center; justify-content: center; }
 .mine-download-item .mine-dl-ph { font-size: 20px; font-weight: 500; color: var(--accent); }
 .mine-download-item .mine-dl-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

@@ -1,4 +1,5 @@
 import { proxyReady, PROXY } from './runtime.js'
+import { isAvatarId, setLocalAvatar } from './avatars.js'
 
 const TOKEN_KEY = 'kj-auth-token'
 const USER_KEY = 'kj-auth-user'
@@ -165,6 +166,20 @@ export async function logoutAccount() {
   if (token) await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
   clearGuestCache()
   setAuth('', null)
+}
+
+export async function saveAccountAvatar(avatarId) {
+  const avatar = String(avatarId || '')
+  if (!isAvatarId(avatar)) throw new Error('请选择有效的头像')
+  if (!token) {
+    setLocalAvatar(avatar)
+    announce()
+    return { avatar, guest: true }
+  }
+  const data = await api('/api/auth/avatar', { method: 'PUT', body: { avatar } })
+  setAuth(token, data.user, { silent: true })
+  announce()
+  return data.user
 }
 
 export async function fetchUserProgress(showId = '', limit = 100) {

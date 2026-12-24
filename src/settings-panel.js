@@ -11,8 +11,9 @@ import './styles-settings.css'
 import './tokens.css'
 import './styles-premium.css'
 import { icon } from './icons.js'
-import { avatarHTML, applyTheme, closeModal, openModal, showToast, refreshAccountUI } from './shell.js'
-import { getCachedUser, logoutAccount } from './auth.js'
+import { avatarHTML, applyTheme, closeModal, openModal, showToast, refreshAccountUI, refreshAvatarUI } from './shell.js'
+import { getCachedUser, logoutAccount, saveAccountAvatar } from './auth.js'
+import { avatarPickerHTML, currentAvatarId } from './avatars.js'
 import {
   DM_AREA_MODES,
   SPEED_OPTIONS,
@@ -155,12 +156,18 @@ function panelHTML() {
             <button class="set-btn" type="button" data-set-account-action="logout" hidden>退出登录</button>
           </div>
         </div>
+        <div class="set-card set-avatar-card">
+          <div class="set-avatar-card-head">
+            <span class="set-main"><span class="set-t">选择头像</span><span class="set-s">挑一个喜欢的卡通头像</span></span>
+          </div>
+          <div class="avatar-picker" data-avatar-picker role="group" aria-label="选择头像">${avatarPickerHTML(currentAvatarId(getCachedUser()))}</div>
+        </div>
         <div class="set-card" id="setSecurityCard" hidden>
           <div class="set-row">
             <span class="set-main"><span class="set-t">修改密码</span><span class="set-s">网页端暂未开放，请在 App 内修改</span></span>
           </div>
         </div>
-        <p class="set-note">登录后可跨设备同步观看记录与断点进度。</p>
+        <p class="set-note">登录后可跨设备同步观看记录与断点进度；游客选择的头像仅保存在本机。</p>
       </div>
     </div>
   </div>
@@ -220,6 +227,7 @@ function syncAccount() {
   const logout = wrap.querySelector('[data-set-account-action="logout"]')
   if (login) login.hidden = !!user
   if (logout) logout.hidden = !user
+  refreshAvatarUI()
 }
 
 function showPage(page) {
@@ -257,6 +265,21 @@ export function ensureSettingsPanel() {
     const nav = target.closest('[data-set-nav]')
     if (nav) {
       showPage(nav.dataset.setNav)
+      return
+    }
+
+    const avatarPick = target.closest('[data-avatar-pick]')
+    if (avatarPick) {
+      const nextAvatar = avatarPick.dataset.avatarPick
+      if (!nextAvatar) return
+      try {
+        await saveAccountAvatar(nextAvatar)
+        refreshAvatarUI()
+        syncAccount()
+        showToast('头像已更换')
+      } catch (error) {
+        showToast(error?.message || '头像保存失败，请稍后再试')
+      }
       return
     }
 
@@ -345,7 +368,8 @@ export function ensureSettingsPanel() {
 export function openSettings({ section = '' } = {}) {
   ensureSettingsPanel()
   if (!wrap) return
-  showPage('main')
+  if (section === 'account' || section === 'security') showPage(section)
+  else showPage('main')
   syncControls()
   if (section === 'danmaku') {
     const box = wrap.querySelector('#setDm')

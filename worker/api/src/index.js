@@ -1474,8 +1474,10 @@ function validUsername(value) {
   return /^[\p{L}\p{N}_-]{3,24}$/u.test(cleanUsername(value))
 }
 
+const AVATAR_IDS = new Set(['cat', 'dog', 'bear', 'rabbit', 'panda', 'fox', 'penguin', 'frog', 'dino', 'chick'])
+
 function publicUser(row) {
-  return { id: row.id, username: row.username, createdAt: Number(row.created_at) || null }
+  return { id: row.id, username: row.username, avatar: row.avatar || '', createdAt: Number(row.created_at) || null }
 }
 
 function bearerToken(request) {
@@ -1506,7 +1508,7 @@ async function authenticate(request, env) {
   const tokenHash = await sha256Hex(token)
   const row = await dbFirst(
     env,
-    `SELECT u.id,u.username,u.created_at,s.expires_at,s.last_seen_at
+    `SELECT u.id,u.username,u.avatar,u.created_at,s.expires_at,s.last_seen_at
      FROM auth_sessions s JOIN users u ON u.id=s.user_id
      WHERE s.token_hash=?`,
     tokenHash
@@ -1655,7 +1657,7 @@ export default {
         try {
           await dbRun(
             env,
-            'INSERT INTO users(id,username,normalized_username,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+            'INSERT INTO users(id,username,normalized_username,password_hash,created_at,updated_at,avatar) VALUES(?,?,?,?,?,?,\'\')',
             userId,
             username,
             normalized,
@@ -1672,7 +1674,7 @@ export default {
             object: 'auth',
             token: session.token,
             expiresAt: session.expiresAt,
-            user: { id: userId, username, createdAt: now },
+            user: { id: userId, username, avatar: '', createdAt: now },
           },
           201
         )
@@ -1694,7 +1696,7 @@ export default {
         }
         const user = await dbFirst(
           env,
-          'SELECT id,username,password_hash,created_at FROM users WHERE normalized_username=?',
+          'SELECT id,username,password_hash,avatar,created_at FROM users WHERE normalized_username=?',
           normalized
         ).catch(() => null)
         if (!user) {
@@ -1719,6 +1721,17 @@ export default {
         const user = await authenticate(request, env)
         if (!user) return json({ error: '登录已失效，请重新登录' }, 401)
         return json({ object: 'user', user: publicUser(user) })
+      }
+
+      if (u.pathname === '/api/auth/avatar') {
+        if (request.method !== 'PUT' && request.method !== 'POST') return json({ error: '只支持 PUT' }, 405)
+        const user = await authenticate(request, env)
+        if (!user) return json({ error: '登录已失效，请重新登录' }, 401)
+        const body = await request.json().catch(() => ({}))
+        const avatar = String(body.avatar || '')
+        if (!AVATAR_IDS.has(avatar)) return json({ error: '请选择有效的头像' }, 400)
+        await dbRun(env, 'UPDATE users SET avatar=?,updated_at=? WHERE id=?', avatar, Date.now(), user.id)
+        return json({ object: 'user', user: { id: user.id, username: user.username, avatar, createdAt: user.createdAt } })
       }
 
       if (u.pathname === '/api/auth/logout') {
@@ -2234,7 +2247,7 @@ export default {
         return json(out)
       }
 
-      return json({ error: 'not found', paths: ['/api/health', '/api/list', '/api/show', '/api/lines', '/api/play', '/api/audit', '/api/progress', '/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/user/progress', '/api/danmaku', '/api/comments', '/api/sync'] }, 404)
+      return json({ error: 'not found', paths: ['/api/health', '/api/list', '/api/show', '/api/lines', '/api/play', '/api/audit', '/api/progress', '/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/auth/avatar', '/api/user/progress', '/api/danmaku', '/api/comments', '/api/sync'] }, 404)
     } catch (e) {
       // 出错也回结构化 JSON：{error, retryable}，不再裸 500。前端据 retryable 自动重试一次。
       const msg = String(e.message || e)

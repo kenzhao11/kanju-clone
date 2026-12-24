@@ -38,6 +38,7 @@ final class LibraryDoneTests: XCTestCase, WKNavigationDelegate {
     </style></head><body><div class="main">
       <button type="button" data-action="settings">设置</button>
       <div class="detail-info"><h1>测试剧</h1></div>
+      <button class="title-download" type="button" data-pw-act="dl" aria-label="下载">下载</button>
       <section id="player"><video id="video" playsinline preload="metadata"></video></section>
       <nav class="tabbar"><a class="tab" href="/playlists/"><span class="tb-ico"><svg></svg></span><span class="tb-label">片单</span></a></nav>
       <div id="playTools"><button id="settingsBtn" type="button">显示设置</button>

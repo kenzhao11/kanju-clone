@@ -23,13 +23,14 @@ import sys
 import tempfile
 
 # 出包关卡必须有的截图（少一张就算这一轮没通过）。
-# 01-08 覆盖播放、下载页、三档全屏、设置账号状态和模式持久化；09/10 核对单集下载。
+# 01-08 覆盖播放、下载页、站点三档画面模式、原生全屏、设置账号状态和模式持久化；
+# 09/10 核对单集下载。
 REQUIRED = [
     "01-playing",
     "02-download-page",
-    "03-fullscreen-adapt",
-    "04-fullscreen-cover",
-    "05-fullscreen-fill",
+    "03-native-fullscreen",
+    "04-site-fit-cover",
+    "05-site-fit-fill",
     "06-settings-account-status",
     "07-fit-cover-before-relaunch",
     "08-fit-remembered-after-relaunch",
@@ -49,19 +50,19 @@ SCREEN_MAP = {
         "打开剧名旁下载入口后出现单集下载网格",
         "DisplaySmokeUITests.testTheAppPlaysDownloadsAndShootsEveryFitMode",
     ),
-    "03-fullscreen-adapt": (
-        "全屏 + 适应档：真点「全屏播放」，画面铺满且留边不裁",
-        "先等到真「退出全屏」出现，控制栏可见；档位标签为适应；object-fit=contain 由 FitModeTests 验",
+    "03-native-fullscreen": (
+        "原生视频全屏：站点「全屏播放」入口进入系统横屏播放器",
+        "真点「全屏播放」后 App 窗口转横屏，页面状态切到「退出全屏」；退出后恢复竖屏和原页面",
         "DisplaySmokeUITests.testTheAppPlaysDownloadsAndShootsEveryFitMode",
     ),
-    "04-fullscreen-cover": (
-        "裁剪填满：等比放大裁边",
-        "点真「画面比例」后档位标签变裁剪；object-fit=cover 由 FitModeTests 验",
+    "04-site-fit-cover": (
+        "站点播放器裁剪档：画面等比放大裁边",
+        "点站点「画面模式」选裁剪后，按钮回显「画面模式 裁剪」；object-fit=cover 由站点夹具和 FitModeTests 验",
         "DisplaySmokeUITests.testTheAppPlaysDownloadsAndShootsEveryFitMode",
     ),
-    "05-fullscreen-fill": (
-        "拉伸填满：不等比铺满",
-        "再点后档位标签变拉伸；object-fit=fill 由 FitModeTests 验",
+    "05-site-fit-fill": (
+        "站点播放器拉伸档：画面不等比铺满",
+        "再点站点画面模式选拉伸后，按钮回显「画面模式 拉伸」；object-fit=fill 由站点夹具和 FitModeTests 验",
         "DisplaySmokeUITests.testTheAppPlaysDownloadsAndShootsEveryFitMode",
     ),
     "06-settings-account-status": (

@@ -634,6 +634,9 @@ test('layout fallback keeps the light tabbar and category cards without touching
   assert.ok(cast, '夹具里要有站点自己的投屏入口');
   assert.ok(!cast.hidden, '站点的投屏入口不能被注入层藏掉');
   assert.notEqual(cast.getAttribute('aria-hidden'), 'true', '也不能被标成 aria-hidden');
+  assert.equal(cast.getAttribute('data-ios-cast'), null,
+    '站点自己的投屏入口不能被注入层改成 App 的投屏按钮');
+  assert.equal(cast.textContent, '投屏', '站点投屏入口的原标签不能改写');
 });
 
 test('the injected layer reports site fullscreen state without touching the page', () => {

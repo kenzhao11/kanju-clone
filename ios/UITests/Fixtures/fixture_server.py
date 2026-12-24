@@ -43,11 +43,14 @@ class FixtureHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
 
+        if route == "/api/lines":
+            return self._json({"options": [{"lineKey": "fixture|官方1080P", "label": "1080P-官方", "quality": 1080}]})
+
         if route == "/api/play":
             query = parse_qs(parsed.query)
             ep = (query.get("ep", ["1"])[0] or "1").strip()
             show = (query.get("show", ["demo"])[0] or "demo").strip()
-            line = (query.get("line", ["1"])[0] or "1").strip()
+            line = (query.get("line", ["fixture|官方1080P"])[0] or "fixture|官方1080P").strip()
             base = "http://%s:%d" % (self.headers.get("Host", "127.0.0.1").split(":")[0], self.server.server_port)
             media = base + MEDIA_ROUTE
             # 站点 /api/play 的形状在不同版本里叫法不一样：把常见别名都给出去，

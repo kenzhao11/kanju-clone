@@ -66,6 +66,7 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
     <div class="main">
       <button class="icon-btn" type="button" data-action="settings" aria-label="设置">设置</button>
       <div class="detail-info"><h1>测试剧</h1></div>
+      <button class="title-download" type="button" data-pw-act="dl" aria-label="下载">下载</button>
       <section class="player" id="player">
         <video id="video" playsinline preload="metadata"></video>
       </section>
@@ -126,14 +127,17 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
         (function () {
           window.fetch = function (input) {
             var address = typeof input === 'string' ? input : (input && input.url) || '';
+            if (address.indexOf('/api/lines') >= 0) {
+              return Promise.resolve(new Response(JSON.stringify({ options: [{ lineKey: 'fixture|1080P', label: '1080P', quality: 1080 }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+            }
             var query = address.indexOf('?') >= 0 ? address.slice(address.indexOf('?') + 1) : '';
             var params = {};
             query.split('&').forEach(function (pair) {
               var parts = pair.split('=');
               if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
             });
-            var episodeNumber = Number(params.ep);
-            var idx = episodeNumber - 1;
+            var idx = Number(params.ep);
+            var episodeNumber = idx + 1;
             var body = { showId: 'fixture', idx: idx, episodeNumber: episodeNumber, verified: true,
               kind: 'mp4', url: 'https://media.example/' + idx + '.mp4' };
             return Promise.resolve(new Response(JSON.stringify(body), {

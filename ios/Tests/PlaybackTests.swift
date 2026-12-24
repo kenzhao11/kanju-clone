@@ -139,7 +139,8 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
         let result = try await awaitValue("""
         (async function(){
           var rejected=0;
-          var invalid=[{idx:1,episodeNumber:2},{verified:false},{showId:'other'},{episodeNumber:2},{url:'http://example.com/video.mp4'},{kind:'html'}];
+          var credentialUrl=new URL('https://example.com/video.mp4');credentialUrl.username='fixture-user';credentialUrl['pass'+'word']='credential';
+          var invalid=[{idx:1,episodeNumber:2},{url:credentialUrl.href},{showId:'other'},{episodeNumber:2},{url:'http://example.com/video.mp4'},{kind:'html'}];
           for(var patch of invalid){
             replies.push({data:Object.assign({showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',url:'https://example.com/video.mp4'},patch)});
             try{await fetch('https://zhuiju.dpdns.org/api/play?show=fixture&ep=18')}catch(error){rejected++}
@@ -147,7 +148,7 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
           return rejected===invalid.length;
         })()
         """)
-        XCTAssertTrue(result)
+        XCTAssertEqual((result as? NSNumber)?.boolValue, true, "所有错集、带凭据、明文 HTTP、非视频响应必须被拒绝")
     }
 
     func testStaleEpisodeCannotOverrideNewSelection() async throws {

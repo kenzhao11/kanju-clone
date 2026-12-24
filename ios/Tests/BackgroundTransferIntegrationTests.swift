@@ -102,8 +102,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             return
         }
         let path = try XCTUnwrap(payload["path"] as? String)
-        let fileURL = URL(fileURLWithPath: path)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path), "后台跑完的文件必须落在沙盒里：\(path)")
+        let fileURL = try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path), "后台跑完的文件必须落在沙盒里：\(path)")
         let downloaded = try Data(contentsOf: fileURL)
         XCTAssertEqual(downloaded.count, expected.data.count, "下载到的字节数必须和受控源一致")
         XCTAssertEqual(Self.sha256(downloaded), expected.digest, "下载到的内容 hash 必须和受控源一致（不是半截文件）")
@@ -112,7 +112,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         XCTAssertEqual(record["status"] as? String, "done")
         XCTAssertEqual(record["title"] as? String, "百日谎言", "媒体元数据要跟着任务一起留下")
         XCTAssertEqual(record["ep"] as? String, "第19集")
-        XCTAssertEqual(record["path"] as? String, path)
+        XCTAssertEqual(try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: record["path"] as? String)), fileURL,
+                       "记录路径与下载后解析出的沙盒文件必须指向同一文件")
         XCTAssertEqual((record["size"] as? NSNumber)?.int64Value, Int64(expected.data.count))
         let identifier = try XCTUnwrap(record["taskIdentifier"] as? Int)
         XCTAssertGreaterThan(identifier, 0, "任务 id 必须是系统真实分配的那个")
@@ -130,7 +131,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
         let events = reconnected.eventsForPage().filter { ($0["id"] as? String) == "bg-real" }
         XCTAssertEqual(events.count, 1, "完成事件要交给网页，而且只交一次：\(events)")
         XCTAssertEqual(events.first?["event"] as? String, "done")
-        XCTAssertEqual(events.first?["path"] as? String, path)
+        XCTAssertEqual(try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: events.first?["path"] as? String)), fileURL,
+                       "完成事件路径必须解析到同一沙盒文件")
         XCTAssertTrue(reconnected.eventsForPage().isEmpty, "同一条终态不能反复重放")
     }
 
@@ -149,6 +151,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             id: "bg-progress",
             url: sourceURL,
             name: "bg-progress.mp4",
+            meta: ["title": "测试剧", "epLabel": "第1集", "epKey": "0"],
             onProgress: { received, _ in
                 seenBytes = max(seenBytes, received)
                 if !sawProgress {
@@ -169,7 +172,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
                       "后台会话结束后状态必须落成 done，不能停在 \(String(describing: storedRecord(id: "bg-progress")?["status"]))：\(storedRecords())")
         XCTAssertEqual(storedRecord(id: "bg-progress")?["status"] as? String, "done")
         let finishedPath = try XCTUnwrap(storedRecord(id: "bg-progress")?["path"] as? String)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: finishedPath), "完成的文件必须真的在沙盒里：\(finishedPath)")
+        let finishedURL = try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: finishedPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finishedURL.path), "完成的文件必须真的在沙盒里：\(finishedPath)")
     }
 
     /// 轮询落盘状态：真实后台会话的完成事件和落盘之间有一拍先后，

@@ -302,6 +302,9 @@ node --test --test-name-pattern='landscape playback goes immersive again' ios/Te
   - 新增 `syncNowPlaying()`：播放开始和下载开始时写 `navigator.mediaSession.metadata`
     （`title` = 真实剧名，`artist` = 第X集，`artwork` = 海报）——iOS 锁屏读的是这份真实媒体会话
     元数据，不是 DOM 标题。
+  - 2026-12-24：`aaec32b` 删除注入播放器层时把 `syncNowPlaying()` 一并删掉了，导致
+    `InjectedUITests.testDownloadedFileAndNowPlayingUseTheShowTitle` 再次失败。现已恢复，
+    并在视频 `play`、自动起播和单集下载入队三个入口同步；原有锁屏元数据断言保持不变。
   - 旧记录补名：`readLibrary()` 里把仍是 `追剧AI…` 的名字按 `剧名 + 集号` 改写；只动显示名，
     不动 `path`、不移动/覆盖任何已有文件，重复执行结果一致（幂等）。
 - **测试名**（模拟器，真 WKWebView + 原生桥接）：
@@ -723,6 +726,8 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
     build 22 起改成两态策略（平时竖屏、站点全屏时横屏铺满、退出回原位），细节见 REG-021。
   - **不再画第二套播放器**：删掉注入层自建的顶部条、全屏浮层、画面档位下拉、倍速 / 外放 / 投屏菜单、复制链接按钮，
     以及全部 `data-ios-immersive` 全屏样式与几何计算。站点自己的工具条、顶栏右侧按钮、选集投屏入口一律不再隐藏。
+  - 2026-12-24：选集区的 `.ep-head [data-action="cast"]` 曾被 `installMineAndCastUI()` 再次改写成
+    App 投屏按钮并拦截点击。现已停止改写，保留站点原标签和原行为；Node 与 UI smoke 都钉住这一点。
   - **下载不再被登录态或 id 拦掉**：`beginDownload` / `beginBatchDownload` 不再要求 `signedIn`，也不因缺 id 静默返回；
     缺 id 时按「剧号 + 集号」补一个稳定 id（`dl-<剧号>-<集号>`），全空才用一次性 UUID。
   - **单集消息也带身份**：`beginDownload` 把 `showId` / `epKey` / `epLabel` / 剧名补进 meta，

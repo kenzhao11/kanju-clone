@@ -56,6 +56,19 @@ final class BatchDownloadSmokeUITests: XCTestCase {
         return nil
     }
 
+    /// 下载页的格子会带状态后缀；原播放页的纯「第19集」选集按钮必须排除。
+    private func downloadCell(_ app: XCUIApplication, episode: String,
+                              timeout: TimeInterval = 20) -> XCUIElement? {
+        let predicate = NSPredicate(format: "label BEGINSWITH %@ AND label != %@", episode + " ", episode)
+        let candidate = app.buttons.matching(predicate).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if candidate.exists && candidate.isHittable { return candidate }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return nil
+    }
+
     /// 一次性拍下网页可访问性树，避免 DOM 变化时索引失效。
     private func labelTexts(_ app: XCUIApplication) -> [String] {
         var texts: [String] = []
@@ -106,7 +119,7 @@ final class BatchDownloadSmokeUITests: XCTestCase {
             return
         }
         entry.tap()
-        guard let episode = webButton(app, labels: ["第19集"], exact: false, timeout: 30) else {
+        guard let episode = downloadCell(app, episode: "第19集", timeout: 30) else {
             fail("单集下载页没有第19集", "missing-single-episode", app)
             return
         }

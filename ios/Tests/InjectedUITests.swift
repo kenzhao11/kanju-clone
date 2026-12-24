@@ -60,6 +60,7 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
       <header class="page-head">
         <a class="ph-back" href="/" aria-label="返回">返回</a>
         <h1 class="ph-title">测试剧</h1>
+        <button class="ph-download" type="button" data-pw-act="dl" aria-label="下载">下载</button>
         <button class="ph-menu" type="button" aria-label="打开菜单">菜单</button>
       </header>
       <section class="player" id="player">
@@ -104,6 +105,12 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
         let storage = try await javaScript("""
         (function () {
           try {
+            localStorage.removeItem('kj-ios-downloads');
+            localStorage.removeItem('kj-ios-download');
+            localStorage.removeItem('kj-ios-queue');
+            localStorage.removeItem('kj-ios-batch');
+            localStorage.removeItem('kj-ios-deleted-episodes');
+            localStorage.removeItem('kj-auth-token');
             localStorage.setItem('probe', '1');
             localStorage.removeItem('probe');
             localStorage.setItem('kj-auth-token', 'fixture-token');
@@ -111,11 +118,30 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
               id: 'dl1', name: '追剧AI_第3集.mp4', path: '', busy: true, percent: 42,
               error: '', state: 'running'
             }));
+            window.fetch = function (input) {
+              var address = typeof input === 'string' ? input : (input && input.url) || '';
+              if (address.indexOf('/api/lines') >= 0) {
+                return Promise.resolve(new Response(JSON.stringify({ options: [{ lineKey: 'fixture|1080P', label: '1080P', quality: 1080 }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+              }
+              var query = address.indexOf('?') >= 0 ? address.slice(address.indexOf('?') + 1) : '';
+              var params = {};
+              query.split('&').forEach(function (pair) {
+                var parts = pair.split('=');
+                if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
+              });
+              var idx = Number(params.ep);
+              var episodeNumber = idx + 1;
+              return Promise.resolve(new Response(JSON.stringify({
+                showId: 'fixture', idx: idx, episodeNumber: episodeNumber,
+                verified: true, kind: 'mp4', url: 'https://media.example/' + idx + '.mp4'
+              }), { status: 200, headers: { 'content-type': 'application/json' } }));
+            };
             return 'ok';
           } catch (error) { return 'blocked:' + (error && error.name); }
         })();
         """) as? String
         XCTAssertEqual(storage, "ok", "夹具页面的 localStorage 不可用，下载状态与播放方式偏好都读不到")
+        _ = try await javaScript("window.__zhuijuResolveRetryDelaysMs = [0, 0]; true;")
 
         let source = try String(
             contentsOf: XCTUnwrap(Bundle.main.url(forResource: "AppBootstrap", withExtension: "js")),
@@ -213,8 +239,8 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
             }),
             obsoleteProgress: !!document.getElementById('iosDownloadStatus')
           };
-          window.__zhuijuDownload({ id: 'dl1', event: 'progress', received: 55, total: 100 });
-          window.__zhuijuDownload({ id: 'dl1', event: 'done', path: '/tmp/x.mp4', name: '追剧AI_第3集.mp4', size: 10485760 });
+          window.__zhuijuDownload({ id: 'dl1', event: 'progress', showId: 'fixture', epKey: '18', title: '测试剧', epLabel: '第19集', received: 55, total: 100 });
+          window.__zhuijuDownload({ id: 'dl1', event: 'done', showId: 'fixture', epKey: '18', title: '测试剧', epLabel: '第19集', path: 'Downloads/x.mp4', name: '测试剧_第19集.mp4', size: 10485760 });
           result.storedState = JSON.parse(localStorage.getItem('kj-ios-download') || '{}').state || '';
           return JSON.stringify(result);
         })();
@@ -269,7 +295,11 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
           document.querySelector('[data-action="settings"]').click();
           var library = document.getElementById('iosMinePage');
           var running = document.getElementById('iosMineQueue');
-          if (library || document.getElementById('iosDlRunning')) return 'legacy-library';
+          // 新的我的下载页在注入初始化时就已创建并保持隐藏；这里只禁止旧入口出现，
+          // 以及在点开片库之前就把新页面显示出来。
+          if (document.getElementById('iosDlRunning') || (library && library.hidden === false)) {
+            return 'legacy-library';
+          }
           document.getElementById('iosSettingsClose').click();
           document.querySelector('[data-pw-act=dl]').click();
           document.getElementById('iosDlListBtn').click();
@@ -372,6 +402,16 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
         let items = try XCTUnwrap(message["items"] as? [[String: Any]])
         XCTAssertEqual(items.count, 1, "一个单集格只会加入一集：\(message)")
         XCTAssertEqual(items.first?["epLabel"] as? String, "第19集")
+    }
+
+    func testRetiredFitControlsAreNotInjectedIntoTheSitePlayer() async throws {
+        _ = try await awaitValue("window.__zhuijuIOSReady === true")
+        let raw = try await javaScript("JSON.stringify({ppFit:!!document.getElementById('ppFit'),fitBar:!!document.getElementById('iosFitBar'),fsTop:!!document.getElementById('iosFsTop')})")
+        let result = try XCTUnwrap(raw as? String)
+        let state = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Bool])
+        XCTAssertEqual(state["ppFit"], false, "REG-020 之后在线播放画面模式归站点播放器：\(result)")
+        XCTAssertEqual(state["fitBar"], false, "注入层不能恢复已退役的全屏画面栏：\(result)")
+        XCTAssertEqual(state["fsTop"], false, "注入层不能恢复第二套全屏顶栏：\(result)")
     }
 
     // MARK: - 桥接工具

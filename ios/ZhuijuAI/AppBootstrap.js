@@ -165,6 +165,7 @@
     }
   }
   document.addEventListener('play', applySpeed, true);
+  document.addEventListener('play', syncNowPlaying, true);
   document.addEventListener('loadedmetadata', applySpeed, true);
   document.addEventListener('ratechange', function (event) {
     if (event.target && event.target.id === 'video') {
@@ -184,6 +185,7 @@
     if ((video.currentSrc || video.src) !== pending.url || video.readyState < 1) return;
     pendingPlayback = null;
     applySpeed(event);
+    syncNowPlaying();
     var promise = video.play();
     if (promise) promise.catch(function () { hint('片源已准备好，请点击播放器中的播放按钮'); });
   }
@@ -797,12 +799,20 @@
   /* 记录里只存相对路径（`Downloads/文件名`）。沙盒容器的绝对路径会随重装/换包变化：
      存绝对路径的旧记录在真机上删不掉（路径早就不存在），播放也会找不到文件。
      只有确认来路真的指向下载目录的路径才归一：① 裸文件名；② `Downloads/文件名`；
-     ③ 旧容器的 `…/Documents/Downloads/文件名`。其它路径（`/tmp/x.mp4`、`../../outside.mp4`、
-     `Downloads/子目录/x.mp4`）一律返回空串：不能只凭文件名把它们映射成下载目录里的同名文件，
+     ③ 旧容器的 `…/Documents/Downloads/文件名`；④ 旧 HLS 包 `Downloads/hls-<id>/index.m3u8`。
+     其它路径（`/tmp/x.mp4`、`../../outside.mp4`、普通 `Downloads/子目录/x.mp4`）一律返回空串：
+     不能只凭文件名把它们映射成下载目录里的同名文件，
      那样删除时会误删别人的文件。 */
   function relativeDownloadPath(raw) {
     var text = String(raw === undefined || raw === null ? '' : raw).trim();
     if (!text) return '';
+    var hlsMatch = text.match(/(?:^|\/)Downloads\/(hls-[0-9a-fA-F-]{8,})\/index\.m3u8$/);
+    if (hlsMatch) {
+      var hlsPrefix = text.slice(0, text.length - hlsMatch[0].length);
+      var hlsIsRootRelative = text.indexOf('Downloads/') === 0;
+      var hlsIsLegacyContainer = /\/Documents$/.test(hlsPrefix);
+      if (hlsIsRootRelative || hlsIsLegacyContainer) return 'Downloads/' + hlsMatch[1] + '/index.m3u8';
+    }
     var name = String(text.split('/').pop() || '').trim();
     if (!name || name === '.' || name === '..') return '';
     var relative = DOWNLOADS_FOLDER + '/' + name;
@@ -1594,6 +1604,24 @@
     return text.replace(/\s+/g, '').slice(0, 16);
   }
 
+  /* 锁屏/通知里的「正在播放」读的是 mediaSession 元数据，不是页面里的标题节点（REG-009）。 */
+  function syncNowPlaying() {
+    try {
+      var session = navigator.mediaSession;
+      if (!session || typeof MediaMetadata !== 'function') return;
+      var meta = showMeta();
+      var node = currentEpNode();
+      var label = node ? epLabelOf(node) : '';
+      var artwork = meta.cover && /^https?:/i.test(meta.cover) ? [{ src: meta.cover }] : [];
+      session.metadata = new MediaMetadata({
+        title: meta.title || '追剧AI',
+        artist: label || '',
+        album: '',
+        artwork: artwork
+      });
+    } catch (error) { /* 媒体会话不可用时不影响播放和下载 */ }
+  }
+
   function currentLine() {
     var active = document.querySelector('.pl-line.on') || document.querySelector('.line.on');
     if (active && active.dataset && active.dataset.line) return String(active.dataset.line);
@@ -1787,6 +1815,7 @@
   /* 批量入队：先逐集解析真实片源，再把整批交给原生那条队列（并发/去重都在原生层）。 */
   function startBatch(nodes) {
     if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }
+    syncNowPlaying();
     var meta = showMeta();
     var id = String(meta.id || meta.title || '');
     var line = currentLine();
@@ -2403,13 +2432,8 @@
 
   /* ---- ③ 我的下载（正在下载 + 按剧分组 + 左滑删除 + 底部占用） ---- */
   function installMineAndCastUI() {
-    var siteCastButtons = document.querySelectorAll ? document.querySelectorAll('.ep-head [data-action="cast"]') : [];
-    for (var c = 0; c < siteCastButtons.length; c++) {
-      siteCastButtons[c].setAttribute('data-ios-cast', '1');
-      siteCastButtons[c].setAttribute('aria-label', '投屏');
-      siteCastButtons[c].setAttribute('title', '投屏');
-      siteCastButtons[c].textContent = '投屏';
-    }
+    /* 选集区的投屏是站点自己的入口。REG-020 之后保留原标签和原点击行为，
+       注入层只改播放器工具条里原本的弹幕设置按钮。 */
     var castButton = document.getElementById('btnDmSet') || document.getElementById('dmBtn');
     if (!castButton && document.querySelector) castButton = document.querySelector('[aria-label="弹幕设置"], [title="弹幕设置"]');
     if (castButton) {
@@ -2687,6 +2711,7 @@
         minePage.className = editing ? String(minePage.className || '').split('mine-editing').join('').replace(/\s+/g, ' ').trim() : (String(minePage.className || '') + ' mine-editing').trim();
         var editButton = target.closest ? target.closest('[data-ios-act="mine-edit"]') : null;
         if (editButton) { editButton.textContent = editing ? '编辑' : '完成'; editButton.setAttribute('aria-label', editing ? '编辑' : '完成'); }
+        if (!editing) announce('左滑任意一集即可删除');
       }
     }
     if (act === 'open-playlists') window.location.href = '/playlists/';

@@ -1354,7 +1354,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const { line, mediaUrl, fingerprint: fp, kind, segments, duration, height = 0, width = 0 } = chosen
     const quality = Number(height || chosen.variantHeight) || 0
     let url = mediaUrl || chosen.url
-    if (kind === 'mp4' && chosen.untrustedContentType) {
+    const explicitlyRequestedOfficialV = requestedLine
+      && matchesLineKey(chosen, requestedLine)
+      && String(chosen.line?.provider || chosen.provider || '') === 'official-v'
+      && /官方V/i.test(String(chosen.line?.label || chosen.label || ''))
+    if (kind === 'mp4' && chosen.untrustedContentType && explicitlyRequestedOfficialV) {
       const token = await issueMp4ProxyToken(env.KJ_SECRET, url)
       if (token && requestOrigin) url = `${requestOrigin}/api/mp4-proxy/${encodeURIComponent(token)}`
     }

@@ -57,6 +57,40 @@ test('non-video content-type MP4 candidates rank last even when they are origin 
   assert.equal(chosen.provider, 'official-s')
 })
 
+test('automatic playback never proxies an untrusted official-v MP4 when it is the only line', async (t) => {
+  const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
+  const sqlite = new DatabaseSync(':memory:')
+  sqlite.exec(schema)
+  t.after(() => sqlite.close())
+  sqlite.prepare('INSERT INTO shows(id,title) VALUES(?,?)').run('ov-auto', 'ov-auto')
+  sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run('ov-auto', 0, 1, 'ov-auto-token')
+  sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run('ov-auto', 'official-v', '1080P-官方V')
+  const env = { KJ_SECRET: 'test-secret', DB: { prepare(sql) { return { bind(...args) { return {
+    first: async () => sqlite.prepare(sql).get(...args),
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => ({ meta: sqlite.prepare(sql).run(...args) }),
+  } } } } } }
+  const mp4 = new Uint8Array(2048); mp4.set(new TextEncoder().encode('ftyp'), 4)
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  globalThis.fetch = async (input) => {
+    const url = new URL(input)
+    if (url.pathname === '/v1/users/anonymous') return new Response('{}', { status: 201, headers: { 'set-cookie': 'ai_movie_session=guest123; Path=/' } })
+    if (url.pathname === '/v1/playback/resolve/ov-auto-token') return Response.json({ current_episode: { episode_number: 1 }, line_options: [
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'https://p3-volc-community-sign.byteimg.com/auto.jpg~tplv-image.image' },
+    ] })
+    if (url.pathname === '/v1/playback/resolve-line') return Response.json({ line: { url: 'https://p3-volc-community-sign.byteimg.com/auto.jpg~tplv-image.image' } })
+    if (url.hostname === 'p3-volc-community-sign.byteimg.com') return new Response(mp4, { status: 206, headers: { 'content-type': 'image/jpeg', 'content-range': 'bytes 0-2047/900000' } })
+    return new Response(null, { status: 404 })
+  }
+  const response = await worker.fetch(new Request('https://api.example/api/play?show=ov-auto&ep=0'), env, {})
+  const body = await response.json()
+  assert.equal(body.provider, 'official-v')
+  assert.equal(body.verified, false)
+  assert.equal(body.url, 'https://p3-volc-community-sign.byteimg.com/auto.jpg~tplv-image.image')
+  assert.doesNotMatch(body.url, /\/api\/mp4-proxy\//)
+})
+
 test('MP4 proxy requires a signed URL and preserves bounded Range response with video MIME', async (t) => {
   const originalFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = originalFetch })

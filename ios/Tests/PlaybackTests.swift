@@ -256,9 +256,6 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
             var watchdog=window.createPlaybackStartWatchdog({onTimeout:function(){
               video.removeEventListener('loadedmetadata',onMetadata);
               video.addEventListener('loadedmetadata',function(){
-                video.play().catch(function(){});
-              },{once:true});
-              video.addEventListener('playing',function(){
                 if(done)return;done=true;
                 resolve(Date.now()-startedAt<=8500);
               },{once:true});

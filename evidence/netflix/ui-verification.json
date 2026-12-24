@@ -1,0 +1,71 @@
+{
+  "pageErrors": [],
+  "checks": {
+    "desktopHome": {
+      "badgeCount": 13,
+      "originalBadgeCount": 2,
+      "ms": 2432
+    },
+    "detailSquid": {
+      "line": "Netflix：香港 · 台湾 · 新加坡 · 韩国 · 美国",
+      "source": "上架信息来自 JustWatch",
+      "title": "鱿鱼游戏 第1季2021 · 韩国"
+    },
+    "top10ApiTiming": {
+      "status": 200,
+      "ms": 9,
+      "available": true
+    },
+    "top10GlobalTv": {
+      "activeRegion": "全球",
+      "period": "周期：2026年12月14日 – 12月20日（周一至周日）",
+      "count": 10,
+      "titles": [
+        "头条背后：琼贝尼特·拉姆齐谋杀案",
+        "骗世同盟",
+        "核潜密令",
+        "梦魇绝镇",
+        "Pride and Prejudice",
+        "尼克·卡农当爸趣",
+        "梦响年代",
+        "狩猎之妻 第2季",
+        "谜藏真相",
+        "百万秘宝攻防战：墨西哥"
+      ],
+      "unavailableCount": 7,
+      "unavailableAnchors": 0
+    },
+    "hkMovie": {
+      "firstTitle": "功夫",
+      "firstCardTag": "ARTICLE",
+      "hasUnavailableLink": 0,
+      "unavailableCount": 4,
+      "firstUnavailableLabel": "暂无片源"
+    },
+    "availableTarget": {
+      "href": "http://127.0.0.1:8801/player/?id=av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+      "title": "梦响年代"
+    },
+    "availableClick": {
+      "landedUrl": "http://127.0.0.1:8801/player/?id=av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+      "landedId": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+      "expectedId": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+      "matches": true,
+      "landedTitle": "梦响年代2026 · 韩国",
+      "expectedTitle": "梦响年代"
+    },
+    "mobileEntryAndTabs": {
+      "shortVisible": true,
+      "shortText": "N 周榜",
+      "tabTops": [
+        150
+      ],
+      "href": "http://127.0.0.1:8801/netflix/"
+    },
+    "mobileMenu": {
+      "clicked": true,
+      "cls": "hbo-avatar-btn"
+    }
+  },
+  "pageErrorCount": 0
+}

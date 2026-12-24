@@ -1,6 +1,7 @@
 // kanju-api —— Cloudflare Worker 版片源服务（D1）
 import { syncOnce } from './sync.js'
 import { handleTmdbImage } from './poster-images.js'
+import { netflixFromRow, formatPeriodLabel, NETFLIX_TOP10_REGIONS, NETFLIX_REGION_NAMES, saveNetflixBadges, saveNetflixTmdbMap, saveNetflixTop10Week } from './netflix.js'
 import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
@@ -82,7 +83,7 @@ async function maccmsVod(env, u, request, tv, ctx) {
   const total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${filter}`, ...args).catch(() => null))?.n || 0)
   const rows = await dbAll(
     env,
-    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at
+    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,netflix_regions,netflix_original
      FROM shows${filter} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
     ...args,
     limit,
@@ -97,7 +98,7 @@ async function maccmsDetail(env, u, request, tv, ctx) {
   const origin = maccmsOrigin(request)
   const rows = await dbAll(
     env,
-    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at
+    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at,netflix_regions,netflix_original
      FROM shows WHERE id IN (${ids.map(() => '?').join(',')})`,
     ...ids
   ).catch(() => [])
@@ -173,6 +174,11 @@ async function handleTvRequest(request, env, ctx, u, tv) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
     if (!keyOk) return json({ error: 'unauthorized' }, 401)
     try { return json(await maccmsVod(env, u, request, tv, ctx)) } catch { return json(maccmsEmptyList()) }
+  }
+  if (tv.kind === 'netflix_top10') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
+    if (!keyOk) return json({ error: 'unauthorized' }, 401)
+    try { return json({ ...await netflixTop10Payload(env, maccmsOrigin(request)), code: 1 }) } catch { return json({ code: 0, object: 'netflix-top10', available: false, message: '周榜暂不可用' }, 200) }
   }
   if (tv.kind === 'tvbox') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
@@ -1408,6 +1414,7 @@ const listItemOf = (r) => {
     poster: r.poster,
     poster_hd: r.poster_hd || '',
     backdrop_hd: r.backdrop_hd || '',
+    netflix: netflixFromRow(r),
     remarks: r.remarks,
     episodeCount: official || r.episode_count,
     availableEpisodeCount: official || r.available_episode_count,
@@ -1570,7 +1577,7 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     ? await dbAll(
         env,
         `SELECT p.show_id,p.idx,p.position,p.duration,p.updated_at,
-                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
+                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count,s.netflix_regions,s.netflix_original
          FROM user_progress p LEFT JOIN shows s ON s.id=p.show_id
          WHERE p.user_id=? AND p.show_id=? ORDER BY p.updated_at DESC LIMIT ?`,
         userId,
@@ -1580,7 +1587,7 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     : await dbAll(
         env,
         `SELECT p.show_id,p.idx,p.position,p.duration,p.updated_at,
-                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
+                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count,s.netflix_regions,s.netflix_original
          FROM user_progress p LEFT JOIN shows s ON s.id=p.show_id
          WHERE p.user_id=? ORDER BY p.updated_at DESC LIMIT ?`,
         userId,
@@ -1596,6 +1603,7 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     poster: row.poster || '',
     poster_hd: row.poster_hd || '',
     backdrop_hd: row.backdrop_hd || '',
+    netflix: netflixFromRow(row),
     kind: row.content_kind || 'series',
     year: row.year || '',
     area: row.area || '',
@@ -1618,6 +1626,55 @@ async function saveUserProgress(env, userId, item) {
     item.position,
     item.duration
   )
+}
+
+async function netflixTop10Payload(env, origin = '') {
+  const absPoster = (raw) => (raw && String(raw).startsWith('/') && origin ? String(origin).replace(/\/+$/, '') + raw : (raw || ''))
+  const meta = await dbFirst(env, 'SELECT week_start,week_end,label,fetched_at,entry_count FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
+  const regionsMeta = NETFLIX_TOP10_REGIONS.map((code) => ({ code, name: NETFLIX_REGION_NAMES[code] || code }))
+  const emptyLists = () => Object.fromEntries(NETFLIX_TOP10_REGIONS.map((code) => [code, { movie: [], tv: [] }]))
+  if (!meta) {
+    return { object: 'netflix-top10', available: false, period: null, updatedAt: 0, regions: regionsMeta, lists: emptyLists() }
+  }
+  const rows = await dbAll(env, 'SELECT * FROM netflix_top10_entries WHERE week_start=? ORDER BY region,media_type,rank', meta.week_start).catch(() => [])
+  const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => String(r.show_id)))]
+  const byId = new Map()
+  for (let i = 0; i < showIds.length; i += 80) {
+    const chunk = showIds.slice(i, i + 80)
+    const found = await dbAll(
+      env,
+      `SELECT id,title,poster,poster_hd,netflix_regions,netflix_original FROM shows WHERE id IN (${chunk.map(() => '?').join(',')})`,
+      ...chunk
+    ).catch(() => [])
+    for (const show of found) byId.set(String(show.id), show)
+  }
+  const lists = emptyLists()
+  for (const row of rows) {
+    if (!lists[row.region] || !lists[row.region][row.media_type]) continue
+    const show = row.in_library ? byId.get(String(row.show_id || '')) : null
+    const inLibrary = !!show
+    lists[row.region][row.media_type].push({
+      rank: Number(row.rank) || 0,
+      inLibrary,
+      showId: inLibrary ? String(show.id) : null,
+      title: inLibrary ? show.title : (row.display_title || row.netflix_title || ''),
+      poster: absPoster(inLibrary ? (show.poster_hd || show.poster || '') : (row.poster || '')),
+      tmdbId: row.tmdb_id ? Number(row.tmdb_id) : null,
+      netflix: inLibrary ? netflixFromRow(show) : { regions: [], original: false },
+    })
+  }
+  return {
+    object: 'netflix-top10',
+    available: rows.length > 0,
+    period: {
+      weekStart: meta.week_start,
+      weekEnd: meta.week_end,
+      label: meta.label || formatPeriodLabel(meta.week_start, meta.week_end),
+    },
+    updatedAt: Number(meta.fetched_at) || 0,
+    regions: regionsMeta,
+    lists,
+  }
 }
 
 export default {
@@ -1803,7 +1860,7 @@ export default {
       }
 
       if (u.pathname === '/api/home-feed') {
-        const cacheKey = new Request(new URL('/api/home-feed?v=6', request.url))
+        const cacheKey = new Request(new URL('/api/home-feed?v=7', request.url))
         const cache = caches.default
         const cached = await cache.match(cacheKey)
         if (cached) return cached
@@ -1818,6 +1875,7 @@ export default {
           poster: row.poster,
           poster_hd: row.poster_hd || '',
           backdrop_hd: row.backdrop_hd || '',
+          netflix: netflixFromRow(row),
           remarks: row.remarks,
           episodeCount: row.episode_count,
           availableEpisodeCount: row.available_episode_count,
@@ -1839,7 +1897,7 @@ export default {
             const chunk = feedIds.slice(i, i + 80)
             const found = await dbAll(
               env,
-              `SELECT id,poster_hd,backdrop_hd FROM shows WHERE id IN (${chunk.map(() => '?').join(',')})`,
+              `SELECT id,poster_hd,backdrop_hd,netflix_regions,netflix_original FROM shows WHERE id IN (${chunk.map(() => '?').join(',')})`,
               ...chunk
             ).catch(() => [])
             for (const row of found) hdById.set(row.id, row)
@@ -1847,22 +1905,22 @@ export default {
           for (const r of feedItems) {
             rows[r.row_id] = r.items.map((it) => {
               const hd = hdById.get(it?.id) || {}
-              return { ...it, poster_hd: hd.poster_hd || '', backdrop_hd: hd.backdrop_hd || '' }
+              return { ...it, poster_hd: hd.poster_hd || it.poster_hd || '', backdrop_hd: hd.backdrop_hd || it.backdrop_hd || '', netflix: netflixFromRow(hd.netflix_regions !== undefined ? hd : it) }
             })
             order.push({ id: r.row_id, title: r.title, sub: r.subtitle || '' })
           }
         } else {
           // 还没跑过栏目同步：先用分类热度拼一版，等首次同步后自动切换
           const legacy = [
-            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
-            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
-            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
-            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
-            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
-            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
+            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
+            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
+            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
+            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
+            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
           ]
           const titles = { hot: '大家都在看', kr: '韩剧在追', jp: '日剧上新', us: '美剧续看', cn: '国产新剧', 'movie-high': '高分电影', 'movie-hot': '电影热播', theater: '院线热映', 'anime-series': '动画连载' }
           const results = await env.DB.batch(legacy.map(([, sql, args]) => env.DB.prepare(sql).bind(...args)))
@@ -1875,7 +1933,7 @@ export default {
         if (!rows['variety-hot']) {
           const variety = await dbAll(
             env,
-            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
+            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
              FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' ORDER BY r.rank LIMIT 12`
           ).catch(() => [])
           if (variety.length) {
@@ -1892,9 +1950,14 @@ export default {
         return response
       }
 
+      if (u.pathname === '/api/netflix/top10') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: '只支持 GET' }, 405)
+        return json(await netflixTop10Payload(env, maccmsOrigin(request)), 200, 'public, max-age=300')
+      }
+
       if (u.pathname === '/api/list') {
         // v=2：热榜直查上线后换了返回结构，旧缓存键作废
-        const cacheKey = new Request(new URL('/api/list?v=3&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
+        const cacheKey = new Request(new URL('/api/list?v=4&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
         const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null
         const cached = cache ? await cache.match(cacheKey) : null
         if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' } })
@@ -1953,7 +2016,7 @@ export default {
           const kindClause = kinds[cat] ? `WHERE s.content_kind IN (${kinds[cat].map(() => '?').join(',')})` : ''
           rows = await dbAll(
             env,
-            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
+            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
              FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
              ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
             hotKind,
@@ -1964,7 +2027,7 @@ export default {
         } else {
           rows = await dbAll(
             env,
-            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at
+            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original
              FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
             ...args,
             limit,
@@ -2008,6 +2071,7 @@ export default {
             backdrop: c.backdrop_url || c.backdrop || s?.backdrop || '',
             poster_hd: s?.poster_hd || '',
             backdrop_hd: s?.backdrop_hd || '',
+            netflix: netflixFromRow(s),
             synopsis: c.description || s?.description || '',
             remarks: c.remarks || s?.remarks || '',
             episodeCount: episodes.length,
@@ -2042,6 +2106,7 @@ export default {
           backdrop: s.backdrop,
           poster_hd: s.poster_hd || '',
           backdrop_hd: s.backdrop_hd || '',
+          netflix: netflixFromRow(s),
           synopsis: s.description,
           remarks: s.remarks,
           episodeCount: episodes.length,
@@ -2202,6 +2267,28 @@ export default {
         return json({ show: id, episodes: eps, verifiedEpisodes: coverage, providers: health })
       }
 
+      // Netflix 批量同步管理接口（复用 x-sync-key = sha256(KJ_SECRET + ':sync')；只做参数化写入）
+      if (u.pathname === '/api/admin/netflix/library' || u.pathname === '/api/admin/netflix/badges' || u.pathname === '/api/admin/netflix/tmdb-map' || u.pathname === '/api/admin/netflix/top10') {
+        if (!env.KJ_SECRET) return json({ error: 'forbidden' }, 403)
+        const key = request.headers.get('x-sync-key') || ''
+        if (!safeEqual(key, await sha(env.KJ_SECRET + ':sync'))) return json({ error: 'forbidden' }, 403)
+        try {
+          if (u.pathname === '/api/admin/netflix/library') {
+            if (request.method !== 'GET') return json({ error: 'GET only' }, 405)
+            const rows = await dbAll(env, 'SELECT id,title,year,content_kind,poster,poster_hd,heat_value,episode_count,available_episode_count,tmdb_id FROM shows')
+            return json({ rows })
+          }
+          if (request.method !== 'POST') return json({ error: 'POST only' }, 405)
+          const body = await request.json().catch(() => null)
+          if (!body || typeof body !== 'object') return json({ error: 'bad json' }, 400)
+          if (u.pathname === '/api/admin/netflix/badges') return json(await saveNetflixBadges(env, body.items))
+          if (u.pathname === '/api/admin/netflix/tmdb-map') return json(await saveNetflixTmdbMap(env, body.items))
+          return json(await saveNetflixTop10Week(env, body))
+        } catch (e) {
+          return json({ error: String(e?.message || e).slice(0, 200) }, 400)
+        }
+      }
+
       // 手动触发增量同步（x-sync-key = sha256(KJ_SECRET + ':sync') 前 16 位）
       if (u.pathname === '/api/sync') {
         if (request.method !== 'POST') return json({ error: 'POST only' }, 405)
@@ -2243,11 +2330,11 @@ export default {
             force: u.searchParams.get('force') === '1',
           })
         }
-        await caches.default.delete(new Request(new URL('/api/home-feed?v=6', request.url)))
+        await caches.default.delete(new Request(new URL('/api/home-feed?v=7', request.url)))
         return json(out)
       }
 
-      return json({ error: 'not found', paths: ['/api/health', '/api/list', '/api/show', '/api/lines', '/api/play', '/api/audit', '/api/progress', '/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/auth/avatar', '/api/user/progress', '/api/danmaku', '/api/comments', '/api/sync'] }, 404)
+      return json({ error: 'not found', paths: ['/api/health', '/api/list', '/api/show', '/api/lines', '/api/play', '/api/audit', '/api/progress', '/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/auth/avatar', '/api/netflix/top10', '/api/user/progress', '/api/danmaku', '/api/comments', '/api/sync'] }, 404)
     } catch (e) {
       // 出错也回结构化 JSON：{error, retryable}，不再裸 500。前端据 retryable 自动重试一次。
       const msg = String(e.message || e)

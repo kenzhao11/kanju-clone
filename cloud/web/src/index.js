@@ -104,6 +104,7 @@ async function tvKeyValid(env, key) {
 function tvPathKind(rest) {
   if (rest === '/tvbox.json') return 'tvbox'
   if (rest === '/api.php/provide/vod') return 'vod'
+  if (rest === '/netflix/top10') return 'netflix_top10'
   if (/^\/play\/[^/]+\/\d+\/.+\.(m3u8|mp4)$/.test(rest)) return 'play'
   return 'unknown'
 }

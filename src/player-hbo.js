@@ -1,7 +1,7 @@
 // 高级版详情 / 播放模板层：只重排展示和绑定展示按钮，不改 player.js 的播放 / 选线 / 进度逻辑。
 import './tokens.css'
 import './styles-premium.css'
-import { hboTopbar, isNativeHost, resolveImageUrl } from './shell.js'
+import { hboTopbar, isNativeHost, resolveImageUrl, netflixDetailHTML } from './shell.js'
 import { icon } from './icons.js'
 import { setBackdrop } from './backdrop.js'
 import { proxyReady, proxyShow } from './runtime.js'
@@ -46,7 +46,9 @@ function readDetailInfo(pw) {
   const year = parts.find((part) => /^(19|20)\d{2}$/.test(part)) || ''
   const genres = parts.filter((part) => part !== year && !/大陆|中国|美国|日本|韩国|英国|法国|香港|台湾/.test(part)).slice(0, 2)
   const poster = pw.dataset.detailPoster || safeImageUrl(document.getElementById('video')?.getAttribute('poster') || '')
-  return { id: new URLSearchParams(location.search).get('id') || '', title, metaText, synopsis, episodeCount, actors: [], year, genres, simple, poster }
+  let netflix = { regions: [], original: false }
+  try { netflix = pw.dataset.netflix ? JSON.parse(pw.dataset.netflix) : netflix } catch {}
+  return { id: new URLSearchParams(location.search).get('id') || '', title, metaText, synopsis, episodeCount, actors: [], year, genres, simple, poster, netflix }
 }
 
 function titleLockup(info) {
@@ -69,6 +71,7 @@ function detailViewTemplate(info) {
     <div class="premium-detail-copy">
       <div class="premium-title-lockup">${titleLockup(info)}</div>
       <p class="premium-detail-meta" data-premium-meta>${esc(detailMetaText(info))}</p>
+      <div class="premium-detail-netflix" data-premium-netflix>${netflixDetailHTML(info.netflix)}</div>
       <p class="premium-detail-synopsis" data-premium-synopsis>${esc(synopsis)}</p>
       <p class="premium-detail-credits" data-premium-credits hidden></p>
       <button class="premium-synopsis-more" type="button" data-premium-expand aria-expanded="false">展开简介</button>
@@ -385,6 +388,8 @@ function paintDetailInfo(root, info) {
     if (el && text) el.textContent = text
   }
   setText('[data-premium-meta]', detailMetaText(info))
+  const nfxBox = root.querySelector('[data-premium-netflix]')
+  if (nfxBox && info.netflix !== undefined) nfxBox.innerHTML = netflixDetailHTML(info.netflix)
   const lockup = root.querySelector('.premium-title-lockup')
   if (lockup && info.title) lockup.innerHTML = titleLockup(info)
   if (info.synopsis) setText('[data-premium-synopsis]', info.synopsis)
@@ -410,6 +415,7 @@ async function enrichDetailInfo(root, info) {
     genres: remote.genres || remote.tags || info.genres || [],
     synopsis: remote.synopsis || remote.description || info.synopsis || '',
     actors: remote.actors || info.actors || [],
+    netflix: remote.netflix && typeof remote.netflix === 'object' ? remote.netflix : info.netflix,
     logo: remote.logo || remote.logo_zh || remote.logo_en || info.logo || '',
   }
   paintDetailInfo(root, merged)

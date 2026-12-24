@@ -14,6 +14,7 @@ import {
 const NAV = [
   { label: '首页', href: u('/') },
   { label: '片库', href: u('/') + '?cat=all' },
+  { label: 'Netflix 周榜', href: u('/netflix/') },
   { label: '历史', href: u('/library/history/') },
   { label: '片单', href: u('/playlists/') },
 ]
@@ -68,6 +69,7 @@ export function sidebarInner(active = 'history') {
     </div>
   </div>
   <nav class="sb-links" aria-label="账号菜单">
+    <button class="sb-link" type="button" data-action="open-netflix"><span class="sb-link-main">${icon('film', 16)}<span>Netflix 周榜</span></span>${icon('chevronRight', 16)}</button>
     <button class="sb-link" type="button" data-action="open-downloads" data-pw-act="dl"><span class="sb-link-main">${icon('download', 16)}<span>我的下载</span></span>${icon('chevronRight', 16)}</button>
     <button class="sb-link" type="button" data-action="settings"><span class="sb-link-main">${icon('settings', 16)}<span>设置</span></span>${icon('chevronRight', 16)}</button>
     <button class="sb-link" type="button" data-action="share"><span class="sb-link-main">${icon('share', 16)}<span>分享</span></span>${icon('chevronRight', 16)}</button>
@@ -147,6 +149,7 @@ export function hboTopbar({ active = '首页', sidebarActive = 'history' } = {})
       </a>
       <nav class="hbo-links" aria-label="主导航">${links}</nav>
       <div class="hbo-nav-right">
+        <a class="hbo-nfx-short" href="${u('/netflix/')}">N 周榜</a>
         <button class="hbo-icon-btn" type="button" data-action="search-open" aria-label="搜索" title="搜索">${icon('search', 21)}</button>
         <button class="hbo-avatar-btn" type="button" data-action="account-toggle" aria-label="账号与菜单" aria-expanded="false" title="账号与菜单">${avatarHTML('hbo-avatar')}</button>
       </div>
@@ -269,6 +272,30 @@ export function posterSrc(show, w = 300, h = 450, thumb = false) {
   return resolveImageUrl(show?.poster_hd || show?.poster) || posterSVG(show, w, h, thumb)
 }
 
+const NETFLIX_REGION_NAMES = { HK: '香港', TW: '台湾', SG: '新加坡', KR: '韩国', US: '美国' }
+const NETFLIX_REGION_ORDER = ['HK', 'TW', 'SG', 'KR', 'US']
+
+// 海报右上角小红 N 标；Netflix 自制显示「N 自制」。未上架/未匹配的片一律不显示。
+export function netflixBadgeHTML(source) {
+  const nf = source?.netflix && typeof source.netflix === 'object' ? source.netflix : source
+  const regions = Array.isArray(nf?.regions) ? nf.regions : []
+  const original = nf?.original === true || nf?.original === 1
+  if (!regions.length && !original) return ''
+  if (original) return `<span class="nf-badge nf-badge-original" aria-label="Netflix 自制" title="Netflix 自制">N 自制</span>`
+  return `<span class="nf-badge" aria-label="Netflix 上架" title="Netflix 上架">N</span>`
+}
+
+// 详情页一行：Netflix：香港 · 台湾 …（固定顺序、只列有的）+ 底部小字来源。
+export function netflixDetailHTML(source) {
+  const nf = source?.netflix && typeof source.netflix === 'object' ? source.netflix : source
+  const input = Array.isArray(nf?.regions) ? nf.regions : []
+  const regions = NETFLIX_REGION_ORDER.filter((code) => input.includes(code))
+  const original = nf?.original === true || nf?.original === 1
+  if (!regions.length && !original) return ''
+  const text = regions.length ? `Netflix：${regions.map((c) => NETFLIX_REGION_NAMES[c]).join(' · ')}` : 'Netflix：自制'
+  return `<div class="nfx-detail-info"><p class="nfx-detail-line">${esc(text)}</p>${original && regions.length ? '<p class="nfx-detail-original">N 自制</p>' : ''}<p class="nfx-source-note">上架信息来自 JustWatch</p></div>`
+}
+
 export function posterArt(show, cls = '') {
   const thumb = cls === 'thumb'
   const w = thumb ? 160 : 640
@@ -299,7 +326,7 @@ export function posterCard(show) {
       <span class="p-media">${blur}<img class="poster" src="${esc(poster)}" data-fb="${encodeURIComponent(fb)}"
         onload="if(this.naturalHeight*5<this.naturalWidth*6)this.closest('.p-media')?.classList.add('is-wide')"
         onerror="this.onerror=null;this.closest('.p-media')?.classList.remove('is-wide');this.src=decodeURIComponent(this.dataset.fb)" alt="${esc(show.title)}海报"
-        width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>
+        width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${netflixBadgeHTML(show)}</span>
       ${fresh ? '<span class="p-new">新</span>' : ''}
       <span class="p-info">
         <h3 class="p-title" title="${esc(show.title)}">${esc(show.title)}</h3>
@@ -500,6 +527,11 @@ async function handleShellAction(el) {
     return showToast('扫一扫：请用手机相机对准二维码')
   }
   if (a === 'notice' || a === 'notice-close') return setNoticeBanner(a === 'notice')
+  if (a === 'open-netflix') {
+    setHboAccount(false)
+    location.href = u('/netflix/')
+    return
+  }
   if (a === 'open-downloads') {
     setHboAccount(false)
     location.href = u('/mine/') + '#downloads'

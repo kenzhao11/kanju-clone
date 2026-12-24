@@ -1,5 +1,6 @@
 // 苹果CMS v10 兼容层：只做格式转换与排序，数据全部来自 D1，不解析直链。
 import { orderLines, qualityRank } from './line-order.js'
+import { netflixFromRow } from './netflix.js'
 
 export const MACCMS_TYPES = [
   { type_id: 1, type_name: '电视剧', kinds: ['series', 'short_drama'] },
@@ -52,6 +53,7 @@ export function parseTvPath(pathname = '') {
   if (rest === '/tvbox.json') return { key, kind: 'tvbox' }
   if (rest === '/api.php/provide/vod') return { key, kind: 'vod' }
   if (rest === '/lines') return { key, kind: 'lines' }
+  if (rest === '/netflix/top10') return { key, kind: 'netflix_top10' }
   const hit = /^\/play\/([^/]+)\/(\d+)\/(.+)\.(m3u8|mp4)$/.exec(rest)
   if (hit) {
     let show
@@ -167,6 +169,7 @@ export function listRow(row) {
     vod_time: String(row.updated_at || ''),
     type_id: typeId,
     type_name: typeNameForKind(row.content_kind),
+    netflix: netflixFromRow(row),
   }
 }
 

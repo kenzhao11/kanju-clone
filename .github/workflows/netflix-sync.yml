@@ -1,0 +1,49 @@
+name: Netflix 数据同步
+
+# 北京时间为基准：每天 03:30 刷新上架标识；每周三 04:30（UTC 周二 20:30）抓官方 Top 10 周榜。
+# 失败时脚本直接非零退出，不会写坏/清空已有数据：上架标识只推成功项，周榜整期参数校验通过后单批原子替换。
+on:
+  schedule:
+    - cron: '30 19 * * *'
+    - cron: '30 20 * * 2'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '运行范围'
+        type: choice
+        options: [all, badges, weekly]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netflix-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      KJ_SECRET: ${{ secrets.KJ_SECRET }}
+      API_ORIGIN: ${{ vars.KANJU_API_ORIGIN || 'https://kanju-api.kenzhao123.workers.dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 每日刷新 Netflix 上架标识
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'weekly') || github.event.schedule == '30 19 * * *' }}
+        run: node scripts/sync-netflix.mjs --badges --push-api "$API_ORIGIN" --concurrency 8
+      - name: 每周三抓取并解析 Netflix 官方周榜
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'badges') || github.event.schedule == '30 20 * * 2' }}
+        run: node scripts/sync-netflix.mjs --weekly --push-api "$API_ORIGIN" --audit-dir evidence/netflix
+      - name: 保存周榜对账文件
+        if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.mode != 'badges') || github.event.schedule == '30 20 * * 2') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: netflix-top10-audit-${{ github.run_id }}
+          path: evidence/netflix/
+          if-no-files-found: ignore

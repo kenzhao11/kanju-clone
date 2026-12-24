@@ -112,7 +112,8 @@ import kotlinx.coroutines.withTimeoutOrNull
     openWithFocus: (TvShow, String) -> Unit, focusRequesterFor: (String) -> FocusRequester,
     watchFocus: FocusRequester, libraryFocus: FocusRequester, navHomeFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
     openLibrary: () -> Unit, switchFeatured: (Int) -> Unit,
-    onCarouselPause: (Boolean) -> Unit, compact: Boolean = false, choose: (TvShow) -> Unit
+    onCarouselPause: (Boolean) -> Unit, compact: Boolean = false, openNetflix: () -> Unit = {},
+    choose: (TvShow) -> Unit,
 ) {
     val context = LocalContext.current
     val homeScrollState = rememberScrollState()
@@ -209,6 +210,12 @@ import kotlinx.coroutines.withTimeoutOrNull
                         true
                     } else false
                 }, HboButtonStyle.Secondary) { openLibrary() }
+                HboFocusButton("Netflix 周榜", Modifier.testTag("home-netflix-top10").onPreviewKeyEvent { e ->
+                    if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        try { libraryFocus.requestFocus() } catch (_: Exception) { }
+                        true
+                    } else false
+                }, HboButtonStyle.Secondary) { openNetflix() }
             }
             if (featuredShows.size > 1) Row(Modifier.padding(top = TvHboTheme.SpaceLg).testTag("hero-dots"), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), verticalAlignment = Alignment.CenterVertically) {
                 featuredShows.indices.forEach { i ->

@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS shows (
   backdrop TEXT,
   poster_hd TEXT,
   backdrop_hd TEXT,
+  tmdb_id INTEGER,
+  netflix_regions TEXT NOT NULL DEFAULT '',
+  netflix_original INTEGER NOT NULL DEFAULT 0,
+  netflix_updated_at INTEGER,
   description TEXT,
   remarks TEXT,
   update_status TEXT,
@@ -197,3 +201,31 @@ CREATE TABLE IF NOT EXISTS origin_defaults (
   source TEXT,
   observed_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS netflix_top10_meta (
+  week_start TEXT PRIMARY KEY,
+  week_end TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  fetched_at INTEGER NOT NULL DEFAULT 0,
+  entry_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS netflix_top10_entries (
+  week_start TEXT NOT NULL,
+  week_end TEXT NOT NULL,
+  region TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  netflix_title TEXT NOT NULL DEFAULT '',
+  season_title TEXT NOT NULL DEFAULT '',
+  match_status TEXT NOT NULL DEFAULT 'unmatched',
+  tmdb_id INTEGER,
+  show_id TEXT,
+  in_library INTEGER NOT NULL DEFAULT 0,
+  display_title TEXT NOT NULL DEFAULT '',
+  poster TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (week_start, region, media_type, rank)
+);
+CREATE INDEX IF NOT EXISTS idx_netflix_entries_period ON netflix_top10_entries(week_start, region, media_type);
+CREATE INDEX IF NOT EXISTS idx_shows_tmdb_id ON shows(tmdb_id);

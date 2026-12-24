@@ -193,6 +193,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val accountLoginFocus = remember { FocusRequester() }
 
     var page by remember { mutableStateOf("首页") }
+    var netflixRegion by remember { mutableStateOf("GLOBAL") }
+    var netflixType by remember { mutableStateOf("tv") }
+    var netflixData by remember { mutableStateOf<TvNetflixTop10?>(null) }
+    var netflixStatus by remember { mutableStateOf("") }
     var detailReturnPage by remember { mutableStateOf("首页") }
     var expanded by remember { mutableStateOf(false) }
     var activeType by remember { mutableStateOf<Int?>(null) }
@@ -306,6 +310,23 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         featured = featuredShows[next]
     }
 
+    fun loadNetflixTop10() {
+        netflixStatus = "正在加载…"
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { data.netflixTop10() }
+                netflixData = result
+                netflixStatus = if (result.available) "" else "本周榜单暂未同步"
+            } catch (e: Exception) {
+                netflixStatus = "周榜加载失败：${e.message ?: "网络异常"}"
+            }
+        }
+    }
+
+    LaunchedEffect(page) {
+        if (page == "Netflix 周榜" && netflixData == null) loadNetflixTop10()
+    }
+
     fun loadHome() {
         page = "首页"
         activeType = null
@@ -415,7 +436,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     }
 
     fun openShowInternal(show: TvShow) {
-        detailReturnPage = if (page == "首页" || page == "片库" || page == "搜索") page else "首页"
+        detailReturnPage = if (page == "首页" || page == "片库" || page == "搜索" || page == "Netflix 周榜") page else "首页"
         selected = show
         detail = null
         detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
@@ -893,6 +914,23 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     },
                     detailStartFocus = detailStartFocus,
                 )
+                page == "Netflix 周榜" -> TvNetflixPage(
+                    state = TvNetflixPageState(
+                        region = netflixRegion,
+                        type = netflixType,
+                        periodLabel = netflixData?.periodLabel.orEmpty(),
+                        items = netflixData?.items(netflixRegion, netflixType).orEmpty(),
+                        status = netflixStatus,
+                    ),
+                    onAction = { action ->
+                        when (action) {
+                            is NetflixPageAction.SelectRegion -> netflixRegion = action.code
+                            is NetflixPageAction.SelectType -> netflixType = action.type
+                            is NetflixPageAction.OpenShow -> openShowWithFocus(action.show, action.focusKey)
+                            is NetflixPageAction.Unavailable -> Toast.makeText(context, "该片暂无阿噗片源", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
                 page == "搜索" -> SearchPage(
                     state = SearchUiState(
                         query = query,
@@ -987,7 +1025,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     shows, featured, featuredShows, featuredIndex, continueShows, continueProgress, recentShows,
                     categoryShelves, status, { show, key -> openShowWithFocus(show, key) },
                     { key -> focus.requesterFor(key) }, homeWatchFocus, libraryFocus, navHomeFocus, focus.revealRegistry,
-                    ::openLibrary, ::switchFeatured, { carouselPaused = it }, compactUi
+                    ::openLibrary, ::switchFeatured, { carouselPaused = it }, compactUi,
+                    openNetflix = { page = "Netflix 周榜"; netflixStatus = "" },
                 ) { item ->
                     featured = item
                     val idx = featuredShows.indexOfFirst { it.id == item.id }
@@ -1027,6 +1066,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         runSearch(autoFocusResult = false)
                     }
                     "首页" -> loadHome()
+                    "Netflix 周榜" -> page = label
                     "观看记录" -> page = label
                     "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }

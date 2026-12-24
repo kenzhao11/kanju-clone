@@ -2,7 +2,7 @@ import '../styles.css'
 import '../styles-player.css'
 import { icon } from '../icons.js'
 import { setBackdrop } from '../backdrop.js'
-import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, resolveImageUrl, showToast } from '../shell.js'
+import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, resolveImageUrl, showToast, netflixDetailHTML } from '../shell.js'
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
@@ -63,6 +63,7 @@ async function loadRemoteShow(showId) {
     poster_hd: s.poster_hd || '',
     backdrop: s.backdrop || '',
     backdrop_hd: s.backdrop_hd || '',
+    netflix: s.netflix && typeof s.netflix === 'object' ? s.netflix : { regions: [], original: false },
     heat: '',
     heatValue: s.heatValue || 0,
     playbackCount: 0,
@@ -125,7 +126,7 @@ const ACT_BTN = (key, ico, label, extra = '') =>
 const detailBackdrop = resolveImageUrl(show.backdrop_hd)
 const detailPoster = posterSrc(show, 500, 750, false)
 const detailBackdropClass = detailBackdrop ? 'has-detail-backdrop' : 'no-detail-backdrop'
-const body = `<section class="page-body"><div class="wrap page pw ${detailBackdropClass}" style="--h:${show.hue}" data-detail-poster="${esc(detailPoster)}">
+const body = `<section class="page-body"><div class="wrap page pw ${detailBackdropClass}" style="--h:${show.hue}" data-detail-poster="${esc(detailPoster)}" data-netflix="${esc(JSON.stringify(show.netflix || { regions: [], original: false }))}">
   <div class="pw-detail-bg" aria-hidden="true"></div>
   <div class="pw-grid" id="pwGrid">
     <div class="pw-stage">
@@ -244,6 +245,7 @@ const body = `<section class="page-body"><div class="wrap page pw ${detailBackdr
             <div class="pw-card-id">
               <h1 class="pw-title">${esc(show.title)}<span class="pw-caret">›</span></h1>
               <p class="pw-meta">${esc(metaText)}</p>
+              ${netflixDetailHTML(show.netflix)}
             </div>
             <button class="pw-more" type="button" data-pw-more>更多推荐 ›</button>
           </div>

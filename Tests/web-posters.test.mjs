@@ -125,7 +125,7 @@ test('API /api/home-feed 从 shows 表补齐 feed 条目的 poster_hd / backdrop
   assert.equal(row[1].poster_hd, '')
   assert.equal(row[1].backdrop_hd, '')
   // 旧缓存键已作废
-  assert.match(read('worker/api/src/index.js'), /\/api\/home-feed\?v=6/)
+  assert.match(read('worker/api/src/index.js'), /\/api\/home-feed\?v=7/)
 })
 
 test('API 用户进度查询带上 poster_hd / backdrop_hd 供继续观看使用', () => {

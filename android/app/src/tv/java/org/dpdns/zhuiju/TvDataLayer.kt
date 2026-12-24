@@ -110,6 +110,58 @@ internal object TvMaccmsParser {
         return "https://${uri.host.lowercase()}$path"
     }
 
+    fun parseNetflixTop10(json: JSONObject): TvNetflixTop10 {
+        val period = json.optJSONObject("period")
+        val weekStart = period?.optString("weekStart", "").orEmpty()
+        val weekEnd = period?.optString("weekEnd", "").orEmpty()
+        val label = period?.optString("label", "").orEmpty().ifBlank {
+            if (weekStart.isNotBlank() && weekEnd.isNotBlank()) "$weekStart 至 $weekEnd" else ""
+        }
+        val root = json.optJSONObject("lists") ?: JSONObject()
+        val lists = linkedMapOf<String, Map<String, List<TvNetflixItem>>>()
+        for (region in listOf("GLOBAL", "HK", "TW", "SG", "KR", "US")) {
+            val rObj = root.optJSONObject(region) ?: JSONObject()
+            val byType = linkedMapOf<String, List<TvNetflixItem>>()
+            for (mt in listOf("movie", "tv")) {
+                val arr = rObj.optJSONArray(mt) ?: JSONArray()
+                val items = ArrayList<TvNetflixItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    var showId = o.optString("showId", "").trim()
+                    if (showId == "null") showId = ""
+                    var poster = o.optString("poster", "").trim()
+                    if (poster == "null") poster = ""
+                    val inLib = o.optBoolean("inLibrary", false) && showId.isNotBlank()
+                    val nf = o.optJSONObject("netflix")
+                    val regionList = ArrayList<String>()
+                    nf?.optJSONArray("regions")?.let { ra ->
+                        for (j in 0 until ra.length()) regionList.add(ra.optString(j, ""))
+                    }
+                    items.add(
+                        TvNetflixItem(
+                            rank = o.optInt("rank", i + 1).let { if (it > 0) it else i + 1 },
+                            inLibrary = inLib,
+                            showId = if (inLib) showId else "",
+                            title = o.optString("title", "").trim().let { t -> if (t == "null") "" else t },
+                            poster = poster,
+                            netflixRegions = regionList,
+                            netflixOriginal = nf?.optBoolean("original", false) == true,
+                        )
+                    )
+                }
+                byType[mt] = items
+            }
+            lists[region] = byType
+        }
+        return TvNetflixTop10(
+            available = json.optBoolean("available", true) && weekStart.isNotBlank(),
+            periodLabel = label,
+            weekStart = weekStart,
+            weekEnd = weekEnd,
+            lists = lists,
+        )
+    }
+
     fun parseShow(obj: JSONObject): TvShow {
         val typeName = obj.optString("type_name").trim()
         val category = typeName.ifBlank {
@@ -320,6 +372,11 @@ internal open class TvMaccmsClient(address: String, key: String) {
         val json = request(listOf("ac" to "detail", "ids" to id))
         return TvMaccmsParser.parseDetail(json, id) ?: throw TvDataException("未找到该影视")
     }
+
+    open fun netflixTop10(): TvNetflixTop10 {
+        val base = apiUrl.removeSuffix(TvMaccmsParser.API_SUFFIX)
+        return TvMaccmsParser.parseNetflixTop10(requestUrl(URL("$base/netflix/top10")))
+    }
 }
 
 /** 页面只依赖这个数据层接口：远端苹果CMS + 本地续播/历史/倍速记忆。 */
@@ -334,6 +391,8 @@ internal interface TvDataSource {
     fun search(query: String, page: Int): TvPage = search(query, page, null)
     fun search(query: String, page: Int, typeId: Int?): TvPage = list(typeId, page, query)
     fun detail(id: String): TvShowDetail
+    /** Netflix 官方周榜（后端 D1 缓存，TV 端不直连 TMDB）；旧测试假数据源默认空。 */
+    fun netflixTop10(): TvNetflixTop10 = TvNetflixTop10()
     /** 按当前集拉取 Worker 现场解析的完整线路列表；失败抛出由界面退回详情线路。 */
     fun lines(showId: String, episodeIndex: Int): List<TvLineOption> = emptyList()
     /** 后台预热解析该播放地址（默认线路/下一集），结果由服务端缓存；失败不影响界面。 */
@@ -428,6 +487,8 @@ internal class TvRepository(
     override fun detail(id: String): TvShowDetail = requireClient().detail(id).also {
         synchronized(catalogLock) { catalog[id] = it.show }
     }
+
+    override fun netflixTop10(): TvNetflixTop10 = requireClient().netflixTop10()
 
     override fun lines(showId: String, episodeIndex: Int): List<TvLineOption> =
         requireClient().lines(showId, episodeIndex)

@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
@@ -95,6 +96,15 @@ internal fun DetailPage(
             val director = s.raw.optString("vod_director").trim()
             Text("主演：${actor.ifBlank { "暂无" }}  ·  导演：${director.ifBlank { "暂无" }}", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = TvHboTheme.SpaceXs).widthIn(max = 860.dp).testTag("detail-cast"))
+            if (TvNetflixRules.hasBadge(s)) {
+                Column(Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-netflix")) {
+                    Text(TvNetflixRules.detailLine(s), color = TvHboTheme.TextPrimary, style = TvHboTheme.MetaSmall, modifier = Modifier.testTag("detail-netflix-line"))
+                    if (TvNetflixRules.original(s)) {
+                        Text("N 自制", color = Color(0xFFE50914), style = TvHboTheme.Caption, fontWeight = FontWeight.Bold)
+                    }
+                    Text("上架信息来自 JustWatch", color = TvHboTheme.TextTertiary, style = TvHboTheme.Caption, modifier = Modifier.testTag("detail-netflix-source"))
+                }
+            }
             Box(Modifier.padding(top = TvHboTheme.SpaceSm).widthIn(max = 780.dp).focusable().clickable { onAction(DetailAction.OpenSynopsis) }.testTag("detail-synopsis")) {
                 Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }

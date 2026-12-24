@@ -800,6 +800,7 @@ function feedShow(r, i) {
     poster_hd: r.poster_hd || '',
     backdrop: r.backdrop || r.backdrop_url || '',
     backdrop_hd: r.backdrop_hd || '',
+    netflix: r.netflix && typeof r.netflix === 'object' ? r.netflix : null,
     synopsis: r.synopsis || r.desc || r.description || '',
     badge: r.remarks || '最近更新',
     heat: heatText(r.heatValue),

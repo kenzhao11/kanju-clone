@@ -380,6 +380,9 @@ internal fun HboPosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (TvNetflixRules.hasBadge(show)) {
+                TvNetflixBadgeTag(TvNetflixRules.badgeText(show), Modifier.align(Alignment.TopEnd).padding(TvHboTheme.SpaceXxs))
+            }
         }
         Spacer(Modifier.height(TvHboTheme.SpaceXxs))
         Text(

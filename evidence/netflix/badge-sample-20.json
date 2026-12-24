@@ -1,0 +1,415 @@
+{
+  "summary": {
+    "checked": 20,
+    "passed": 20,
+    "totalBadgesComputed": 3576,
+    "withBadge": 798,
+    "originalCount": 126
+  },
+  "rows": [
+    {
+      "title": "鱿鱼游戏 第1季",
+      "year": 2021,
+      "kind": "series",
+      "tmdbId": 93405,
+      "tmdbTitle": "Squid Game",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "鱿鱼游戏 第2季",
+      "year": 2024,
+      "kind": "series",
+      "tmdbId": 93405,
+      "tmdbTitle": "Squid Game",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "怪奇物语 第1季",
+      "year": 2016,
+      "kind": "series",
+      "tmdbId": 66732,
+      "tmdbTitle": "Stranger Things",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "怪奇物语 第4季",
+      "year": 2022,
+      "kind": "series",
+      "tmdbId": 66732,
+      "tmdbTitle": "Stranger Things",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "怪奇物语 第5季",
+      "year": 2025,
+      "kind": "series",
+      "tmdbId": 66732,
+      "tmdbTitle": "Stranger Things",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "王国 第2季",
+      "year": 2020,
+      "kind": "series",
+      "tmdbId": 70593,
+      "tmdbTitle": "Kingdom",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "猎魔人 第1季",
+      "year": 2019,
+      "kind": "series",
+      "tmdbId": 71912,
+      "tmdbTitle": "The Witcher",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "性爱自修室 第2季",
+      "year": 2020,
+      "kind": "series",
+      "tmdbId": 81356,
+      "tmdbTitle": "Sex Education",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "我们的蓝调时光",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 335339,
+      "tmdbTitle": "Our Blues",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "色戒",
+      "year": 2007,
+      "kind": "movie",
+      "tmdbId": 4588,
+      "tmdbTitle": "Lust, Caution",
+      "regions": [
+        "韩国"
+      ],
+      "regionCodes": [
+        "KR"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "新聊斋",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 284200,
+      "tmdbTitle": "Liao Zhai",
+      "regions": [],
+      "regionCodes": [],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "云初令",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 310818,
+      "tmdbTitle": "Yunchu's Vengeance",
+      "regions": [],
+      "regionCodes": [],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "现在就出发 第4季",
+      "year": 2026,
+      "kind": "variety",
+      "tmdbId": 231620,
+      "tmdbTitle": "Natural High",
+      "regions": [],
+      "regionCodes": [],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "今天是太阳雨",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 307853,
+      "tmdbTitle": "Sunshine through the Rain",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "嫁金钗",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 300146,
+      "tmdbTitle": "Where the Mask Ends",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "末路兼职",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 289517,
+      "tmdbTitle": "Dead-End Job",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": true,
+      "verifiedMatch": true
+    },
+    {
+      "title": "Doctor X:白色黑手党时代",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 293610,
+      "tmdbTitle": "Doctor X: Mafia in White",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "逐玉",
+      "year": 2026,
+      "kind": "series",
+      "tmdbId": 279388,
+      "tmdbTitle": "Pursuit of Jade",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国",
+        "美国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR",
+        "US"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "知否知否应是绿肥红瘦",
+      "year": 2018,
+      "kind": "series",
+      "tmdbId": 81502,
+      "tmdbTitle": "The Story of Ming Lan",
+      "regions": [
+        "台湾"
+      ],
+      "regionCodes": [
+        "TW"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    },
+    {
+      "title": "蜘蛛侠:崭新之日",
+      "year": 2026,
+      "kind": "movie",
+      "tmdbId": 969681,
+      "tmdbTitle": "Spider-Man: Brand New Day",
+      "regions": [
+        "香港",
+        "台湾",
+        "新加坡",
+        "韩国"
+      ],
+      "regionCodes": [
+        "HK",
+        "TW",
+        "SG",
+        "KR"
+      ],
+      "original": false,
+      "verifiedMatch": true
+    }
+  ]
+}

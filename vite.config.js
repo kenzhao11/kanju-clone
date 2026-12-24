@@ -22,6 +22,7 @@ export default defineConfig({
         sessions: resolve(__dirname, 'library/sessions/index.html'),
         download: resolve(__dirname, 'download/index.html'),
         mine: resolve(__dirname, 'mine/index.html'),
+        netflix: resolve(__dirname, 'netflix/index.html'),
         player: resolve(__dirname, 'player/index.html'),
       },
     },

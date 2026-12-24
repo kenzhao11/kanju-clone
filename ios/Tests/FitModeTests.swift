@@ -139,7 +139,8 @@ final class FitModeTests: XCTestCase, WKNavigationDelegate {
         XCTAssertEqual(state["fit"], false, "REG-020 已将在线播放画面模式交给站点播放器：\(controls)")
         XCTAssertEqual(state["bar"], false, "不能恢复注入层画面模式浮层：\(controls)")
         XCTAssertEqual(state["fullscreen"], false, "不能恢复注入层全屏控件：\(controls)")
-        XCTAssertEqual(try await objectFit(), "contain", "站点自己的默认视频样式应保持有效")
+        let initialFit = try await objectFit()
+        XCTAssertEqual(initialFit, "contain", "站点自己的默认视频样式应保持有效")
     }
 
     /// 反向对照：把档位属性拿掉之后画面必须回到站点默认的 contain。
@@ -157,9 +158,11 @@ final class FitModeTests: XCTestCase, WKNavigationDelegate {
         let before = try await objectFit()
         XCTAssertEqual(before, "contain")
         _ = try await javaScript("document.getElementById('video').dispatchEvent(new Event('play'));")
-        XCTAssertEqual(try await objectFit(), "contain", "换集播放时注入层不能改写站点画面样式")
+        let afterPlayFit = try await objectFit()
+        XCTAssertEqual(afterPlayFit, "contain", "换集播放时注入层不能改写站点画面样式")
         try await mountPage(rememberedFit: nil, resetPreference: false)
-        XCTAssertEqual(try await objectFit(), "contain", "新页面仍由站点样式决定画面比例")
+        let reloadedFit = try await objectFit()
+        XCTAssertEqual(reloadedFit, "contain", "新页面仍由站点样式决定画面比例")
         let controls = try await javaScript("!!document.getElementById('ppFit') || !!document.getElementById('iosFitBar')") as? Bool
         XCTAssertEqual(controls, false, "页面重新挂载后不能出现退役控件")
     }

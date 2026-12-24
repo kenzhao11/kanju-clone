@@ -40,7 +40,12 @@ export async function getSaved(key) {
 }
 
 export async function setSaved(key, value) {
-  try { return await withStore('readwrite', (store) => store.put(value, key)) } catch { return false }
+  try {
+    await withStore('readwrite', (store) => store.put(value, key))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function listDownloadRecords() {
@@ -64,8 +69,11 @@ export async function upsertDownloadRecord(record) {
 
 export async function removeDownloadRecord(key) {
   const write = recordWriteQueue.then(async () => {
-    const rows = (await listDownloadRecords()).filter((item) => item.key !== key)
-    return setSaved(RECORDS_KEY, rows)
+    const raw = await getSaved(RECORDS_KEY)
+    if (raw === null) return false
+    const rows = Array.isArray(raw) ? raw : []
+    const saved = await setSaved(RECORDS_KEY, rows.filter((item) => item.key !== key))
+    return saved === true
   })
   recordWriteQueue = write.catch(() => {})
   return write

@@ -13,6 +13,7 @@ import {
 } from '../episode-download.js'
 import { resolvePlay } from '../runtime.js'
 import { getSaved, setSaved, listDownloadRecords, upsertDownloadRecord, removeDownloadRecord } from '../download-store.js'
+import { deleteDownloadItem } from '../download-delete.js'
 
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -147,9 +148,11 @@ async function openLocalPlayer(item) {
 }
 
 function downloadItems() {
+  const usedRecordKeys = new Set()
   const items = localFiles.map((file) => {
-    // 只按下载完成时保存的精确文件名关联；同剧多集不能用片名模糊匹配。
-    const record = downloadRecords.find((r) => r.fileName && r.fileName === file.name)
+    // 只按下载完成时保存的精确文件名关联；同剧多集不能用片名模糊匹配；每条记录只对应一个文件。
+    const record = downloadRecords.find((r) => !usedRecordKeys.has(r.key) && r.fileName && r.fileName === file.name)
+    if (record) usedRecordKeys.add(record.key)
     return {
       key: record?.key || `file:${file.name}`,
       showId: record?.showId || '',
@@ -215,25 +218,39 @@ async function deleteDownload(item) {
     confirmed = typeof window.confirm !== 'function' || window.confirm(`确定删除${title}吗？已下载的本地文件也会一起删除。`)
   } catch {}
   if (!confirmed) return
-  if (item.handle) {
-    const removed = await removeLocalFile(item)
-    if (!removed.ok) {
-      showToast(removed.error === 'permission' ? '需要允许读写下载目录才能删除本地文件' : '无法删除本地文件，请到下载目录手动删除')
-      return
-    }
-    localFiles = localFiles.filter((file) => file.handle !== item.handle)
+  const result = await deleteDownloadItem(item, {
+    records: downloadRecords,
+    files: localFiles,
+    hasDirectory: !!downloadDir,
+    ensureWritePermission,
+    removeLocalFile,
+    rescanFiles: async () => {
+      if (!downloadDir) return []
+      localFiles = await collectVideoFiles(downloadDir)
+      return localFiles
+    },
+    removeRecord: async (key) => {
+      try { return (await removeDownloadRecord(key)) === true } catch { return false }
+    },
+  })
+  if (result.rescanned) renderDownloads()
+  if (result.removedHandle) localFiles = localFiles.filter((file) => file.handle !== result.removedHandle)
+  if (result.ok) {
+    if (result.recordRemoved) downloadRecords = downloadRecords.filter((record) => record.key !== item.key)
+    renderDownloads()
+    showToast(result.fileRemoved ? '已删除影片和本地文件' : (result.isRecord ? '已删除下载记录' : '已删除本地文件'))
+    return
   }
-  const keys = new Set([item.key])
-  for (const record of downloadRecords) {
-    if (item.fileName && record.fileName && record.fileName === item.fileName) keys.add(record.key)
+  const messages = {
+    directory: '无法访问下载目录，请先点击「选择下载目录」授权后再删除',
+    permission: '需要允许读写下载目录才能删除本地文件',
+    ambiguous: '发现多个同名文件，无法确定要删除哪一个，请先整理下载目录后再试',
+    file: result.error === 'permission' ? '需要允许读写下载目录才能删除本地文件' : '无法删除本地文件，请到下载目录手动删除',
+    record: result.fileRemoved ? '本地文件已删除，但下载记录删除失败，请重试' : '删除失败，请稍后重试',
   }
-  for (const key of keys) {
-    if (!key || String(key).startsWith('file:')) continue
-    await removeDownloadRecord(key).catch(() => {})
-  }
-  downloadRecords = downloadRecords.filter((record) => !keys.has(record.key))
-  renderDownloads()
-  showToast(item.handle ? '已删除影片和本地文件' : '已删除下载记录')
+  if (result.stage === 'record' && result.fileRemoved) renderDownloads()
+  if (result.stage === 'permission') renderDownloads(true)
+  showToast(messages[result.stage] || '删除失败，请稍后重试')
 }
 
 function renderDownloads(needsPermission = false) {

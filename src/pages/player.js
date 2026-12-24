@@ -2041,7 +2041,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
   }
   const startWatchdog = createPlaybackStartWatchdog({
-    timeoutMs: 12_000,
+    timeoutMs: 8_000,
     onTimeout: () => {
       if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
       markPlaybackFailure()

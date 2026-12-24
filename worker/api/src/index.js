@@ -16,6 +16,7 @@ import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
 import { mergeEpisodes, officialEpisodeCount } from './episode-merge.js'
 import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
+import { handleMp4Proxy, issueMp4ProxyToken } from './mp4-proxy.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -519,6 +520,7 @@ async function inspectMp4(url, signal, budget) {
     })
     if (r.status >= 400) return { ok: false, kind: 'mp4', status: r.status, error: `http_${r.status}` }
     const ct = r.headers.get('content-type') || ''
+    const mime = ct.toLowerCase().split(';')[0].trim()
     const len = r.headers.get('content-range') || r.headers.get('content-length') || ''
     const buf = await readBounded(r, 1024 * 1024)
     const kind = sniff(buf, ct)
@@ -529,7 +531,13 @@ async function inspectMp4(url, signal, budget) {
     if (!buf.byteLength) return { ok: false, kind: 'mp4', error: 'empty_media' }
     const dimensions = mediaDimensions(buf)
     const mediaUrl = probeMediaUrl(r, url)
-    return { ok: true, kind: 'mp4', length: len, ...dimensions, qualitySource: dimensions.height ? 'media' : 'unknown', mediaUrl, fingerprint: `mp4-url:${await sha(`${String(mediaUrl).split('?')[0]}|${len}`)}` }
+    const fingerprint = `mp4-url:${await sha(`${String(mediaUrl).split('?')[0]}|${len}`)}`
+    // 上游把 MP4 字节标成 image/*（如官方V .jpg 地址）或其他非 video/* 时，浏览器原生 <video> 可能直接拒播。
+    // 这类候选不能 verified，也不能混进普通首选；标记 untrustedContentType 由选线降权到末位。
+    if (!mime.startsWith('video/')) {
+      return { ok: true, kind: 'mp4', contentType: mime, untrustedContentType: true, length: len, ...dimensions, qualitySource: dimensions.height ? 'media' : 'unknown', mediaUrl, fingerprint }
+    }
+    return { ok: true, kind: 'mp4', contentType: mime, length: len, ...dimensions, qualitySource: dimensions.height ? 'media' : 'unknown', mediaUrl, fingerprint }
   } catch (error) {
     return { ok: false, kind: 'mp4', error: error?.message === 'probe_budget_exceeded' ? 'probe_budget_exceeded' : 'fetch_failed' }
   }
@@ -573,13 +581,14 @@ async function setHealth(env, showId, provider, verdict, detail = '') {
 // 原站对 Worker 出口会限流 resolve-line（实测 429）。同一集上次验证过的直链仍可用时，
 // 用它顶上，避免只因为限流就把原站默认线路换掉。只认同一 show+集+provider+标签的记录。
 async function cachedSourceUrl(env, showId, epIdx, line) {
-  const rows = await dbAll(env, `SELECT url,label,checked_at FROM sources
+  const rows = await dbAll(env, `SELECT url,label,kind,checked_at FROM sources
     WHERE show_id=? AND ep_idx=? AND provider=? AND status='ok' AND url IS NOT NULL AND url<>''
     ORDER BY checked_at DESC`, showId, Number(epIdx), line.provider).catch(() => [])
   // 空标签的旧记录不能冒充任何语言版本：必须标签完全一致才复用，否则可能把
   // 普通话直链当成粤语默认线返回。
   const hit = rows.find((row) => String(row.label || '') === String(line.label || ''))
   if (!hit) return ''
+  if (isSuspectMp4Url(hit.url, hit.kind)) return ''
   // 按签名 URL 的真实过期时间判有效（提前 5 分钟作废）；读不到过期时间最多缓存 10 分钟。
   if (!isUsableCachedUrl(hit.url, parseSqliteTimestamp(hit.checked_at))) return ''
   return hit.url
@@ -653,7 +662,22 @@ async function loadSkipSettings(env, showId) {
 // 一条 D1 记录能不能直接拿来起播：按签名 URL 真实过期时间判（signed-url.js），
 // 不再用 7 天上限——签名直链会过期，缓存再新、签名过期也不能返回。
 function freshVerifiedRow(row) {
-  return isUsableCachedUrl(row.url, parseSqliteTimestamp(row.checked_at))
+  return !isSuspectMp4Url(row.url, row.kind) && isUsableCachedUrl(row.url, parseSqliteTimestamp(row.checked_at))
+}
+
+function isSuspectMp4Url(url, kind = 'mp4') {
+  if (String(kind || 'mp4') !== 'mp4') return false
+  try {
+    const parsed = new URL(String(url || ''))
+    return /(?:^|\.)byteimg\.com$/i.test(parsed.hostname)
+      || /(?:\.jpe?g(?:$|~)|image\.image(?:$|\?))/i.test(parsed.pathname + parsed.search)
+  } catch {
+    return false
+  }
+}
+
+function playableVideoContentType(type) {
+  return String(type || '').toLowerCase().split(';')[0].trim().startsWith('video/')
 }
 
 async function localSkipSettings(env, showId, idx) {
@@ -760,6 +784,7 @@ async function playFromVerifiedLineSource(env, showId, idx, requestedLine) {
   const fresh = rows.filter(freshVerifiedRow)
   if (!fresh.length) return null
   const matches = fresh.filter((row) => String(row.status || 'ok') === 'ok'
+    && !isSuspectMp4Url(row.url, row.kind)
     && String(row.label || '').trim() !== ''
     && matchesLineKey({ provider: row.provider, label: row.label }, requestedLine))
   if (!matches.length) return null
@@ -844,7 +869,7 @@ async function invalidateExpiredSources(env, showId, idx) {
   }
 }
 
-async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
+async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false, requestOrigin = '') {
   const playStartedAt = Date.now()
   const budget = createProbeBudget()
   const requestedQuality = Number(targetQuality) || 0
@@ -1095,7 +1120,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
-      if (defItem?.ok && defUrl) {
+      if (defItem?.ok && defUrl && !defItem.untrustedContentType) {
         // 片头片尾读取与落盘已验证直链互不依赖，并行做（各省一次 D1 往返的关键路径等待）。
         const [{ skip: localSkip }] = await Promise.all([
           localSkipSettings(env, showId, idx),
@@ -1160,10 +1185,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const returnSeq = async (item) => {
       const { skip: localSkip } = await localSkipSettings(env, showId, idx)
       const url = item.mediaUrl || item.url
-      if (!item.tentative) await saveSource(env, showId, Number(idx), { provider: item.line.provider, label: item.line.label, url, kind: item.kind, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height) || null, status: 'ok' }).catch(() => {})
+      if (!item.tentative && !item.untrustedContentType) await saveSource(env, showId, Number(idx), { provider: item.line.provider, label: item.line.label, url, kind: item.kind, fingerprint: item.fingerprint, segments: item.segments, duration: item.duration, quality: Number(item.height) || null, status: 'ok' }).catch(() => {})
       const value = buildFastPlayValue(item.line, url, item.kind, {
-        verified: !item.tentative,
-        probeDegraded: !!item.tentative,
+        verified: !item.tentative && !item.untrustedContentType,
+        probeDegraded: !!item.tentative || !!item.untrustedContentType,
         chosenStatus: probeStatus(item),
         fingerprint: item.fingerprint,
         segments: item.segments,
@@ -1192,7 +1217,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const seqStartedAt = new Array(earlyCandidates.length).fill(0)
     let prefixTimer = null
     const acceptable = (item) => {
-      if (!item?.ok) return false
+      if (!item?.ok || item.untrustedContentType) return false
       const q = Number(item.height || item.variantHeight) || 0
       return requestedQuality <= 0 || q >= requestedQuality
     }
@@ -1207,7 +1232,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
           }
           return
         }
-        if (item.ok && !fallbackOk) fallbackOk = item
+        if (item.ok && !item.untrustedContentType && !fallbackOk) fallbackOk = item
         if (acceptable(item)) {
           earlyWinner = item
           stopping = true
@@ -1240,7 +1265,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         if (!item.ok) {
           await saveSeqFailure(item)
           if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
-        } else if (item.ok && !fallbackOk) {
+        } else if (item.ok && !item.untrustedContentType && !fallbackOk) {
           fallbackOk = item
         }
         checkEarly()
@@ -1310,7 +1335,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const mediaCandidates = probed.map((item) => ({ ...item.line, ...item, quality: Number(item.height || item.variantHeight) || 0 }))
   // 原站默认线路解析出了地址、只是 Worker 出口探测超时/失败时，不要因为我们的网络
   // 限制把用户切到别家线路：浏览器在用户自己的网络里仍可能正常播放。标记为未验证交给播放器。
-  const tentativeDefault = !requestedLine && !mediaCandidates.some((item) => item.ok && item.originDefault)
+  const tentativeDefault = !requestedLine && !mediaCandidates.some((item) => item.ok && item.originDefault && !item.untrustedContentType)
     ? mediaCandidates.find((item) => item.originDefault && item.tentative && item.url)
     : null
   const chosen = requestedLine
@@ -1328,9 +1353,13 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   if (chosen) {
     const { line, mediaUrl, fingerprint: fp, kind, segments, duration, height = 0, width = 0 } = chosen
     const quality = Number(height || chosen.variantHeight) || 0
-    const url = mediaUrl || chosen.url
+    let url = mediaUrl || chosen.url
+    if (kind === 'mp4' && chosen.untrustedContentType) {
+      const token = await issueMp4ProxyToken(env.KJ_SECRET, url)
+      if (token && requestOrigin) url = `${requestOrigin}/api/mp4-proxy/${encodeURIComponent(token)}`
+    }
     // 未验证线路不能写进 sources 冒充已验证片源。
-    if (!chosen.tentative) await saveSource(env, showId, Number(idx), { provider: line.provider, label: line.label, url, kind, fingerprint: fp, segments, duration, quality: quality || null, status: 'ok' })
+    if (!chosen.tentative && !chosen.untrustedContentType) await saveSource(env, showId, Number(idx), { provider: line.provider, label: line.label, url: chosen.mediaUrl || chosen.url || url, kind, fingerprint: fp, segments, duration, quality: quality || null, status: 'ok' })
     const value = {
       showId,
       idx: Number(idx),
@@ -1346,8 +1375,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       qualitySource: chosen.qualitySource || 'unknown',
       firstSegmentMs: chosen.firstSegmentMs ?? null,
       fingerprint: fp,
-      verified: !chosen.tentative,
-      probeDegraded: !!chosen.tentative || (defaultUnverified && chosen.line.provider !== defaultItem.line.provider),
+      verified: !chosen.tentative && !chosen.untrustedContentType,
+      probeDegraded: !!chosen.tentative || !!chosen.untrustedContentType || (defaultUnverified && chosen.line.provider !== defaultItem.line.provider),
       originDefaultStatus,
       sourceFromCache: !!chosen.fromCache,
       skip,
@@ -1620,6 +1649,8 @@ export default {
     const tvPath = parseTvPath(u.pathname)
     if (tvPath) return handleTvRequest(request, env, ctx, u, tvPath)
     try {
+      const mp4Proxy = u.pathname.match(/^\/api\/mp4-proxy\/([^/]+)$/)
+      if (mp4Proxy) return handleMp4Proxy(request, env, mp4Proxy[1])
       if (u.pathname === '/api/health') {
         return json({ ok: true, service: 'kanju-api', runtime: 'cloudflare-worker', time: new Date().toISOString() })
       }
@@ -2072,7 +2103,7 @@ export default {
         const quality = Number(u.searchParams.get('quality')) || 0
         // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
         const user = await authenticate(request, env)
-        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
+        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx, false, u.origin)
         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
         return json({ object: 'play', ...out, attemptId })
       }

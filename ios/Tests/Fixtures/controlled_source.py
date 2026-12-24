@@ -50,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         norange = path.startswith("/norange")
+        image_mime = path.startswith("/image-mime")
         start = 0
         if not norange:
             header = self.headers.get("Range") or ""
@@ -65,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
         else:
             self.send_response(206 if start else 200)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", "image/jpeg" if image_mime else "video/mp4")
         self.send_header("Content-Length", str(remaining))
         if not norange:
             self.send_header("Accept-Ranges", "bytes")

@@ -45,8 +45,8 @@
 
 ### 3.1 `inspectMp4` 与选线降权
 
-- 现状：`worker/api/src/index.js` 的 `inspectMp4()` 仅在 `sniff(buf, ct)` 检出 `image`（要求 `image/*` 且 JPEG/PNG 头）时报 `placeholder_image`；如果服务端给 `Content-Type: image/jpeg` 但前 64 字节是 `ftyp`（字节伪装成图片扩展名），`sniff()` 直接返回 `mp4` 并 `ok:true`。
-- 规则：对 MP4 候选，响应 `Content-Type` 为 `image/*` 或不是 `video/*`（例如 `application/octet-stream`、空值）时，**绝不能 `verified:true` 进 `ok:true` 首选路径**。将这类候选标为 `untrustedContentType` / `ok:false`（降级为末位兜底候选，排在所有 `video/*` 正常线路之后），同时在 `selectPlayable` 与早返回快路径（`earlyCandidates`/`acceptable`）中让有正常 `video/*` 候选优先，避免 `originDefault` 或高清晰度标签让伪装线路排第一。
+- 现状：`worker/api/src/index.js` 的 `inspectMp4()` 只按 `ftyp` 判断 MP4，未要求响应 `Content-Type` 为 `video/*`。
+- 规则：对 MP4 候选，响应 `Content-Type` 非 `video/*` 时带 `untrustedContentType`，绝不能 `verified:true`、写入验证缓存或覆盖 `video/*` 候选；选线比较与 `originDefault` 快路径均将其放在末位。用户显式选该线路时可返回绑定具体 URL 的代理地址，API 仍标 `verified:false`。
 - 缓存防线：`freshVerifiedRow()`、`cachedSourceUrl()`、`playFromVerifiedSources()`、`playFromVerifiedLineSource()` 一并拦截：
   1. 已知图片域名 `*.byteimg.com`（或 URL 路径含 `.jpg`/`image.image` 且非真实媒体验证）的旧 `sources` 记录不得再直接返回；
   2. 即使本地或线上 D1 残留旧 `status='ok'` 行，选线阶段也排除伪装地址，并在修复上线后对正式 D1 执行定向清理（本任务授权范围内只清理本次错误验证的 `official-v` 图片域名 `ok` 记录，清除前记录条数与范围）。
@@ -62,14 +62,21 @@
 
 ## 4. 前端 8 秒无 `loadedmetadata` 自动切线
 
-- 现状 `src/pages/player.js`：首条线路只有 **12 秒** `startFailureTimer`（且以 `playing` 清除，卡 00:00 或极慢无元数据时等待过久），并且 `switchToNextLine()` 只在循环内最多尝试 `MAX_AUTO_ALTERNATIVES = 4` 条候选，超出 4 条后即使还有未试线路也会报「所有线路均播放失败」。
+- 现状 `src/pages/player.js`：首条线路有 12 秒 `startFailureTimer`，且 `switchToNextLine()` 最多尝试 `MAX_AUTO_ALTERNATIVES = 4` 条候选。
 - 修改：
-  1. 每次挂载新播放地址后启动 **8 秒 `loadedmetadata` 看门狗**：8 秒内未收到 `loadedmetadata`（`video.readyState < 1`）即判该线路起播超时，标记该线失败并触发 `switchToNextLine()`；一旦 `loadedmetadata`（或 `playing`）到达立即清除定时器。
+  1. 每次挂载新播放地址后启动独立 watchdog 模块提供的 **8 秒 `loadedmetadata` 看门狗**：未收到 metadata 即触发自动换线；generation/source attempt 不匹配时忽略旧定时器。
   2. 自动换线遍历**全部剩余未试候选**，直到有一条起播成功，只有所有候选（含补拉完整线路列表后的候选）全部失败才提示失败。
 
 ## 5. 测试与 CI 计划
 
-1. 测试先行：新增 `ios/Tests/PlaybackTests.swift` XCTest 复现用例（模拟 `/api/play` 返回图片 `Content-Type` 语义的伪装线路导致 8 秒无 `loadedmetadata` 时自动切下一线路），并补 Node 后端选线/转发/8 秒看门狗用例；先提交推送观察 CI 红（证明新用例在旧实现上失败）。
-2. 再提交实现修复、`ios/REGRESSIONS.md` 记录（REG 编号递增）与清理正式 D1 错误缓存验证记录；推送后观察绿 CI（区分 `main` 既有基线/环境失败）。
+1. 测试先行：已推真实 WKWebView + 受控 MP4 fixture 的 XCTest 复现提交 `ff1adeb`；CI `51511521878` 已进入 WKWebView simulator step，但截至 04:59Z 仍运行，尚未观察到红/绿结果。Node 用例覆盖 MIME 选线、Range 转发、HMAC 与 watchdog。
+2. 修复实现、`ios/REGRESSIONS.md`、全量测试和绿 CI 尚待完成；本次不能声称“红后绿”闭环。
 3. 本地 `node --test ios/Tests/*.test.mjs Tests/*.test.mjs` 只允许已知失败（本次 `main` 基线实测 533 项，528 通过、5 项 `coverPathGuard` Windows EPERM 符号链接失败，任务允许最多已知 7 失败）。
 4. Chrome 桌面（`--mute-audio`）验证《云初令》《新聊斋》第 1 集一次播放出画面并记录点击到首帧耗时；若因未登录站点 cookie 密码门或本机网络无法访问线上站点，则明确记录障碍与替代验证证据。
+
+### 本次执行补充（2026-12-24）
+
+- 定向清理前 SELECT 命中 77 条；只删除 official-v/status=ok/kind=mp4/byteimg.com 错误验证记录，D1 返回 changes=77，复查 official-v/status=ok 为 0。官方S缓存未触碰。
+- Worker 代理只签 https://*.byteimg.com URL，HMAC token 绑定 URL/30 分钟 TTL；仅 GET/HEAD、单 Range（64 MiB 上限），流式透传 body 并声明 video/mp4，不缓冲整片。以上是当前未推送实现评估，并非已发布服务行为。
+- 公网 /api/health 可访问；zhuiju.dpdns.org 播放页面受 zj_auth 密码门保护，本机 Chrome profile 未找到该 cookie，线上内容播放验证受登录态阻碍。
+- 静音 headless Chrome 打开《云初令》第1集播放页，实际显示站点密码输入框；未尝试破解/绕过密码门。匿名 API 替代证据：《云初令》第1集返回有效 HLS、`verified=true`；《新聊斋》第1集返回有效 HLS、`verified=true`、Worker 首片探测 342ms。API 结果不等于真实 Chrome 首帧，首帧时间未能记录，需登录态验收。

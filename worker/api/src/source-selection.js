@@ -84,10 +84,11 @@ export function selectPlayable(results, { preferred = '', targetQuality = 0 } = 
   // 用户没手动选过线路时，默认用对照表记录的原站默认线路，与原站保持一致。
   // 只认 originDefault 标记（对照表命中），上游 selected 不参与。
   if (!preferred) {
-    const originDefault = candidates.find((line) => line.originDefault)
+    const originDefault = candidates.find((line) => line.originDefault && !line.untrustedContentType)
     if (originDefault) return originDefault
   }
   candidates.sort((a, b) => {
+    if (!!a.untrustedContentType !== !!b.untrustedContentType) return a.untrustedContentType ? 1 : -1
     const qa = Number(a.quality) || 0
     const qb = Number(b.quality) || 0
     const target = Number(targetQuality) || 1080

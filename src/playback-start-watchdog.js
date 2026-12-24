@@ -1,4 +1,4 @@
-﻿export function createPlaybackStartWatchdog({ timeoutMs = 12000, onTimeout, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+﻿export function createPlaybackStartWatchdog({ timeoutMs = 8000, onTimeout, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let timer = null
   const stop = () => {
     if (timer !== null) clearTimer(timer)

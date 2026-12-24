@@ -1,5 +1,15 @@
 # iOS 回归清单
 
+## REG-048 官方V MP4 被标为 image/jpeg 后停在 00:00
+
+- **现象**：官方V 直链字节为 MP4（`ftyp`），但响应 MIME 为 `image/jpeg`；WKWebView 不触发 `loadedmetadata`，播放器停在 `00:00`。后端此前只按文件头验证，错误把线路作为可验证视频缓存。
+- **复现**：`PlaybackTests.testImageContentTypeOfficialVStuckAtZeroSwitchesLineWithinEightSeconds` 使用受控 `image/jpeg` MP4 响应确认无 metadata，再由启动 watchdog 切换到 `video/mp4` 线路并验证真实画面推进；`Tests/official-v-play.test.mjs` 覆盖 Worker MIME/选线/签名 Range 与 watchdog。
+- **修复**：非 `video/*` MP4 不能标为已验证或写入 `sources`，选线（含原站默认）将其降到末位；对用户显式选择的官方V签发限时 HMAC URL 代理，流式回 `video/mp4` 并支持单 Range。网页无 `loadedmetadata` 8 秒后换线，并遍历所有候选。
+- **缓存**：修复前定向删除 D1 `official-v/status=ok/kind=mp4/byteimg.com` 77 条，执行后复查为 0；未改官方S记录。
+- **验证**：Node 专项 5/5、Worker/watchdog 语法检查通过；指定全量 Node 测试发现 5 个 Windows symlink `EPERM`（已知）和 1 个 `playback-api.test.mjs` MP4 URL 指纹 fixture 碰撞断言失败（待与 main 基线核对）。测试提交 `ff1adeb` 的 WKWebView CI 仍在模拟器回归步骤，修复提交后的绿 CI 待观察。真机安装包、线上 Worker 部署与合并 main 均不在本任务范围。
+- **真机验收**：仍需安装审核通过的构建，确认真实官方V/官方S 出画面、Range 拖动、自动换线成功率不低于 main。
+- **修复版本**：未合并/未打包。
+
 每次修完真机问题都往这里加一条。**先写复现测试并确认它在修复前失败，再改代码**，然后更新本表。
 「修复版本」写这次修复随包的版本号；`测试名` 是 `node --test ios/Tests/*.test.mjs` 里的用例名，
 能直接用 `--test-name-pattern` 单独跑。

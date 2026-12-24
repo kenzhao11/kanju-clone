@@ -53,6 +53,7 @@ function fixture(t, { media = 'hls', sameContent = false, lines = ['bad', 'good'
     const body = url.pathname.endsWith('.mp4') ? mp4
       : url.pathname.endsWith('.m3u8') ? `#EXTM3U\n#EXTINF:4,\n${heightHit ? name.replace(/\.m3u8$/, '.ts') : `${second ? 2 : 1}.ts`}`
         : segments[heightHit ? (heightHit[1] === '1080' ? 1 : 0) : Number(second)]
+    if (url.pathname.endsWith('.mp4')) headers['content-type'] = 'video/mp4'
     const response = new Response(body, { headers })
     Object.defineProperty(response, 'url', { value: url.href })
     return response

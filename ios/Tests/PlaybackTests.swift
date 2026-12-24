@@ -268,7 +268,7 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
             function onMetadata(){if(done)return;done=true;watchdog.stop();resolve(false)}
             video.addEventListener('loadedmetadata',onMetadata,{once:true});
             watchdog.start();
-            video.src='http://127.0.0.1:8765/sample.jpg?official-v';
+            video.src='http://127.0.0.1:8766/image-mime-official-v';
             video.load();
             video.play().catch(function(){});
           });

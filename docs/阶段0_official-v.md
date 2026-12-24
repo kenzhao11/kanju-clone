@@ -80,3 +80,9 @@
 - Worker 代理只签 https://*.byteimg.com URL，HMAC token 绑定 URL/30 分钟 TTL；仅 GET/HEAD、单 Range（64 MiB 上限），流式透传 body 并声明 video/mp4，不缓冲整片。以上是当前未推送实现评估，并非已发布服务行为。
 - 公网 /api/health 可访问；zhuiju.dpdns.org 播放页面受 zj_auth 密码门保护，本机 Chrome profile 未找到该 cookie，线上内容播放验证受登录态阻碍。
 - 静音 headless Chrome 打开《云初令》第1集播放页，实际显示站点密码输入框；未尝试破解/绕过密码门。匿名 API 替代证据：《云初令》第1集返回有效 HLS、`verified=true`；《新聊斋》第1集返回有效 HLS、`verified=true`、Worker 首片探测 342ms。API 结果不等于真实 Chrome 首帧，首帧时间未能记录，需登录态验收。
+
+### 本轮补充验证（2026-12-24）
+
+- Owner 提供密码后尝试通过站点密码门进行静音 Chrome 实播。播放器路由成功打开，但自动化等待 `#bigPlay` 可见时超时：元素存在但处于 `hidden` 状态；此次没有得到可确认的点击事件、`loadedmetadata`/首帧或拖动结果。因此《云初令》第1集与《新聊斋》第1集的真实播放、线路名称（是否 `1080P-官方V`）、代理响应和首帧耗时均未能验收，不能用 API 线路响应代替；没有记录或复述访问密码。
+- 完整模拟器 XCTest run `51514613651` 终态为 **failure**。本次新增 `PlaybackTests.testImageContentTypeOfficialVStuckAtZeroSwitchesLineWithinEightSeconds` 失败根因已从日志确认：`PlaybackTests.swift:73` 将含 ES `export` 的模块脚本直接注入 WKWebView，报 `SyntaxError: Unexpected keyword 'export'`；属于本次测试注入方式问题。该 run 还存在 `InjectedUITests`、下载集成测试及其他既有 XCTest 失败，不能据此判为全套通过。
+- 后续返工 run `51517276958` 终态为 **success**。这只确认返工提交对应 CI 通过，不改变上述 run 的失败结论，也不构成线上 Chrome 实播证据。

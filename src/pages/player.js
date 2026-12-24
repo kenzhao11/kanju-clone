@@ -15,6 +15,7 @@ import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap } from '../player-policy.js'
+import { createPlaybackStartWatchdog } from '../playback-start-watchdog.js'
 import {
   FILL_MODES,
   SPEED_OPTIONS,
@@ -1709,7 +1710,6 @@ let nextCancelledFor = null
 const failedLines = new Set()
 let playbackAttemptResultSent = false
 let activeAttemptId = ''
-const MAX_AUTO_ALTERNATIVES = 4
 const nextCue = document.getElementById('nextCue')
 const nextCueText = document.getElementById('nextCueText')
 
@@ -1829,7 +1829,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
     const wasPlaying = playbackWanted
     const requestedProviders = new Set(candidates.map((option) => option.provider))
     const ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: actualQuality || 1080 })
-    for (const candidate of ordered.slice(0, MAX_AUTO_ALTERNATIVES)) {
+    for (const candidate of ordered) {
       if (generation !== playGeneration || !playbackWanted) return
       const controller = new AbortController()
       playRequest = controller
@@ -2040,13 +2040,21 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     playbackAttemptResultSent = true
     void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
   }
-  const startFailureTimer = setTimeout(() => {
-    markPlaybackFailure()
-    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
-  }, 12_000)
+  const startWatchdog = createPlaybackStartWatchdog({
+    timeoutMs: 12_000,
+    onTimeout: () => {
+      if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
+      markPlaybackFailure()
+      if (playbackWanted && !mediaStarted) void switchToNextLine(generation)
+    },
+  })
+  startWatchdog.start()
+  video.addEventListener('loadedmetadata', () => {
+    if (generation === playGeneration && sourceAttempt === playbackAttemptId) startWatchdog.loadedMetadata()
+  }, { once: true })
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
-    clearTimeout(startFailureTimer)
+    startWatchdog.stop()
     if (!playbackWanted) {
       video.pause()
       return

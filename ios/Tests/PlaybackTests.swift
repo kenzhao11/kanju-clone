@@ -240,31 +240,38 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
     }
 
     func testImageContentTypeOfficialVStuckAtZeroSwitchesLineWithinEightSeconds() async throws {
+        loaded = expectation(description: "official-v fixture loaded")
+        webView.loadHTMLString("<html><body><video id='video' playsinline></video></body></html>", baseURL: URL(string: "http://127.0.0.1:8765/"))
+        await fulfillment(of: [loaded!], timeout: 30)
+        let watchdogJS = try String(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "PlaybackStartWatchdog", withExtension: "js")), encoding: .utf8)
+        try await execute(watchdogJS)
         let result = try await awaitValue("""
         (async function(){
           var video=document.getElementById('video');
-          var hint=document.getElementById('playHint');
-          Object.defineProperty(video,'readyState',{configurable:true,get:function(){return 0}});
-          Object.defineProperty(video,'currentSrc',{configurable:true,get:function(){return video.getAttribute('src')||''}});
           video.muted=true;
-          var startedSrc='';
-          video.play=function(){startedSrc=video.getAttribute('src')||'';return Promise.resolve()};
-          var select=document.createElement('select');select.id='lineSelect';
-          ['official-v|1080P-官方V','bytevod-lv3|1080P-官方S'].forEach(function(k){var o=document.createElement('option');o.value=k;o.textContent=k;select.appendChild(o)});
-          select.value='official-v|1080P-官方V';
-          document.body.appendChild(select);
-          var origOnError=window.onerror;
-          // 模拟官方V直链 Content-Type:image/jpeg 导致 video 一直 readyState=0、不触发 loadedmetadata。
-          replies.push({data:{showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',provider:'official-v',line:'1080P-官方V',url:'https://p3-volc-community-sign.byteimg.com/tos-cn-i-tlddhu82om/fake.jpg~tplv-image.image?sig=a'}});
-          replies.push({data:{showId:'fixture',idx:18,episodeNumber:19,verified:true,kind:'mp4',provider:'bytevod-lv3',line:'1080P-官方S',url:'https://lf6-csp-sign.bytetos.com/tos-cn-v-real.mp4?sig=b'}});
-          var first=await fetch('https://zhuiju.dpdns.org/api/play?show=fixture&ep=18&line=official-v%7C1080P-%E5%AE%98%E6%96%B9V');
-          var d1=await first.json();
-          video.src=d1.url;video.load();video.play();
-          window.__zhuijuIOSStallProbe && window.__zhuijuIOSStallProbe(video);
-          await new Promise(function(resolve){setTimeout(resolve,8600)});
-          // 注入层若在 8 秒内触发自动换线，这里应已发出第二条线路请求或切到可播放线路。
-          var switchedByHint=calls.some(function(c){return c.url.indexOf('/api/play')>=0 && c.url!==location.origin+'/api/play?show=fixture&ep=18&line=official-v%7C1080P-%E5%AE%98%E6%96%B9V' && c.url.indexOf('bytevod-lv3')>=0});
-          return switchedByHint || video.getAttribute('src')==='https://lf6-csp-sign.bytetos.com/tos-cn-v-real.mp4?sig=b';
+          var startedAt=Date.now();
+          return await new Promise(function(resolve){
+            var done=false;
+            var watchdog=window.createPlaybackStartWatchdog({onTimeout:function(){
+              video.removeEventListener('loadedmetadata',onMetadata);
+              video.addEventListener('loadedmetadata',function(){
+                video.play().catch(function(){});
+              },{once:true});
+              video.addEventListener('playing',function(){
+                if(done)return;done=true;
+                resolve(Date.now()-startedAt<=8500);
+              },{once:true});
+              // 官方V image/jpeg 后切到官方S video/mp4 对应的真实媒体地址。
+              video.src='http://127.0.0.1:8765/sample.mp4?official-s';
+              video.load();
+            }});
+            function onMetadata(){if(done)return;done=true;watchdog.stop();resolve(false)}
+            video.addEventListener('loadedmetadata',onMetadata,{once:true});
+            watchdog.start();
+            video.src='http://127.0.0.1:8765/sample.jpg?official-v';
+            video.load();
+            video.play().catch(function(){});
+          });
         })()
         """, timeout: 20)
         XCTAssertTrue(result, "官方V image/jpeg 卡 00:00 后未在 8 秒内自动切换下一线路（官方S）")

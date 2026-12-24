@@ -1,4 +1,4 @@
-﻿name: Build unsigned iOS IPA
+name: Build unsigned iOS IPA
 
 on:
   workflow_dispatch:
@@ -55,7 +55,10 @@ jobs:
         run: |
           mkdir -p Tests
           test -s Tests/sample.mp4
+          cp Tests/sample.mp4 Tests/sample.jpg
+          cp ../src/playback-start-watchdog.js ZhuijuAI/PlaybackStartWatchdog.js
           test -s Tests/sample.m3u8
+          cp Tests/sample.mp4 Tests/sample.jpg
           cp ZhuijuAI/Info.plist FixtureInfo.plist
           /usr/libexec/PlistBuddy -c 'Delete :NSAppTransportSecurity' FixtureInfo.plist || true
           /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' FixtureInfo.plist

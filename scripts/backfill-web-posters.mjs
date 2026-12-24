@@ -13,8 +13,8 @@
 //
 // 可选环境变量：TMDB_API_BASE（默认 https://api.themoviedb.org/3）、TMDB_READ_TOKEN（v4 Bearer，配了就不需要 API_KEY）。
 import { DatabaseSync } from 'node:sqlite'
-import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { writeFileSync, unlinkSync, existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { hdImagePath } from '../worker/api/src/poster-images.js'
@@ -104,6 +104,25 @@ async function tmdbGet(pathname, query, { apiKey, token }) {
   const headers = { accept: 'application/json' }
   if (token) headers.authorization = `Bearer ${token}`
   else url.searchParams.set('api_key', apiKey)
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || ''
+  if (proxy && process.env.KANJU_TMDB_USE_CURL !== '0') {
+    const out = await new Promise((resolve, reject) => {
+      const child = spawn('curl', ['-sS', '-m', '25', '--retry', '3', '--retry-delay', '1', '--retry-all-errors', '-w', '\n%{http_code}', url.href], { timeout: 120000 })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (chunk) => { stdout += chunk })
+      child.stderr.on('data', (chunk) => { stderr += chunk })
+      child.on('error', reject)
+      child.on('close', (code) => {
+        if (code !== 0) reject(new Error(`TMDB ${pathname} curl_failed ${stderr.slice(0, 80)}`))
+        else resolve(stdout)
+      })
+    })
+    const at = out.lastIndexOf('\n')
+    const status = at >= 0 ? Number(out.slice(at + 1)) : 0
+    if (status < 200 || status >= 300) throw new Error(`TMDB ${pathname} HTTP ${status}`)
+    return JSON.parse(out.slice(0, at))
+  }
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(20000) })
   if (!res.ok) throw new Error(`TMDB ${pathname} HTTP ${res.status}`)
   return res.json()
@@ -143,10 +162,12 @@ function loadShowsFromSqlite(dbPath) {
 
 function loadShowsFromRemote() {
   const sql = 'SELECT id,title,year,content_kind AS kind FROM shows ORDER BY heat_value DESC, id ASC LIMIT 100000'
-  const r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'kanju-db', '--remote', '--json', '--command', sql], {
+  const command = `npx wrangler d1 execute kanju-db --remote --json --command "${String(sql).replace(/"/g, '\\"')}"`
+  const r = spawnSync(command, {
     encoding: 'utf8',
     shell: process.platform === 'win32',
     timeout: 120000,
+    maxBuffer: 64 * 1024 * 1024,
   })
   if (r.status !== 0) throw new Error(`wrangler d1 execute failed: ${(r.stderr || r.stdout || '').slice(0, 400)}`)
   const text = r.stdout || ''
@@ -159,11 +180,14 @@ function loadShowsFromRemote() {
 async function mapLimit(items, concurrency, fn) {
   const results = new Array(items.length)
   let next = 0
+  let done = 0
   const workers = Array.from({ length: Math.max(1, concurrency) }, async () => {
     while (true) {
       const i = next++
       if (i >= items.length) return
       results[i] = await fn(items[i], i)
+      done++
+      if (done % 250 === 0 || done === items.length) console.error(`backfill progress: ${done}/${items.length}`)
     }
   })
   await Promise.all(workers)
@@ -189,15 +213,26 @@ async function main() {
   const sqlOut = arg('--sql', '')
   const limit = Number(arg('--limit', '0')) || 0
   const concurrency = Number(arg('--concurrency', '4')) || 4
+  const resume = args.includes('--resume')
+  let priorSqls = []
+  let processedIds = new Set()
+  if (resume && sqlOut && existsSync(sqlOut)) {
+    priorSqls = readFileSync(sqlOut, 'utf8').split(/\r?\n/).filter(Boolean)
+    for (const line of priorSqls) {
+      const m = / WHERE id='((?:[^']|'')*)';$/.exec(line)
+      if (m) processedIds.add(m[1].replace(/''/g, "'"))
+    }
+  }
 
   let db = null
   let rows
   if (remote) rows = loadShowsFromRemote()
   else ({ db, rows } = loadShowsFromSqlite(dbPath))
   if (limit > 0) rows = rows.slice(0, limit)
+  if (processedIds.size) rows = rows.filter((r) => !processedIds.has(String(r.id ?? '')))
 
-  const stats = { total: rows.length, matched: 0, posterHd: 0, backdropHd: 0, unmatched: 0, errors: 0 }
-  const sqls = []
+  const stats = { total: rows.length, skippedPrior: processedIds.size, matched: 0, posterHd: 0, backdropHd: 0, unmatched: 0, errors: 0 }
+  const sqls = [...priorSqls]
   const errors = []
   const results = await mapLimit(rows, concurrency, async (show) => {
     try {
@@ -221,6 +256,7 @@ async function main() {
   }
   if (sqlOut) {
     writeFileSync(sqlOut, sqls.join('\n') + (sqls.length ? '\n' : ''), 'utf8')
+    if (errors.length) writeFileSync(`${sqlOut}.errors.json`, JSON.stringify(errors, null, 2), 'utf8')
     console.log(`SQL 已写入 ${sqlOut}（${sqls.length} 条）`)
   }
   if (apply && !remote && db) {

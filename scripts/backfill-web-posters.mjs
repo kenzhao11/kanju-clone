@@ -26,8 +26,116 @@ export function normalizeTitle(value) {
     .normalize('NFKC')
     .trim()
     .replace(/\s+/g, '')
-    .replace(/[：:·・,，.。!！?？\-—–_()（）【】\[\]《》'"“”‘’]/g, '')
+    .replace(/[：:·・‧•∙,，.。!！?？\-—–_()（）【】\[\]《》'"“”‘’]/g, '')
     .toLowerCase()
+}
+
+function chineseNumberToInt(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw) return 0
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const digits = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+  if (raw === '十') return 10
+  if (raw.includes('十')) {
+    const [a, b] = raw.split('十')
+    return (a ? digits[a] || 0 : 1) * 10 + (b ? digits[b] || 0 : 0)
+  }
+  return digits[raw] || 0
+}
+
+// "风骚律师 第2季" → { baseTitle: '风骚律师', seasonNumber: 2 }
+export function parseSeasonInfo(title) {
+  const norm = normalizeTitle(title)
+  const m = /^(.+?)第([0-9]+|[零一二两三四五六七八九十]+)季$/.exec(norm)
+  if (!m) return null
+  const seasonNumber = chineseNumberToInt(m[2])
+  if (!m[1] || !Number.isInteger(seasonNumber) || seasonNumber <= 0 || seasonNumber > 99) return null
+  return { baseTitle: m[1], seasonNumber }
+}
+
+// "奔跑吧·大湾区篇" → { baseTitle: '奔跑吧', suffix: '大湾区篇' }
+export function parseSpinOffInfo(title) {
+  const raw = String(title ?? '').trim()
+  const m = /^(.+?)[·・‧•∙](.+)$/.exec(raw)
+  if (!m) return null
+  const baseTitle = normalizeTitle(m[1])
+  const suffix = normalizeTitle(m[2])
+  if (!baseTitle || !suffix) return null
+  return { baseTitle, suffix }
+}
+
+export function matchSeriesCandidates(payload, baseTitle, { prefix = false } = {}) {
+  const want = normalizeTitle(baseTitle)
+  if (!want) return []
+  const results = Array.isArray(payload?.results) ? payload.results : []
+  const seen = new Set()
+  const hits = []
+  for (const c of results) {
+    if (c?.id == null || seen.has(c.id)) continue
+    const got = normalizeTitle(candidateTitle(c))
+    if (!got) continue
+    if (prefix ? !got.startsWith(want) : got !== want) continue
+    seen.add(c.id)
+    hits.push(c)
+  }
+  hits.sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0) || Number(a.id) - Number(b.id))
+  return hits
+}
+
+function yearFromDate(date) {
+  const m = /^(\d{4})/.exec(String(date || ''))
+  return m ? Number(m[1]) : null
+}
+
+export function matchSeasonByNumber(details, seasonNumber, year, { tolerance = 1 } = {}) {
+  const seasons = Array.isArray(details?.seasons) ? details.seasons : []
+  const season = seasons.find((s) => Number(s.season_number) === Number(seasonNumber))
+  if (!season) return null
+  const wy = Number(year)
+  if (!Number.isInteger(wy) || wy < 1900) return season
+  const sy = yearFromDate(season.air_date)
+  if (!sy) return null
+  const diff = Math.abs(sy - wy)
+  if (diff === 0) return season
+  if (tolerance >= 1 && diff <= tolerance) return season
+  return null
+}
+
+export function matchSeasonByName(details, suffix, year) {
+  const want = normalizeTitle(suffix)
+  if (!want) return null
+  const seasons = Array.isArray(details?.seasons) ? details.seasons : []
+  const wy = Number(year)
+  const hasYear = Number.isInteger(wy) && wy >= 1900
+  const exact = []
+  const partial = []
+  for (const s of seasons) {
+    const got = normalizeTitle(s.name)
+    if (!got) continue
+    if (got === want) exact.push(s)
+    else if (got.includes(want)) partial.push(s)
+  }
+  for (const s of [...exact, ...partial]) {
+    if (!hasYear) return s
+    if (yearFromDate(s.air_date) === wy) return s
+  }
+  return null
+}
+
+export function matchUniqueTitleCandidate(show, payload) {
+  const wy = Number(show?.year)
+  if (Number.isInteger(wy) && wy >= 1900) return null
+  const want = normalizeTitle(show?.title)
+  if (!want) return null
+  const results = Array.isArray(payload?.results) ? payload.results : []
+  const byId = new Map()
+  for (const c of results) {
+    if (c?.id == null) continue
+    if (normalizeTitle(candidateTitle(c)) !== want) continue
+    if (!byId.has(c.id)) byId.set(c.id, c)
+  }
+  if (byId.size !== 1) return null
+  return [...byId.values()][0]
 }
 
 export function mediaTypeForKind(kind) {
@@ -91,6 +199,25 @@ function pickPosterFile(images) {
   return ok[0]?.file_path || null
 }
 
+function hasUsableBackdrop(images) {
+  const backdrops = Array.isArray(images?.backdrops) ? images.backdrops : []
+  return backdrops.some((b) => {
+    const width = Number(b.width) || 0
+    const ratio = Number(b.aspect_ratio) || (Number(b.height) ? width / Number(b.height) : 0)
+    return width >= 1280 && ratio >= 1.2 && b.file_path
+  })
+}
+
+// 分季条目：优先该季海报；该季没有合格横图时退回整部剧的合格横图。
+export function pickSeasonHdPaths(season, seasonImages, seriesImages = null) {
+  const posters = seasonImages?.posters?.length ? seasonImages.posters : (seriesImages?.posters || [])
+  const backdropPool = hasUsableBackdrop(seasonImages) ? seasonImages : (hasUsableBackdrop(seriesImages) ? seriesImages : seasonImages)
+  return pickHdPaths(
+    { poster_path: season?.poster_path || pickPosterFile({ posters }) || null },
+    { posters, backdrops: backdropPool?.backdrops || [] }
+  )
+}
+
 export function buildUpdateSql(show, posterHd, backdropHd) {
   const id = String(show.id ?? '').replace(/'/g, "''")
   const val = (v) => (v ? `'${String(v).replace(/'/g, "''")}'` : 'NULL')
@@ -128,6 +255,20 @@ async function tmdbGet(pathname, query, { apiKey, token }) {
   return res.json()
 }
 
+async function resolveSeasonAssets(seriesId, season, creds) {
+  let seasonImages = null
+  try {
+    seasonImages = await tmdbGet(`/tv/${seriesId}/season/${season.season_number}/images`, { include_image_language: 'zh,en,null' }, creds)
+  } catch {}
+  let seriesImages = null
+  if (!hasUsableBackdrop(seasonImages)) {
+    try {
+      seriesImages = await tmdbGet(`/tv/${seriesId}/images`, { include_image_language: 'zh,en,null' }, creds)
+    } catch {}
+  }
+  return pickSeasonHdPaths(season, seasonImages, seriesImages)
+}
+
 async function resolveShow(show, creds) {
   const mediaType = mediaTypeForKind(show.kind)
   const search = await tmdbGet(`/search/${mediaType}`, {
@@ -136,7 +277,43 @@ async function resolveShow(show, creds) {
     language: 'zh-CN',
     include_adult: 'false',
   }, creds)
-  const candidate = matchTmdbCandidate(show, search, mediaType)
+  let candidate = matchTmdbCandidate(show, search, mediaType)
+
+  if (!candidate && mediaType === 'tv') {
+    const wy = Number(show.year)
+    const targetYear = Number.isInteger(wy) && wy >= 1900 ? wy : null
+    const trySeason = async (seriesId, season) => {
+      if (!season) return null
+      const picked = await resolveSeasonAssets(seriesId, season, creds)
+      if (!picked.poster_hd && !picked.backdrop_hd) return null
+      return { matched: true, tmdbId: seriesId, seasonNumber: season.season_number, ...picked }
+    }
+    const seasonInfo = parseSeasonInfo(show.title)
+    if (seasonInfo) {
+      const baseSearch = await tmdbGet('/search/tv', { query: seasonInfo.baseTitle, language: 'zh-CN', include_adult: 'false' }, creds)
+      for (const series of matchSeriesCandidates(baseSearch, seasonInfo.baseTitle)) {
+        let details = null
+        try { details = await tmdbGet(`/tv/${series.id}`, { language: 'zh-CN' }, creds) } catch { continue }
+        const season = matchSeasonByNumber(details, seasonInfo.seasonNumber, targetYear, { tolerance: 1 })
+        const resolved = await trySeason(series.id, season)
+        if (resolved) return resolved
+      }
+    }
+    const spin = parseSpinOffInfo(show.title)
+    if (spin) {
+      const baseSearch = await tmdbGet('/search/tv', { query: spin.baseTitle, language: 'zh-CN', include_adult: 'false' }, creds)
+      for (const series of matchSeriesCandidates(baseSearch, spin.baseTitle, { prefix: true })) {
+        let details = null
+        try { details = await tmdbGet(`/tv/${series.id}`, { language: 'zh-CN' }, creds) } catch { continue }
+        const season = matchSeasonByName(details, spin.suffix, targetYear)
+        const resolved = await trySeason(series.id, season)
+        if (resolved) return resolved
+      }
+    }
+  }
+
+  // 片库缺年份的重复条目：仅当同一常规名在 TMDB 只命中唯一一部时才采用，仍不猜测同名多部。
+  if (!candidate && mediaType === 'tv') candidate = matchUniqueTitleCandidate(show, search)
   if (!candidate) return { matched: false, poster_hd: null, backdrop_hd: null }
   let images = null
   try {

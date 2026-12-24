@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
 import { hdImagePath, parseTmdbImagePath, isHdImagePath, TMDB_IMAGE_SIZES } from '../worker/api/src/poster-images.js'
-import { normalizeTitle, matchTmdbCandidate, pickHdPaths, buildUpdateSql, mediaTypeForKind } from '../scripts/backfill-web-posters.mjs'
+import { normalizeTitle, matchTmdbCandidate, pickHdPaths, buildUpdateSql, mediaTypeForKind, parseSeasonInfo, parseSpinOffInfo, matchSeasonByNumber, matchSeasonByName, matchUniqueTitleCandidate, matchSeriesCandidates, pickSeasonHdPaths } from '../scripts/backfill-web-posters.mjs'
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8')
 const schema = read('worker/api/schema.sql')
@@ -205,6 +205,58 @@ test('补图匹配：标题标准化后完全相等且年份完全相等才采�
   assert.equal(matchTmdbCandidate({ title: '沙丘3', year: '', kind: 'movie' }, payload, 'movie'), null, '片库无年份不采用')
   assert.equal(matchTmdbCandidate({ title: '其他片', year: 2026, kind: 'movie' }, payload, 'movie'), null, '片名不同不采用')
   assert.equal(matchTmdbCandidate({ title: '拾荒者', year: 2026, kind: 'series' }, { results: [{ id: 9, name: '拾荒者', first_air_date: '2026-03-01', popularity: 1 }] }, 'tv').id, 9)
+})
+
+test('补图匹配：分季条目按「第N季」匹配 TMDB 同季且年份一致，特别篇按后缀匹配', () => {
+  assert.equal(normalizeTitle('色‧戒'), normalizeTitle('色戒'))
+  assert.deepEqual(parseSeasonInfo('风骚律师 第2季'), { baseTitle: '风骚律师', seasonNumber: 2 })
+  assert.deepEqual(parseSeasonInfo('王牌对王牌 第九季'), { baseTitle: '王牌对王牌', seasonNumber: 9 })
+  assert.deepEqual(parseSeasonInfo('现在就出发 第4季'), { baseTitle: '现在就出发', seasonNumber: 4 })
+  assert.deepEqual(parseSpinOffInfo('奔跑吧·大湾区篇'), { baseTitle: '奔跑吧', suffix: '大湾区篇' })
+  assert.equal(parseSeasonInfo('普通剧名'), null)
+
+  const bcs = {
+    seasons: [
+      { season_number: 1, name: '第 1 季', air_date: '2015-02-08', poster_path: '/s1poster.jpg' },
+      { season_number: 2, name: '第 2 季', air_date: '2016-02-15', poster_path: '/s2poster.jpg' },
+    ],
+  }
+  assert.equal(matchSeasonByNumber(bcs, 2, 2016).poster_path, '/s2poster.jpg', '同季同年直接命中')
+  assert.equal(matchSeasonByNumber(bcs, 2, 2020, { tolerance: 1 }), null, '年份差太多不采用')
+  assert.equal(matchSeasonByNumber(bcs, 2, 2017, { tolerance: 1 }).poster_path, '/s2poster.jpg', '明确第N季允许相邻一年误差')
+
+  const aces = { seasons: [{ season_number: 9, name: '第 9 季', air_date: '2025-08-29', poster_path: '/s9poster.jpg' }] }
+  assert.equal(matchSeasonByNumber(aces, 9, 2026, { tolerance: 1 }).poster_path, '/s9poster.jpg')
+
+  const spin = { seasons: [{ season_number: 7, name: '大湾区篇', air_date: '2026-11-21', poster_path: '/gbaposter.jpg' }] }
+  assert.equal(matchSeasonByName(spin, '大湾区篇', 2026).poster_path, '/gbaposter.jpg')
+  assert.equal(matchSeasonByName(spin, '大湾区篇', 2025), null)
+  assert.equal(matchSeriesCandidates({ results: [{ id: 1, name: '奔跑吧', popularity: 10 }, { id: 2, name: '奔跑吧·特别篇', popularity: 5 }] }, '奔跑吧', { prefix: true }).length, 2)
+})
+
+test('补图匹配：缺年份重复条目仅在 TMDB 同名唯一时采用', () => {
+  const payload = { results: [{ id: 345796, name: '请再好好活一次', first_air_date: '2026-12-16', popularity: 6 }] }
+  assert.equal(matchUniqueTitleCandidate({ title: '请再好好活一次', year: null }, payload).id, 345796)
+  assert.equal(matchUniqueTitleCandidate({ title: '请再好好活一次', year: 2026 }, payload), null, '已有年份走严格年份匹配')
+  const dup = { results: [{ id: 1, name: '同名剧', first_air_date: '2020-01-01' }, { id: 2, name: '同名剧', first_air_date: '2024-01-01' }] }
+  assert.equal(matchUniqueTitleCandidate({ title: '同名剧', year: null }, dup), null, '同名多部不猜')
+})
+
+test('补图选图：分季优先用该季海报，横图不足时用整部剧的合格横图', () => {
+  const season = { poster_path: '/seasonposter.jpg' }
+  const seasonImages = {
+    posters: [{ file_path: '/seasonposter.jpg', width: 1000, height: 1500, iso_639_1: 'zh' }],
+    backdrops: [],
+  }
+  const seriesImages = {
+    backdrops: [{ file_path: '/seriesbackdrop.jpg', width: 1920, height: 1080, aspect_ratio: 1.78, iso_639_1: null }],
+  }
+  const picked = pickSeasonHdPaths(season, seasonImages, seriesImages)
+  assert.equal(picked.poster_hd, '/api/img/tmdb/w500/seasonposter.jpg')
+  assert.equal(picked.backdrop_hd, '/api/img/tmdb/w1280/seriesbackdrop.jpg')
+  const none = pickSeasonHdPaths({ poster_path: null }, { posters: [], backdrops: [] }, null)
+  assert.equal(none.poster_hd, null)
+  assert.equal(none.backdrop_hd, null)
 })
 
 test('补图选图：poster 用 w500，backdrop 只取原宽 >=1280 且宽高比 >=1.2，没有就保持空', () => {

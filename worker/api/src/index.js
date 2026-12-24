@@ -129,7 +129,7 @@ async function maccmsVod(env, u, request, tv, ctx) {
     const kindArgs = kinds || []
     total = (await readKindTotal(env, kinds))
       ?? Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${kindFilter}`, ...kindArgs).catch(() => null))?.n || 0)
-    rows = await queryHeatRows(env, { select, kinds, offset, limit, idTiebreak: false })
+    rows = await queryHeatRows(env, { select, kinds, offset, limit })
   }
   const body = maccmsList({ rows, total, page, limit })
   if (!wd && cache) {
@@ -2061,7 +2061,6 @@ export default {
               extraArgs: args,
               offset,
               limit,
-              idTiebreak: true,
             })
           } else {
             const conds = []

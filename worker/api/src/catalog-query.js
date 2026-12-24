@@ -6,13 +6,24 @@ const dbAll = async (env, sql, ...args) => {
   return r.results || []
 }
 
+// 与 SQLite ORDER BY heat_value DESC, updated_ts DESC, id ASC 完全一致的全序：
+// SQLite DESC 默认 NULL 排在所有非 NULL 值之后（包括 0 和负数），不能用 0 或 '' 顶替 NULL 参与比较。
 export function heatRowCompare(a, b) {
-  const ha = Number(a?.heat_value ?? 0) || 0
-  const hb = Number(b?.heat_value ?? 0) || 0
-  if (ha !== hb) return hb - ha
-  const ta = a?.updated_ts == null ? '' : String(a.updated_ts)
-  const tb = b?.updated_ts == null ? '' : String(b.updated_ts)
-  if (ta !== tb) return ta < tb ? 1 : -1
+  const haNull = a?.heat_value === null || a?.heat_value === undefined
+  const hbNull = b?.heat_value === null || b?.heat_value === undefined
+  if (haNull !== hbNull) return haNull ? 1 : -1
+  if (!haNull) {
+    const diff = Number(b.heat_value) - Number(a.heat_value)
+    if (diff !== 0 && !Number.isNaN(diff)) return diff
+  }
+  const taNull = a?.updated_ts === null || a?.updated_ts === undefined
+  const tbNull = b?.updated_ts === null || b?.updated_ts === undefined
+  if (taNull !== tbNull) return taNull ? 1 : -1
+  if (!taNull) {
+    const ta = String(a.updated_ts)
+    const tb = String(b.updated_ts)
+    if (ta !== tb) return ta < tb ? 1 : -1
+  }
   const ia = String(a?.id ?? '')
   const ib = String(b?.id ?? '')
   return ia < ib ? -1 : ia > ib ? 1 : 0
@@ -98,9 +109,11 @@ async function runKindHeat(env, select, kind, hasKind, extraWhere, extraArgs, or
 
 // 热度排序列表：按单个 content_kind 走 (content_kind, heat_value DESC, updated_ts DESC) 索引顺序扫描，
 // 避免 IN (...) 触发全量临时 B 树排序，再在 Worker 内做 k 路归并。
-// 返回行必须包含 heat_value、updated_ts 供归并比较。
-export async function queryHeatRows(env, { select, kinds = null, extraWhere = '', extraArgs = [], offset = 0, limit, idTiebreak = true }) {
-  const orderBy = 'heat_value DESC, updated_ts DESC' + (idTiebreak ? ', id ASC' : '')
+// 每类 SQL 与 JS 归并统一使用完整全序 heat_value DESC, updated_ts DESC, id ASC（含 id tie-break）：
+// 若 SQL 少排 id 而 JS 多排 id，同热度同时间的大分组被单类 LIMIT 截断后各页候选集不同，会造成跨页重复/漏片。
+// 返回行必须包含 id、heat_value、updated_ts 供归并比较。
+export async function queryHeatRows(env, { select, kinds = null, extraWhere = '', extraArgs = [], offset = 0, limit }) {
+  const orderBy = 'heat_value DESC, updated_ts DESC, id ASC'
   const cap = Math.max(0, offset + limit)
   if (cap <= 0) return []
   let kindList

@@ -248,6 +248,55 @@ test('搜索：>=3字走 FTS 与 LIKE 结果/顺序一致，2字与单字回退 
   assert.deepEqual(afterUpd.items.map((x) => x.id), ['d2'])
 })
 
+test('回归（审核阻塞1）：同热度同更新时间大分组跨单类截断边界，连续分页无重复无漏片且顺序统一', async (t) => {
+  const { sqlite, request } = fixture(t)
+  // 复现审核用例：160 部、两类型、完全相同的 heat_value/updated_ts、逆序插入 ID（rowid 顺序与 id 顺序相反）
+  for (let i = 159; i >= 0; i--) {
+    seedShow(sqlite, `id-${String(i).padStart(3, '0')}`, {
+      content_kind: i % 2 ? 'series' : 'short_drama',
+      heat_value: 100,
+      updated_ts: '2026-12-20T10:00:00Z',
+    })
+  }
+  const refIds = sqlite.prepare("SELECT id FROM shows WHERE content_kind IN ('series','short_drama') ORDER BY heat_value DESC, updated_ts DESC, id ASC").all().map((r) => r.id)
+
+  // 苹果CMS t=1 连续 3 页（limit=60）
+  const mIds = []
+  for (const pg of [1, 2, 3]) {
+    const body = await (await request(`/tv/tv-secret/api.php/provide/vod?t=1&pg=${pg}`)).json()
+    assert.equal(body.list.length, pg === 3 ? 40 : 60)
+    assert.equal(body.total, 160)
+    mIds.push(...body.list.map((x) => x.vod_id))
+  }
+  assert.equal(new Set(mIds).size, 160, '苹果CMS 3 页不得出现重复 ID')
+  assert.deepEqual(mIds, refIds, '苹果CMS 分页结果须与统一全序 SQL 完全一致')
+
+  // /api/list 无分类非 hotRank 分支同样走按类合并，跨页也不得重复漏片
+  const aIds = []
+  for (const page of [1, 2, 3]) {
+    const body = await (await request(`/api/list?sort=heat&limit=60&page=${page}`)).json()
+    aIds.push(...body.items.map((x) => x.id))
+  }
+  assert.equal(new Set(aIds).size, 160, '/api/list 3 页不得出现重复 ID')
+  assert.deepEqual(aIds, refIds)
+})
+
+test('回归（审核阻塞2）：heat_value/updated_ts 为 NULL 时排序与 SQLite DESC（NULL 排最后）完全一致', async (t) => {
+  const { sqlite, request } = fixture(t)
+  seedShow(sqlite, 'null-heat-new', { title: '无热度新剧', content_kind: 'series', heat_value: null, updated_ts: '2026-12-25T00:00:00Z' })
+  seedShow(sqlite, 'neg-heat', { title: '负热度片', content_kind: 'short_drama', heat_value: -5, updated_ts: '2026-12-20T00:00:00Z' })
+  seedShow(sqlite, 'zero-heat', { title: '零热度片', content_kind: 'series', heat_value: 0, updated_ts: '2026-12-24T00:00:00Z' })
+  seedShow(sqlite, 'pos-heat', { title: '正热度片', content_kind: 'short_drama', heat_value: 10, updated_ts: '2026-12-19T00:00:00Z' })
+  // NULL updated_ts 与空串/正常时间戳混合，验证 NULL 同样排在最后
+  seedShow(sqlite, 'null-ts', { title: '空时间片', content_kind: 'series', heat_value: 10, updated_ts: null })
+
+  const refIds = sqlite.prepare("SELECT id FROM shows ORDER BY heat_value DESC, updated_ts DESC, id ASC").all().map((r) => r.id)
+  assert.deepEqual(refIds, ['pos-heat', 'null-ts', 'zero-heat', 'neg-heat', 'null-heat-new'])
+
+  const mBody = await (await request('/tv/tv-secret/api.php/provide/vod?t=1')).json()
+  assert.deepEqual(mBody.list.map((x) => x.vod_id), refIds, '苹果CMS 归并顺序须与 SQLite DESC NULLS LAST 一致')
+})
+
 test('首页与列表缓存 5 分钟命中不再读 D1，同步后 bump epoch 使缓存失效', async (t) => {
   const { sqlite, env, request, sqlLog } = fixture(t, { caches: true })
   for (let i = 0; i < 5; i++) seedShow(sqlite, `c${i}`, { content_kind: 'movie', heat_value: 10 - i })

@@ -54,7 +54,7 @@
 - 删除被完全覆盖的旧索引：`idx_shows_kind`（被新索引及 `idx_shows_kind_updated` 等覆盖）、`idx_shows_kind_heat`（是新索引的前缀），减少每次写入 `shows` 的索引维护。
 - `EXPLAIN QUERY PLAN` 确认：
   - 改前 `content_kind IN ('series','short_drama')`：`SEARCH shows USING INDEX idx_shows_kind (content_kind=?)` + **`USE TEMP B-TREE FOR ORDER BY`**（远端 staging 实测单次 SQL 读 1,994 行）。
-  - 改后按类拆查 `WHERE content_kind = 'series'`：`SEARCH shows USING INDEX idx_shows_kind_heat_updated (content_kind=?)`，**没有任何 TEMP B-TREE**。
+  - 改后按类拆查 `WHERE content_kind = 'series'`：`SEARCH shows USING INDEX idx_shows_kind_heat_updated (content_kind=?)`，**无 `USE TEMP B-TREE FOR ORDER BY`**。为保证跨页归并绝对不重不漏，每类 SQL 与 JS 归并统一使用完整全序 `heat_value DESC, updated_ts DESC, id ASC`；带 `id ASC` 时 EXPLAIN 只在对 (heat_value, updated_ts) 完全相等的分组内部重排 `USE TEMP B-TREE FOR LAST TERM OF ORDER BY`（索引仍顺序扫描、只读所需页大小量级，实测单类 `LIMIT 60` rows_read=121），绝不出现全表 `USE TEMP B-TREE FOR ORDER BY`。
   - 因为 `IN (多个类型)` 即便有新索引 SQLite 仍会走 `USE TEMP B-TREE FOR ORDER BY`，所以苹果CMS热度列表（`content_kind` 限定纯分类、无 `LIKE` 残差过滤）按每个 `content_kind` 各查 `LIMIT offset+limit` 条（走索引顺序），在 Worker 内按 `heat_value DESC, updated_ts DESC` 归并再切当前页；全站无分类热度列表从 `stats` 取当前库内出现的分类键逐类查。`maccms` 单类查询完全无临时 B 树。
   - `/api/list` 保留 `hot_rank` 原站名次直查分支与 `areaGroup` 等残差过滤原 SQL（避免区域过滤残差扫描导致冷查询回退），并统一进 5 分钟 Cache API。
 - Workers Cache API 缓存 5 分钟（`cache-control: public, max-age=300`），对所有人一致：
@@ -96,7 +96,7 @@
 | 全站列表总数 | `SELECT COUNT(*) FROM shows` | **2,500** | `SELECT value FROM stats WHERE key='shows'` | **1** | **-99.96%** |
 | `t=1` 分类总数 | `COUNT(*) WHERE content_kind IN ('series','short_drama')` | **999** | `SELECT value FROM stats WHERE key IN ('kind:series','kind:short_drama')` | **2** | **-99.80%** |
 | 单分类 `t=2` 总数 | `COUNT(*) WHERE content_kind IN ('movie')` | **521** | `stats` `kind:movie` 单键查（同 `shows` 单键口径） | **1**（参考同构单键实测） | **-99.81%** |
-| 苹果CMS `t=1` 第1页整次冷请求（总数+行） | `COUNT IN`（999）+ `IN` 热度行 SQL（1,994） | **2,993** | `stats` 两键（2）+ 按类拆查 `series` LIMIT 60（**60**）+ `short_drama` LIMIT 60（**60**） | **122** | **-95.92%** |
+| 苹果CMS `t=1` 第1页整次冷请求（总数+行） | `COUNT IN`（999）+ `IN` 热度行 SQL（1,994） | **2,993** | `stats` 两键（2）+ 按类拆查 `series`（带统一 `id ASC` 全序）LIMIT 60（**121**）+ `short_drama` LIMIT 60（**121**） | **244** | **-91.85%** |
 | 同上（第二次起的 5 分钟缓存命中） | 改前同样缓存（max-age=600）但本对照测裸 SQL | — | Workers Cache API 命中 | **0（Worker 内不再发 SQL）** | **-100%** |
 | 3 字词搜索 `折月亮`（行查询+COUNT） | LIKE 行 SQL（2,501）+ LIKE `COUNT(*)`（2,500） | **5,001** | FTS+LIKE 行 SQL（**4**）+ **0 次 COUNT** | **4** | **-99.92%** |
 | 常见 3 字词搜索 `哈哈哈`（约 33 处文本匹配） | LIKE 行 SQL（2,510）+ LIKE `COUNT(*)`（2,500） | **5,010** | FTS+LIKE 行 SQL（**40**）+ **0 次 COUNT** | **40** | **-99.20%** |
@@ -107,11 +107,11 @@
 
 | 接口（冷缓存单次） | 改前端点总 `rows_read` | 改后冷请求总 `rows_read` | 改后 5 分钟缓存命中总 `rows_read` |
 | --- | ---: | ---: | ---: |
-| `/tv/testtvkey/api.php/provide/vod?ac=list&t=1&pg=1` | 2,993 | 124 | 0 |
-| 同上 `pg=2` | 2,993 | 244 | 0 |
-| 同上 `pg=3` | 2,993 | 364 | 0 |
-| 苹果CMS 全站无 `t` 列表 | 2,621 | 334 | 0 |
-| 苹果CMS `t=2`（电影）第 2 页 | 762 | 121 | 0 |
+| `/tv/testtvkey/api.php/provide/vod?ac=list&t=1&pg=1` | 2,993 | 246 | 0 |
+| 同上 `pg=2` | 2,993 | 486 | 0 |
+| 同上 `pg=3` | 2,993 | 726 | 0 |
+| 苹果CMS 全站无 `t` 列表 | 2,621 | 661 | 0 |
+| 苹果CMS `t=2`（电影）第 2 页 | 762 | 242 | 0 |
 | `/api/list?cat=tv&sort=heat`（走原站 hot_rank 分支） | 3,193 | 2,198（去掉 COUNT） | 0 |
 
 按 7 天 insights 换算线上预估：仅 4 条纯分类 `COUNT(*)`（249.3 万行/周）就降到 stats 的 ~1–3 行/次，砍掉 **~249 万行/周**；后台四表统计 3 次（71.4 万行/周）改查 stats 后基本归零；列表与搜索叠加 5 分钟 Cache API 与 FTS（占线上大头的是 ≥3 字片名搜索与 2 字搜索去 COUNT），综合可减少原 top 15 查询读量的 **85%～95%**（剩余主要为 1～2 字回退 LIKE 的裸行扫描与少量冷缓存列表请求）。
@@ -147,8 +147,8 @@
 
 ### 4.4 自动化测试
 
-- 新增回归测试 `Tests/d1-reads-optimization.test.mjs`（6 条，覆盖：索引增删与 EXPLAIN 无 TEMP B-TREE；`migrate-v16` 在旧库幂等回填与 FTS 触发器增删改同步；`stats` 在 INSERT/UPSERT 同分类/跨分类/DELETE 下计数准确且 `/api/stats` 零 `COUNT`；列表读 stats 不跑 `COUNT`、跨页含并列热度不重复不漏条；≥3 字 FTS 与 1～2 字回退 LIKE 结果顺序与 LIKE 完全一致、搜索无 `COUNT` 且 `hasMore` 在满页倍数边界准确；5 分钟 Cache API 缓存命中零 SQL、同步 bump 代次后缓存失效）。
-- 全量 `node --test --test-concurrency=4 tests/*.test.mjs`：**363 通过 / 0 失败**（未删改任何既有断言来迁就变绿）。
+- 新增回归测试 `Tests/d1-reads-optimization.test.mjs`（8 条，覆盖：同热度同时间大分组逆序 ID 跨页归并零重复零漏片、NULL 热度/时间戳 SQLite DESC NULLS LAST 排序语义；索引增删与 EXPLAIN 无 TEMP B-TREE；`migrate-v16` 在旧库幂等回填与 FTS 触发器增删改同步；`stats` 在 INSERT/UPSERT 同分类/跨分类/DELETE 下计数准确且 `/api/stats` 零 `COUNT`；列表读 stats 不跑 `COUNT`、跨页含并列热度不重复不漏条；≥3 字 FTS 与 1～2 字回退 LIKE 结果顺序与 LIKE 完全一致、搜索无 `COUNT` 且 `hasMore` 在满页倍数边界准确；5 分钟 Cache API 缓存命中零 SQL、同步 bump 代次后缓存失效）。
+- 全量 `node --test --test-concurrency=4 tests/*.test.mjs`：**365 通过 / 0 失败**（未删改任何既有断言来迁就变绿）。
 - 常驻门禁 `node scripts/check-web-catalog-display.mjs`：**18/18 通过**。
 - 数据库回滚脚本 `worker/api/rollback-v16.sql` 在本地实测：执行后 `stats`/`shows_fts` 及全部 v16 触发器消失，`idx_shows_kind`、`idx_shows_kind_heat` 恢复，`idx_shows_kind_heat_updated` 删除，旧 SQL 正常运行。
 
@@ -182,3 +182,10 @@
 3. 再在干净 `main` 工作区跑 guard 部署 API：
    `node scripts/deploy-api-guard.mjs`（自动校验 HEAD 与 `origin/main`、打 `deploy kanju-api @ <sha>` message、做线上冒烟并给出回滚命令）。
 4. 部署后用 `/api/stats`、`/api/list?cat=tv`、`/api/list?q=折月亮`、苹果CMS 列表各抽查一次，并观察次日 `wrangler d1 insights kanju-db --sort-by=reads --timePeriod=1d --limit=15` 的 `COUNT(*)` / `LIKE` 条目下降情况。
+
+## 7. 审核返工记录
+
+- 第 1 轮「审核开发二」结论：不通过（2 个阻塞项），本 commit 前的 `c4f0749` 对应问题如下，均已修复并补防回归测试：
+  1. **苹果CMS 拆查 SQL 与 JS 归并排序键不一致**：原 `maccmsVod` 传 `idTiebreak: false`（SQL 无 `id ASC`），但 `heatRowCompare` 用 `id` 兜底；同热度同更新时间的大分组被单类 `LIMIT` 截断后，各页 SQL 候选集与 JS 重排结果不一致（审核实测 160 部 3 页仅 120 个唯一 ID）。修复：`queryHeatRows` 统一强制 `ORDER BY heat_value DESC, updated_ts DESC, id ASC`，移除 `idTiebreak` 选项，SQL 与 JS 归并共用同一严格全序。新增测试：160 部、两类型、同热度同时间、逆序插入 ID，苹果CMS `t=1` 3 页与 `/api/list` 3 页均 160 唯一 ID 且与 SQL 全序逐条一致。
+  2. **NULL `heat_value` 被当成 0 参与比较**：SQLite `DESC` 将 `NULL` 排在所有非 NULL 数值（含 0、负数）之后，原 `Number(a.heat_value ?? 0)` 会把 NULL 热度剧排到 0/负热度剧之前。修复：`heatRowCompare` 对 `heat_value` 和 `updated_ts` 均显式处理 NULL（`NULL` 排在非 `NULL` 之后），非 NULL 再按数值/字符串比较，完全对齐 SQLite `DESC NULLS LAST`。新增测试：NULL 热度、-5、0、10 热度及 `NULL`/`非NULL` `updated_ts` 混合，接口顺序与 SQLite `ORDER BY heat_value DESC, updated_ts DESC, id ASC` 完全一致。
+  - 返工后复测：专项测试 **8/8 通过**，全量测试 **365 通过 / 0 失败**；`diffs: []`（28 组改前改后响应一致）与 `pageerror=0` 结论保持，已按统一 `id ASC` 后的真实实测更新上方 `rows_read` 对照表。

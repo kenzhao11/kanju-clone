@@ -4,14 +4,10 @@ name: Build unsigned iOS H5 shell IPA
 # 两边互不触发，路径过滤器是唯一的边界。
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'ios-shell/**'
-      - '.github/workflows/ios-shell-unsigned.yml'
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - name: Checkout

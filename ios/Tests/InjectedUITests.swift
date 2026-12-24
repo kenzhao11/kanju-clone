@@ -295,7 +295,11 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
           document.querySelector('[data-action="settings"]').click();
           var library = document.getElementById('iosMinePage');
           var running = document.getElementById('iosMineQueue');
-          if (library || document.getElementById('iosDlRunning')) return 'legacy-library';
+          // 新的我的下载页在注入初始化时就已创建并保持隐藏；这里只禁止旧入口出现，
+          // 以及在点开片库之前就把新页面显示出来。
+          if (document.getElementById('iosDlRunning') || (library && library.hidden === false)) {
+            return 'legacy-library';
+          }
           document.getElementById('iosSettingsClose').click();
           document.querySelector('[data-pw-act=dl]').click();
           document.getElementById('iosDlListBtn').click();

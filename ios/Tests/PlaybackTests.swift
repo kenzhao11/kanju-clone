@@ -256,9 +256,16 @@ final class PlaybackTests: XCTestCase, WKNavigationDelegate {
             var watchdog=window.createPlaybackStartWatchdog({onTimeout:function(){
               video.removeEventListener('loadedmetadata',onMetadata);
               video.addEventListener('loadedmetadata',function(){
-                if(done)return;done=true;
-                resolve(Date.now()-startedAt<=8500);
+                video.play().catch(function(){});
               },{once:true});
+              video.addEventListener('playing',function(){
+                if(done)return;done=true;
+                resolve(Date.now()-startedAt<=8500 && video.readyState>=2);
+              },{once:true});
+              video.addEventListener('timeupdate',function(){
+                if(done || video.currentTime<=0)return;done=true;
+                resolve(Date.now()-startedAt<=8500 && video.readyState>=2);
+              });
               // 官方V image/jpeg 后切到官方S video/mp4 对应的真实媒体地址。
               video.src='http://127.0.0.1:8765/sample.mp4?official-s';
               video.load();

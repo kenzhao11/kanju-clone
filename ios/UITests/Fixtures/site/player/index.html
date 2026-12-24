@@ -102,6 +102,17 @@
   });
   var video = document.getElementById('video');
   var timeline = document.getElementById('siteTimeline');
+  var fitLabels = { contain: '默认', cover: '裁剪', fill: '拉伸' };
+  try {
+    var savedFit = localStorage.getItem('fixture-site-fit') || '';
+    if (fitLabels[savedFit]) {
+      video.style.objectFit = savedFit;
+      var savedLabel = '画面模式 ' + fitLabels[savedFit];
+      var savedButton = document.getElementById('siteFit');
+      savedButton.textContent = savedLabel;
+      savedButton.setAttribute('aria-label', savedLabel);
+    }
+  } catch (error) {}
   video.addEventListener('timeupdate', function () {
     var current = Math.floor(video.currentTime);
     var duration = Number.isFinite(video.duration) ? Math.floor(video.duration) : 8;
@@ -133,7 +144,12 @@
     var label = option.textContent.trim().replace('画面', '画面模式 ');
     var button = document.getElementById('siteFit');
     button.textContent = label; button.setAttribute('aria-label', label);
+    try { localStorage.setItem('fixture-site-fit', option.dataset.fit); } catch (error) {}
     document.getElementById('fitMenu').hidden = true;
+  });
+  video.addEventListener('webkitendfullscreen', function () {
+    var button = document.getElementById('siteFullscreen');
+    button.textContent = '全屏播放'; button.setAttribute('aria-label', '全屏播放');
   });
 </script>
 </body>

@@ -95,11 +95,10 @@ final class EpisodeDownloadSheetUITests: XCTestCase {
         let app = launchApp()
         let web = web(app)
 
-        // 0.1.19 起注入层不再隐藏站点的任何按钮：站点自己的「投屏」入口必须还在。
-        let siteCast = web.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@ OR label == %@", "投屏到电视", "投屏"))
-            .firstMatch
-        XCTAssertTrue(siteCast.exists, "站点自己的投屏入口不应该再被注入层藏起来")
+        // 0.1.19 起注入层不再隐藏、改写或拦截站点的投屏入口：原标签必须保留。
+        let siteCast = web.buttons["投屏到电视"]
+        XCTAssertTrue(siteCast.waitForExistence(timeout: 20),
+                      "站点自己的投屏入口不应被隐藏、改名或接管")
 
         guard let entry = downloadEntry(web) else {
             _ = fail(app, "download-entry", "剧名旁没有下载入口")

@@ -105,6 +105,12 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
         let storage = try await javaScript("""
         (function () {
           try {
+            localStorage.removeItem('kj-ios-downloads');
+            localStorage.removeItem('kj-ios-download');
+            localStorage.removeItem('kj-ios-queue');
+            localStorage.removeItem('kj-ios-batch');
+            localStorage.removeItem('kj-ios-deleted-episodes');
+            localStorage.removeItem('kj-auth-token');
             localStorage.setItem('probe', '1');
             localStorage.removeItem('probe');
             localStorage.setItem('kj-auth-token', 'fixture-token');

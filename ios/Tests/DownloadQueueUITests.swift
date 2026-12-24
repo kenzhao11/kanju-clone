@@ -139,7 +139,7 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
             var idx = Number(params.ep);
             var episodeNumber = idx + 1;
             var body = { showId: 'fixture', idx: idx, episodeNumber: episodeNumber, verified: true,
-              kind: 'mp4', url: 'http://127.0.0.1:8765/media/fixture.mp4' };
+              kind: 'mp4', url: 'https://media.example/' + idx + '.mp4' };
             return Promise.resolve(new Response(JSON.stringify(body), {
               status: 200, headers: { 'content-type': 'application/json' }
             }));

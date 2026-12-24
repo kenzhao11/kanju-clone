@@ -165,6 +165,7 @@
     }
   }
   document.addEventListener('play', applySpeed, true);
+  document.addEventListener('play', syncNowPlaying, true);
   document.addEventListener('loadedmetadata', applySpeed, true);
   document.addEventListener('ratechange', function (event) {
     if (event.target && event.target.id === 'video') {
@@ -184,6 +185,7 @@
     if ((video.currentSrc || video.src) !== pending.url || video.readyState < 1) return;
     pendingPlayback = null;
     applySpeed(event);
+    syncNowPlaying();
     var promise = video.play();
     if (promise) promise.catch(function () { hint('片源已准备好，请点击播放器中的播放按钮'); });
   }
@@ -1602,6 +1604,24 @@
     return text.replace(/\s+/g, '').slice(0, 16);
   }
 
+  /* 锁屏/通知里的「正在播放」读的是 mediaSession 元数据，不是页面里的标题节点（REG-009）。 */
+  function syncNowPlaying() {
+    try {
+      var session = navigator.mediaSession;
+      if (!session || typeof MediaMetadata !== 'function') return;
+      var meta = showMeta();
+      var node = currentEpNode();
+      var label = node ? epLabelOf(node) : '';
+      var artwork = meta.cover && /^https?:/i.test(meta.cover) ? [{ src: meta.cover }] : [];
+      session.metadata = new MediaMetadata({
+        title: meta.title || '追剧AI',
+        artist: label || '',
+        album: '',
+        artwork: artwork
+      });
+    } catch (error) { /* 媒体会话不可用时不影响播放和下载 */ }
+  }
+
   function currentLine() {
     var active = document.querySelector('.pl-line.on') || document.querySelector('.line.on');
     if (active && active.dataset && active.dataset.line) return String(active.dataset.line);
@@ -1795,6 +1815,7 @@
   /* 批量入队：先逐集解析真实片源，再把整批交给原生那条队列（并发/去重都在原生层）。 */
   function startBatch(nodes) {
     if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }
+    syncNowPlaying();
     var meta = showMeta();
     var id = String(meta.id || meta.title || '');
     var line = currentLine();
@@ -2411,13 +2432,8 @@
 
   /* ---- ③ 我的下载（正在下载 + 按剧分组 + 左滑删除 + 底部占用） ---- */
   function installMineAndCastUI() {
-    var siteCastButtons = document.querySelectorAll ? document.querySelectorAll('.ep-head [data-action="cast"]') : [];
-    for (var c = 0; c < siteCastButtons.length; c++) {
-      siteCastButtons[c].setAttribute('data-ios-cast', '1');
-      siteCastButtons[c].setAttribute('aria-label', '投屏');
-      siteCastButtons[c].setAttribute('title', '投屏');
-      siteCastButtons[c].textContent = '投屏';
-    }
+    /* 选集区的投屏是站点自己的入口。REG-020 之后保留原标签和原点击行为，
+       注入层只改播放器工具条里原本的弹幕设置按钮。 */
     var castButton = document.getElementById('btnDmSet') || document.getElementById('dmBtn');
     if (!castButton && document.querySelector) castButton = document.querySelector('[aria-label="弹幕设置"], [title="弹幕设置"]');
     if (castButton) {

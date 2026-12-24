@@ -136,8 +136,8 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
               var parts = pair.split('=');
               if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
             });
-            var episodeNumber = Number(params.ep);
-            var idx = episodeNumber - 1;
+            var idx = Number(params.ep);
+            var episodeNumber = idx + 1;
             var body = { showId: 'fixture', idx: idx, episodeNumber: episodeNumber, verified: true,
               kind: 'mp4', url: 'http://127.0.0.1:8765/media/fixture.mp4' };
             return Promise.resolve(new Response(JSON.stringify(body), {

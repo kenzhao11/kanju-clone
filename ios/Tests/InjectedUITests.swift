@@ -123,10 +123,11 @@ final class InjectedUITests: XCTestCase, WKNavigationDelegate {
                 var parts = pair.split('=');
                 if (parts[0]) params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');
               });
-              var episodeNumber = Number(params.ep);
+              var idx = Number(params.ep);
+              var episodeNumber = idx + 1;
               return Promise.resolve(new Response(JSON.stringify({
-                showId: 'fixture', idx: episodeNumber - 1, episodeNumber: episodeNumber,
-                verified: true, kind: 'mp4', url: 'https://media.example/' + (episodeNumber - 1) + '.mp4'
+                showId: 'fixture', idx: idx, episodeNumber: episodeNumber,
+                verified: true, kind: 'mp4', url: 'https://media.example/' + idx + '.mp4'
               }), { status: 200, headers: { 'content-type': 'application/json' } }));
             };
             return 'ok';

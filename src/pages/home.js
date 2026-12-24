@@ -9,6 +9,7 @@ import {
   posterCard,
   posterArt,
   posterSrc,
+  resolveImageUrl,
   compactCard,
   showToast,
 } from '../shell.js'
@@ -195,10 +196,11 @@ function heroLogoURL(show) {
 
 function heroSlideHTML(show, index) {
   if (!show) return ''
-  const fallbackPoster = posterSrc({ ...show, poster: '' }, 1200, 1200, true)
-  const poster = show.poster || fallbackPoster
-  const hasBackdrop = !!show.backdrop
-  const src = hasBackdrop ? show.backdrop : poster
+  const fallbackPoster = posterSrc({ ...show, poster: '', poster_hd: '' }, 1200, 1200, true)
+  const poster = posterSrc(show, 600, 900, false)
+  const backdrop = resolveImageUrl(show.backdrop_hd)
+  const hasBackdrop = !!backdrop
+  const src = hasBackdrop ? backdrop : poster
   const desc = show.synopsis || show.desc || '打开即可观看，支持跨设备续播。'
   const meta = [show.year, (show.kindLabel || CATS[show.cat]), (show.genres || [])[0]].filter(Boolean).join(' · ')
   const active = index === state.heroIndex
@@ -207,8 +209,7 @@ function heroSlideHTML(show, index) {
     ? `<img class="hero-logo" src="${escAttr(logo)}" alt="${escAttr(show.title)}" onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.hidden=false;" /><h1 class="hero-title" hidden>${esc(show.title)}</h1>`
     : `<h1 class="hero-title">${esc(show.title)}</h1>`
   return `<article class="hero-slide${hasBackdrop ? '' : ' poster-composition'}${active ? ' is-active' : ''}" data-hero-slide="${index}" aria-hidden="${active ? 'false' : 'true'}">
-    ${hasBackdrop ? '' : `<div class="hero-blur" style="background-image:url('${escAttr(poster)}')" aria-hidden="true"></div>`}
-    <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback){this.onerror=null;this.closest('.hero-slide').classList.add('poster-composition');this.src=this.dataset.fallback;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+    <img class="hero-img" ${active ? `src="${escAttr(src)}"` : `data-src="${escAttr(src)}"`} data-poster="${escAttr(poster)}" data-fallback="${escAttr(poster)}" data-placeholder="${escAttr(fallbackPoster)}" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback;this.closest('.hero-slide').classList.add('poster-composition');}else if(this.dataset.placeholder){this.onerror=null;this.src=this.dataset.placeholder;}" alt="" loading="${active ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
     <div class="hero-scrim" aria-hidden="true"></div>
     <div class="hero-copy">
       ${title}
@@ -273,12 +274,12 @@ function startHeroTimer() {
 async function enrichHero() {
   await proxyReady
   await Promise.all(state.heroShows.map(async (show, index) => {
-    if (!show || (show.backdrop && show.synopsis)) return
+    if (!show || (show.backdrop_hd && show.synopsis)) return
     const remote = await proxyShow(show.id).catch(() => null)
     if (!remote) return
     let changed = false
-    if (remote.backdrop && !show.backdrop) {
-      show.backdrop = remote.backdrop
+    if (remote.backdrop_hd && !show.backdrop_hd) {
+      show.backdrop_hd = remote.backdrop_hd
       changed = true
     }
     if (remote.synopsis && !show.synopsis) {
@@ -289,9 +290,10 @@ async function enrichHero() {
     const slide = document.querySelector(`[data-hero-slide="${index}"]`)
     if (!slide) return
     const img = slide.querySelector('.hero-img')
-    if (img && show.backdrop) {
-      img.dataset.src = show.backdrop
-      if (slide.classList.contains('is-active')) img.src = show.backdrop
+    const nextBackdrop = resolveImageUrl(show.backdrop_hd)
+    if (img && nextBackdrop) {
+      img.dataset.src = nextBackdrop
+      if (slide.classList.contains('is-active')) img.src = nextBackdrop
       slide.classList.remove('poster-composition')
     }
     const desc = slide.querySelector('[data-hero-desc]')
@@ -823,7 +825,9 @@ function feedShow(r, i) {
     area: r.area || '中国大陆',
     genres: r.genres?.length ? r.genres : [],
     poster: isPlaceholderPoster(r.poster) ? '' : (r.poster || ''),
+    poster_hd: r.poster_hd || '',
     backdrop: r.backdrop || r.backdrop_url || '',
+    backdrop_hd: r.backdrop_hd || '',
     synopsis: r.synopsis || r.desc || r.description || '',
     badge: r.remarks || '最近更新',
     heat: heatText(r.heatValue),
@@ -868,7 +872,9 @@ async function loadContinue() {
           area: row.area,
           genres: [],
           poster: row.poster,
+          poster_hd: row.poster_hd || '',
           backdrop: row.backdrop || '',
+          backdrop_hd: row.backdrop_hd || '',
           remarks: row.remarks,
           kind: row.kind,
         },
@@ -902,12 +908,14 @@ async function loadContinue() {
     const percent = duration ? Math.min(99, Math.round(seconds / duration * 100)) : 0
     const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
     const meta = `看到${episodeLabel}${seconds ? ` · ${time}` : ''}${duration ? ` · ${percent}%` : ''}`
-    const fallback = posterSrc({ ...show, poster: '' }, 640, 360, true)
-    const hasBackdrop = !!show.backdrop
-    const src = hasBackdrop ? show.backdrop : (show.poster || fallback)
+    const fallback = posterSrc({ ...show, poster: '', poster_hd: '' }, 640, 360, true)
+    const poster = posterSrc(show, 320, 480, false)
+    const backdrop = resolveImageUrl(show.backdrop_hd)
+    const hasBackdrop = !!backdrop
+    const src = hasBackdrop ? backdrop : poster
     const media = hasBackdrop
-      ? `<span class="continue-media"><img class="continue-bg" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
-      : `<span class="continue-media continue-poster-fallback"><span class="continue-blur" style="background-image:url('${escAttr(show.poster || fallback)}')" aria-hidden="true"></span><img class="continue-poster" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
+      ? `<span class="continue-media"><img class="continue-bg" src="${escAttr(src)}" data-fb="${escAttr(poster)}" onerror="if(this.dataset.fb){this.onerror=null;this.src=this.dataset.fb;}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
+      : `<span class="continue-media continue-poster-fallback"><span class="continue-blur" style="background-image:url('${escAttr(poster)}')" aria-hidden="true"></span><img class="continue-poster" src="${escAttr(src)}" data-fb="${escAttr(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`
     return `<article class="continue-card"><a class="continue-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}&ep=${Number(item.idx) || 0}&t=${Math.floor(seconds)}&v=live">
       ${media}
       <span class="continue-info"><h3 title="${escAttr(show.title)}">${esc(show.title)}</h3><p>${esc(meta)}</p><span class="continue-bar"><i style="width:${percent}%"></i></span></span>
@@ -1005,7 +1013,8 @@ function applyFeed(feed) {
   state.rows = rails
   state.order = rails.map((row) => row.id)
   state.extra = []
-  const heroPool = dedupeShows([...hotItems, ...tvItems, ...movieItems, ...animeItems, ...varietyItems])
+  // 首页轮播只放有合格横图（TMDB w1280，宽 >= 1280）的片；不合格不拉伸海报、不进轮播。
+  const heroPool = dedupeShows([...hotItems, ...tvItems, ...movieItems, ...animeItems, ...varietyItems]).filter((s) => !!s.backdrop_hd)
   state.heroShows = heroPool.slice(0, 5)
   state.heroIndex = 0
   const box = document.getElementById('rows')

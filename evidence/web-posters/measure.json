@@ -1,0 +1,109 @@
+{
+  "capturedAt": "2026-12-24",
+  "fixture": "local node server (production API data snapshots + real TMDB images via /api/img/tmdb), not deployed",
+  "viewports": {
+    "desktop": [
+      1440,
+      900
+    ],
+    "mobile": [
+      390,
+      844
+    ]
+  },
+  "pageErrors": [],
+  "pages": {
+    "desktop-home": {
+      "cards": 100,
+      "hd": 12,
+      "cover": 99,
+      "wideContain": 1,
+      "badAspect": 0,
+      "heroSlides": 5,
+      "heroBackdrop": true
+    },
+    "desktop-library": {
+      "cards": 117,
+      "hd": 13,
+      "cover": 116,
+      "wideContain": 1,
+      "badAspect": 0,
+      "heroSlides": 5,
+      "heroBackdrop": true
+    },
+    "desktop-detail": {
+      "pwClass": "wrap page pw has-detail-backdrop hbo-detail",
+      "posterVisible": false,
+      "posterSrc": "w500/dng0wh3j1DgTc6YCdCnNd4oxnmu.jpg",
+      "posterNatural": [
+        500,
+        750
+      ],
+      "epButtons": 22,
+      "epThumbs": 0,
+      "epGridCols": 5,
+      "bgIsTmdbW1280": true,
+      "bgIsGradient": false
+    },
+    "desktop-detail-nobackdrop": {
+      "pwClass": "wrap page pw no-detail-backdrop hbo-detail",
+      "posterVisible": true,
+      "posterSrc": "w500/c3vQmkd9ZI2zunuZVwTau82Qtxs.jpg",
+      "posterNatural": [
+        500,
+        750
+      ],
+      "epButtons": 24,
+      "epThumbs": 0,
+      "epGridCols": 5,
+      "bgIsTmdbW1280": false,
+      "bgIsGradient": true
+    },
+    "mobile-home": {
+      "cards": 100,
+      "hd": 12,
+      "cover": 100,
+      "wideContain": 0,
+      "badAspect": 0,
+      "heroSlides": 5,
+      "heroBackdrop": true
+    },
+    "mobile-library": {
+      "cards": 117,
+      "hd": 13,
+      "cover": 116,
+      "wideContain": 1,
+      "badAspect": 0,
+      "heroSlides": 5,
+      "heroBackdrop": true
+    },
+    "mobile-detail": {
+      "pwClass": "wrap page pw has-detail-backdrop hbo-detail",
+      "posterVisible": false,
+      "posterSrc": "w500/dng0wh3j1DgTc6YCdCnNd4oxnmu.jpg",
+      "posterNatural": [
+        500,
+        750
+      ],
+      "epButtons": 22,
+      "epThumbs": 0,
+      "epGridCols": 3,
+      "bgIsTmdbW1280": true,
+      "bgIsGradient": false
+    },
+    "mobile-detail-nobackdrop": {
+      "pwClass": "wrap page pw no-detail-backdrop hbo-detail",
+      "posterVisible": true,
+      "posterSrc": "w500/c3vQmkd9ZI2zunuZVwTau82Qtxs.jpg",
+      "posterNatural": [
+        500,
+        750
+      ],
+      "epButtons": 24,
+      "epThumbs": 0,
+      "epGridCols": 3,
+      "bgIsTmdbW1280": false,
+      "bgIsGradient": true
+    }
+  }
+}

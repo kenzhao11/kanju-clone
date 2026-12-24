@@ -1,7 +1,7 @@
 // 高级版详情 / 播放模板层：只重排展示和绑定展示按钮，不改 player.js 的播放 / 选线 / 进度逻辑。
 import './tokens.css'
 import './styles-premium.css'
-import { hboTopbar, isNativeHost } from './shell.js'
+import { hboTopbar, isNativeHost, resolveImageUrl } from './shell.js'
 import { icon } from './icons.js'
 import { setBackdrop } from './backdrop.js'
 import { proxyReady, proxyShow } from './runtime.js'
@@ -45,7 +45,8 @@ function readDetailInfo(pw) {
   const parts = metaText.split('·').map((part) => part.trim()).filter(Boolean)
   const year = parts.find((part) => /^(19|20)\d{2}$/.test(part)) || ''
   const genres = parts.filter((part) => part !== year && !/大陆|中国|美国|日本|韩国|英国|法国|香港|台湾/.test(part)).slice(0, 2)
-  return { id: new URLSearchParams(location.search).get('id') || '', title, metaText, synopsis, episodeCount, actors: [], year, genres, simple }
+  const poster = pw.dataset.detailPoster || safeImageUrl(document.getElementById('video')?.getAttribute('poster') || '')
+  return { id: new URLSearchParams(location.search).get('id') || '', title, metaText, synopsis, episodeCount, actors: [], year, genres, simple, poster }
 }
 
 function titleLockup(info) {
@@ -83,6 +84,7 @@ function detailViewTemplate(info) {
         <button type="button" data-pw-act="share">${icon('share', 16)}<span>分享</span></button>
       </div>
     </div>
+    ${info.poster ? `<figure class="premium-detail-poster" data-premium-poster><img src="${esc(info.poster)}" alt="${esc(info.title)} 海报" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.closest('.premium-detail-poster').hidden=true" /></figure>` : ''}
     <div class="premium-sheet" data-premium-sheet hidden>
       <div class="premium-sheet-card" role="dialog" aria-modal="true" aria-label="更多选项">
         <header class="premium-sheet-head"><span data-premium-sheet-title></span><button class="premium-sheet-x" type="button" data-premium-sheet-close aria-label="关闭">${icon('close', 18)}</button></header>
@@ -411,58 +413,27 @@ async function enrichDetailInfo(root, info) {
     logo: remote.logo || remote.logo_zh || remote.logo_en || info.logo || '',
   }
   paintDetailInfo(root, merged)
-  const stills = {}
-  ;(remote.episodes || []).forEach((ep, i) => {
-    const idx = Number(ep?.idx ?? i)
-    const raw = ep?.still || ep?.still_url || ep?.thumb || ep?.pic || ep?.episode_pic || ''
-    if (raw) stills[idx] = raw
-  })
-  decorateEpisodes(stills)
+  // 详情背景只用宽 >= 1280 的合格横图（backdrop_hd）；没有就暗色渐变底 + 右侧正常尺寸海报。
+  const pw = document.querySelector('.pw')
   const detailBg = document.querySelector('.pw-detail-bg')
-  if (detailBg && remote.backdrop) setBackdrop(detailBg, remote.backdrop)
+  const bg = resolveImageUrl(remote.backdrop_hd)
+  if (bg) {
+    setBackdrop(detailBg, bg)
+    pw?.classList.add('has-detail-backdrop')
+    pw?.classList.remove('no-detail-backdrop')
+  } else {
+    setBackdrop(detailBg, '')
+    pw?.classList.remove('has-detail-backdrop')
+    pw?.classList.add('no-detail-backdrop')
+  }
+  const posterUrl = resolveImageUrl(remote.poster_hd)
+  const posterImg = root.querySelector('.premium-detail-poster img')
+  if (posterUrl && posterImg && posterImg.getAttribute('src') !== posterUrl) posterImg.setAttribute('src', posterUrl)
 }
 
 function safeImageUrl(raw) {
   const value = String(raw || '').trim()
   return /^https?:\/\//i.test(value) || /^data:image\//i.test(value) ? value : ''
-}
-
-function episodePosterURL() {
-  return safeImageUrl(document.getElementById('video')?.getAttribute('poster') || '')
-}
-
-// 手机选集用：左侧缩略图（有剧照用剧照，没有就用海报裁切）+ 右侧完整集名。
-// 只改展示节点，点击仍由 player.js 的 [data-ep] 委托处理。
-// 剧照可能在初次装饰之后才异步返回，因此既有 .ep-thumb 也要能更新图片。
-let episodeStills = {}
-function decorateEpisodes(nextStills = {}) {
-  if (nextStills && Object.keys(nextStills).length) episodeStills = { ...episodeStills, ...nextStills }
-  const stills = episodeStills
-  const poster = episodePosterURL()
-  document.querySelectorAll('#pwEpList .ep, #pwEpGrid .ep, #plEpsGrid .ep').forEach((button) => {
-    const idx = Number(button.dataset.ep)
-    const src = safeImageUrl(stills[idx] || '') || poster
-    const existing = button.querySelector('.ep-thumb')
-    if (existing) {
-      if (!src) return
-      const img = existing.querySelector('img')
-      if (img) {
-        if (img.getAttribute('src') !== src) img.setAttribute('src', src)
-      } else {
-        existing.innerHTML = `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`
-      }
-      return
-    }
-    const label = (button.textContent || '').trim()
-    const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''
-    button.innerHTML = `<span class="ep-thumb" aria-hidden="true">${img}</span><span class="ep-name">${esc(label)}</span>`
-  })
-}
-
-function watchEpisodeLists() {
-  const lists = ['pwEpList', 'pwEpGrid', 'plEpsGrid'].map((id) => document.getElementById(id)).filter(Boolean)
-  const observer = new MutationObserver(() => decorateEpisodes())
-  lists.forEach((list) => observer.observe(list, { childList: true }))
 }
 
 function insertDetailView(pw, grid) {
@@ -509,9 +480,6 @@ function setupDetailPage() {
   if (!pw || !grid || !side) return
   pw.classList.add('hbo-detail')
   const { root, info } = insertDetailView(pw, grid)
-  episodeStills = {}
-  decorateEpisodes()
-  watchEpisodeLists()
   addCastBackButton(document.getElementById('pwCast'))
   setupWatchingState(pw)
   wirePlayerOverlays()

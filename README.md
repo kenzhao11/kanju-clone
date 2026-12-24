@@ -308,6 +308,13 @@ node scripts/check-web-catalog-display.mjs
 node scripts/check-web-catalog-display.mjs --api <api-base> --url <site-url>
 ```
 
-门禁覆盖：卡片片名/小字常显（card-title）、竖版海报完整不裁且分辨率达标（poster）、
+门禁覆盖：卡片片名/小字常显（card-title）、`poster_hd` 优先/2:3 cover/仅高宽比 <1.2 横图模糊补边/首页轮播只用合格横图/详情背景与纯集数格子（poster）、
 《交锋》等抽查集数不超官方（episode）、分类分页 ≥100 且无重复及电视剧地区子分类（category）。
+
+海报高清化补图（TMDB API Key 由环境变量提供，默认只输出统计）：
+
+```bash
+TMDB_API_KEY=xxx node scripts/backfill-web-posters.mjs --db server/data/kanju.db --sql posters.sql
+```
+
 

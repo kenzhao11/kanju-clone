@@ -51,5 +51,5 @@ test('player template never interpolates poster URLs into inline style attribute
   assert.doesNotMatch(player, /style="[^"]*background-image\s*:\s*url\(/i)
   assert.doesNotMatch(player, /style="[^"]*url\('\$\{/, 'no escaped JS URL inside CSS url()')
   assert.match(player, /setBackdrop\(document\.querySelector\('\.pw-detail-bg'\), detailBackdrop\)/)
-  assert.match(player, /setBackdrop\(document\.querySelector\('\.pw-card-bg'\), show\.poster\)/)
+  assert.match(player, /setBackdrop\(document\.querySelector\('\.pw-card-bg'\), detailPoster\)/)
 })

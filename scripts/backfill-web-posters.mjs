@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+// 网页版海报高清化补图脚本：用 TMDB 搜索 API（中文片名 + 年份，language=zh-CN）批量匹配，
+// 只有「标题（标准化后）完全相等 + 年份完全相等」才采用；配不上保持空。
+// 写入 D1 shows.poster_hd / backdrop_hd（相对路径，由 kanju-api 的 /api/img/tmdb/<size>/<file> 代理并缓存）。
+//
+// 用法（默认只读本地库并打印统计，不写库）：
+//   TMDB_API_KEY=xxx node scripts/backfill-web-posters.mjs --db server/data/kanju.db --sql /tmp/posters.sql
+//   TMDB_API_KEY=xxx node scripts/backfill-web-posters.mjs --db server/data/kanju.db --apply
+//   生产 D1（推荐先生成 SQL 人工核对，再执行）：
+//   TMDB_API_KEY=xxx node scripts/backfill-web-posters.mjs --remote --sql /tmp/posters-remote.sql
+//   npx wrangler d1 execute kanju-db --remote --file=/tmp/posters-remote.sql
+//   生产直写（需 --apply）：TMDB_API_KEY=xxx node scripts/backfill-web-posters.mjs --remote --apply
+//
+// 可选环境变量：TMDB_API_BASE（默认 https://api.themoviedb.org/3）、TMDB_READ_TOKEN（v4 Bearer，配了就不需要 API_KEY）。
+import { DatabaseSync } from 'node:sqlite'
+import { spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import path from 'node:path'
+import { hdImagePath } from '../worker/api/src/poster-images.js'
+
+export const DEFAULT_TMDB_API_BASE = 'https://api.themoviedb.org/3'
+
+export function normalizeTitle(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/[：:·・,，.。!！?？\-—–_()（）【】\[\]《》'"“”‘’]/g, '')
+    .toLowerCase()
+}
+
+export function mediaTypeForKind(kind) {
+  return String(kind || '') === 'movie' ? 'movie' : 'tv'
+}
+
+function candidateTitle(c) {
+  return c?.title || c?.name || ''
+}
+
+function candidateYear(c, mediaType) {
+  const date = String(c?.release_date || c?.first_air_date || '')
+  const m = /^(\d{4})/.exec(date)
+  return m ? Number(m[1]) : null
+}
+
+// 标题 + 年份都对才返回候选（多个候选取 popularity 最高的那个；没有返回 null）。
+export function matchTmdbCandidate(show, payload, mediaType = mediaTypeForKind(show?.kind)) {
+  const wantTitle = normalizeTitle(show?.title)
+  const wantYear = Number(show?.year)
+  if (!wantTitle || !Number.isInteger(wantYear) || wantYear < 1900) return null
+  const results = Array.isArray(payload?.results) ? payload.results : []
+  const hits = results.filter((c) => {
+    if (normalizeTitle(candidateTitle(c)) !== wantTitle) return false
+    if (candidateYear(c, mediaType) !== wantYear) return false
+    return true
+  })
+  if (!hits.length) return null
+  hits.sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0) || Number(a.id) - Number(b.id))
+  return hits[0]
+}
+
+// 海报用 w500；横图只选原图宽 >= 1280 且宽高比 >= 1.2 的，没有就返回 null（保持空）。
+export function pickHdPaths(candidate, images) {
+  const posterFile = candidate?.poster_path || pickPosterFile(images)
+  let backdropFile = null
+  const backdrops = Array.isArray(images?.backdrops) ? images.backdrops : []
+  const usable = backdrops
+    .filter((b) => {
+      const width = Number(b.width) || 0
+      const ratio = Number(b.aspect_ratio) || (Number(b.height) ? width / Number(b.height) : 0)
+      return width >= 1280 && ratio >= 1.2 && b.file_path
+    })
+    .sort((a, b) => {
+      const zhA = a.iso_639_1 === null ? 0 : 1
+      const zhB = b.iso_639_1 === null ? 0 : 1
+      return zhA - zhB || (Number(b.vote_average) || 0) - (Number(a.vote_average) || 0) || (Number(b.width) || 0) - (Number(a.width) || 0)
+    })
+  if (usable.length) backdropFile = usable[0].file_path
+  return {
+    poster_hd: posterFile ? hdImagePath('w500', posterFile) : null,
+    backdrop_hd: backdropFile ? hdImagePath('w1280', backdropFile) : null,
+  }
+}
+
+function pickPosterFile(images) {
+  const posters = Array.isArray(images?.posters) ? images.posters : []
+  const ok = posters.filter((p) => p && p.file_path && Number(p.width) >= 300)
+  const lang = (p) => (p.iso_639_1 === 'zh' ? 0 : p.iso_639_1 === null ? 1 : 2)
+  ok.sort((a, b) => lang(a) - lang(b) || (Number(b.vote_average) || 0) - (Number(a.vote_average) || 0))
+  return ok[0]?.file_path || null
+}
+
+export function buildUpdateSql(show, posterHd, backdropHd) {
+  const id = String(show.id ?? '').replace(/'/g, "''")
+  const val = (v) => (v ? `'${String(v).replace(/'/g, "''")}'` : 'NULL')
+  return `UPDATE shows SET poster_hd=${val(posterHd)}, backdrop_hd=${val(backdropHd)} WHERE id='${id}';`
+}
+
+async function tmdbGet(pathname, query, { apiKey, token }) {
+  const base = (process.env.TMDB_API_BASE || DEFAULT_TMDB_API_BASE).replace(/\/+$/, '')
+  const url = new URL(base + pathname)
+  for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v)
+  const headers = { accept: 'application/json' }
+  if (token) headers.authorization = `Bearer ${token}`
+  else url.searchParams.set('api_key', apiKey)
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(20000) })
+  if (!res.ok) throw new Error(`TMDB ${pathname} HTTP ${res.status}`)
+  return res.json()
+}
+
+async function resolveShow(show, creds) {
+  const mediaType = mediaTypeForKind(show.kind)
+  const search = await tmdbGet(`/search/${mediaType}`, {
+    query: show.title,
+    year: show.year,
+    language: 'zh-CN',
+    include_adult: 'false',
+  }, creds)
+  const candidate = matchTmdbCandidate(show, search, mediaType)
+  if (!candidate) return { matched: false, poster_hd: null, backdrop_hd: null }
+  let images = null
+  try {
+    images = await tmdbGet(`/${mediaType}/${candidate.id}/images`, { include_image_language: 'zh,en,null' }, creds)
+  } catch {
+    // images 失败时仍可使用搜索结果的 poster_path；backdrop_hd 保持空，不猜宽度。
+  }
+  const picked = pickHdPaths(candidate, images)
+  // 搜索结果的 poster_path 必须通过 w500 路径校验，不合法则视为无海报。
+  return { matched: true, tmdbId: candidate.id, ...picked }
+}
+
+function loadShowsFromSqlite(dbPath) {
+  const db = new DatabaseSync(dbPath)
+  const cols = new Set(db.prepare('PRAGMA table_info(shows)').all().map((r) => r.name))
+  if (!cols.has('poster_hd') || !cols.has('backdrop_hd')) {
+    db.close()
+    throw new Error('shows 表缺少 poster_hd/backdrop_hd，请先执行 worker/api/migrate-v13.sql')
+  }
+  const rows = db.prepare('SELECT id,title,year,content_kind AS kind FROM shows ORDER BY heat_value DESC, id ASC').all()
+  return { db, rows }
+}
+
+function loadShowsFromRemote() {
+  const sql = 'SELECT id,title,year,content_kind AS kind FROM shows ORDER BY heat_value DESC, id ASC LIMIT 100000'
+  const r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'kanju-db', '--remote', '--json', '--command', sql], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    timeout: 120000,
+  })
+  if (r.status !== 0) throw new Error(`wrangler d1 execute failed: ${(r.stderr || r.stdout || '').slice(0, 400)}`)
+  const text = r.stdout || ''
+  const start = text.indexOf('[')
+  const parsed = JSON.parse(start >= 0 ? text.slice(start) : text)
+  const rows = (Array.isArray(parsed) ? parsed : [parsed]).flatMap((p) => p?.results || [])
+  return rows.map((r) => ({ id: r.id, title: r.title, year: r.year, kind: r.kind }))
+}
+
+async function mapLimit(items, concurrency, fn) {
+  const results = new Array(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.max(1, concurrency) }, async () => {
+    while (true) {
+      const i = next++
+      if (i >= items.length) return
+      results[i] = await fn(items[i], i)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  const arg = (name, fallback = '') => {
+    const i = args.indexOf(name)
+    return i >= 0 ? args[i + 1] || '' : fallback
+  }
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法见文件头部注释')
+    return
+  }
+  const apiKey = process.env.TMDB_API_KEY || ''
+  const token = process.env.TMDB_READ_TOKEN || ''
+  if (!apiKey && !token) throw new Error('缺少 TMDB_API_KEY（或 TMDB_READ_TOKEN）')
+  const remote = args.includes('--remote')
+  const apply = args.includes('--apply')
+  const dbPath = arg('--db', fileURLToPath(new URL('../server/data/kanju.db', import.meta.url)))
+  const sqlOut = arg('--sql', '')
+  const limit = Number(arg('--limit', '0')) || 0
+  const concurrency = Number(arg('--concurrency', '4')) || 4
+
+  let db = null
+  let rows
+  if (remote) rows = loadShowsFromRemote()
+  else ({ db, rows } = loadShowsFromSqlite(dbPath))
+  if (limit > 0) rows = rows.slice(0, limit)
+
+  const stats = { total: rows.length, matched: 0, posterHd: 0, backdropHd: 0, unmatched: 0, errors: 0 }
+  const sqls = []
+  const errors = []
+  const results = await mapLimit(rows, concurrency, async (show) => {
+    try {
+      return { show, ...(await resolveShow(show, { apiKey, token })) }
+    } catch (e) {
+      errors.push(`${show.id}: ${String(e.message || e).slice(0, 120)}`)
+      return { show, error: true }
+    }
+  })
+  for (const r of results) {
+    if (r.error) { stats.errors++; continue }
+    if (!r.matched) {
+      stats.unmatched++
+      sqls.push(buildUpdateSql(r.show, null, null))
+      continue
+    }
+    stats.matched++
+    if (r.poster_hd) stats.posterHd++
+    if (r.backdrop_hd) stats.backdropHd++
+    sqls.push(buildUpdateSql(r.show, r.poster_hd, r.backdrop_hd))
+  }
+  if (sqlOut) {
+    writeFileSync(sqlOut, sqls.join('\n') + (sqls.length ? '\n' : ''), 'utf8')
+    console.log(`SQL 已写入 ${sqlOut}（${sqls.length} 条）`)
+  }
+  if (apply && !remote && db) {
+    const tx = db.prepare('BEGIN'); tx.run()
+    try {
+      const stmt = db.prepare('UPDATE shows SET poster_hd=?, backdrop_hd=? WHERE id=?')
+      for (const r of results) {
+        if (r.error) continue
+        stmt.run(r.poster_hd || null, r.backdrop_hd || null, r.show.id)
+      }
+      db.prepare('COMMIT').run()
+    } catch (e) {
+      db.prepare('ROLLBACK').run()
+      throw e
+    }
+  }
+  if (apply && remote) {
+    const tmp = sqlOut || path.join(process.env.TEMP || '/tmp', `kanju-posters-${Date.now()}.sql`)
+    if (!sqlOut) writeFileSync(tmp, sqls.join('\n') + (sqls.length ? '\n' : ''), 'utf8')
+    const r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'kanju-db', '--remote', `--file=${tmp}`], {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+      timeout: 300000,
+    })
+    if (r.status !== 0) throw new Error(`wrangler d1 execute failed: ${(r.stderr || r.stdout || '').slice(0, 400)}`)
+  }
+  db?.close()
+  console.log(JSON.stringify({ ...stats, applied: apply, remote, errors: errors.slice(0, 20) }, null, 2))
+  if (stats.errors) process.exitCode = 2
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((e) => {
+    console.error(String(e.message || e))
+    process.exit(1)
+  })
+}

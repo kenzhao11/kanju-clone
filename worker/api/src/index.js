@@ -1,5 +1,6 @@
 // kanju-api —— Cloudflare Worker 版片源服务（D1）
 import { syncOnce } from './sync.js'
+import { handleTmdbImage } from './poster-images.js'
 import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
@@ -1405,6 +1406,8 @@ const listItemOf = (r) => {
     language: r.language,
     genres: Array.isArray(r.genres) ? r.genres : parseJSON(r.genres, []),
     poster: r.poster,
+    poster_hd: r.poster_hd || '',
+    backdrop_hd: r.backdrop_hd || '',
     remarks: r.remarks,
     episodeCount: official || r.episode_count,
     availableEpisodeCount: official || r.available_episode_count,
@@ -1565,7 +1568,7 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     ? await dbAll(
         env,
         `SELECT p.show_id,p.idx,p.position,p.duration,p.updated_at,
-                s.title,s.poster,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
+                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
          FROM user_progress p LEFT JOIN shows s ON s.id=p.show_id
          WHERE p.user_id=? AND p.show_id=? ORDER BY p.updated_at DESC LIMIT ?`,
         userId,
@@ -1575,7 +1578,7 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     : await dbAll(
         env,
         `SELECT p.show_id,p.idx,p.position,p.duration,p.updated_at,
-                s.title,s.poster,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
+                s.title,s.poster,s.poster_hd,s.backdrop_hd,s.content_kind,s.year,s.area,s.remarks,s.episode_count,s.available_episode_count
          FROM user_progress p LEFT JOIN shows s ON s.id=p.show_id
          WHERE p.user_id=? ORDER BY p.updated_at DESC LIMIT ?`,
         userId,
@@ -1589,6 +1592,8 @@ async function listUserProgress(env, userId, { showId = '', limit = 100 } = {}) 
     updatedAt: row.updated_at,
     title: row.title || row.show_id,
     poster: row.poster || '',
+    poster_hd: row.poster_hd || '',
+    backdrop_hd: row.backdrop_hd || '',
     kind: row.content_kind || 'series',
     year: row.year || '',
     area: row.area || '',
@@ -1620,6 +1625,8 @@ export default {
     const tvPath = parseTvPath(u.pathname)
     if (tvPath) return handleTvRequest(request, env, ctx, u, tvPath)
     try {
+      if (u.pathname.startsWith('/api/img/tmdb/')) return handleTmdbImage(request, u)
+
       if (u.pathname === '/api/health') {
         return json({ ok: true, service: 'kanju-api', runtime: 'cloudflare-worker', time: new Date().toISOString() })
       }
@@ -1783,7 +1790,7 @@ export default {
       }
 
       if (u.pathname === '/api/home-feed') {
-        const cacheKey = new Request(new URL('/api/home-feed?v=5', request.url))
+        const cacheKey = new Request(new URL('/api/home-feed?v=6', request.url))
         const cache = caches.default
         const cached = await cache.match(cacheKey)
         if (cached) return cached
@@ -1796,6 +1803,8 @@ export default {
           language: row.language,
           genres: parseJSON(row.genres, []),
           poster: row.poster,
+          poster_hd: row.poster_hd || '',
+          backdrop_hd: row.backdrop_hd || '',
           remarks: row.remarks,
           episodeCount: row.episode_count,
           availableEpisodeCount: row.available_episode_count,
@@ -1809,23 +1818,38 @@ export default {
         const rows = {}
         const order = []
         if (feedRows.length) {
-          // 栏目顺序、标题、条目全部来自原站 feed，逐条一致
-          for (const r of feedRows) {
-            rows[r.row_id] = parseJSON(r.items, [])
+          // 栏目顺序、标题、条目全部来自原站 feed，逐条一致；高清图字段以 shows 表为准补入。
+          const feedItems = feedRows.map((r) => ({ ...r, items: parseJSON(r.items, []) }))
+          const feedIds = [...new Set(feedItems.flatMap((r) => r.items.map((it) => it && it.id).filter(Boolean)))]
+          const hdById = new Map()
+          for (let i = 0; i < feedIds.length; i += 80) {
+            const chunk = feedIds.slice(i, i + 80)
+            const found = await dbAll(
+              env,
+              `SELECT id,poster_hd,backdrop_hd FROM shows WHERE id IN (${chunk.map(() => '?').join(',')})`,
+              ...chunk
+            ).catch(() => [])
+            for (const row of found) hdById.set(row.id, row)
+          }
+          for (const r of feedItems) {
+            rows[r.row_id] = r.items.map((it) => {
+              const hd = hdById.get(it?.id) || {}
+              return { ...it, poster_hd: hd.poster_hd || '', backdrop_hd: hd.backdrop_hd || '' }
+            })
             order.push({ id: r.row_id, title: r.title, sub: r.subtitle || '' })
           }
         } else {
           // 还没跑过栏目同步：先用分类热度拼一版，等首次同步后自动切换
           const legacy = [
-            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
-            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
-            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
-            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
-            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
-            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
+            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
+            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
+            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
+            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
+            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
           ]
           const titles = { hot: '大家都在看', kr: '韩剧在追', jp: '日剧上新', us: '美剧续看', cn: '国产新剧', 'movie-high': '高分电影', 'movie-hot': '电影热播', theater: '院线热映', 'anime-series': '动画连载' }
           const results = await env.DB.batch(legacy.map(([, sql, args]) => env.DB.prepare(sql).bind(...args)))
@@ -1838,7 +1862,7 @@ export default {
         if (!rows['variety-hot']) {
           const variety = await dbAll(
             env,
-            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
+            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
              FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' ORDER BY r.rank LIMIT 12`
           ).catch(() => [])
           if (variety.length) {
@@ -1857,7 +1881,7 @@ export default {
 
       if (u.pathname === '/api/list') {
         // v=2：热榜直查上线后换了返回结构，旧缓存键作废
-        const cacheKey = new Request(new URL('/api/list?v=2&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
+        const cacheKey = new Request(new URL('/api/list?v=3&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
         const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null
         const cached = cache ? await cache.match(cacheKey) : null
         if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' } })
@@ -1916,7 +1940,7 @@ export default {
           const kindClause = kinds[cat] ? `WHERE s.content_kind IN (${kinds[cat].map(() => '?').join(',')})` : ''
           rows = await dbAll(
             env,
-            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
+            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
              FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
              ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
             hotKind,
@@ -1927,7 +1951,7 @@ export default {
         } else {
           rows = await dbAll(
             env,
-            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at
+            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at
              FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
             ...args,
             limit,
@@ -1969,6 +1993,8 @@ export default {
             kind: c.content_kind || c.kind || 'series',
             poster: c.poster_url || c.poster || s?.poster || '',
             backdrop: c.backdrop_url || c.backdrop || s?.backdrop || '',
+            poster_hd: s?.poster_hd || '',
+            backdrop_hd: s?.backdrop_hd || '',
             synopsis: c.description || s?.description || '',
             remarks: c.remarks || s?.remarks || '',
             episodeCount: episodes.length,
@@ -2001,6 +2027,8 @@ export default {
           directors: parseJSON(s.directors, []),
           poster: s.poster,
           backdrop: s.backdrop,
+          poster_hd: s.poster_hd || '',
+          backdrop_hd: s.backdrop_hd || '',
           synopsis: s.description,
           remarks: s.remarks,
           episodeCount: episodes.length,
@@ -2202,7 +2230,7 @@ export default {
             force: u.searchParams.get('force') === '1',
           })
         }
-        await caches.default.delete(new Request(new URL('/api/home-feed?v=5', request.url)))
+        await caches.default.delete(new Request(new URL('/api/home-feed?v=6', request.url)))
         return json(out)
       }
 

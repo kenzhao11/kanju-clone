@@ -7,9 +7,10 @@ const updatedText = (v) => { if (!v) return null; if (typeof v !== 'string') ret
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { api, call } from './kanju-client.mjs'
+import { parseTmdbImagePath } from '../worker/api/src/poster-images.js'
 
 const PORT = Number(process.env.PORT || process.argv.includes('--port') ? process.env.PORT || process.argv[process.argv.indexOf('--port') + 1] : 8899)
-const DB_PATH = fileURLToPath(new URL('./data/kanju.db', import.meta.url))
+const DB_PATH = process.env.KANJU_DB || fileURLToPath(new URL('./data/kanju.db', import.meta.url))
 const db = new DatabaseSync(DB_PATH)
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=8000;')
 
@@ -115,12 +116,12 @@ const server = http.createServer(async (req, res) => {
       const args = []
       if (kinds[cat]) { where.push(`content_kind IN (${kinds[cat].map(() => '?').join(',')})`); args.push(...kinds[cat]) }
       if (q) { where.push('(title LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`) }
-      const sql = `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE ${where.join(' AND ')} ORDER BY heat_value DESC LIMIT ? OFFSET ?`
+      const sql = `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at FROM shows WHERE ${where.join(' AND ')} ORDER BY heat_value DESC LIMIT ? OFFSET ?`
       const rows = db.prepare(sql).all(...args, limit, (page - 1) * limit)
       const total = db.prepare(`SELECT COUNT(*) c FROM shows WHERE ${where.join(' AND ')}`).get(...args).c
       return json(res, 200, { object: 'list', total, page, limit, items: rows.map((r) => ({
         id: r.id, title: r.title, year: r.year, kind: r.kind, area: r.area, language: r.language,
-        genres: safeJSON(r.genres, []), poster: r.poster, remarks: r.remarks,
+        genres: safeJSON(r.genres, []), poster: r.poster, poster_hd: r.poster_hd || '', backdrop_hd: r.backdrop_hd || '', remarks: r.remarks,
         episodeCount: r.episode_count, availableEpisodeCount: r.available_episode_count,
         heatValue: r.heat_value, updatedAt: updatedText(r.updated_at),
       })) })
@@ -134,11 +135,25 @@ const server = http.createServer(async (req, res) => {
         object: 'show',
         id: s.id, title: s.title, year: s.year, kind: s.content_kind, area: s.area, language: s.language,
         genres: safeJSON(s.genres, []), actors: safeJSON(s.actors, []), directors: safeJSON(s.directors, []),
-        poster: s.poster, backdrop: s.backdrop, synopsis: s.description, remarks: s.remarks,
+        poster: s.poster, backdrop: s.backdrop, poster_hd: s.poster_hd || '', backdrop_hd: s.backdrop_hd || '', synopsis: s.description, remarks: s.remarks,
         episodeCount: s.episode_count, availableEpisodeCount: s.available_episode_count, heatValue: s.heat_value,
         updatedAt: updatedText(s.updated_at),
         episodes: eps.map(e => ({ idx: e.idx, label: e.title || `第${e.number || e.idx + 1}集`, playable: !!e.token, quality: e.quality, line: e.line_label })),
       })
+    }
+    if (u.pathname.startsWith('/api/img/tmdb/')) {
+      const img = parseTmdbImagePath(u.pathname)
+      if (!img) return json(res, 404, { error: 'not found' })
+      try {
+        const r = await fetch(img.upstream, { signal: AbortSignal.timeout(20000), headers: { accept: 'image/*' } })
+        const type = String(r.headers.get('content-type') || '')
+        if (!r.ok || !type.startsWith('image/')) return json(res, r.status === 404 ? 404 : 502, { error: 'image upstream failed' })
+        const buf = Buffer.from(await r.arrayBuffer())
+        res.writeHead(200, { 'content-type': type, 'content-length': buf.length, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' })
+        return res.end(buf)
+      } catch {
+        return json(res, 502, { error: 'image upstream failed' })
+      }
     }
     if (u.pathname === '/api/play') {
       const showId = u.searchParams.get('show')

@@ -31,10 +31,14 @@ check('card-title: posterCard 输出带 title 的片名与小字', /class="p-tit
 check('card-title: 片名/小字默认可见（不再 hover 才显示）', /\.pcard-link \.p-title[\s\S]*?opacity:\s*1/.test(css) && /\.pcard-link \.p-meta[\s\S]*?opacity:\s*1/.test(css))
 check('card-title: 继续观看显示「看到第N集」', /看到\$\{episodeLabel\}/.test(home))
 
-// 2) poster：竖版 2:3 完整显示，不裁成横图
-check('poster: 卡片容器为 2:3 且 poster object-fit: contain', /\.p-media[\s\S]*?aspect-ratio:\s*2 \/ 3/.test(css) && /\.pcard \.poster[\s\S]*?object-fit:\s*contain/.test(css))
+// 2) poster：有 poster_hd 用 poster_hd；2:3 容器 + cover；仅高宽比 < 1.2 的横图模糊补边
+check('poster: posterSrc 优先使用 poster_hd', /show\?\.poster_hd \|\| show\?\.poster/.test(shell))
+check('poster: 卡片容器为 2:3 且 poster 统一 cover（center top）', /\.p-media[\s\S]*?aspect-ratio:\s*2 \/ 3/.test(css) && /\.pcard \.poster[\s\S]*?object-fit:\s*cover; object-position:\s*center top/.test(css))
+check('poster: 只有高宽比 < 1.2 的横图才模糊补边（is-wide contain）', /naturalHeight\*5<this\.naturalWidth\*6/.test(shell) && /\.p-media\.is-wide \.poster[\s\S]*?object-fit:\s*contain/.test(css))
 check('poster: 竖版卡片不再使用 16:9 cover 裁剪', !/\.hbo-home \.pcard \.poster\s*\{[^}]*aspect-ratio:\s*16 \/ 9/.test(css))
-check('poster: 无横图时竖图 contain + 模糊背景', /hero-blur/.test(home) && /continue-blur/.test(home))
+check('poster: 首页轮播只用合格横图（backdrop_hd）', /filter\(\(s\) => !!s\.backdrop_hd\)/.test(home) && /show\.backdrop_hd/.test(home))
+check('poster: 详情背景只用 backdrop_hd，无合格横图用暗色渐变 + 侧边海报', /show\.backdrop_hd/.test(player) && /\.no-detail-backdrop \.pw-detail-bg/.test(css) && /premium-detail-poster/.test(read('src/player-hbo.js')))
+check('poster: 详情选集为纯集数格子，无海报缩略图', !/\.ep-thumb\b/.test(css) && !/ep-thumb|decorateEpisodes/.test(read('src/player-hbo.js')))
 check('poster: 加载失败回退片名占位图', /data-fb=/.test(shell) && /decodeURIComponent\(this\.dataset\.fb\)/.test(shell))
 
 // 3) episode：去重/官方集数收口，全链路同一份列表

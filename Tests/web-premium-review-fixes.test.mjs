@@ -68,7 +68,7 @@ test('播放器设置菜单隐藏技术项（P2P/画质增强/更多设置/1.00�
 test('动态文本与属性统一转义，避免目录数据注入 HTML', () => {
   assert.doesNotMatch(shell, /\$\{show\.title\}|\$\{show\.badge\}|\$\{title\}/, 'shell 动态文本需 esc()')
   assert.doesNotMatch(shell, /\?id=\$\{show\.id\}/, 'shell 链接参数需编码')
-  assert.match(shell, /const src = esc\(show\?\.backdrop \|\| show\?\.poster \|\| fb\)/, '图片 src 需转义')
+  assert.match(shell, /const src = esc\(resolveImageUrl\(raw\) \|\| fb\)/, '图片 src 需转义')
   assert.doesNotMatch(home, /\$\{day\.weekday_label\}|\$\{row\.title\}/, 'home 动态文本需 esc()')
 })
 

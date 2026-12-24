@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS shows (
   directors TEXT,
   poster TEXT,
   backdrop TEXT,
+  poster_hd TEXT,
+  backdrop_hd TEXT,
   description TEXT,
   remarks TEXT,
   update_status TEXT,

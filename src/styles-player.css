@@ -624,12 +624,10 @@ body.hbo-detail-page .wrap.page.pw { max-width: none; width: 100%; margin: 0; pa
   line-height: 1.4; overflow: visible; text-overflow: clip; word-break: break-word;
 }
 .hbo-detail:not(.hbo-watching) .pw-eplist .ep::before,
-.hbo-detail:not(.hbo-watching) .pw-epgrid .ep::before { content: '▶'; font-size: 9px; color: var(--hbo-accent); flex: none; }
+.hbo-detail:not(.hbo-watching) .pw-epgrid .ep::before { content: none; }
 .hbo-detail:not(.hbo-watching) .pw-eplist .ep:hover { background: var(--hbo-surface-elevated); border-color: var(--hbo-outline); }
 .hbo-detail:not(.hbo-watching) .pw-eplist .ep.on,
 .hbo-detail:not(.hbo-watching) .pw-epgrid .ep.on { background: var(--hbo-focus-bg); color: var(--hbo-focus-text); border-color: var(--hbo-focus-bg); }
-.hbo-detail:not(.hbo-watching) .pw-eplist .ep.on::before,
-.hbo-detail:not(.hbo-watching) .pw-epgrid .ep.on::before { color: currentColor; }
 .hbo-detail:not(.hbo-watching) .pw-epgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; max-height: 520px; overflow-y: auto; }
 .hbo-detail:not(.hbo-watching) .pw-eplist[hidden],
 .hbo-detail:not(.hbo-watching) .pw-epgrid[hidden] { display: none !important; }

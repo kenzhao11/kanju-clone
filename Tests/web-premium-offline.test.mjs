@@ -24,7 +24,7 @@ test('我的下载点击条目进入全屏播放页，不再在「我的」页�
 })
 
 test('下载记录保存海报 URL 与文件大小', () => {
-  assert.match(player, /poster: show\.poster \|\| ''/, '播放页下载完成记录需保存海报')
+  assert.match(player, /poster: show\.poster_hd \|\| show\.poster \|\| ''/, '播放页下载完成记录需保存海报（优先高清）')
   assert.match(player, /size: task\.result\?\.size \|\| 0/, '播放页下载记录需保存大小')
   assert.match(mine, /poster: task\.poster \|\| existing\?\.poster \|\| ''/, '我的页续下完成需保留海报')
   assert.match(playerHbo, /poster: safeImageUrl\(document\.getElementById\('video'\)\?\.getAttribute\('poster'\) \|\| ''\)/, '下载意图记录需保存海报')

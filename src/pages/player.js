@@ -2,7 +2,7 @@ import '../styles.css'
 import '../styles-player.css'
 import { icon } from '../icons.js'
 import { setBackdrop } from '../backdrop.js'
-import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, showToast } from '../shell.js'
+import { shell, bindShell, initTheme, pageHead, posterCard, posterSrc, resolveImageUrl, showToast } from '../shell.js'
 import { findShow, shows, loadCatalogFallback } from '../data.js'
 import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
@@ -60,7 +60,9 @@ async function loadRemoteShow(showId) {
     synopsis: s.synopsis || '',
     desc: s.synopsis || '',
     poster: s.poster || '',
+    poster_hd: s.poster_hd || '',
     backdrop: s.backdrop || '',
+    backdrop_hd: s.backdrop_hd || '',
     heat: '',
     heatValue: s.heatValue || 0,
     playbackCount: 0,
@@ -120,8 +122,10 @@ const esc = (value) =>
 const ACT_BTN = (key, ico, label, extra = '') =>
   `<button class="pw-act${extra}" type="button" data-pw-act="${key}" aria-label="${label}">${icon(ico, 20)}<span>${label}</span></button>`
 
-const detailBackdrop = posterSrc(show, 1200, 1200, true)
-const body = `<section class="page-body"><div class="wrap page pw" style="--h:${show.hue}">
+const detailBackdrop = resolveImageUrl(show.backdrop_hd)
+const detailPoster = posterSrc(show, 500, 750, false)
+const detailBackdropClass = detailBackdrop ? 'has-detail-backdrop' : 'no-detail-backdrop'
+const body = `<section class="page-body"><div class="wrap page pw ${detailBackdropClass}" style="--h:${show.hue}" data-detail-poster="${esc(detailPoster)}">
   <div class="pw-detail-bg" aria-hidden="true"></div>
   <div class="pw-grid" id="pwGrid">
     <div class="pw-stage">
@@ -134,7 +138,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
         </div>
 
         <div class="pl-picture">
-          <video id="video" playsinline preload="auto" poster="${show.poster || ''}"></video>
+          <video id="video" playsinline preload="auto" poster="${esc(detailPoster)}"></video>
           <div class="dm-layer" id="dmLayer"></div>
           <button class="pl-bigplay" id="bigPlay" type="button" aria-label="播放">${icon('play', 30)}</button>
           <button class="pl-epov" id="epOverlay" type="button">≡▷ <span id="playerLabel">${epLabel(startIdx)}</span> ›</button>
@@ -234,7 +238,7 @@ const body = `<section class="page-body"><div class="wrap page pw" style="--h:${
       </div>
 
       <section class="pw-card">
-        ${show.poster ? '<div class="pw-card-bg" aria-hidden="true"></div>' : ''}
+        ${detailPoster ? '<div class="pw-card-bg" aria-hidden="true"></div>' : ''}
         <div class="pw-card-in">
           <div class="pw-card-top">
             <div class="pw-card-id">
@@ -298,7 +302,7 @@ document.getElementById('app').innerHTML = shell({
 })
 document.body.classList.add('player-page')
 setBackdrop(document.querySelector('.pw-detail-bg'), detailBackdrop)
-setBackdrop(document.querySelector('.pw-card-bg'), show.poster)
+setBackdrop(document.querySelector('.pw-card-bg'), detailPoster)
 bindShell()
 
 const $ = (sel) => document.querySelector(sel)
@@ -1548,7 +1552,7 @@ function renderDownloadList(tasks) {
       label: task.label,
       fileName: task.fileName || '',
       size: task.result?.size || 0,
-      poster: show.poster || '',
+      poster: show.poster_hd || show.poster || '',
       status: task.status,
       percent: task.percent || 0,
       error: task.error || '',

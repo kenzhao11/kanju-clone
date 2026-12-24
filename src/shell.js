@@ -1,6 +1,7 @@
 import { icon } from './icons.js'
 import { u } from './base.js'
 import { cardMeta } from './catalog-display.js'
+import { PROXY } from './runtime.js'
 import {
   fetchUserProgress,
   getCachedUser,
@@ -238,9 +239,18 @@ export function posterSVG(show, w = 300, h = 450, thumb = false) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 
-// Real cover from the catalogue when available; otherwise the drawn placeholder.
+// 站内相对图片路径（如 /api/img/tmdb/...）按当前片源服务地址解析；线上同源。
+export function resolveImageUrl(raw) {
+  const value = String(raw ?? '').trim()
+  if (!value) return ''
+  if (/^https?:\/\//i.test(value) || /^data:image\//i.test(value)) return value
+  if (value.startsWith('/')) return PROXY ? String(PROXY).replace(/\/+$/, '') + value : value
+  return ''
+}
+
+// Real cover from the catalogue when available (HD first); otherwise the drawn placeholder.
 export function posterSrc(show, w = 300, h = 450, thumb = false) {
-  return show?.poster || posterSVG(show, w, h, thumb)
+  return resolveImageUrl(show?.poster_hd || show?.poster) || posterSVG(show, w, h, thumb)
 }
 
 export function posterArt(show, cls = '') {
@@ -248,8 +258,11 @@ export function posterArt(show, cls = '') {
   const w = thumb ? 160 : 640
   const h = thumb ? 90 : 360
   const fb = posterSVG(show, w, h, true)
-  const src = esc(show?.backdrop || show?.poster || fb)
-  const orientation = thumb ? (show?.backdrop ? ' is-backdrop' : ' is-poster') : ''
+  const raw = thumb
+    ? (show?.backdrop_hd || show?.backdrop || show?.poster_hd || show?.poster)
+    : (show?.poster_hd || show?.poster || show?.backdrop_hd || show?.backdrop)
+  const src = esc(resolveImageUrl(raw) || fb)
+  const orientation = thumb ? (show?.backdrop_hd || show?.backdrop ? ' is-backdrop' : ' is-poster') : ''
   return `<img class="poster ${cls}${orientation}" src="${src}" data-fb="${encodeURIComponent(fb)}"
     onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt=""
     referrerpolicy="no-referrer"
@@ -263,12 +276,13 @@ export function posterCard(show) {
   const meta = cardMeta(show)
   const poster = posterSrc(show, 270, 405, false)
   const fb = posterSVG(show, 270, 405)
-  const realPoster = !!show?.poster && !/^data:/i.test(String(show.poster))
-  const blur = realPoster ? `<span class="p-blur" style="background-image:url('${esc(show.poster)}')" aria-hidden="true"></span>` : ''
+  const realPoster = !/^data:/i.test(String(poster))
+  const blur = realPoster ? `<span class="p-blur" style="background-image:url('${esc(poster)}')" aria-hidden="true"></span>` : ''
   return `<article class="pcard">
     <a class="pcard-link" href="${u('/player/')}?id=${encodeURIComponent(show.id)}">
       <span class="p-media">${blur}<img class="poster" src="${esc(poster)}" data-fb="${encodeURIComponent(fb)}"
-        onerror="this.onerror=null;this.src=decodeURIComponent(this.dataset.fb)" alt="${esc(show.title)}海报"
+        onload="if(this.naturalHeight*5<this.naturalWidth*6)this.closest('.p-media')?.classList.add('is-wide')"
+        onerror="this.onerror=null;this.closest('.p-media')?.classList.remove('is-wide');this.src=decodeURIComponent(this.dataset.fb)" alt="${esc(show.title)}海报"
         width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>
       ${fresh ? '<span class="p-new">新</span>' : ''}
       <span class="p-info">

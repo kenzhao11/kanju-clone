@@ -24,7 +24,6 @@ const state = {
   mode: 'quick',
   cat: null,
   tvArea: '',
-  extra: [],
   calendar: [],
   selectedDate: '',
   rows: [...ROWS],
@@ -186,7 +185,7 @@ function railHTML(row) {
 
 function rowsHTML() {
   const base = state.order.map((id) => findRow(id)).filter(Boolean)
-  return [...base, ...state.extra].map(railHTML).join('')
+  return base.map(railHTML).join('')
 }
 
 function heroLogoURL(show) {
@@ -363,7 +362,6 @@ function bodyHTML() {
         </section>
 
         <div id="rows"></div>
-        <div class="feed-sentinel" id="homeSentinel" aria-hidden="true"></div>
       </div>
 
       <div id="results"></div>
@@ -640,32 +638,7 @@ function handleRailClick(e) {
     loadMoreBrowse()
     return true
   }
-  if (e.target.closest('#loadmore')) {
-    loadMoreRail()
-    return true
-  }
   return false
-}
-
-function loadMoreRail() {
-  if (state.extra.length >= 6) return
-  const pools = ['all', 'kr', 'jp']
-  const pool = pools[state.extra.length % pools.length]
-  const n = state.extra.length + 1
-  let items = allByPool(pool).slice(0, 12)
-  if (!items.length && state.rows[0]?.items?.length) items = state.rows[0].items
-  if (!items.length) return
-  state.extra.push({ id: 'more' + n, title: ['更多推荐', '继续探索', '值得一看'][(n - 1) % 3], items, pool })
-  document.getElementById('rows')?.insertAdjacentHTML('beforeend', railHTML(state.extra.at(-1)))
-}
-
-function bindAutoLoad() {
-  const sentinel = document.getElementById('homeSentinel')
-  if (!sentinel || typeof IntersectionObserver !== 'function') return
-  const observer = new IntersectionObserver((entries) => {
-    if (entries.some((entry) => entry.isIntersecting)) loadMoreRail()
-  }, { rootMargin: '400px' })
-  observer.observe(sentinel)
 }
 
 function handleSearchClick(e) {
@@ -747,7 +720,6 @@ function bind() {
     if (handleHeroClick(e) || handleWeeklyClick(e) || handleRailClick(e) || handleLibraryClick(e) || handleSearchClick(e)) return
   })
   bindSearchInputs()
-  bindAutoLoad()
   window.addEventListener('scroll', saveBrowseScroll, { passive: true })
   window.addEventListener('beforeunload', saveBrowseScroll)
 }
@@ -1012,7 +984,6 @@ function applyFeed(feed) {
 
   state.rows = rails
   state.order = rails.map((row) => row.id)
-  state.extra = []
   // 首页轮播只放有合格横图（TMDB w1280，宽 >= 1280）的片；不合格不拉伸海报、不进轮播。
   const heroPool = dedupeShows([...hotItems, ...tvItems, ...movieItems, ...animeItems, ...varietyItems]).filter((s) => !!s.backdrop_hd)
   state.heroShows = heroPool.slice(0, 5)

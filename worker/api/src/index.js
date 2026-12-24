@@ -253,7 +253,7 @@ function safeEqual(a, b) {
 // Cloudflare 的 "This promise was created by a request that has since ended"）。
 const throttle = createThrottle(120)
 
-async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeout = 20000, signal, budget } = {}) {
+export async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeout = 20000, signal, budget } = {}) {
   const u = new URL(path, SITE)
   const ts = String(Date.now())
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -273,19 +273,33 @@ async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeo
   if (budget && !budget.canSpend(1)) throw new Error('probe_budget_exceeded')
   if (budget) budget.spend(1)
   const reqBody = body === undefined ? undefined : JSON.stringify(body)
-  const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+  const relaySignal = () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
   // kanju32（CloudFront）按国家封锁，只放国内 IP。配了 CN_RELAY_URL 时经阿里云函数计算（深圳）国内出口转发解析请求；视频不走这里。
   if (env.CN_RELAY_URL && env.CN_RELAY_KEY) {
-    const rr = await fetch(env.CN_RELAY_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-relay-key': env.CN_RELAY_KEY },
-      body: JSON.stringify({ url: u.toString(), method, headers, body: reqBody, timeout }),
-      signal: sig,
-    })
-    const data = await rr.json().catch(() => ({}))
-    if (!rr.ok || typeof data.status !== 'number') throw new Error(`cn_relay_failed ${rr.status} ${data.error || ''}`)
-    return { status: data.status, text: data.text || '', cookies: data.cookies || [] }
+    const relayUrls = [env.CN_RELAY_URL, env.CN_RELAY_URL2].filter(Boolean)
+    let primaryError
+    for (const relayUrl of relayUrls) {
+      try {
+        const rr = await fetch(relayUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-relay-key': env.CN_RELAY_KEY },
+          body: JSON.stringify({ url: u.toString(), method, headers, body: reqBody, timeout }),
+          signal: relaySignal(),
+        })
+        const data = await rr.json().catch(() => ({}))
+        if (!rr.ok || typeof data.status !== 'number') throw new Error(`cn_relay_failed ${rr.status} ${data.error || ''}`)
+        return { status: data.status, text: data.text || '', cookies: data.cookies || [] }
+      } catch (error) {
+        if (relayUrls.length === 1) throw error
+        if (!primaryError) {
+          primaryError = error
+          continue
+        }
+        throw new Error(`cn_relay_failed primary=${primaryError.message} backup=${error.message}`)
+      }
+    }
   }
+  const sig = relaySignal()
   const res = await fetch(u, {
     method,
     headers,

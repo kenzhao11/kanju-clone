@@ -70,7 +70,7 @@ public final class PhoneActivity extends Activity {
     private android.content.BroadcastReceiver downloadEventsReceiver;
     public interface EpisodeResolver { JSONObject resolve(String show, String episode, String line, String title, String label) throws Exception; }
     private EpisodeResolver episodeResolver = (show, episode, line, title, label) ->
-            PhoneDownloadResolver.resolve(getApplicationContext(), show, episode, line, title, label, HOME);
+            PhoneDownloadResolver.resolveBestForDownload(getApplicationContext(), show, episode, line, title, label, HOME);
     private final java.util.concurrent.ExecutorService downloadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     static boolean shouldRequestDownloadNotificationPermission(int sdk,boolean asked,boolean granted){return sdk>=33&&!asked&&!granted;}

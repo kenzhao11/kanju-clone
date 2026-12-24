@@ -1,0 +1,6 @@
+{
+  "checkedAt": "2026-12-23T08:29:50.138Z",
+  "api": "https://kanju-api.kenzhao123.workers.dev",
+  "method": "live /api/lines + strict /api/play + 64KB media probe",
+  "titles": []
+}

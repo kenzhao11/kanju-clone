@@ -1,0 +1,12 @@
+{
+  "cases": [
+    { "label": "1080P-普通", "provider": "normal-1080", "quality": 1080 },
+    { "label": "高清-官方D", "provider": "official-hd", "quality": 720 },
+    { "label": "1080P-官方R", "provider": "official-r", "quality": 1080 },
+    { "label": "4K-其他", "provider": "other-4k", "quality": 2160 },
+    { "label": "1080P-官方S", "provider": "official-s", "quality": 1080 },
+    { "label": "720P-其他", "provider": "other-720", "quality": 720 }
+  ],
+  "orderedProviders": ["official-r", "official-s", "normal-1080", "official-hd", "other-4k", "other-720"],
+  "degradeAfterOfficial1080Failures": ["normal-1080", "official-hd", "other-4k", "other-720"]
+}

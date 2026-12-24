@@ -1908,7 +1908,7 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **修复**（`ios/ZhuijuAI/WebViewController.swift`）：新增 `Site.isHostedUnitTest`（DEBUG 下检测当前进程已加载 `.xctest` 包且未设置 `KJ_TEST_HOME_URL`；UI 测试的 App 进程和正式包都为 false）。命中时 `flushDownloadEvents()` 直接返回不再消费事件、`appDidBecomeActive` 不碰下载状态、`loadHome()` 只加载空白 HTML 不联网。
 - **测试名**：`DownloadSessionTests.testHostedUnitTestHostWebViewCannotConsumePageTerminalEvents`（建起宿主 WebViewController 并调用 `flushDownloadEvents()` 后，终态事件仍能由测试读到一次，且读取后才标记已交付）。未删测试、未改断言。
 - **修复版本**：0.1.22（build39，随下一次打包）
-- **验证**：待本轮完整 CI 结果。
+- **验证**：完整 CI run `51557789672`（分支 `fix/ios-bg-test-isolation` 代码提交 `76d4b00`，macOS-15）：WKWebView 模拟器 XCTest **110/110** 通过（含新增用例 `testHostedUnitTestHostWebViewCannotConsumePageTerminalEvents`）、UI smoke 5/5、Release/IPA/截图导出全部成功。上一提交 `a3b7e80`（run `51555008506`）仅因测试访问到 `Site` 的私有成员编译失败，已把判定改为 `WebViewController.isHostedUnitTest`。
 
 ## WEB-SEC-001 匿名 /api/progress 越权读写（安全扫描中危）
 

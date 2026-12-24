@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import {
   parseNetflixBadge, runNetflixBadgeBatch, parseGlobalWeeklyTsv, collectCountriesWeeklyStream,
   weekPeriodFromEnd, buildTop10WeekSql, formatPeriodLabel, matchNetflixTmdbCandidate, netflixBaseTitle,
-  manualTmdbIdFor, normalizeEnglishTitle, providersHasNetflixRegion, NETFLIX_REGIONS, NETFLIX_TOP10_REGIONS,
+  manualTmdbIdFor, normalizeEnglishTitle, providersHasNetflixRegion, NETFLIX_REGIONS, NETFLIX_TOP10_REGIONS, libraryContentKindMatches,
 } from '../worker/api/src/netflix.js'
 import { NETFLIX_MANUAL_MOVIE_MAP, NETFLIX_MANUAL_TV_MAP } from '../worker/api/src/netflix-manual-map.js'
 import { hdImagePath } from '../worker/api/src/poster-images.js'
@@ -176,6 +176,21 @@ function assertWriteAllowed(dbName, apply, allowProd) {
   if (dbName === 'kanju-db' && !allowProd) throw new Error('拒绝未经 --allow-prod-write 写生产 kanju-db')
 }
 
+export function buildLibraryTmdbIndex(libraryRows = []) {
+  const byType = { movie: new Map(), tv: new Map() }
+  for (const r of libraryRows || []) {
+    const id = Number(r?.tmdb_id)
+    if (!Number.isInteger(id) || id <= 0) continue
+    for (const mt of ['movie', 'tv']) {
+      if (!libraryContentKindMatches(mt, r?.content_kind)) continue
+      const map = byType[mt]
+      if (!map.has(id)) map.set(id, [])
+      map.get(id).push(r)
+    }
+  }
+  return byType
+}
+
 export async function runWeeklySync({ globalFile, countriesFile, dbName, libraryRows: providedLibraryRows = null, remote = true, cwd, apply = false, sqlDir, auditDir, pushApi = '', apiSecret = process.env.KJ_SECRET || '', onLog = console.error }) {
   if (!globalFile) throw new Error('需要 --global-file（下载好的官方 global.tsv 路径）')
   if (!countriesFile) throw new Error('需要 --countries-file（下载好的官方 countries.tsv 路径）')
@@ -265,12 +280,7 @@ export async function runWeeklySync({ globalFile, countriesFile, dbName, library
   if (!libraryRows.length && dbName) {
     libraryRows = queryD1Rows(dbName, 'SELECT id,tmdb_id,title,poster,poster_hd,heat_value,episode_count,available_episode_count FROM shows WHERE tmdb_id IS NOT NULL', { remote, cwd })
   }
-  const byTmdb = new Map()
-  for (const r of libraryRows) {
-    const key = Number(r.tmdb_id)
-    if (!byTmdb.has(key)) byTmdb.set(key, [])
-    byTmdb.get(key).push(r)
-  }
+  const byTmdb = buildLibraryTmdbIndex(libraryRows)
 
   let inLibraryCount = 0
   let tmdbMatchedCount = 0
@@ -283,7 +293,7 @@ export async function runWeeklySync({ globalFile, countriesFile, dbName, library
         const base = netflixBaseTitle(item).baseTitle
         const r = byKey.get(`${mt}|${base}`)
         const tmdbId = r?.tmdbId || null
-        const lib = tmdbId && byTmdb.has(tmdbId) ? pickLibraryShow(byTmdb.get(tmdbId)) : null
+        const lib = tmdbId ? pickLibraryShow((byTmdb[mt]?.get(tmdbId) || []).filter((r) => libraryContentKindMatches(mt, r.content_kind))) : null
         const detail = tmdbId ? details.get(`${mt}:${tmdbId}`) : null
         const tmdbTitle = detail?.title || r?.candidates?.[0]?.title || ''
         const poster = detail?.posterPath ? hdImagePath('w500', detail.posterPath) : (lib?.poster_hd || '')
@@ -437,6 +447,7 @@ async function main() {
   const apply = args.includes('--apply')
   const allowProd = args.includes('--allow-prod-write')
   const dbName = arg('--db-name', 'kanju-netflix-preview')
+  assertWriteAllowed(dbName, (apply || args.includes('--apply-sql-dir')) ? true : false, allowProd)
 
   if (args.includes('--link-tmdb-map')) {
     const outMap = arg('--link-tmdb-map')
@@ -489,6 +500,7 @@ async function main() {
   }
 
   if (args.includes('--apply-sql-dir')) {
+    assertWriteAllowed(dbName, true, allowProd)
     const dir = arg('--apply-sql-dir')
     const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).map((f) => path.join(dir, f)).sort()
     const applied = applySqlFiles(files, dbName, remote, apiCwd)
@@ -496,7 +508,6 @@ async function main() {
     return
   }
 
-  assertWriteAllowed(dbName, apply, allowProd)
 
   if (arg('--push-tmdb-map')) {
     const map = JSON.parse(readFileSync(arg('--push-tmdb-map'), 'utf8'))

@@ -306,11 +306,30 @@ function buildCountryCharts(targetRows, { regions = NETFLIX_REGIONS, limit = 10,
   return out
 }
 
+// 严格 ISO 日期校验：正则 + UTC 年月日往返一致，拒绝 2026-02-30 这类被 Date 自动进位的伪日期。
+export function isValidIsoDate(value) {
+  const s = String(value || '')
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return false
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (y < 1990 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d && dt.toISOString().slice(0, 10) === s
+}
+
+// 阿噗 shows.content_kind 与榜单媒体类型匹配：电影只认 content_kind='movie'；剧集只认明确非电影的非空类型（series/anime/variety/short_drama 等）。
+export function libraryContentKindMatches(mediaType, contentKind) {
+  const kind = String(contentKind || '').trim()
+  if (mediaType === 'movie') return kind === 'movie'
+  if (mediaType === 'tv') return kind !== '' && kind !== 'movie'
+  return false
+}
+
 export function weekPeriodFromEnd(weekEnd) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(weekEnd || ''))
-  if (!m) throw new Error(`非法 Netflix 周期日期: ${weekEnd}`)
-  const end = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
-  if (Number.isNaN(end.getTime())) throw new Error(`非法 Netflix 周期日期: ${weekEnd}`)
+  if (!isValidIsoDate(weekEnd)) throw new Error(`非法 Netflix 周期日期: ${weekEnd}`)
+  const end = new Date(weekEnd + 'T00:00:00Z')
   const start = new Date(end.getTime() - 6 * 86400000)
   const iso = (d) => d.toISOString().slice(0, 10)
   const startIso = iso(start)
@@ -457,24 +476,29 @@ export async function saveNetflixTmdbMap(env, items) {
   return { updated: clean.length }
 }
 
-// 周榜整期原子替换：参数校验与条目数下限（>=40，正常 120）在写库前完成；随后单个 DB.batch 原子提交，任何失败保留旧期。
+// 周榜整期原子替换：严格日期 + 六地区×两类型×名次1–10 完整唯一 120 条校验（全部在写库前完成）；
+// 随后单个 env.DB.batch 原子提交，任何校验或写库失败均保留旧期，entry_count 与实际写入行数一致。
 export async function saveNetflixTop10Week(env, payload) {
   const p = payload?.period || {}
   const weekStart = String(p.weekStart || '')
   const weekEnd = String(p.weekEnd || '')
-  const dateOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'))
-  if (!dateOk(weekStart) || !dateOk(weekEnd)) throw new Error('period 日期格式无效')
+  if (!isValidIsoDate(weekStart) || !isValidIsoDate(weekEnd)) throw new Error('period 日期无效（须真实存在的 YYYY-MM-DD）')
   const endMs = Date.parse(weekEnd + 'T00:00:00Z')
   if (new Date(endMs).getUTCDay() !== 0 || endMs - Date.parse(weekStart + 'T00:00:00Z') !== 6 * 86400000) {
     throw new Error('period 必须为周一至周日（weekEnd 为周日）')
   }
   const list = payload?.entries
-  if (!Array.isArray(list) || list.length < 40 || list.length > 500) throw new Error('周榜条目数异常（须 40–500），拒绝替换旧期')
+  const expectedCount = NETFLIX_TOP10_REGIONS.length * 2 * 10
+  if (!Array.isArray(list) || list.length !== expectedCount) throw new Error(`周榜条目数必须为 ${expectedCount}，拒绝替换旧期`)
+  const seen = new Set()
   const clean = list.map((it) => {
     if (!NETFLIX_TOP10_REGIONS.includes(it.region)) throw new Error('非法榜单地区')
     if (it.mediaType !== 'movie' && it.mediaType !== 'tv') throw new Error('非法榜单类型')
     const rank = Number(it.rank)
     if (!Number.isInteger(rank) || rank < 1 || rank > 10) throw new Error('非法名次')
+    const key = `${it.region}|${it.mediaType}|${rank}`
+    if (seen.has(key)) throw new Error(`重复榜单键 ${key}，拒绝替换旧期`)
+    seen.add(key)
     const title = String(it.netflixTitle || '').trim()
     if (!title) throw new Error('榜单英文片名不能为空')
     const tmdbId = Number(it.tmdbId) > 0 ? Math.round(Number(it.tmdbId)) : null
@@ -486,6 +510,7 @@ export async function saveNetflixTop10Week(env, payload) {
       displayTitle: String(it.displayTitle || title), poster: String(it.poster || ''),
     }
   })
+  if (seen.size !== expectedCount) throw new Error('周榜键不完整，拒绝替换旧期')
   const fetchedAt = Number(payload.fetchedAt) || Date.now()
   const label = String(p.label || formatPeriodLabel(weekStart, weekEnd))
   const sqlInsert = 'INSERT OR REPLACE INTO netflix_top10_entries(week_start,week_end,region,media_type,rank,netflix_title,season_title,match_status,tmdb_id,show_id,in_library,display_title,poster,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)'

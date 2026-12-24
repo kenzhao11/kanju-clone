@@ -503,3 +503,112 @@ test('管理接口鉴权与批量入库：未授权拒绝、参数校验保留�
   assert.equal(libRes.status, 200)
   assert.equal((await libRes.json()).rows.length, 2)
 })
+
+test('返工回归：--apply-sql-dir 等所有写分支在 kanju-db 上无 --allow-prod-write 一律在写前拒绝', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const run = (cliArgs) => spawnSync(process.execPath, ['scripts/sync-netflix.mjs', ...cliArgs], { encoding: 'utf8', timeout: 20000 })
+  const r1 = run(['--apply-sql-dir', 'C:/definitely-not-existing-dir-9999', '--db-name', 'kanju-db', '--remote'])
+  assert.notEqual(r1.status, 0)
+  const out1 = `${r1.stdout || ''}${r1.stderr || ''}`
+  assert.match(out1, /拒绝未经 --allow-prod-write 写生产 kanju-db/)
+  assert.doesNotMatch(out1, /wrangler d1 execute 失败|ENOENT/, '必须在调用 wrangler/读目录之前拦截')
+
+  const r2 = run(['--badges', '--apply', '--db-name', 'kanju-db', '--remote'])
+  assert.notEqual(r2.status, 0)
+  assert.match(`${r2.stdout || ''}${r2.stderr || ''}`, /拒绝未经 --allow-prod-write 写生产 kanju-db/)
+})
+
+test('返工回归：严格 UTC 日期往返校验拒绝 2026-02-30，伪日期绝不进入 DB.batch', async () => {
+  const { isValidIsoDate, weekPeriodFromEnd, saveNetflixTop10Week } = await import('../worker/api/src/netflix.js')
+  assert.equal(isValidIsoDate('2026-02-30'), false)
+  assert.equal(isValidIsoDate('2026-03-01'), true)
+  assert.equal(isValidIsoDate('2024-02-29'), true, '闰年 2 月 29 合法')
+  assert.equal(isValidIsoDate('2026-13-01'), false)
+  assert.throws(() => weekPeriodFromEnd('2026-02-30'), /非法 Netflix 周期日期/)
+  let batchCalls = 0
+  const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({ sql, args }) }), batch: async () => { batchCalls++ } } }
+  const entries = []
+  for (const region of ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'US']) {
+    for (const mediaType of ['movie', 'tv']) {
+      for (let rank = 1; rank <= 10; rank++) entries.push({ region, mediaType, rank, netflixTitle: `${region}-${mediaType}-${rank}` })
+    }
+  }
+  await assert.rejects(saveNetflixTop10Week(env, { period: { weekStart: '2026-02-30', weekEnd: '2026-03-08' }, entries }), /日期无效/)
+  assert.equal(batchCalls, 0)
+})
+
+test('返工回归：TV 与电影 tmdb_id 同号分命名空间，库匹配校验 content_kind；重复/缺项周榜键拒绝且保留旧期', async () => {
+  const { buildLibraryTmdbIndex } = await import('../scripts/sync-netflix.mjs')
+  const { libraryContentKindMatches, saveNetflixTop10Week } = await import('../worker/api/src/netflix.js')
+  const libRows = [
+    { id: 'movie-500', tmdb_id: 500, content_kind: 'movie', title: '同号电影', poster: 'mp' },
+    { id: 'tv-500', tmdb_id: 500, content_kind: 'series', title: '同号剧集', poster: 'tp' },
+    { id: 'unknown-kind', tmdb_id: 500, content_kind: '', title: '类型未知行' },
+  ]
+  const idx = buildLibraryTmdbIndex(libRows)
+  assert.deepEqual(idx.movie.get(500).map((r) => r.id), ['movie-500'], '电影榜只能看到 content_kind=movie 的行')
+  assert.deepEqual(idx.tv.get(500).map((r) => r.id), ['tv-500'], '剧集榜不能选到同 tmdb_id 的电影行或类型未知行')
+  assert.equal(libraryContentKindMatches('tv', 'movie'), false)
+  assert.equal(libraryContentKindMatches('movie', 'anime'), false)
+
+  // 接口侧防御：即便库中已有错误 media_type 的 show_id 指向，也当作库外，不返回错误片名/链接
+  const mkEnv = (failCount = false) => {
+    const state = { batch: 0 }
+    return {
+      state,
+      env: {
+        TVBOX_KEY: 'tv-secret',
+        DB: {
+          prepare(sql) {
+            return {
+              bind(...args) {
+                return {
+                  sql, args,
+                  async all() {
+                    if (/SELECT \* FROM netflix_top10_entries/.test(sql)) return { results: [{ week_start: '2026-12-14', week_end: '2026-12-20', region: 'GLOBAL', media_type: 'tv', rank: 1, netflix_title: 'SameIdTitle', match_status: 'matched', tmdb_id: 500, show_id: 'movie-500', in_library: 1, display_title: '英文原名', poster: '/api/img/tmdb/w500/x.jpg' }] }
+                    if (/SELECT id,title,poster,poster_hd,content_kind/.test(sql)) return { results: [{ id: 'movie-500', title: '电影片名', poster: 'mp', poster_hd: '', content_kind: 'movie', netflix_regions: 'US', netflix_original: 0 }] }
+                    return { results: [] }
+                  },
+                  async first() { return /netflix_top10_meta/.test(sql) ? { week_start: '2026-12-14', week_end: '2026-12-20', label: 'L', fetched_at: 1, entry_count: 1 } : null },
+                }
+              },
+            }
+          },
+          async batch(stmts) {
+            if (failCount) throw new Error('should not run')
+            state.batch++
+            return stmts.map(() => ({}))
+          },
+        },
+      },
+    }
+  }
+
+  const entries = []
+  for (const region of ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'US']) {
+    for (const mediaType of ['movie', 'tv']) {
+      for (let rank = 1; rank <= 10; rank++) entries.push({ region, mediaType, rank, netflixTitle: `${region}-${mediaType}-${rank}` })
+    }
+  }
+  // 重复键：120 条里把 HK tv #2 的 rank 改成 1 → 出现两个 (HK,tv,1)，缺 (HK,tv,2)
+  const dup = entries.map((e) => ({ ...e }))
+  dup.find((e) => e.region === 'HK' && e.mediaType === 'tv' && e.rank === 2).rank = 1
+  const a1 = mkEnv(true)
+  await assert.rejects(saveNetflixTop10Week(a1.env, { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, entries: dup }), /重复榜单键/)
+  assert.equal(a1.state.batch, 0, '重复键在写库前拦截，旧期不动')
+  // 缺项：119 条直接拒绝
+  const a2 = mkEnv(true)
+  await assert.rejects(saveNetflixTop10Week(a2.env, { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, entries: entries.slice(0, 119) }), /条目数必须为 120/)
+  assert.equal(a2.state.batch, 0)
+
+  // 端到端接口侧：GLOBAL tv 榜存了指向 movie 行 show_id，返回库外英文原名、无 showId、不挂 N 标
+  const a3 = mkEnv()
+  const r = await worker.fetch(new Request('https://api.test/api/netflix/top10'), a3.env, { waitUntil() {} })
+  assert.equal(r.status, 200)
+  const j = await r.json()
+  const item = j.lists.GLOBAL.tv[0]
+  assert.equal(item.inLibrary, false)
+  assert.equal(item.showId, null)
+  assert.equal(item.title, '英文原名')
+  assert.deepEqual(item.netflix, { regions: [], original: false })
+})

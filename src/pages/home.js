@@ -530,7 +530,7 @@ async function loadBrowseItems(b, page) {
     if (r.ok) data = await r.json()
   } catch {}
   const raw = data?.items || []
-  return { items: dropPlaceholderDuplicates(raw), total: Number(data?.total) || 0, rawCount: raw.length }
+  return { items: dropPlaceholderDuplicates(raw), total: Number(data?.total) || 0, rawCount: raw.length, hasMore: typeof data?.hasMore === 'boolean' ? data.hasMore : undefined }
 }
 
 async function loadBrowsePage(page, append) {
@@ -539,7 +539,7 @@ async function loadBrowsePage(page, append) {
   if (b.done && page > b.page) return
   b.loading = true
   try {
-    const { items, total, rawCount } = await loadBrowseItems(b, page)
+    const { items, total, rawCount, hasMore } = await loadBrowseItems(b, page)
     if (state.browse !== b) return
     if (!append) { b.items = []; b.seen = new Set() }
     const fresh = []
@@ -554,11 +554,12 @@ async function loadBrowsePage(page, append) {
     browseGridFill(fresh, b.items.length - fresh.length, append && b.items.length > fresh.length)
     const count = document.getElementById('browseCount')
     if (count) count.textContent = b.items.length ? `已显示 ${b.items.length} 部${b.total ? ` / 共 ${b.total} 部` : ''}` : '共 0 部'
-    b.done = (b.total > 0 && b.items.length >= b.total) || rawCount < BROWSE_PAGE || rawCount === 0
+    const moreByCount = hasMore !== undefined ? hasMore : rawCount >= BROWSE_PAGE
+    b.done = (b.total > 0 && b.items.length >= b.total) || !moreByCount || rawCount === 0
     const end = document.getElementById('browseEnd')
     if (end) end.hidden = !(b.done && b.items.length > 0)
     const more = document.getElementById('browseMore')
-    if (more) more.hidden = b.done || rawCount < BROWSE_PAGE
+    if (more) more.hidden = b.done || !moreByCount
     const empty = document.getElementById('browseEmpty')
     if (empty) empty.hidden = b.items.length > 0
   } finally {

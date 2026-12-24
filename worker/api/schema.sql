@@ -176,11 +176,10 @@ CREATE TABLE IF NOT EXISTS meta (
   updated_at TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_shows_kind ON shows(content_kind);
 CREATE INDEX IF NOT EXISTS idx_shows_heat ON shows(heat_value);
 CREATE INDEX IF NOT EXISTS idx_shows_kind_area_heat ON shows(content_kind, area, heat_value DESC);
 CREATE INDEX IF NOT EXISTS idx_shows_kind_area_updated ON shows(content_kind, area, updated_ts DESC);
-CREATE INDEX IF NOT EXISTS idx_shows_kind_heat ON shows(content_kind, heat_value DESC);
+CREATE INDEX IF NOT EXISTS idx_shows_kind_heat_updated ON shows(content_kind, heat_value DESC, updated_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_shows_kind_updated ON shows(content_kind, updated_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_shows_episode_count ON shows(episode_count);
 CREATE INDEX IF NOT EXISTS idx_episodes_show ON episodes(show_id, idx);
@@ -229,3 +228,87 @@ CREATE TABLE IF NOT EXISTS netflix_top10_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_netflix_entries_period ON netflix_top10_entries(week_start, region, media_type);
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb_id ON shows(tmdb_id);
+
+
+-- v16：行数统计缓存表（替代列表 COUNT(*) 与后台多表 COUNT(*)）
+CREATE TABLE IF NOT EXISTS stats (
+  key TEXT PRIMARY KEY,
+  value INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO stats(key, value, updated_at) VALUES
+  ('shows', 0, ''), ('episodes', 0, ''), ('sources', 0, ''), ('origin_defaults', 0, '');
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_shows_ai AFTER INSERT ON shows BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('shows', 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+  INSERT INTO stats(key, value, updated_at) VALUES('kind:' || COALESCE(new.content_kind, ''), 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_shows_au AFTER UPDATE OF content_kind ON shows
+WHEN old.content_kind IS NOT new.content_kind BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('kind:' || COALESCE(old.content_kind, ''), -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+  INSERT INTO stats(key, value, updated_at) VALUES('kind:' || COALESCE(new.content_kind, ''), 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_shows_ad AFTER DELETE ON shows BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('shows', -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+  INSERT INTO stats(key, value, updated_at) VALUES('kind:' || COALESCE(old.content_kind, ''), -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_episodes_ai AFTER INSERT ON episodes BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('episodes', 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_stats_episodes_ad AFTER DELETE ON episodes BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('episodes', -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_sources_ai AFTER INSERT ON sources BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('sources', 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_stats_sources_ad AFTER DELETE ON sources BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('sources', -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stats_od_ai AFTER INSERT ON origin_defaults BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('origin_defaults', 1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=value+1, updated_at=excluded.updated_at;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_stats_od_ad AFTER DELETE ON origin_defaults BEGIN
+  INSERT INTO stats(key, value, updated_at) VALUES('origin_defaults', -1, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=MAX(0, value-1), updated_at=excluded.updated_at;
+END;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS shows_fts USING fts5(
+  title, aliases, genres, actors, description,
+  content='shows', content_rowid='rowid', tokenize='trigram'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_fts_ai AFTER INSERT ON shows BEGIN
+  INSERT INTO shows_fts(rowid, title, aliases, genres, actors, description)
+  VALUES (new.rowid, new.title, new.aliases, new.genres, new.actors, new.description);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_fts_au AFTER UPDATE OF title, aliases, genres, actors, description ON shows
+WHEN old.title IS NOT new.title OR old.aliases IS NOT new.aliases OR old.genres IS NOT new.genres
+  OR old.actors IS NOT new.actors OR old.description IS NOT new.description BEGIN
+  INSERT INTO shows_fts(shows_fts, rowid, title, aliases, genres, actors, description)
+  VALUES('delete', old.rowid, old.title, old.aliases, old.genres, old.actors, old.description);
+  INSERT INTO shows_fts(rowid, title, aliases, genres, actors, description)
+  VALUES (new.rowid, new.title, new.aliases, new.genres, new.actors, new.description);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_fts_ad AFTER DELETE ON shows BEGIN
+  INSERT INTO shows_fts(shows_fts, rowid, title, aliases, genres, actors, description)
+  VALUES('delete', old.rowid, old.title, old.aliases, old.genres, old.actors, old.description);
+END;
+

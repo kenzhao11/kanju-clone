@@ -226,7 +226,9 @@ final class DisplaySmokeUITests: XCTestCase {
         let download = requireButton(app, labels: ["下载"], exact: false, what: "title-download")
         guard download != nil else { return }
         download!.tap()
-        let episode = downloadCell(app, episode: "第19集", timeout: 30)
+        // 第 19 集已由 BatchDownloadSmokeUITests 真实下载；同一模拟器的 App 数据跨用例保留，
+        // 再点会按已下载记录直接打开本地播放器。这里用本用例独占的第 23 集，仍然走真实下载队列。
+        let episode = downloadCell(app, episode: "第23集", timeout: 30)
         guard episode != nil else { return }
         attachScreenshot("02-download-page")
         episode!.tap()
@@ -234,9 +236,9 @@ final class DisplaySmokeUITests: XCTestCase {
             return
         }
         downloads.tap()
-        let episodeText = waitForLabel(app, timeout: 60) { $0.contains("第19集 已下载") }
+        let episodeText = waitForLabel(app, timeout: 60) { $0.contains("第23集 已下载") }
         guard episodeText != nil else {
-            fail("我的下载页没有第19集的真实队列状态", "single-not-enqueued", app)
+            fail("我的下载页没有第23集的真实队列状态", "single-not-enqueued", app)
             return
         }
         guard let mineBack = requireButton(app, labels: ["返回下载页"], exact: true, what: "my-downloads-back") else { return }

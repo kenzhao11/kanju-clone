@@ -25,6 +25,7 @@
   .p-label { position: absolute; left: 10px; top: 8px; font-size: 12px; color: #cfe3ec;
     background: rgba(0,0,0,.45); padding: 3px 8px; border-radius: 8px; }
   .pp-toolbar { display: flex; gap: 8px; padding: 10px 12px; flex-wrap: wrap; }
+  .fit-menu { display: flex; gap: 8px; padding: 8px 12px; }
   .pp-settings, .line-bar { padding: 10px 12px; background: rgba(255,255,255,.04); }
   .pp-hint { padding: 6px 12px; min-height: 2.6em; display: flex; align-items: center;
     color: #9fb4bf; font-size: 12px; }
@@ -47,6 +48,7 @@
 <header class="page-head">
   <a class="ph-back" href="/index.html">返回</a>
   <h1 class="ph-title">测试剧</h1>
+  <button class="ph-download" type="button" data-pw-act="dl" aria-label="下载">下载</button>
   <button class="icon-btn" type="button" data-action="settings" aria-label="设置">设置</button>
 </header>
 <div class="main">
@@ -56,12 +58,20 @@
     <span class="p-label" id="playerLabel">测试剧 · 第19集</span>
   </section>
   <div class="pp-toolbar" id="playTools">
+    <button class="pp-tool" id="siteFullscreen" type="button" aria-label="全屏播放">全屏播放</button>
+    <button class="pp-tool" id="siteFit" type="button" aria-label="画面模式 默认">画面模式 默认</button>
     <button class="pp-tool" id="settingsBtn" type="button">显示设置</button>
     <button class="pp-tool on" id="dmBtn" type="button">弹幕 开</button>
     <button class="pp-tool" id="pipBtn" type="button">画中画</button>
     <button class="pp-tool" id="ppDownload" type="button" data-pw-act="dl">下载</button>
     <button class="pp-tool" id="nextEpBtn" type="button">下一集</button>
   </div>
+  <div class="fit-menu" id="fitMenu" hidden>
+    <button class="pp-tool" type="button" data-fit="contain" aria-label="画面默认">画面默认</button>
+    <button class="pp-tool" type="button" data-fit="cover" aria-label="画面裁剪">画面裁剪</button>
+    <button class="pp-tool" type="button" data-fit="fill" aria-label="画面拉伸">画面拉伸</button>
+  </div>
+  <p class="pp-hint" id="siteTimeline" role="status" aria-label="00:00 / 00:08">00:00 / 00:08</p>
   <div class="pp-settings" id="settingsPanel" hidden></div>
   <div class="line-bar" id="lineBar" hidden></div>
   <p class="pp-hint" id="playHint">点「开始播放测试片」播放这一集</p>
@@ -72,11 +82,11 @@
     <button class="cast-btn" id="castBtn" type="button" data-action="cast" aria-label="投屏到电视">投屏</button>
   </div>
   <div class="ep-grid" id="epGrid">
-    <button class="ep on" type="button" data-ep="19">第19集</button>
-    <button class="ep" type="button" data-ep="20">第20集</button>
-    <button class="ep" type="button" data-ep="21">第21集</button>
-    <button class="ep" type="button" data-ep="22">第22集</button>
-    <button class="ep" type="button" data-ep="23">第23集</button>
+    <button class="ep on" type="button" data-ep="18">第19集</button>
+    <button class="ep" type="button" data-ep="19">第20集</button>
+    <button class="ep" type="button" data-ep="20">第21集</button>
+    <button class="ep" type="button" data-ep="21">第22集</button>
+    <button class="ep" type="button" data-ep="22">第23集</button>
   </div>
 </div>
 <nav class="tabbar"><button class="tab" type="button">首页</button><button class="tab" type="button">我的</button></nav>
@@ -89,6 +99,41 @@
     video.muted = true;
     var started = video.play();
     if (started && started.catch) started.catch(function () {});
+  });
+  var video = document.getElementById('video');
+  var timeline = document.getElementById('siteTimeline');
+  video.addEventListener('timeupdate', function () {
+    var current = Math.floor(video.currentTime);
+    var duration = Number.isFinite(video.duration) ? Math.floor(video.duration) : 8;
+    var label = '00:' + String(current).padStart(2, '0') + ' / 00:' + String(duration).padStart(2, '0');
+    timeline.textContent = label;
+    timeline.setAttribute('aria-label', label);
+  });
+  video.addEventListener('pause', function () { document.getElementById('settingsBtn').setAttribute('aria-label', '暂停'); });
+  video.addEventListener('play', function () { document.getElementById('settingsBtn').setAttribute('aria-label', '播放 / 暂停'); });
+  document.getElementById('siteFullscreen').addEventListener('click', function () {
+    var active = document.fullscreenElement === document.getElementById('player');
+    var button = document.getElementById('siteFullscreen');
+    if (active) {
+      document.exitFullscreen().catch(function () {});
+      button.textContent = '全屏播放'; button.setAttribute('aria-label', '全屏播放');
+    } else {
+      document.getElementById('player').requestFullscreen().then(function () {
+        button.textContent = '退出全屏'; button.setAttribute('aria-label', '退出全屏');
+      }).catch(function () {});
+    }
+  });
+  document.getElementById('siteFit').addEventListener('click', function () {
+    document.getElementById('fitMenu').hidden = !document.getElementById('fitMenu').hidden;
+  });
+  document.getElementById('fitMenu').addEventListener('click', function (event) {
+    var option = event.target.closest('[data-fit]');
+    if (!option) return;
+    video.style.objectFit = option.dataset.fit;
+    var label = option.textContent.trim().replace('画面', '画面模式 ');
+    var button = document.getElementById('siteFit');
+    button.textContent = label; button.setAttribute('aria-label', label);
+    document.getElementById('fitMenu').hidden = true;
   });
 </script>
 </body>

@@ -66,6 +66,7 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
     <div class="main">
       <button class="icon-btn" type="button" data-action="settings" aria-label="设置">设置</button>
       <div class="detail-info"><h1>测试剧</h1></div>
+      <button class="title-download" type="button" data-pw-act="dl" aria-label="下载">下载</button>
       <section class="player" id="player">
         <video id="video" playsinline preload="metadata"></video>
       </section>
@@ -135,7 +136,7 @@ final class DownloadQueueUITests: XCTestCase, WKNavigationDelegate {
             var episodeNumber = Number(params.ep);
             var idx = episodeNumber - 1;
             var body = { showId: 'fixture', idx: idx, episodeNumber: episodeNumber, verified: true,
-              kind: 'mp4', url: 'https://media.example/' + idx + '.mp4' };
+              kind: 'mp4', url: 'http://127.0.0.1:8765/media/fixture.mp4' };
             return Promise.resolve(new Response(JSON.stringify(body), {
               status: 200, headers: { 'content-type': 'application/json' }
             }));

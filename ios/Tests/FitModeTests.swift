@@ -1,7 +1,7 @@
 import XCTest
 import WebKit
 
-/// REG-011 画面模式（适应 / 裁剪 / 拉伸）的模拟器回归：真 WKWebView + 真 AppBootstrap.js。
+/// REG-020 的当前在线播放契约：画面模式控件已经归站点播放器，注入层不得再创建第二套。
 ///
 /// 和 `InjectedUITests` 一样不联网、不需要账号；区别是这个文件只守「画面档位」这一件事，
 /// 不去动共享的夹具文件，避免和下载侧并行开发互相踩。
@@ -17,7 +17,7 @@ final class FitModeTests: XCTestCase, WKNavigationDelegate {
     private var window: UIWindow!
     private var loaded: XCTestExpectation?
 
-    /// 站点播放页骨架：注入层要挂的节点全在（#player > #video、.pp-toolbar、#dmBtn、选集区）。
+    /// 站点播放页骨架：只提供站点自己的视频和控件。
     private static let fixtureHTML = """
     <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>
@@ -129,127 +129,38 @@ final class FitModeTests: XCTestCase, WKNavigationDelegate {
         return (raw as? String) ?? ""
     }
 
-    private func fitAttribute() async throws -> String {
-        let raw = try await javaScript("String(document.documentElement.getAttribute('data-ios-fit') || '')")
-        return (raw as? String) ?? ""
-    }
-
-    private func fitLabel() async throws -> String {
-        let raw = try await javaScript("""
-        (function () {
-          var button = document.getElementById('ppFit');
-          return button ? String(button.textContent || '') : 'no-button';
-        })();
-        """)
-        return (raw as? String) ?? ""
-    }
-
-    private func tapFit() async throws {
-        _ = try await javaScript("""
-        (function () {
-          var button = document.getElementById('ppFit');
-          if (!button) return 'missing';
-          button.click();
-          return 'tapped';
-        })();
-        """)
-    }
-
-    private func storedFit() async throws -> String {
-        let raw = try await javaScript("String(localStorage.getItem('kj-ios-fit') || '')")
-        return (raw as? String) ?? ""
-    }
-
     // MARK: - 用例
 
-    func testTheFitButtonCyclesContainCoverAndFillAndRemembersTheChoice() async throws {
-        let mounted = try await awaitValue("!!document.getElementById('ppFit')", timeout: 8)
-        XCTAssertTrue(mounted, "控制栏没有画面档位那一格（#ppFit）")
-        let defaultLabel = try await fitLabel()
-        XCTAssertEqual(defaultLabel, "适应", "默认档位应当是适应（不裁画面、不加灰罩）")
-        let defaultAttribute = try await fitAttribute()
-        XCTAssertEqual(defaultAttribute, "contain", "默认档位要真的写到 html[data-ios-fit] 上")
-        let defaultFit = try await objectFit()
-        XCTAssertEqual(defaultFit, "contain", "默认档位要落到 video 的计算样式")
-
-        try await tapFit()
-        let coverLabel = try await fitLabel()
-        let coverAttribute = try await fitAttribute()
-        let coverFit = try await objectFit()
-        let coverStored = try await storedFit()
-        XCTAssertEqual(coverLabel, "裁剪", "点一下应当切到裁剪")
-        XCTAssertEqual(coverAttribute, "cover")
-        XCTAssertEqual(coverFit, "cover", "裁剪档必须真的铺满（object-fit: cover）")
-        XCTAssertEqual(coverStored, "cover", "裁剪档要记住")
-
-        try await tapFit()
-        let fillLabel = try await fitLabel()
-        let fillAttribute = try await fitAttribute()
-        let fillFit = try await objectFit()
-        let fillStored = try await storedFit()
-        XCTAssertEqual(fillLabel, "拉伸")
-        XCTAssertEqual(fillAttribute, "fill")
-        XCTAssertEqual(fillFit, "fill", "拉伸档必须真的不等比铺满（object-fit: fill）")
-        XCTAssertEqual(fillStored, "fill")
-
-        try await tapFit()
-        let backLabel = try await fitLabel()
-        let backAttribute = try await fitAttribute()
-        let backFit = try await objectFit()
-        let backStored = try await storedFit()
-        XCTAssertEqual(backLabel, "适应", "循环回到适应")
-        XCTAssertEqual(backAttribute, "contain")
-        XCTAssertEqual(backFit, "contain")
-        XCTAssertEqual(backStored, "contain")
+    func testInjectedLayerDoesNotCreateARetiredFitControl() async throws {
+        let mounted = try await awaitValue("window.__zhuijuIOSReady === true")
+        XCTAssertTrue(mounted, "AppBootstrap.js 没跑起来")
+        let controls = try await javaScript("JSON.stringify({fit:!!document.getElementById('ppFit'),bar:!!document.getElementById('iosFitBar'),fullscreen:!!document.getElementById('iosFsTop')})") as? String ?? "{}"
+        let state = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(controls.utf8)) as? [String: Bool])
+        XCTAssertEqual(state["fit"], false, "REG-020 已将在线播放画面模式交给站点播放器：\(controls)")
+        XCTAssertEqual(state["bar"], false, "不能恢复注入层画面模式浮层：\(controls)")
+        XCTAssertEqual(state["fullscreen"], false, "不能恢复注入层全屏控件：\(controls)")
+        XCTAssertEqual(try await objectFit(), "contain", "站点自己的默认视频样式应保持有效")
     }
 
     /// 反向对照：把档位属性拿掉之后画面必须回到站点默认的 contain。
     /// 这条证明上面的断言真的由我们那条样式驱动，而不是跟着默认值一起变绿。
-    func testRemovingTheFitAttributeFallsBackToTheSiteDefault() async throws {
-        try await tapFit()
-        let beforeRemoval = try await objectFit()
-        XCTAssertEqual(beforeRemoval, "cover", "先切到裁剪，才谈得上证明拿掉之后会退回去")
-        _ = try await javaScript("document.documentElement.removeAttribute('data-ios-fit');")
-        let afterRemoval = try await objectFit()
-        XCTAssertEqual(afterRemoval, "contain", "拿掉 data-ios-fit 之后没有退回站点默认的 contain，说明上面测的不是这条样式")
+    func testRetiredFitPreferenceDoesNotOverrideTheSiteVideoStyle() async throws {
+        _ = try await javaScript("localStorage.setItem('kj-ios-fit', 'cover');")
+        let style = try await objectFit()
+        XCTAssertEqual(style, "contain", "已退役的注入层偏好不能覆盖站点自己的 video 样式")
+        let attribute = try await javaScript("document.documentElement.getAttribute('data-ios-fit')")
+        XCTAssertNil(attribute as? String, "注入层不再写 data-ios-fit")
     }
 
-    func testARememberedFitAppliesToANewEpisodeAndSurvivesANewPage() async throws {
-        try await mountPage(rememberedFit: "cover")
-
-        let mounted = try await awaitValue("!!document.getElementById('ppFit')", timeout: 8)
-        XCTAssertTrue(mounted)
-        let appliedFit = try await objectFit()
-        XCTAssertEqual(appliedFit, "cover", "重新进页面要按上次记住的「裁剪」来")
-        let appliedLabel = try await fitLabel()
-        XCTAssertEqual(appliedLabel, "裁剪")
-
-        /* 换集：站点重渲染播放器、视频换源后重新 play，档位不能被默认值顶回去 */
-        _ = try await javaScript("""
-        (function () {
-          document.getElementById('video').removeAttribute('src');
-          var selected = document.querySelector('.ep.on');
-          if (selected) selected.classList.remove('on');
-          var next = document.querySelector('.ep[data-ep="20"]');
-          if (next) next.classList.add('on');
-          var video = document.getElementById('video');
-          video.dispatchEvent(new Event('play'));
-          video.dispatchEvent(new Event('loadedmetadata'));
-          return true;
-        })();
-        """)
-        let keptAfterEpisode = try await awaitValue("document.documentElement.getAttribute('data-ios-fit') === 'cover'", timeout: 5)
-        XCTAssertTrue(keptAfterEpisode, "换集后档位被重置了")
-        let fitAfterEpisode = try await objectFit()
-        XCTAssertEqual(fitAfterEpisode, "cover", "换集后 video 仍然是裁剪")
-
-        /* 再挂一次页面（等价于退出重进 App）：localStorage 里的选择要跟过来 */
+    func testSiteVideoStyleSurvivesEpisodeChangeAndPageReload() async throws {
+        _ = try await javaScript("document.getElementById('video').style.objectFit = 'contain';")
+        let before = try await objectFit()
+        XCTAssertEqual(before, "contain")
+        _ = try await javaScript("document.getElementById('video').dispatchEvent(new Event('play'));")
+        XCTAssertEqual(try await objectFit(), "contain", "换集播放时注入层不能改写站点画面样式")
         try await mountPage(rememberedFit: nil, resetPreference: false)
-        let mountedAgain = try await awaitValue("!!document.getElementById('ppFit')", timeout: 8)
-        XCTAssertTrue(mountedAgain)
-        let fitAfterRelaunch = try await objectFit()
-        XCTAssertEqual(fitAfterRelaunch, "cover", "重进之后忘掉了上次的档位")
-        let labelAfterRelaunch = try await fitLabel()
-        XCTAssertEqual(labelAfterRelaunch, "裁剪")
+        XCTAssertEqual(try await objectFit(), "contain", "新页面仍由站点样式决定画面比例")
+        let controls = try await javaScript("!!document.getElementById('ppFit') || !!document.getElementById('iosFitBar')") as? Bool
+        XCTAssertEqual(controls, false, "页面重新挂载后不能出现退役控件")
     }
 }

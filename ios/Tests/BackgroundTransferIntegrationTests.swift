@@ -102,8 +102,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             return
         }
         let path = try XCTUnwrap(payload["path"] as? String)
-        let fileURL = URL(fileURLWithPath: path)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path), "后台跑完的文件必须落在沙盒里：\(path)")
+        let fileURL = try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path), "后台跑完的文件必须落在沙盒里：\(path)")
         let downloaded = try Data(contentsOf: fileURL)
         XCTAssertEqual(downloaded.count, expected.data.count, "下载到的字节数必须和受控源一致")
         XCTAssertEqual(Self.sha256(downloaded), expected.digest, "下载到的内容 hash 必须和受控源一致（不是半截文件）")
@@ -149,6 +149,7 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
             id: "bg-progress",
             url: sourceURL,
             name: "bg-progress.mp4",
+            meta: ["title": "测试剧", "epLabel": "第1集", "epKey": "0"],
             onProgress: { received, _ in
                 seenBytes = max(seenBytes, received)
                 if !sawProgress {
@@ -169,7 +170,8 @@ final class BackgroundTransferIntegrationTests: XCTestCase {
                       "后台会话结束后状态必须落成 done，不能停在 \(String(describing: storedRecord(id: "bg-progress")?["status"]))：\(storedRecords())")
         XCTAssertEqual(storedRecord(id: "bg-progress")?["status"] as? String, "done")
         let finishedPath = try XCTUnwrap(storedRecord(id: "bg-progress")?["path"] as? String)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: finishedPath), "完成的文件必须真的在沙盒里：\(finishedPath)")
+        let finishedURL = try XCTUnwrap(MediaDownloader.fileURL(forStoredPath: finishedPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finishedURL.path), "完成的文件必须真的在沙盒里：\(finishedPath)")
     }
 
     /// 轮询落盘状态：真实后台会话的完成事件和落盘之间有一拍先后，

@@ -15,7 +15,7 @@ import XCTest
 /// 1. 片源只有 6 秒，点到全屏时视频已经播完；注入层在「暂停/结束」态会把控制栏常显，
 ///    旧的 `revealControls` 又盲点画面中心，正好把控制栏**收起**——于是「退出全屏」「画面比例」
 ///    全找不到（附件 missing-fit-button 的可访问性树里连 #ppCtrl 都没有）。
-///    现在播完 01 后先用**真的**「播放 / 暂停」按钮暂停：注入层的既有规则是暂停态保持控制栏常显，
+///    现在播完 01 后先用**真的**站点播放器「播放 / 暂停」按钮暂停：注入层的既有规则是暂停态保持控制栏常显，
 ///    不再靠坐标猜开关；`ensureControlsVisible` 只在真的没有控件时才点一次并留诊断。
 /// 2. 先断言、后截图：任何一步失败都先留诊断截图 + 可访问性树，最终图只在断言成功后拍。
 @MainActor
@@ -147,7 +147,8 @@ final class DisplaySmokeUITests: XCTestCase {
         play!.tap()
         // 「播放 / 暂停」是常驻 aria-label，不能当播放证据；看真时间轴从 0:00 走到 0:0N。
         let playing = waitForLabel(app, timeout: 30) { text in
-            text.contains("/ 0:06") && !text.contains("0:00 /") && text.contains(":")
+            text.range(of: #"\b00:0[0-9] / 00:0[0-9]\b"#, options: .regularExpression) != nil
+                && !text.contains("00:00 /")
         }
         if playing == nil {
             fail("点了播放之后视频没有真的开始（时间轴没有走动）", "playing-not-started", app)
@@ -155,7 +156,7 @@ final class DisplaySmokeUITests: XCTestCase {
         }
         attachScreenshot("01-playing")
 
-        // 让 6 秒片源停在暂停态：注入层既有规则是「暂停时控制栏常显」，
+        // 让受控片源停在暂停态：站点播放器在暂停态常显自己的控制栏，
         // 这样进全屏后「画面比例 / 退出全屏」不需要靠坐标猜开关就能真点到。
         if let pause = webButton(app, labels: ["播放 / 暂停"], exact: true, timeout: 10) {
             pause.tap()
@@ -243,11 +244,11 @@ final class DisplaySmokeUITests: XCTestCase {
                                  what: "fixture-play", timeout: 60)
         guard play != nil else { return }
         play!.tap()
-        if waitForLabel(app, timeout: 30, { $0.contains("/ 0:06") && !$0.contains("0:00 /") }) == nil {
+        if waitForLabel(app, timeout: 30, { $0.range(of: #"\b00:0[0-9] / 00:0[0-9]\b"#, options: .regularExpression) != nil && !$0.contains("00:00 /") }) == nil {
             fail("视频没有开始播放", "relaunch-playing", app)
             return
         }
-        // 同样先暂停，避免 6 秒片源播完把控制栏状态翻到另一面。
+        // 同样先暂停，避免受控短片播完把站点控制栏状态翻到另一面。
         if let pause = webButton(app, labels: ["播放 / 暂停"], exact: true, timeout: 10) { pause.tap() }
 
         let full = requireButton(app, labels: ["全屏播放", "全屏"], exact: true,

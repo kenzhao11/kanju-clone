@@ -60,7 +60,8 @@ node sync-all.mjs update 4    # 最近更新的新剧/新集
 | 路径 | 说明 |
 | --- | --- |
 | `/api/health` | 服务状态与行数 |
-| `/api/list?cat=tv&q=&page=1` | 列表/搜索 |
+| `/api/list?cat=tv&q=&page=1` | 列表/搜索（非搜索返回 `stats` 精确 `total`，搜索 `total=null` 并返回 `hasMore`） |
+| `/api/stats` | 从 `stats` 表读取 shows/episodes/sources/origin_defaults 计数（替代四表 `COUNT(*)`） |
 | `/api/home-feed` | 首页各分区与本周日历（统一缓存） |
 | `/api/show?id=` | 详情 + 分集 + 线路健康度 |
 | `/api/lines?show=&ep=` | 该集可选线路（官方/普通） |
@@ -78,6 +79,12 @@ node sync-all.mjs update 4    # 最近更新的新剧/新集
 
 账号接口使用 `Authorization: Bearer <token>`。密码以 PBKDF2-SHA256 加盐保存，
 数据库保存的是会话令牌哈希；观看进度按用户存储，可跨浏览器和设备续看。
+
+## D1 读量优化（migrate-v16）
+
+- 非搜索列表总数与四表统计读 `stats` 表（触发器自动维护）；查行数请用 `/api/stats` 或 `SELECT key,value FROM stats`，不要再跑四表 `COUNT(*)`。
+- 苹果CMS热度列表按 `content_kind` 拆查 `(content_kind, heat_value DESC, updated_ts DESC)` 索引后归并；首页、`/api/list` 非搜索与苹果CMS非搜索列表走 Workers Cache API 缓存 5 分钟，同步后 bump `meta.catalog_cache_epoch` 立即换缓存键。
+- 搜索：含连续 ≥3 字片段时走 `shows_fts`（FTS5 trigram，触发器同步）缩候选再套原 `LIKE` 保证结果一致；单字/两字自动回退 `LIKE`。上线前先执行 `migrate-v16.sql`（回滚脚本 `rollback-v16.sql`）。
 
 ## 增量同步
 

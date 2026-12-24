@@ -17,6 +17,7 @@ import { isEpisodesStale } from './episode-freshness.js'
 import { syncEpisodes } from './episodes.js'
 import { mergeEpisodes, officialEpisodeCount } from './episode-merge.js'
 import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
+import { searchFilter, readKindTotal, queryHeatRows } from './catalog-query.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -50,6 +51,24 @@ const CORS = {
 const json = (data, status = 200, cacheControl = 'no-store') =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': cacheControl } })
 
+const defaultCache = () => (typeof caches !== 'undefined' && caches?.default ? caches.default : null)
+
+// 目录缓存代次：片库同步后写入新的 epoch 并更新内存，所有列表/首页缓存键带 cv，立即失效旧缓存。
+let catalogCacheEpochMemo = { value: null, at: 0 }
+async function getCatalogCacheEpoch(env) {
+  const now = Date.now()
+  if (catalogCacheEpochMemo.value !== null && now - catalogCacheEpochMemo.at < 10_000) return catalogCacheEpochMemo.value
+  const row = await dbFirst(env, "SELECT value FROM meta WHERE key='catalog_cache_epoch'").catch(() => null)
+  const value = String(row?.value || '1')
+  catalogCacheEpochMemo = { value, at: now }
+  return value
+}
+async function bumpCatalogCacheEpoch(env) {
+  const value = String(Date.now())
+  catalogCacheEpochMemo = { value, at: Date.now() }
+  await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES('catalog_cache_epoch',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", value).catch(() => {})
+}
+
 // 苹果CMS v10 兼容层：路径 /tv/<key>/...。密钥只从路径读取，D1 只读；
 // list/detail 不调上游，只有 /play 才走现有 playUrl（进而可能用 CN 中转）。
 function maccmsOrigin(request) {
@@ -65,30 +84,61 @@ async function maccmsVod(env, u, request, tv, ctx) {
   const limit = 60
   const t = String(u.searchParams.get('t') || '').trim()
   const wd = String(u.searchParams.get('wd') || '').trim().slice(0, 100)
-  const where = []
-  const args = []
+  let kinds = null
   if (t) {
-    const kinds = kindsForType(t)
+    kinds = kindsForType(t)
     if (!kinds) return maccmsEmptyList(page, limit)
-    where.push(`content_kind IN (${kinds.map(() => '?').join(',')})`)
-    args.push(...kinds)
   }
+  const offset = (page - 1) * limit
+  // 非搜索苹果CMS列表对所有用户一致：Cache API 缓存 5 分钟，片库同步通过 cv 立即失效。
+  const cache = defaultCache()
+  const cacheUrl = new URL(request.url)
+  cacheUrl.search = ''
+  if (t) cacheUrl.searchParams.set('t', t)
+  cacheUrl.searchParams.set('pg', String(page))
+  cacheUrl.searchParams.set('cv', await getCatalogCacheEpoch(env))
+  const cacheKey = new Request(cacheUrl.toString(), { headers: { accept: 'application/json' } })
+  if (!wd && cache) {
+    const hit = await cache.match(cacheKey).catch(() => null)
+    if (hit) return hit.json()
+  }
+  const select = 'id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,heat_value,updated_ts'
+  let total = 0
+  let rows = []
   if (wd) {
-    where.push('(title LIKE ? OR aliases LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?)')
-    const like = `%${wd}%`
-    args.push(like, like, like, like, like)
+    // 搜索不跑 COUNT(*)：多取 1 条判断是否还有下一页；FTS5 trigram（<3字回退 LIKE）+ 原 LIKE 过滤。
+    const sf = searchFilter(wd, ['title', 'aliases', 'genres', 'actors', 'description'])
+    const conds = []
+    const args = []
+    if (kinds) { conds.push(`content_kind IN (${kinds.map(() => '?').join(',')})`); args.push(...kinds) }
+    conds.push(sf.sql)
+    args.push(...sf.args)
+    const fetched = await dbAll(
+      env,
+      `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
+      ...args,
+      limit + 1,
+      offset
+    ).catch(() => [])
+    const hasMore = fetched.length > limit
+    rows = fetched.slice(0, limit)
+    total = hasMore ? page * limit + 1 : offset + rows.length
+  } else {
+    // 非搜索总数读 stats 表（stats 不可用时才回退 COUNT(*)）。
+    const kindFilter = kinds ? ` WHERE content_kind IN (${kinds.map(() => '?').join(',')})` : ''
+    const kindArgs = kinds || []
+    total = (await readKindTotal(env, kinds))
+      ?? Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${kindFilter}`, ...kindArgs).catch(() => null))?.n || 0)
+    rows = await queryHeatRows(env, { select, kinds, offset, limit })
   }
-  const filter = where.length ? ` WHERE ${where.join(' AND ')}` : ''
-  const total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${filter}`, ...args).catch(() => null))?.n || 0)
-  const rows = await dbAll(
-    env,
-    `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at
-     FROM shows${filter} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
-    ...args,
-    limit,
-    (page - 1) * limit
-  ).catch(() => [])
-  return maccmsList({ rows, total, page, limit })
+  const body = maccmsList({ rows, total, page, limit })
+  if (!wd && cache) {
+    await cache.put(cacheKey, new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' },
+    })).catch(() => {})
+  }
+  return body
 }
 
 async function maccmsDetail(env, u, request, tv, ctx) {
@@ -1803,9 +1853,10 @@ export default {
       }
 
       if (u.pathname === '/api/home-feed') {
-        const cacheKey = new Request(new URL('/api/home-feed?v=6', request.url))
-        const cache = caches.default
-        const cached = await cache.match(cacheKey)
+        const cv = await getCatalogCacheEpoch(env)
+        const cacheKey = new Request(new URL(`/api/home-feed?v=6&cv=${encodeURIComponent(cv)}`, request.url))
+        const cache = defaultCache()
+        const cached = cache ? await cache.match(cacheKey).catch(() => null) : null
         if (cached) return cached
         const itemOfRow = (row) => ({
           id: row.id,
@@ -1887,17 +1938,20 @@ export default {
           }
         }
         const body = { object: 'home-feed', rows, order, calendar: calendar.days || [] }
-        const response = json(body, 200, 'public, max-age=900')
-        await cache.put(cacheKey, response.clone())
+        const response = json(body, 200, 'public, max-age=300')
+        if (cache) await cache.put(cacheKey, response.clone()).catch(() => {})
         return response
       }
 
+      if (u.pathname === '/api/stats') {
+        const rows = await dbAll(env, "SELECT key,value,updated_at FROM stats WHERE key IN ('shows','episodes','sources','origin_defaults')").catch(() => [])
+        const map = new Map(rows.map((r) => [r.key, r]))
+        const val = (k) => Number(map.get(k)?.value || 0)
+        const updatedAt = map.get('shows')?.updated_at || ''
+        return json({ object: 'stats', shows: val('shows'), episodes: val('episodes'), sources: val('sources'), origin_defaults: val('origin_defaults'), updatedAt }, 200, 'public, max-age=300')
+      }
+
       if (u.pathname === '/api/list') {
-        // v=2：热榜直查上线后换了返回结构，旧缓存键作废
-        const cacheKey = new Request(new URL('/api/list?v=3&' + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
-        const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null
-        const cached = cache ? await cache.match(cacheKey) : null
-        if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' } })
         const cat = u.searchParams.get('cat') || ''
         const area = (u.searchParams.get('area') || '').trim()
         const areaGroup = (u.searchParams.get('areaGroup') || '').trim()
@@ -1908,12 +1962,11 @@ export default {
         const limit = Math.min(60, Number(u.searchParams.get('limit') || 24))
         const page = Math.max(1, Number(u.searchParams.get('page') || 1))
         const kinds = { tv: ['series', 'short_drama'], movie: ['movie'], anime: ['anime', 'animation'], variety: ['variety', 'documentary'] }
+        const kindList = kinds[cat] || null
+        const kindWhere = kindList ? `content_kind IN (${kindList.map(() => '?').join(',')})` : ''
+        // 非 kind 的附加过滤条件
         const where = []
         const args = []
-        if (kinds[cat]) {
-          where.push(`content_kind IN (${kinds[cat].map(() => '?').join(',')})`)
-          args.push(...kinds[cat])
-        }
         if (area) {
           where.push('area LIKE ?')
           args.push(`%${area}%`)
@@ -1931,48 +1984,98 @@ export default {
           where.push('COALESCE(episode_count, 0) >= ?')
           args.push(minEpisodes)
         }
-        if (q) {
-          where.push('(title LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?)')
-          args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`)
-        }
         const orderBy = sort === 'updated'
           ? 'synced_at IS NULL, synced_at DESC, updated_ts DESC, heat_value DESC, id ASC'
           : sort === 'playback'
             ? 'playback_count DESC, heat_value DESC, updated_ts DESC, id ASC'
             : 'heat_value DESC, updated_ts DESC, id ASC'
-        const filter = where.length ? `WHERE ${where.join(' AND ')}` : ''
-        const totalRow = await dbFirst(env, `SELECT COUNT(*) n FROM shows ${filter}`, ...args).catch(() => null)
-        const total = Number(totalRow?.n || 0)
-        // 分类热榜：按原站 heat_desc 的分类名次排序；hot_rank 只覆盖前 100，
-        // 之后的条目按热度补足，整条排序对所有页保持同一口径，避免跨页重复/跳条。
-        const hotKind = { tv: 'series', movie: 'movie', variety: 'variety', anime: 'anime' }[cat]
-        const offset = (page - 1) * limit
-        const useHotRank = hotKind && !q && !area && !areaGroup && !genre && !minEpisodes && sort === 'heat'
-        let rows = []
-        if (useHotRank) {
-          const kindClause = kinds[cat] ? `WHERE s.content_kind IN (${kinds[cat].map(() => '?').join(',')})` : ''
-          rows = await dbAll(
-            env,
-            `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
-             FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
-             ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
-            hotKind,
-            ...(kinds[cat] || []),
-            limit,
-            offset
-          ).catch(() => [])
-        } else {
-          rows = await dbAll(
-            env,
-            `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at
-             FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-            ...args,
-            limit,
-            offset
-          ).catch(() => [])
+
+        // 首页与分类列表对所有人一致：Cache API 缓存 5 分钟；搜索不进共享缓存。
+        const cache = defaultCache()
+        const cv = q ? '' : await getCatalogCacheEpoch(env)
+        const cacheKey = q ? null : new Request(new URL(`/api/list?v=4&cv=${encodeURIComponent(cv)}&` + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
+        if (cache && cacheKey) {
+          const cached = await cache.match(cacheKey).catch(() => null)
+          if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' } })
         }
-        const response = json({ object: 'list', total, page, limit, items: rows.map(listItemOf) }, 200, 'public, max-age=600')
-        if (cache) await cache.put(cacheKey, response.clone())
+
+        const offset = (page - 1) * limit
+        const hotKind = { tv: 'series', movie: 'movie', variety: 'variety', anime: 'anime' }[cat]
+        const useHotRank = hotKind && !q && !area && !areaGroup && !genre && !minEpisodes && sort === 'heat'
+        const select = 'id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,updated_ts'
+        let rows = []
+        let total = 0
+        let hasMore = false
+
+        if (q) {
+          // 搜索不返回总数：多取 1 条给 hasMore，前端据此判断是否还有下一页。
+          const sf = searchFilter(q, ['title', 'genres', 'actors', 'description'])
+          const conds = []
+          const qArgs = []
+          if (kindWhere) { conds.push(kindWhere); qArgs.push(...kindList) }
+          conds.push(...where)
+          qArgs.push(...args)
+          conds.push(sf.sql)
+          qArgs.push(...sf.args)
+          const fetched = await dbAll(
+            env,
+            `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+            ...qArgs,
+            limit + 1,
+            offset
+          ).catch(() => [])
+          hasMore = fetched.length > limit
+          rows = fetched.slice(0, limit)
+          total = null
+        } else {
+          const simpleKindOnly = !area && !areaGroup && !genre && !minEpisodes
+          if (simpleKindOnly) total = (await readKindTotal(env, kindList)) ?? -1
+          if (total < 0 || total === null || (!simpleKindOnly)) {
+            const conds = []
+            const cArgs = []
+            if (kindWhere) { conds.push(kindWhere); cArgs.push(...kindList) }
+            conds.push(...where)
+            cArgs.push(...args)
+            const filter = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
+            const totalRow = await dbFirst(env, `SELECT COUNT(*) n FROM shows ${filter}`, ...cArgs).catch(() => null)
+            total = Number(totalRow?.n || 0)
+          }
+          if (useHotRank) {
+            // 分类热榜：按原站 heat_desc 分类名次排序，之后按热度补足，整条排序对所有页同一口径。
+            const kindClause = kindList ? `WHERE s.content_kind IN (${kindList.map(() => '?').join(',')})` : ''
+            rows = await dbAll(
+              env,
+              `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at
+               FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
+               ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
+              hotKind,
+              ...(kindList || []),
+              limit,
+              offset
+            ).catch(() => [])
+          } else if (sort === 'heat' && simpleKindOnly) {
+            rows = await queryHeatRows(env, {
+              select,
+              kinds: kindList,
+              extraWhere: where.join(' AND '),
+              extraArgs: args,
+              offset,
+              limit,
+            })
+          } else {
+            const conds = []
+            const qArgs = []
+            if (kindWhere) { conds.push(kindWhere); qArgs.push(...kindList) }
+            conds.push(...where)
+            qArgs.push(...args)
+            const filter = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
+            rows = await dbAll(env, `SELECT ${select} FROM shows ${filter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`, ...qArgs, limit, offset).catch(() => [])
+          }
+          hasMore = offset + rows.length < total
+        }
+        const cacheControl = q ? 'no-store' : 'public, max-age=300'
+        const response = json({ object: 'list', total, page, limit, hasMore, items: rows.map(listItemOf) }, 200, cacheControl)
+        if (cache && cacheKey) await cache.put(cacheKey, response.clone()).catch(() => {})
         return response
       }
 
@@ -2243,7 +2346,11 @@ export default {
             force: u.searchParams.get('force') === '1',
           })
         }
-        await caches.default.delete(new Request(new URL('/api/home-feed?v=6', request.url)))
+        await bumpCatalogCacheEpoch(env)
+        const cache = defaultCache()
+        if (cache?.delete) {
+          await cache.delete(new Request(new URL('/api/home-feed?v=6', request.url))).catch(() => {})
+        }
         return json(out)
       }
 
@@ -2279,6 +2386,7 @@ export default {
         for (let batch = 0; batch < 3; batch++) {
           updated.push(await syncOnce(env, fetch, { maxShows: 30, maxPages: 3, sort: 'update_desc' }).catch((e) => ({ error: String(e.message || e) })))
         }
+        await bumpCatalogCacheEpoch(env).catch(() => {})
         return { feed, hot, updated }
       })().catch(() => {})
     )

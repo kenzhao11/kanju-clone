@@ -75,6 +75,31 @@ final class DownloadSessionTests: XCTestCase {
         XCTAssertTrue(second.isEmpty, "同一条终态不能反复交给网页：\(second)")
     }
 
+    /// 回归（main CI run 51552622708）：单元测试宿主自己也是一个真 App，启动后它的
+    /// WebView 会加载线上站点，AppBootstrap.js 在页面加载后 800ms 发 `downloadSync`，
+    /// 抢先消费了全局「终态只交给网页一次」事件，导致
+    /// `BackgroundTransferIntegrationTests` 里 eventsForPage() 拿到空数组。
+    /// 宿主 WebView 在单元测试里不能再碰这条事件队列。
+    func testHostedUnitTestHostWebViewCannotConsumePageTerminalEvents() throws {
+        XCTAssertTrue(WebViewController.isHostedUnitTest, "单元测试宿主必须识别出 XCTest 注入")
+        try write([record("bg-host-race", status: "done", delivered: false)])
+        /* 建 WebViewController 会接管全局 eventSink；这个用例跑完要还给宿主原来的。 */
+        let previousSink = MediaDownloader.eventSink
+        defer { MediaDownloader.eventSink = previousSink }
+        let host = WebViewController()
+        host.loadViewIfNeeded()
+        host.flushDownloadEvents()
+        /* flushDownloadEvents 里的 restore 是异步的：等它真的有机会跑完再断言。 */
+        let settle = expectation(description: "host sync window")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { settle.fulfill() }
+        wait(for: [settle], timeout: 5)
+        let events = MediaDownloader().eventsForPage().filter { ($0["id"] as? String) == "bg-host-race" }
+        XCTAssertEqual(events.count, 1, "宿主 WebView 不能在测试读取之前消费终态：\(events)")
+        XCTAssertEqual(events.first?["event"] as? String, "done")
+        XCTAssertEqual(read().first(where: { $0["id"] as? String == "bg-host-race" })?["delivered"] as? Bool, true,
+                       "事件交给读取方后要标记已交付")
+    }
+
     /// 进度不是终态：还在跑的任务每次 sync 都可以再报一次当前百分比。
     func testRunningDownloadKeepsReportingProgress() throws {
         var running = record("bg-run", status: "running")

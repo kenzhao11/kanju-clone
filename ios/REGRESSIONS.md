@@ -1901,6 +1901,15 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **TV 0.1.5/code6 服务端复核（2026-12-19）**：正式 Worker 版本未变（`kanju-api` `4ecaa810-6739-430b-b275-e300eda6166f`、`zhuiju-web` `b5c54104-31da-455f-9087-af1cf776ac7b`），`CN_RELAY_URL`/`CN_RELAY_KEY` secret 名称仍在，代码含 `5929cae`/`52b0ad9` relay 预算修复。`/tv/` 逐线路探测 8 条：4 条 302、4 条 502（`play unavailable`，4–10s）；通过站点 cookie 调 `/api/play` 对失败线路返回 `所选线路在本集不可用`（`retryable:true`），默认线路 302 正常，属线路级可用性/超时而非本次鉴权部署或中转丢失，未回滚。TV 客户端 0.1.5/code6 修复见 `android/REGRESSIONS.md`；模拟器未在 Pinky adb 列出，验收待续。
 
 - **TVBOX_KEY 换短密钥（2026-12-19）**：正式 `kanju-api`、`zhuiju-web` 的 `TVBOX_KEY` 已换为 8 位短密钥（仓库/提交/日志/报告不写明文），桌面密钥文件已更新；回滚 Worker 版本 `kanju-api` `4ecaa810-6739-430b-b275-e300eda6166f`、`zhuiju-web` `b5c54104-31da-455f-9087-af1cf776ac7b`。生产验证：新密钥片单 200（5750 部/60 条）、`tvbox.json` 200；旧密钥 401；网站首页 200，手机 `/api/*` 仍为登录门 401（非 5xx）。TV 客户端 0.1.6/code7 内置密钥与普通启动入口见 `android/REGRESSIONS.md`，未合 main。
+## REG-048 单元测试宿主 WebView 的 downloadSync 抢走后台下载终态事件（main CI 51552622708，build39）
+
+- **现象**：合并提交 `ab50dc6` 的完整 CI run `51552622708`：模拟器 `BackgroundTransferIntegrationTests.testBackgroundSessionTransfersTheControlledFileAndRecordsItConsistently` 在 `BackgroundTransferIntegrationTests.swift:132` 失败（`eventsForPage()` 为空 0 != 1；下载、落盘、重连对账均通过）。同一提交的分支 CI `51547345557` 全绿，属竞态。
+- **根因**：单元测试以真 App 为宿主，宿主启动后 `WebViewController.loadHome()` 加载线上站点，注入的 `AppBootstrap.js` 在页面加载后 800ms 发 `downloadSync` → `WebViewController.flushDownloadEvents()` 调 `restore` + `eventsForPage()`；`MediaDownloader` 的 `delivered` 标记是全局静态的，宿主这次同步把测试等着读取的 done 终态先消费掉了。
+- **修复**（`ios/ZhuijuAI/WebViewController.swift`）：新增 `Site.isHostedUnitTest`（DEBUG 下检测当前进程已加载 `.xctest` 包且未设置 `KJ_TEST_HOME_URL`；UI 测试的 App 进程和正式包都为 false）。命中时 `flushDownloadEvents()` 直接返回不再消费事件、`appDidBecomeActive` 不碰下载状态、`loadHome()` 只加载空白 HTML 不联网。
+- **测试名**：`DownloadSessionTests.testHostedUnitTestHostWebViewCannotConsumePageTerminalEvents`（建起宿主 WebViewController 并调用 `flushDownloadEvents()` 后，终态事件仍能由测试读到一次，且读取后才标记已交付）。未删测试、未改断言。
+- **修复版本**：0.1.22（build39，随下一次打包）
+- **验证**：完整 CI run `51557789672`（分支 `fix/ios-bg-test-isolation` 代码提交 `76d4b00`，macOS-15）：WKWebView 模拟器 XCTest **110/110** 通过（含新增用例 `testHostedUnitTestHostWebViewCannotConsumePageTerminalEvents`）、UI smoke 5/5、Release/IPA/截图导出全部成功。上一提交 `a3b7e80`（run `51555008506`）仅因测试访问到 `Site` 的私有成员编译失败，已把判定改为 `WebViewController.isHostedUnitTest`。
+
 ## WEB-SEC-001 匿名 /api/progress 越权读写（安全扫描中危）
 
 - **现象**：未登录请求 `/api/progress?device=xxx` 可按 `device` 字符串读取他人播放进度；

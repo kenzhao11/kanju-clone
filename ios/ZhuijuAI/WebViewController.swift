@@ -25,6 +25,21 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
 
         static var home: URL { testHome ?? defaultHome }
         static var hostName: String { testHome?.host ?? host }
+
+        /// 单元测试宿主：XCTest 以本 App 为宿主注入（进程里加载了 .xctest 包）。
+        /// 宿主自己的 WebView 会在启动后自动加载站点并执行 AppBootstrap.js，其中的
+        /// `downloadSync`（页面加载后 800ms）会顺手消费全局「终态只交给网页一次」的事件，
+        /// 与同进程里的后台下载集成测试抢同一条队列。单元测试宿主不再自动同步下载事件。
+        /// UI 测试的 App 进程不加载 .xctest 包，夹具站也用 `KJ_TEST_HOME_URL`，都不受影响；
+        /// 正式包在 `#if DEBUG` 之外恒为 false。
+        static var isHostedUnitTest: Bool {
+            #if DEBUG
+            guard testHome == nil else { return false }
+            return Bundle.allBundles.contains { $0.bundleURL.pathExtension == "xctest" }
+            #else
+            return false
+            #endif
+        }
     }
 
     /// 网页通过 WKScriptMessageHandler 发来的动作。0.1.19 起播放器和全屏都归网站自己的播放器，
@@ -173,6 +188,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         return "ZhuijuAI/\(version) iOS"
     }
 
+    /// 单元测试宿主判定（详见 `Site.isHostedUnitTest`）：测试也能读到这条。
+    static var isHostedUnitTest: Bool { Site.isHostedUnitTest }
+
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -269,6 +287,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     }
 
     @objc private func appDidBecomeActive() {
+        /* 单元测试宿主里宿主自己的 UI 不碰下载状态，免得抢走测试要断言的事件。 */
+        guard !Self.isHostedUnitTest else { return }
         flushDownloadEvents()
         downloader.migrateOldDownloads(playingPath: offlinePlayerController?.currentFilePath ?? localPlayerFileURL?.path)
     }
@@ -879,7 +899,10 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     }
 
     /// 把后台会话里的状态补回网页：进度每次都可以重发，完成/失败/取消只发一次。
-    fileprivate func flushDownloadEvents() {
+    func flushDownloadEvents() {
+        /* 单元测试宿主里宿主网页的 downloadSync 不能消费事件：同一进程的集成测试
+           （BackgroundTransferIntegrationTests）正等着从 eventsForPage() 读到这条终态。 */
+        guard !Self.isHostedUnitTest else { return }
         downloader.restore { [weak self] in
             guard let self = self else { return }
             self.sendDownloadSnapshot()
@@ -1350,6 +1373,11 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     private func loadHome() {
         lastFailedURL = nil
         errorContainer.isHidden = true
+        /* 单元测试宿主不需要联网加载线上站点的页面外壳（避免网络时序拖慢/干扰同进程测试）。 */
+        if Self.isHostedUnitTest {
+            webView.loadHTMLString("<!doctype html><html><body></body></html>", baseURL: nil)
+            return
+        }
         webView.load(URLRequest(url: Site.home))
     }
 

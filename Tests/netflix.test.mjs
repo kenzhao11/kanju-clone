@@ -612,3 +612,67 @@ test('返工回归：TV 与电影 tmdb_id 同号分命名空间，库匹配校�
   assert.equal(item.title, '英文原名')
   assert.deepEqual(item.netflix, { regions: [], original: false })
 })
+
+test('返工回归：--db-name 直读 D1 库映射查询选出 content_kind，movie/tv 均正确入索引匹配片库', async () => {
+  const { runWeeklySync, WEEKLY_LIBRARY_SQL } = await import('../scripts/sync-netflix.mjs')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nfx-weekly-direct-'))
+  const week = '2026-12-20'
+  const cHead = 'country_name\tcountry_iso2\tweek\tcategory\tweekly_rank\tshow_title\tseason_title\tcumulative_weeks_in_top_10'
+  const cLines = [cHead]
+  for (const code of ['HK', 'TW', 'SG', 'KR', 'US']) {
+    for (const [cat, mt] of [['TV', 'tv'], ['Films', 'movie']]) {
+      for (let rank = 1; rank <= 10; rank++) {
+        const title = code === 'HK' && mt === 'tv' && rank === 1 ? 'Special Ops: Lioness'
+          : code === 'HK' && mt === 'movie' && rank === 1 ? "Dr. Seuss' The Grinch"
+          : `${code}-${mt}-${rank}-UniqueTitle`
+        cLines.push([code, code, week, cat, rank, title, 'N/A', 1].join('\t'))
+      }
+    }
+  }
+  const gHead = 'week\tcategory\tweekly_rank\tshow_title\tseason_title\tweekly_hours_viewed\truntime\tweekly_views\tcumulative_weeks_in_top_10'
+  const gLines = [gHead]
+  for (const cat of ['TV (English)', 'TV (Non-English)', 'Films (English)', 'Films (Non-English)']) {
+    for (let rank = 1; rank <= 10; rank++) gLines.push([week, cat, rank, `G-${cat}-${rank}`, 'N/A', 1000, 45, 50000 - rank * 10, 1].join('\t'))
+  }
+  const gFile = path.join(dir, 'global.tsv')
+  const cFile = path.join(dir, 'countries.tsv')
+  fs.writeFileSync(gFile, gLines.join('\n'), 'utf8')
+  fs.writeFileSync(cFile, cLines.join('\n'), 'utf8')
+
+  const dbRows = [
+    { id: 'lib-lioness', tmdb_id: 113962, content_kind: 'series', title: '阿噗雌狮', poster: 'p1', poster_hd: 'hd1', heat_value: 10, episode_count: 8, available_episode_count: 8 },
+    { id: 'lib-grinch', tmdb_id: 360920, content_kind: 'movie', title: '阿噗怪杰', poster: 'p2', poster_hd: 'hd2', heat_value: 10, episode_count: 0, available_episode_count: 0 },
+  ]
+  const prevKey = process.env.TMDB_API_KEY
+  delete process.env.TMDB_API_KEY // 手动表直接命中，details 请求失败被内部捕获，确保测试零外网调用
+  try {
+    let seenSql = ''
+    const audit = await runWeeklySync({
+      globalFile: gFile, countriesFile: cFile, dbName: 'local-test-d1', libraryRows: null,
+      queryRows: (_db, sql) => {
+        seenSql = sql
+        // 模拟 SQLite：只返回 SQL SELECT 中列出的字段
+        const colPart = sql.slice(0, sql.toUpperCase().indexOf('FROM')).replace(/^\s*SELECT\s+/i, '')
+        const cols = colPart.split(',').map((c) => c.trim())
+        return dbRows.map((row) => Object.fromEntries(cols.map((c) => [c, row[c]])))
+      },
+      remote: false, cwd: dir, apply: false, sqlDir: path.join(dir, 'sql'), auditDir: '', onLog: () => {},
+    })
+    assert.match(seenSql, /\bcontent_kind\b/, '直读 D1 的 SELECT 必须包含 content_kind')
+    assert.ok(audit.summary.inLibrary >= 2)
+    const hkTv = audit.charts.HK.tv.find((x) => x.rank === 1)
+    const hkMv = audit.charts.HK.movie.find((x) => x.rank === 1)
+    assert.equal(hkTv.in_library, 1)
+    assert.equal(hkTv.show_id, 'lib-lioness')
+    assert.equal(hkTv.display_title, '阿噗雌狮')
+    assert.equal(hkMv.in_library, 1)
+    assert.equal(hkMv.show_id, 'lib-grinch')
+    assert.equal(hkMv.display_title, '阿噗怪杰')
+  } finally {
+    if (prevKey === undefined) delete process.env.TMDB_API_KEY; else process.env.TMDB_API_KEY = prevKey
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

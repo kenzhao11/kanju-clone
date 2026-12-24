@@ -191,7 +191,9 @@ export function buildLibraryTmdbIndex(libraryRows = []) {
   return byType
 }
 
-export async function runWeeklySync({ globalFile, countriesFile, dbName, libraryRows: providedLibraryRows = null, remote = true, cwd, apply = false, sqlDir, auditDir, pushApi = '', apiSecret = process.env.KJ_SECRET || '', onLog = console.error }) {
+export const WEEKLY_LIBRARY_SQL = 'SELECT id,tmdb_id,content_kind,title,poster,poster_hd,heat_value,episode_count,available_episode_count FROM shows WHERE tmdb_id IS NOT NULL'
+
+export async function runWeeklySync({ globalFile, countriesFile, dbName, libraryRows: providedLibraryRows = null, queryRows = queryD1Rows, remote = true, cwd, apply = false, sqlDir, auditDir, pushApi = '', apiSecret = process.env.KJ_SECRET || '', onLog = console.error }) {
   if (!globalFile) throw new Error('需要 --global-file（下载好的官方 global.tsv 路径）')
   if (!countriesFile) throw new Error('需要 --countries-file（下载好的官方 countries.tsv 路径）')
   const globalText = readFileSync(globalFile, 'utf8')
@@ -278,7 +280,7 @@ export async function runWeeklySync({ globalFile, countriesFile, dbName, library
     libraryRows = libRes.rows || []
   }
   if (!libraryRows.length && dbName) {
-    libraryRows = queryD1Rows(dbName, 'SELECT id,tmdb_id,title,poster,poster_hd,heat_value,episode_count,available_episode_count FROM shows WHERE tmdb_id IS NOT NULL', { remote, cwd })
+    libraryRows = queryRows(dbName, WEEKLY_LIBRARY_SQL, { remote, cwd })
   }
   const byTmdb = buildLibraryTmdbIndex(libraryRows)
 

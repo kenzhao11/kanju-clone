@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
 import { AVATAR_IDS, AVATAR_PRESETS, DEFAULT_AVATAR_ID, avatarDataUri, avatarPickerHTML, currentAvatarId, isAvatarId } from '../src/avatars.js'
-import { deleteDownloadItem, recordKeyForFile } from '../src/download-delete.js'
+import { deleteDownloadItem, recordKeyForFile, findVideoFilesByName } from '../src/download-delete.js'
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8')
 
@@ -57,7 +57,9 @@ test('我的下载：每条有删除按钮，删除时同步移除本地文件�
   assert.match(mine, /removeEntry\(item\.fileName\)/, '删除本地目录里的已下载文件')
   assert.match(mine, /file\.handle !== result\.removedHandle/, '删除后只从本地列表移除选中的文件')
   assert.match(mine, /await removeDownloadRecord\(key\)/, '同步删除 IndexedDB 下载记录')
+  assert.match(mine, /findVideoFilesByName\(downloadDir, item\.fileName\)/, '删除重扫走全量扫描，不复用展示枚举')
   assert.doesNotMatch(mine, /record\.fileName && record\.fileName === item\.fileName/, '不得按同名文件清除其他下载记录')
+  assert.match(mine, /fileCounts\.get\(file\.name\) === 1 && recordCounts\.get\(file\.name\) === 1/, '同名文件/记录不做顺序配对')
   assert.match(css, /\.mine-download-row\s*\{/)
   assert.match(css, /\.mine-download-delete\s*\{/)
   assert.match(css, /\.mine-download-delete:hover/)
@@ -112,7 +114,7 @@ test('删除回归：权限不足或找不到目录时保留条目和文件，�
   assert.equal(calls.removeRecord, 1)
 })
 
-test('删除回归：同名文件/同名记录只处理当前选中项，无法确定归属时拒绝删除', async () => {
+test('删除回归：同名文件/同名记录没有身份依据时拒绝配对，反序枚举也不能删错文件', async () => {
   const records = [
     { key: 'showA:0', fileName: '第1集.mp4', status: 'done' },
     { key: 'showB:0', fileName: '第1集.mp4', status: 'done' },
@@ -121,8 +123,14 @@ test('删除回归：同名文件/同名记录只处理当前选中项，无法�
     { name: '第1集.mp4', handle: { name: 'hA' }, parent: { id: 'pA' }, size: 1 },
     { name: '第1集.mp4', handle: { name: 'hB' }, parent: { id: 'pB' }, size: 2 },
   ]
-  assert.equal(recordKeyForFile(files[0], files, records), 'showA:0')
-  assert.equal(recordKeyForFile(files[1], files, records), 'showB:0')
+  // 即使枚举顺序与记录顺序相反，也不能按遍历顺序把 showA 配给任一同名文件。
+  const reversedFiles = [files[1], files[0]]
+  assert.equal(recordKeyForFile(files[0], files, records), '')
+  assert.equal(recordKeyForFile(files[1], files, records), '')
+  assert.equal(recordKeyForFile(reversedFiles[0], reversedFiles, records), '')
+  assert.equal(recordKeyForFile(reversedFiles[1], reversedFiles, records), '')
+  assert.equal(recordKeyForFile({ name: '第1集.mp4' }, files, [records[0]]), '', '重名文件超过一个仍属歧义')
+  assert.equal(recordKeyForFile({ name: '第1集.mp4' }, [files[0]], records), '', '重名记录超过一个仍属歧义')
 
   const calls = { removedFiles: [], removedRecords: [] }
   const baseDeps = {
@@ -130,34 +138,112 @@ test('删除回归：同名文件/同名记录只处理当前选中项，无法�
     hasDirectory: true,
     ensureWritePermission: async () => true,
     removeLocalFile: async (target) => { calls.removedFiles.push(target.fileName); return { ok: true } },
-    rescanFiles: async () => files,
+    rescanFiles: async () => reversedFiles,
     removeRecord: async (key) => { calls.removedRecords.push(key); return true },
   }
 
-  const multi = await deleteDownloadItem({ key: 'showB:0', fileName: '第1集.mp4', status: 'done' }, { ...baseDeps, files: [] })
+  const multi = await deleteDownloadItem({ key: 'showA:0', fileName: '第1集.mp4', status: 'done' }, { ...baseDeps, files: [] })
   assert.equal(multi.ok, false)
   assert.equal(multi.stage, 'ambiguous')
   assert.equal(calls.removedFiles.length, 0)
-  assert.equal(calls.removedRecords.length, 0, '多个同名文件时不清任何记录')
+  assert.equal(calls.removedRecords.length, 0, '反序同名文件时不能删任何文件/记录')
 
-  const mappedOther = await deleteDownloadItem({ key: 'showB:0', fileName: '第1集.mp4', status: 'done' }, {
+  const oneFileTwoRecords = await deleteDownloadItem({ key: 'showA:0', fileName: '第1集.mp4', status: 'done' }, {
     ...baseDeps,
     files: [],
-    rescanFiles: async () => [files[0]],
+    rescanFiles: async () => [reversedFiles[0]],
   })
-  assert.equal(mappedOther.ok, false)
-  assert.equal(mappedOther.stage, 'ambiguous')
+  assert.equal(oneFileTwoRecords.ok, false)
+  assert.equal(oneFileTwoRecords.stage, 'ambiguous')
   assert.equal(calls.removedFiles.length, 0)
-  assert.equal(calls.removedRecords.length, 0, '同名文件归属另一条记录时不能误删')
+  assert.equal(calls.removedRecords.length, 0, '两条记录同名时即使只有一个文件也不能确定归属')
 
+  // 有明确文件句柄的本地文件行（没有可靠记录键时）只删这一个实体文件，不碰任何同名记录。
+  const fileOnly = await deleteDownloadItem({
+    key: 'file:0:第1集.mp4', fileName: '第1集.mp4', status: 'done',
+    handle: reversedFiles[0].handle, parent: reversedFiles[0].parent,
+  }, { ...baseDeps, files: reversedFiles })
+  assert.equal(fileOnly.ok, true)
+  assert.equal(fileOnly.isRecord, false)
+  assert.equal(fileOnly.removedHandle, reversedFiles[0].handle)
+  assert.equal(calls.removedRecords.length, 0, '同名歧义下删文件行不能连带删除任何记录')
+
+  // 唯一名称：唯一记录 + 唯一文件才配对，删除只清当前选中记录。
+  const uniqueRecords = [records[0], { key: 'showC:0', fileName: '另一集.mp4', status: 'done' }]
+  const uniqueFiles = [files[0], { name: '另一集.mp4', handle: { name: 'hC' }, parent: { id: 'pC' }, size: 3 }]
+  assert.equal(recordKeyForFile(uniqueFiles[0], uniqueFiles, uniqueRecords), 'showA:0')
   const single = await deleteDownloadItem({
     key: 'showA:0', fileName: '第1集.mp4', status: 'done',
-    handle: files[0].handle, parent: files[0].parent,
-  }, { ...baseDeps, files })
+    handle: uniqueFiles[0].handle, parent: uniqueFiles[0].parent,
+  }, { ...baseDeps, records: uniqueRecords, files: uniqueFiles, rescanFiles: async () => uniqueFiles })
   assert.equal(single.ok, true)
-  assert.equal(single.removedHandle, files[0].handle)
-  assert.deepEqual(calls.removedRecords, ['showA:0'], '只删除当前选中条目的记录，不清掉同名 showB')
-  assert.equal(calls.removedRecords.includes('showB:0'), false)
+  assert.deepEqual(calls.removedRecords, ['showA:0'])
+})
+
+test('删除回归：全量扫描不受 50 项/2 层深度限制，扫描失败与确认不存在严格区分', async () => {
+  const fakeFile = (name, size = 1) => ({
+    kind: 'file', name, async getFile() { return { name, size } },
+  })
+  const fakeDir = (entries) => ({
+    kind: 'directory',
+    async *entries() { for (const [name, item] of entries) yield [name, item] },
+    async removeEntry() {},
+  })
+  const deepFile = fakeFile('目标影片.mp4', 999)
+  const deepDir = fakeDir([['目标影片.mp4', deepFile]])
+  const lvl3 = fakeDir([['lvl4', deepDir]])
+  const lvl2 = fakeDir([['lvl3', lvl3]])
+  const lvl1 = fakeDir([['lvl2', lvl2]])
+  const rootEntries = []
+  for (let i = 0; i < 60; i++) rootEntries.push([`bulk-${i}.mp4`, fakeFile(`bulk-${i}.mp4`)])
+  rootEntries.push(['lvl1', lvl1])
+  const root = fakeDir(rootEntries)
+  const matches = await findVideoFilesByName(root, '目标影片.mp4')
+  assert.equal(matches.length, 1, '超过 50 个文件且位于 4 层子目录时仍应找到目标文件')
+  assert.equal(matches[0].handle, deepFile)
+  assert.equal(matches[0].parent, deepDir)
+
+  const brokenDir = { kind: 'directory', async *entries() { throw new Error('permission lost') } }
+  await assert.rejects(() => findVideoFilesByName(brokenDir, '目标影片.mp4'), /permission lost/)
+
+  const record = { key: 'show-1:0', fileName: '目标影片.mp4', status: 'done' }
+  const calls = { removeFile: 0, removeRecord: 0 }
+  const scanFailed = await deleteDownloadItem(record, {
+    records: [record], files: [], hasDirectory: true,
+    ensureWritePermission: async () => true,
+    rescanFiles: async () => { throw new Error('permission lost') },
+    removeLocalFile: async () => { calls.removeFile++; return { ok: true } },
+    removeRecord: async () => { calls.removeRecord++; return true },
+  })
+  assert.equal(scanFailed.ok, false)
+  assert.equal(scanFailed.stage, 'scan')
+  assert.equal(scanFailed.fileRemoved, false)
+  assert.equal(scanFailed.recordRemoved, false)
+  assert.equal(calls.removeFile, 0)
+  assert.equal(calls.removeRecord, 0, '扫描失败不能当成空目录去删记录')
+
+  const badResult = await deleteDownloadItem(record, {
+    records: [record], files: [], hasDirectory: true,
+    ensureWritePermission: async () => true,
+    rescanFiles: async () => null,
+    removeLocalFile: async () => { calls.removeFile++; return { ok: true } },
+    removeRecord: async () => { calls.removeRecord++; return true },
+  })
+  assert.equal(badResult.ok, false)
+  assert.equal(badResult.stage, 'scan')
+  assert.equal(calls.removeRecord, 0)
+
+  // 扫描成功且确认文件不存在，才允许只删除记录。
+  const absent = await deleteDownloadItem(record, {
+    records: [record], files: [], hasDirectory: true,
+    ensureWritePermission: async () => true,
+    rescanFiles: async () => [],
+    removeRecord: async () => { calls.removeRecord++; return true },
+  })
+  assert.equal(absent.ok, true)
+  assert.equal(absent.fileRemoved, false)
+  assert.equal(absent.recordRemoved, true)
+  assert.equal(calls.removeRecord, 1)
 })
 
 test('删除回归：IndexedDB 记录删除返回 false 时不算成功，刷新后记录不会假消失', async () => {

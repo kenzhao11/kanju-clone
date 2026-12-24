@@ -4,13 +4,33 @@
 // 3. IndexedDB 记录删除返回 false 时不能当成功，本地文件已删则保留记录并提示重试。
 
 export function recordKeyForFile(file, files, records) {
-  const used = new Set()
-  for (const current of files || []) {
-    const record = (records || []).find((r) => !used.has(r.key) && r.fileName && r.fileName === current.name)
-    if (record) used.add(record.key)
-    if (current === file || (file?.handle && current.handle === file.handle)) return record?.key || ''
+  const name = String(file?.name || '')
+  if (!name) return ''
+  const sameFiles = (files || []).filter((item) => item?.name === name)
+  if (sameFiles.length !== 1) return ''
+  const sameRecords = (records || []).filter((record) => record?.fileName === name)
+  if (sameRecords.length !== 1) return ''
+  return sameRecords[0].key || ''
+}
+
+// 删除专用全量扫描：不能复用列表的 50 项上限/2 层深度，也不能把扫描异常当成空目录。
+export async function findVideoFilesByName(dirHandle, fileName) {
+  if (!dirHandle || typeof dirHandle.entries !== 'function') throw new Error('directory_unavailable')
+  const matches = []
+  async function walk(dir) {
+    for await (const [name, handle] of dir.entries()) {
+      if (!handle) continue
+      if (handle.kind === 'file' && name === fileName) {
+        let size = 0
+        try { size = (await handle.getFile()).size } catch {}
+        matches.push({ name, handle, parent: dir, size })
+      } else if (handle.kind === 'directory') {
+        await walk(handle)
+      }
+    }
   }
-  return ''
+  await walk(dirHandle)
+  return matches
 }
 
 export async function deleteDownloadItem(item, {
@@ -29,6 +49,10 @@ export async function deleteDownloadItem(item, {
   let workingFiles = files
   let rescanned = false
 
+  if (isRecord && item.fileName && records.filter((r) => r.fileName === item.fileName).length > 1) {
+    return { ok: false, stage: 'ambiguous', isRecord, fileRemoved: false, recordRemoved: false }
+  }
+
   if (needsFile) {
     if (item.handle) {
       target = { handle: item.handle, parent: item.parent || null, fileName: item.fileName || item.handle.name || '' }
@@ -40,7 +64,19 @@ export async function deleteDownloadItem(item, {
       if (!hasDirectory) return { ok: false, stage: 'directory', isRecord, fileRemoved: false, recordRemoved: false }
       const allowed = await ensureWritePermission().catch(() => false)
       if (!allowed) return { ok: false, stage: 'permission', isRecord, fileRemoved: false, recordRemoved: false }
-      workingFiles = (await rescanFiles().catch(() => [])) || []
+      let scanned
+      try {
+        scanned = await rescanFiles()
+      } catch (error) {
+        return {
+          ok: false, stage: 'scan', error: error?.message || 'scan_failed', isRecord,
+          fileRemoved: false, recordRemoved: false,
+        }
+      }
+      if (!Array.isArray(scanned)) {
+        return { ok: false, stage: 'scan', error: 'scan_failed', isRecord, fileRemoved: false, recordRemoved: false }
+      }
+      workingFiles = scanned
       rescanned = true
       const candidates = workingFiles.filter((file) => file.name === item.fileName)
       if (candidates.length > 1) {
@@ -48,7 +84,7 @@ export async function deleteDownloadItem(item, {
       }
       if (candidates.length === 1) {
         const mappedKey = recordKeyForFile(candidates[0], workingFiles, records)
-        if (mappedKey && mappedKey !== item.key) {
+        if (mappedKey !== item.key) {
           return { ok: false, stage: 'ambiguous', isRecord, fileRemoved: false, recordRemoved: false, files: workingFiles, rescanned }
         }
         target = {

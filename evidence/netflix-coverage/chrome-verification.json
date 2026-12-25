@@ -1,0 +1,166 @@
+{
+  "pageErrors": [],
+  "checks": {
+    "initialLoaded": true,
+    "periodText": "周期：2026年12月14日 – 12月20日（周一至周日）",
+    "regionTabs": [
+      "全球:GLOBAL",
+      "香港:HK",
+      "台湾:TW",
+      "新加坡:SG",
+      "韩国:KR",
+      "日本:JP",
+      "美国:US"
+    ],
+    "regionCount": 7,
+    "hkMovie": [
+      {
+        "title": "功夫",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_KBkFLLkbc7xcXL44SfP6DQxJREdjQB9sQWW9WdUD6sZVeybshEZccflBRDbWJehuitVpMQ-57Dy_-lU"
+      },
+      {
+        "title": "空枪",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_VD97eiVmcqY_sAQ9nG_eQih6GIRYKed77nxDjcmnI4xJA4vy8Vv2XV9VIezdpKB9A_YchEswUDPYy4k"
+      },
+      {
+        "title": "超级倒霉日",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s"
+      },
+      {
+        "title": "Proxies",
+        "unavailable": true,
+        "tag": "暂无片源",
+        "href": ""
+      },
+      {
+        "title": "蜘蛛侠:崭新之日",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_qiMAZXLo49iYnQ_-NlijAsMD3sU0NsmtSM9JMdV7OaoqT5VMNNUgMszZzNu0qsZPSA1DrwdWpXofkPc"
+      },
+      {
+        "title": "潜伏6",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc"
+      },
+      {
+        "title": "黑客帝国",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_LeRT7KpZ3XDJGOdSCSpv5uQaZNTlW8ALF8v_rgsMmG2D2zw3VkHkamdgB43QfSkBw4yefJtTcuFTHnU"
+      },
+      {
+        "title": "EVA 新世纪福音战士新剧场版1.11序",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU"
+      },
+      {
+        "title": "超人",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_WeYK7ykqP18I76g_R9x0Z9EWhwpcLVTVywpfiFSvITUp-iwdFyGJc7mg-jHNtSEIDnmTmvWxQ1BnGlA"
+      },
+      {
+        "title": "人生来点甜",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI"
+      }
+    ],
+    "krTv": [
+      {
+        "title": "梦响年代",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI"
+      },
+      {
+        "title": "好搭档 第2季",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_gCOOJBVA1lZF3u1bh2Ar72LYGPQcaCgznwhI0dd9VdkdBzaMKtRfnSueOfyJ7peJ4HQUBtx8VcpzmBg"
+      },
+      {
+        "title": "天赋",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_-qiHf51gPdRl8-OSMB2H5sVMOU9yYMSGWw2ttB-iEaFott6sZKur8kImi0AKlyigifG6rO84ba6H53s"
+      },
+      {
+        "title": "百日谎言",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_uINT-KhXlsuzq7Rb9w5G-WATPmO7pCw2rzjt0l2PZHTxH2e9uE75U6KqkEfR85q8fVOE4EOg_E-FvVk"
+      },
+      {
+        "title": "朝九晚六",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_SLIeNC1CT5TLQZdTWVNcPVmo_eXHwj1IGbsEpac9MoOdzC2ak9yyYTx9e2s9NroY4MeawPuBAbTthZw"
+      },
+      {
+        "title": "文武",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_6iPkO5paMqQfV9B2qWDel9rZsZFPBxPog_ewEdGDKC-q0ZSqmHAnMWQ4MTf3fOsuDYtFZDEFNvxLQ4M"
+      },
+      {
+        "title": "我是单身",
+        "unavailable": true,
+        "tag": "暂无片源",
+        "href": ""
+      },
+      {
+        "title": "罪蓝之路",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_0OYlhDfsPkEHCGWYnEsDgAzODxOYB6pcfqdC_Nay4m8vTJj8TQkOZGGbq5ggF70FvGfx4EPM1piuxPY"
+      },
+      {
+        "title": "信号",
+        "unavailable": false,
+        "tag": "",
+        "href": "/player/?id=av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k"
+      },
+      {
+        "title": "特别行动：母狮",
+        "unavailable": true,
+        "tag": "暂无片源",
+        "href": ""
+      }
+    ],
+    "jpTvCount": 10
+  },
+  "detailPages": [
+    {
+      "expectTitle": "潜伏6",
+      "url": "/player/?id=av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+      "docTitle": "潜伏6 - 阿噗影视",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    },
+    {
+      "expectTitle": "EVA 新世纪福音战士新剧场版1.11序",
+      "url": "/player/?id=av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU",
+      "docTitle": "EVA 新世纪福音战士新剧场版1.11序 - 阿噗影视",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    },
+    {
+      "expectTitle": "信号",
+      "url": "/player/?id=av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k",
+      "docTitle": "信号 - 阿噗影视",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    }
+  ],
+  "pageErrorCount": 0
+}

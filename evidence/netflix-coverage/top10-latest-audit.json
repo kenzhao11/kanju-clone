@@ -1,0 +1,2270 @@
+{
+  "summary": {
+    "weekStart": "2026-12-14",
+    "weekEnd": "2026-12-20",
+    "label": "2026年12月14日 – 12月20日",
+    "regions": [
+      "GLOBAL",
+      "HK",
+      "TW",
+      "SG",
+      "KR",
+      "JP",
+      "US"
+    ],
+    "totalEntries": 140,
+    "tmdbMatched": 133,
+    "tmdbUnmatched": 7,
+    "inLibrary": 105,
+    "tmdbMatchedNotInLibrary": 28,
+    "reverseNewLibraryLinks": 0,
+    "reverseNewTmdbMapWrites": 0,
+    "autoIngested": 25,
+    "pendingManualCount": 21,
+    "manualEntries": [
+      {
+        "mediaType": "movie",
+        "title": "Dr. Seuss' The Grinch",
+        "tmdbId": 360920
+      },
+      {
+        "mediaType": "movie",
+        "title": "Kungfu (International Cut)",
+        "tmdbId": 1272405
+      },
+      {
+        "mediaType": "movie",
+        "title": "EVANGELION:1.11 You Are (Not) Alone.",
+        "tmdbId": 15137
+      },
+      {
+        "mediaType": "tv",
+        "title": "Special Ops: Lioness",
+        "tmdbId": 113962
+      }
+    ],
+    "strictForwardAutoLinksApplied": 174,
+    "manualShowMapLinksApplied": 2
+  },
+  "manualUsed": [
+    {
+      "mediaType": "movie",
+      "netflixTitle": "Dr. Seuss' The Grinch",
+      "tmdbId": 360920
+    },
+    {
+      "mediaType": "movie",
+      "netflixTitle": "Kungfu (International Cut)",
+      "tmdbId": 1272405
+    },
+    {
+      "mediaType": "movie",
+      "netflixTitle": "EVANGELION:1.11 You Are (Not) Alone.",
+      "tmdbId": 15137
+    },
+    {
+      "mediaType": "tv",
+      "netflixTitle": "Special Ops: Lioness",
+      "tmdbId": 113962
+    }
+  ],
+  "pendingManual": [
+    {
+      "mediaType": "movie",
+      "tmdbId": 1623160,
+      "netflixTitle": "Proxies",
+      "seasonTitle": "N/A",
+      "positions": [
+        "GLOBAL 电影 #2"
+      ],
+      "reason": "双向确认未通过（多候选或未搜到同一 TMDB id）",
+      "candidates": [
+        {
+          "showId": "av_SgIDYX-_wQM2zJ4ny1eKQjcBoOvan4OUq3PHJbN21cTwqErP6ab03XgnJBUr0-1YmQqJtH4tPuPLrTM",
+          "title": "以他人之名",
+          "year": 2026,
+          "content_kind": "movie"
+        }
+      ]
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 1831555,
+      "netflixTitle": "A Deadly Affair: The Pamela Smart Story",
+      "seasonTitle": "N/A",
+      "positions": [
+        "GLOBAL 电影 #5"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 270596,
+      "netflixTitle": "The Murder of JonBenét Ramsey",
+      "seasonTitle": "The Murder of JonBenét Ramsey: Limited Series",
+      "positions": [
+        "GLOBAL 剧集 #1"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 124364,
+      "netflixTitle": "From",
+      "seasonTitle": "From: Season 1",
+      "positions": [
+        "GLOBAL 剧集 #4"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 288672,
+      "netflixTitle": "Pride and Prejudice",
+      "seasonTitle": "Pride and Prejudice: Limited Series",
+      "positions": [
+        "GLOBAL 剧集 #5"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 113962,
+      "netflixTitle": "Special Ops: Lioness",
+      "seasonTitle": "Special Ops: Lioness: Season 1",
+      "positions": [
+        "HK 剧集 #5"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 0,
+      "netflixTitle": "Our Blues",
+      "seasonTitle": "Our Blues: Season 1",
+      "positions": [
+        "HK 剧集 #9",
+        "TW 剧集 #1"
+      ],
+      "reason": "ambiguous",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 1384528,
+      "netflixTitle": "O.M Operation Mole",
+      "seasonTitle": "N/A",
+      "positions": [
+        "SG 电影 #4"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 1655020,
+      "netflixTitle": "John Doe",
+      "seasonTitle": "N/A",
+      "positions": [
+        "SG 电影 #5"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 87826,
+      "netflixTitle": "Selling Sunset",
+      "seasonTitle": "Selling Sunset: Season 10",
+      "positions": [
+        "SG 剧集 #7"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 4656,
+      "netflixTitle": "Raw",
+      "seasonTitle": "Raw: December 14, 2026",
+      "positions": [
+        "SG 剧集 #9"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 0,
+      "netflixTitle": "Hope",
+      "seasonTitle": "N/A",
+      "positions": [
+        "KR 电影 #1"
+      ],
+      "reason": "ambiguous",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 129236,
+      "netflixTitle": "I am Solo",
+      "seasonTitle": "I am Solo: Part 34 - 35",
+      "positions": [
+        "KR 剧集 #7"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 1406357,
+      "netflixTitle": "Frontline - Yokohama Bay",
+      "seasonTitle": "N/A",
+      "positions": [
+        "JP 电影 #4"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 0,
+      "netflixTitle": "The Back of Shadow",
+      "seasonTitle": "N/A",
+      "positions": [
+        "JP 电影 #7"
+      ],
+      "reason": "title_not_found",
+      "candidates": []
+    },
+    {
+      "mediaType": "movie",
+      "tmdbId": 0,
+      "netflixTitle": "EVANGELION:3.0+1.01 Thrice Upon a Time",
+      "seasonTitle": "N/A",
+      "positions": [
+        "JP 电影 #10"
+      ],
+      "reason": "title_not_found",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 218038,
+      "netflixTitle": "Vivant",
+      "seasonTitle": "Vivant: (2023)",
+      "positions": [
+        "JP 剧集 #8"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 0,
+      "netflixTitle": "Scream",
+      "seasonTitle": "Scream: Season 1",
+      "positions": [
+        "JP 剧集 #10"
+      ],
+      "reason": "title_not_found",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 258124,
+      "netflixTitle": "Danny Go!",
+      "seasonTitle": "Danny Go!: Season 3",
+      "positions": [
+        "US 剧集 #4"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 0,
+      "netflixTitle": "WWE Raw: John Cena Classic",
+      "seasonTitle": "N/A",
+      "positions": [
+        "US 剧集 #7"
+      ],
+      "reason": "title_not_found",
+      "candidates": []
+    },
+    {
+      "mediaType": "tv",
+      "tmdbId": 8624,
+      "netflixTitle": "Eastbound & Down",
+      "seasonTitle": "Eastbound & Down: Season 1",
+      "positions": [
+        "US 剧集 #9"
+      ],
+      "reason": "片库按 TMDB 港台译名/别名+年份±1 无候选",
+      "candidates": []
+    }
+  ],
+  "autoIngest": {
+    "ingested": 25,
+    "usedBefore": 0,
+    "usedAfter": 25,
+    "limit": 60,
+    "items": [
+      {
+        "showId": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+        "libraryTitle": "人生来点甜",
+        "year": 2026,
+        "tmdbId": 1559982,
+        "tmdbMedia": "movie",
+        "searchedName": "人生来点甜",
+        "episodesSynced": 2
+      },
+      {
+        "showId": "av_JuuLIywnYq79dWZldQi3sMcWYlI_SIc9Kuw-5SvlGeE7Ncp88qXbb2wCRmULwk_vgi_MzgCKyN8IYx8",
+        "libraryTitle": "绿毛怪格林奇",
+        "year": 2018,
+        "tmdbId": 360920,
+        "tmdbMedia": "movie",
+        "searchedName": "绿毛怪格林奇",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_79cgJIQy-BprrXRUQxCbBGJUdBGS1RVSgOfQ9nhGhkKUKsj2b6P7-neY30rpBLLeeSqNPlb7WNi17Ek",
+        "libraryTitle": "又一个灾难级假期",
+        "year": 2026,
+        "tmdbId": 1780021,
+        "tmdbMedia": "movie",
+        "searchedName": "又一个灾难级假期",
+        "episodesSynced": 2
+      },
+      {
+        "showId": "av_-auSGe20B5iPytt5W0eldwnFfVoB9jGIai6mnteLE3VA1DJyVwhWmsaRC_l54Q7XvnT9P4fcKXto5qc",
+        "libraryTitle": "重返心动圣诞",
+        "year": 2026,
+        "tmdbId": 1588626,
+        "tmdbMedia": "movie",
+        "searchedName": "重返心动圣诞",
+        "episodesSynced": 2
+      },
+      {
+        "showId": "av_mRfzC1C3VNgamHpXoj86RXsB4s9xLkijmwKz3JtNlL_Me9kuIHYFZX5Mayzc2rvCdD82yWuhIcI4jzs",
+        "libraryTitle": "冻土追击",
+        "year": 2026,
+        "tmdbId": 1625106,
+        "tmdbMedia": "movie",
+        "searchedName": "冻土追击",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_yg7PXRJ-TM6me9eQURjp18wZCcdyfdf9GknUaeQqXvVgu3FuUpsmKZ-2YZudDx4k1I7Qxi-WTlESgnE",
+        "libraryTitle": "瞒天劫2",
+        "year": 2027,
+        "tmdbId": 1417487,
+        "tmdbMedia": "movie",
+        "searchedName": "瞒天劫2",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_lXVwZclJG6c237Z1laFRNO9vfYsVPMaBPx4gH_ixbZ-3KHUchWo7dxW43458UJ1w4042Wot6ELI2sTs",
+        "libraryTitle": "骗世同盟",
+        "year": 2026,
+        "tmdbId": 336108,
+        "tmdbMedia": "tv",
+        "searchedName": "骗世同盟",
+        "episodesSynced": 8
+      },
+      {
+        "showId": "av_5BoLHDLkfWELJXZ-1IInrwTwC0PaMLhJFuTAutnXi0sUfZs0JHLBPA4Og-Kb55aJzCgpff-7Pws-8kg",
+        "libraryTitle": "尼克·卡农当爸趣",
+        "year": 2026,
+        "tmdbId": 342511,
+        "tmdbMedia": "tv",
+        "searchedName": "尼克·卡农当爸趣",
+        "episodesSynced": 8
+      },
+      {
+        "showId": "av_4NFp_mohW7Gvz63xDxN4XHYDNB4zLsK4Y1wo5LPmO6XtLFBIypYnLmu7aCY6tl85eBh0cOsfCGzOceM",
+        "libraryTitle": "谜藏真相",
+        "year": 2026,
+        "tmdbId": 320759,
+        "tmdbMedia": "tv",
+        "searchedName": "谜藏真相",
+        "episodesSynced": 8
+      },
+      {
+        "showId": "av_mUVSwRsR1jpM27vqqNJ-Bn3xyONtLbhsNhIXR0Tb9CymbkXHkv18I5LOIj5-dj1_XS1Kd9EVB7OxvwE",
+        "libraryTitle": "百万秘宝攻防战:墨西哥",
+        "year": 2026,
+        "tmdbId": 344510,
+        "tmdbMedia": "tv",
+        "searchedName": "百万秘宝攻防战：墨西哥",
+        "episodesSynced": 6
+      },
+      {
+        "showId": "av_dAIZUf_mE4bRUdjUpCpjr_c29c4lJqOUVlTqAUFn81XOw29DRw0Y0BPoVVm6AOIILulz45J4im3HN2U",
+        "libraryTitle": "世界最强的后卫 ~迷宫国的新人探索者",
+        "year": 2026,
+        "tmdbId": 300267,
+        "tmdbMedia": "tv",
+        "searchedName": "世界最强的后卫 ～迷宫国的新人探索者～",
+        "episodesSynced": 12
+      },
+      {
+        "showId": "av_pJeE0tZdQiGKwFjriaHCyD3-rTC_KIOOur5RQap3BaAx7oOk6PkoCkTETD1-5b0DZb6_AOcflfc7ltw",
+        "libraryTitle": "爆水管",
+        "year": 2026,
+        "tmdbId": 1537690,
+        "tmdbMedia": "movie",
+        "searchedName": "爆水管",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_OvyjSiJqRpUMABz-DXzIiqshtF-QA8goI4HkTdQWjwUaAT7zS1Hl5H1geY6iHkPsr1ep2Oj4ysZfBv8",
+        "libraryTitle": "巫师的忏悔",
+        "year": 2026,
+        "tmdbId": 1536008,
+        "tmdbMedia": "movie",
+        "searchedName": "巫师的忏悔",
+        "episodesSynced": 2
+      },
+      {
+        "showId": "av_A5G6gJ_EVmw__D4SZQMjQmJbySRhuundW-6bqJAmmfF7g-ZrjoTkWaEhLNGm0ZYHnB4oLYC9Dbgtvi0",
+        "libraryTitle": "OK老板娘2",
+        "year": 2026,
+        "tmdbId": 1307247,
+        "tmdbMedia": "movie",
+        "searchedName": "OK老板娘2",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_KAA1KfGqmfDmJ3s9370iZ8B87EVCZdR1BMGozVCClp9kkPBm4JHWIK0z3XD2eDIEgKFTOdfehbq4pCM",
+        "libraryTitle": "小人物",
+        "year": 2021,
+        "tmdbId": 615457,
+        "tmdbMedia": "movie",
+        "searchedName": "小人物",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_REWOl27oEhx9vGj56qX_Ws-ZHH3SajUzEb0zgSCAa85jqaY1WXxEK5k2LeNVNRwlhkoC2Qpu6c9ej2s",
+        "libraryTitle": "庆州纪行",
+        "year": 2026,
+        "tmdbId": 1235769,
+        "tmdbMedia": "movie",
+        "searchedName": "庆州纪行",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_I4vM45dDePWSo474yj43pDZ_Z3weHxB_STrLxXbVlRusfz5gWusJW5AKCmB3tBz-sxZnEoB_qn07X-Y",
+        "libraryTitle": "插翅难飞",
+        "year": 2026,
+        "tmdbId": 1126166,
+        "tmdbMedia": "movie",
+        "searchedName": "插翅难飞",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av__Cxrx907Yl7bJNWsOSxWDFSfqqDO9miIkzJUVz12lRgUYZRyIPJoA2Hdu1sJXUOJU7VLBIdFEMqaXzo",
+        "libraryTitle": "白昼之雨",
+        "year": 2016,
+        "tmdbId": 394448,
+        "tmdbMedia": "movie",
+        "searchedName": "白昼之雨",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_pAfuAW50iteo_M5f5rPFkyKFhhHRTbxvtHvI5W4nNWWzr7hJVE-tQl2GS6kiinmNjRutGQ0vQn7vm8Y",
+        "libraryTitle": "坎大哈陷落",
+        "year": 2023,
+        "tmdbId": 717930,
+        "tmdbMedia": "movie",
+        "searchedName": "坎大哈陷落",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_Upz7Zg3aKdmJV0O-GBuxlMP86O-PBBoVSdj3huMuh3giIz-S8UUmNPpGoteXgV-FZLVt9dx5T_AifSM",
+        "libraryTitle": "幸运七人组",
+        "year": 2012,
+        "tmdbId": 44727,
+        "tmdbMedia": "tv",
+        "searchedName": "幸运七人组",
+        "episodesSynced": 10
+      },
+      {
+        "showId": "av_hTE9lEzKpnw_1XYBXI9Lm-81n4Qf5D76sFXnmrq_GGdI7iLeGKes8yLxhVjMt1ITGSKQbi1hGAfSBs4",
+        "libraryTitle": "天才少女",
+        "year": 2017,
+        "tmdbId": 400928,
+        "tmdbMedia": "movie",
+        "searchedName": "天才少女",
+        "episodesSynced": 2
+      },
+      {
+        "showId": "av_pbxzMRTR_iDw5tidnDeAP-Q12SIleXh3czfiJngIj9fXKMLM01Wjdg15KtlVxcDj5QEkm73Ejd2XZsQ",
+        "libraryTitle": "史努比:花生大电影",
+        "year": 2015,
+        "tmdbId": 227973,
+        "tmdbMedia": "movie",
+        "searchedName": "史努比：花生大电影",
+        "episodesSynced": 12
+      },
+      {
+        "showId": "av_ca3luGkfM3LTiRPkezMda04qDfKEt6ZzP6LaJkCYSmBmUknmiOp9BCIK0fFDYgowMCgmxcT8YLNzCsU",
+        "libraryTitle": "超级马力欧银河大电影",
+        "year": 2026,
+        "tmdbId": 1226863,
+        "tmdbMedia": "movie",
+        "searchedName": "超级马力欧银河大电影",
+        "episodesSynced": 3
+      },
+      {
+        "showId": "av_o2rnTcLSW3fvIO-nj0vxr2ecUnJhUN3XXf4-9m7MizOX3fl9AavYk39JOmpAZjyrjJ0x88Hz2PrMvs4",
+        "libraryTitle": "金钱世界",
+        "year": 2017,
+        "tmdbId": 446791,
+        "tmdbMedia": "movie",
+        "searchedName": "金钱世界",
+        "episodesSynced": 1
+      },
+      {
+        "showId": "av_0frW-7S8FPccZWJps44RS9PesdVzDgO_pfL09ZGnE0SWqq96Bnc9k-Y6QUtN1nQyxDcTCcWvSpSJnS4",
+        "libraryTitle": "瑞秋女士",
+        "year": 2025,
+        "tmdbId": 282238,
+        "tmdbMedia": "tv",
+        "searchedName": "瑞秋女士",
+        "episodesSynced": 4
+      }
+    ],
+    "errors": []
+  },
+  "charts": {
+    "GLOBAL": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Give Me Some Sugah",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1559982,
+          "show_id": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+          "in_library": 1,
+          "display_title": "人生来点甜",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ac/ac9c39c29c80fce050ec1ae0c5ce2b955c74cb8bdbcfe2adcb1f30dcd36c8969.webp"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Dr. Seuss' The Grinch",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 360920,
+          "show_id": "av_JuuLIywnYq79dWZldQi3sMcWYlI_SIc9Kuw-5SvlGeE7Ncp88qXbb2wCRmULwk_vgi_MzgCKyN8IYx8",
+          "in_library": 1,
+          "display_title": "绿毛怪格林奇",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/6c/6cd62c69726791c16775771d9779bb532121f48cf27e278f360e00cc7fd4bc91.webp"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "A Deadly Affair: The Pamela Smart Story",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1831555,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "致命婚外情：未成年情人杀夫案",
+          "poster": "/api/img/tmdb/w500/4m2ZAKU3FBRHVjsjnDhZPF9FSZv.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Ray Gunn",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 940009,
+          "show_id": "av_oRd8yJW8kBdoqr0jx3HGttAgmDUAXIvzVQ7T7Tm64AQdNiGBOXz-U-v9xQGaV2Y_IiYnGs5SnmHiWrU",
+          "in_library": 1,
+          "display_title": "雷·古恩:黑暗星城",
+          "poster": "/api/img/tmdb/w500/ytFdjG6v1gytDfwIMPGcaDp5jJQ.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Another Disaster Holiday",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1780021,
+          "show_id": "av_79cgJIQy-BprrXRUQxCbBGJUdBGS1RVSgOfQ9nhGhkKUKsj2b6P7-neY30rpBLLeeSqNPlb7WNi17Ek",
+          "in_library": 1,
+          "display_title": "又一个灾难级假期",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/7d/7d3f4988bf5ed47f378a8d323545cd726199dc32661bb6029a8a986a953e1e18.webp"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "In a Holidaze",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1588626,
+          "show_id": "av_-auSGe20B5iPytt5W0eldwnFfVoB9jGIai6mnteLE3VA1DJyVwhWmsaRC_l54Q7XvnT9P4fcKXto5qc",
+          "in_library": 1,
+          "display_title": "重返心动圣诞",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/c1/c19e16c29a2656e8dc3b71898f45bf5a323e67fbec6796c831171b3d8d118bc2.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Permafrost",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1625106,
+          "show_id": "av_mRfzC1C3VNgamHpXoj86RXsB4s9xLkijmwKz3JtNlL_Me9kuIHYFZX5Mayzc2rvCdD82yWuhIcI4jzs",
+          "in_library": 1,
+          "display_title": "冻土追击",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/9f/9fa449570ba15c305d877be19bd72543ef01202dbf40b23dc62f5974221802a5.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Chor Nikal Ke Bhaga 2",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1417487,
+          "show_id": "av_yg7PXRJ-TM6me9eQURjp18wZCcdyfdf9GknUaeQqXvVgu3FuUpsmKZ-2YZudDx4k1I7Qxi-WTlESgnE",
+          "in_library": 1,
+          "display_title": "瞒天劫2",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/a4/a4b91aa4ae41c4bdc011ba0d9aabbd92f38afb255fc02ff6c22923a8d09c4d7e.webp"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "The Murder of JonBenét Ramsey",
+          "season_title": "The Murder of JonBenét Ramsey: Limited Series",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 270596,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "头条背后：琼贝尼特·拉姆齐谋杀案",
+          "poster": "/api/img/tmdb/w500/eWA3mbTQx1kTvo70cwYSiJmq3BY.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Grifters",
+          "season_title": "Grifters: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 336108,
+          "show_id": "av_lXVwZclJG6c237Z1laFRNO9vfYsVPMaBPx4gH_ixbZ-3KHUchWo7dxW43458UJ1w4042Wot6ELI2sTs",
+          "in_library": 1,
+          "display_title": "骗世同盟",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/d4/d4befe64d53870853282c2aea0ceaf2e6c1c584e25f783dad07f5fd4d4aa916a.webp"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Trinity",
+          "season_title": "Trinity: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 294607,
+          "show_id": "av_ti1JhOZC8cyVAxKKJlClBMHrkeiy5bEmKAKTbIjRQdEd_s5FBklXdG-rktPDDCfUCRe2B6neAZgfVU0",
+          "in_library": 1,
+          "display_title": "核潜密令",
+          "poster": "/api/img/tmdb/w500/57HDehyGb3HDLah0infmvT8padS.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "From",
+          "season_title": "From: Season 1",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 124364,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "梦魇绝镇",
+          "poster": "/api/img/tmdb/w500/y8ZYIY6YCNZMIkqjqNFIZlo9xt8.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Pride and Prejudice",
+          "season_title": "Pride and Prejudice: Limited Series",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 288672,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Pride and Prejudice",
+          "poster": "/api/img/tmdb/w500/aiUV408gBo2yuKhLg5YoVs3Z6TU.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Raising The Cannons",
+          "season_title": "Raising The Cannons: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 342511,
+          "show_id": "av_5BoLHDLkfWELJXZ-1IInrwTwC0PaMLhJFuTAutnXi0sUfZs0JHLBPA4Og-Kb55aJzCgpff-7Pws-8kg",
+          "in_library": 1,
+          "display_title": "尼克·卡农当爸趣",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/2e/2e9664499a0a8b37a92dff05d9ce33b40ac938fb9094cebcf43129827edf87a2.webp"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Tantara",
+          "season_title": "Tantara: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 256726,
+          "show_id": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+          "in_library": 1,
+          "display_title": "梦响年代",
+          "poster": "/api/img/tmdb/w500/oZ9F9MB1zQFBIpJQ1CMm6G5filQ.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "The Hunting Wives",
+          "season_title": "The Hunting Wives: Season 2",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 244447,
+          "show_id": "av_gDKcEgm-AV4EAjala5a_9QGE4P4KTKcSqOkksadtkHfRiBdGP5me8IyeamJLhkKjPSjvTSUsEqhzY2o",
+          "in_library": 1,
+          "display_title": "狩猎之妻 第2季",
+          "poster": "/api/img/tmdb/w500/jxZSOeuhYiRURWmG83tGbxV3nwz.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Hide and See!",
+          "season_title": "Hide and See!: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 320759,
+          "show_id": "av_4NFp_mohW7Gvz63xDxN4XHYDNB4zLsK4Y1wo5LPmO6XtLFBIypYnLmu7aCY6tl85eBh0cOsfCGzOceM",
+          "in_library": 1,
+          "display_title": "谜藏真相",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/7d/7db58a13b25f5c440732caeffd0e63e79f2a2cf52af8ef50a71b5d584098da61.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Million Dollar Secret: Mexico",
+          "season_title": "Million Dollar Secret: Mexico: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 344510,
+          "show_id": "av_mUVSwRsR1jpM27vqqNJ-Bn3xyONtLbhsNhIXR0Tb9CymbkXHkv18I5LOIj5-dj1_XS1Kd9EVB7OxvwE",
+          "in_library": 1,
+          "display_title": "百万秘宝攻防战:墨西哥",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/f8/f83c61554a48f9616616d05ea0cc8ae81adc04f48c0c9930519e4c11895f57e0.webp"
+        }
+      ]
+    },
+    "HK": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Kungfu (International Cut)",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1272405,
+          "show_id": "av_KBkFLLkbc7xcXL44SfP6DQxJREdjQB9sQWW9WdUD6sZVeybshEZccflBRDbWJehuitVpMQ-57Dy_-lU",
+          "in_library": 1,
+          "display_title": "功夫",
+          "poster": "/api/img/tmdb/w500/ePp3zpFrhqR2qJFG0A5kShtBl8J.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "V",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1567937,
+          "show_id": "av_VD97eiVmcqY_sAQ9nG_eQih6GIRYKed77nxDjcmnI4xJA4vy8Vv2XV9VIezdpKB9A_YchEswUDPYy4k",
+          "in_library": 1,
+          "display_title": "空枪",
+          "poster": "/api/img/tmdb/w500/rNqQQ3hFknhKpy8OTyGfzk7FY20.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Spider-Man: Brand New Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 969681,
+          "show_id": "av_qiMAZXLo49iYnQ_-NlijAsMD3sU0NsmtSM9JMdV7OaoqT5VMNNUgMszZzNu0qsZPSA1DrwdWpXofkPc",
+          "in_library": 1,
+          "display_title": "蜘蛛侠:崭新之日",
+          "poster": "/api/img/tmdb/w500/9zFVOpQ0QSg0pOHQdFtNj7NDamp.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Insidious: Out of the Further",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1291595,
+          "show_id": "av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+          "in_library": 1,
+          "display_title": "潜伏6",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/aa/aa0857a9a49729bba31bc3c8b296f24a52fa2ad2af3f0b501d54a69f6a8d7404.webp"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "The Matrix",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 603,
+          "show_id": "av_LeRT7KpZ3XDJGOdSCSpv5uQaZNTlW8ALF8v_rgsMmG2D2zw3VkHkamdgB43QfSkBw4yefJtTcuFTHnU",
+          "in_library": 1,
+          "display_title": "黑客帝国",
+          "poster": "/api/img/tmdb/w500/eMurN09rDC2qeEv3npkUbcJfIXN.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "EVANGELION:1.11 You Are (Not) Alone.",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 15137,
+          "show_id": "av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU",
+          "in_library": 1,
+          "display_title": "EVA 新世纪福音战士新剧场版1.11序",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/98/983943706f726212b2b17c0023d976686a2b4940ae22dd25acd7dd063da5e29c.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Superman",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1061474,
+          "show_id": "av_WeYK7ykqP18I76g_R9x0Z9EWhwpcLVTVywpfiFSvITUp-iwdFyGJc7mg-jHNtSEIDnmTmvWxQ1BnGlA",
+          "in_library": 1,
+          "display_title": "超人",
+          "poster": "/api/img/tmdb/w500/iTil24OZutt1bNTsbnc1YI04kuw.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Give Me Some Sugah",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1559982,
+          "show_id": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+          "in_library": 1,
+          "display_title": "人生来点甜",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ac/ac9c39c29c80fce050ec1ae0c5ce2b955c74cb8bdbcfe2adcb1f30dcd36c8969.webp"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "Tantara",
+          "season_title": "Tantara: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 256726,
+          "show_id": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+          "in_library": 1,
+          "display_title": "梦响年代",
+          "poster": "/api/img/tmdb/w500/oZ9F9MB1zQFBIpJQ1CMm6G5filQ.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Gift",
+          "season_title": "Gift: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 302987,
+          "show_id": "av_-qiHf51gPdRl8-OSMB2H5sVMOU9yYMSGWw2ttB-iEaFott6sZKur8kImi0AKlyigifG6rO84ba6H53s",
+          "in_library": 1,
+          "display_title": "天赋",
+          "poster": "/api/img/tmdb/w500/mLt9ra3NoSgF1zEwEbsQa7m2eGa.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "100 Days of Deception",
+          "season_title": "100 Days of Deception: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 293607,
+          "show_id": "av_uINT-KhXlsuzq7Rb9w5G-WATPmO7pCw2rzjt0l2PZHTxH2e9uE75U6KqkEfR85q8fVOE4EOg_E-FvVk",
+          "in_library": 1,
+          "display_title": "百日谎言",
+          "poster": "/api/img/tmdb/w500/xNE0eyVaBy4vfj2K8EjjmHR6Xbb.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "The Apothecary Diaries",
+          "season_title": "The Apothecary Diaries: Season 3",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 220542,
+          "show_id": "av_iUKpY7XSZavZlp-Lk4M7bV_QWEx3i2WHGV8BSxex4fOooemWMFSB4maD-I1Jc9DJSSSXWRuf3Wvx71w",
+          "in_library": 1,
+          "display_title": "药屋少女的呢喃",
+          "poster": "/api/img/tmdb/w500/nUFTbH417TqmCbw2b2mPSAESoTb.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 1",
+          "match_status": "manual",
+          "match_reason": "",
+          "tmdb_id": 113962,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "特别行动：母狮",
+          "poster": "/api/img/tmdb/w500/bzPng0lOpPqkYVUsdLNY7kZhWAX.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Fool Night",
+          "season_title": "Fool Night: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 326247,
+          "show_id": "av_OV-f_LOTD5XbfzE0gDNZgPuCYwk4GYEjPgLwtAC1z3_Zxs3sCqNsYamM0z3GbuayW847WLAR5cvx02c",
+          "in_library": 1,
+          "display_title": "愚者之夜",
+          "poster": "/api/img/tmdb/w500/id15rr4VKQOrxBBBgMe7MfITzTT.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 2",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 113962,
+          "show_id": "av_wrS8smxxwnoxZMJlvVgPrlw-_JE8ZhB2oj97lSCeCOSAs32B1bJMu-r4oigcnmZRPtINT21LXVI2Vaw",
+          "in_library": 1,
+          "display_title": "母狮 第2季",
+          "poster": "/api/img/tmdb/w500/pKsuIqywtbYnqYBxwIbkUdg0NxW.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "The World's Strongest Rearguard",
+          "season_title": "The World's Strongest Rearguard: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 300267,
+          "show_id": "av_dAIZUf_mE4bRUdjUpCpjr_c29c4lJqOUVlTqAUFn81XOw29DRw0Y0BPoVVm6AOIILulz45J4im3HN2U",
+          "in_library": 1,
+          "display_title": "世界最强的后卫 ~迷宫国的新人探索者",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/5f/5f394aceef4af83ee446940cf78237bbeeaba365d253814f86031f6891e8b514.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Our Blues",
+          "season_title": "Our Blues: Season 1",
+          "match_status": "ambiguous",
+          "match_reason": "",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Our Blues",
+          "poster": ""
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Quiztopia",
+          "season_title": "Quiztopia: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 283220,
+          "show_id": "av_q4zhNjz_CI3X9DhDqpvLK5SR0rcffE1gciuCH-IV98bSOxDlllWyjl_bmeJ16rkGiYtq0G33lCLvDKo",
+          "in_library": 1,
+          "display_title": "国民Quiz",
+          "poster": "/api/img/tmdb/w500/mThG1g4sGys1Os3kciE6VDwiErq.jpg"
+        }
+      ]
+    },
+    "TW": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Kungfu (International Cut)",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1272405,
+          "show_id": "av_KBkFLLkbc7xcXL44SfP6DQxJREdjQB9sQWW9WdUD6sZVeybshEZccflBRDbWJehuitVpMQ-57Dy_-lU",
+          "in_library": 1,
+          "display_title": "功夫",
+          "poster": "/api/img/tmdb/w500/ePp3zpFrhqR2qJFG0A5kShtBl8J.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "V",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1567937,
+          "show_id": "av_VD97eiVmcqY_sAQ9nG_eQih6GIRYKed77nxDjcmnI4xJA4vy8Vv2XV9VIezdpKB9A_YchEswUDPYy4k",
+          "in_library": 1,
+          "display_title": "空枪",
+          "poster": "/api/img/tmdb/w500/rNqQQ3hFknhKpy8OTyGfzk7FY20.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Spider-Man: Brand New Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 969681,
+          "show_id": "av_qiMAZXLo49iYnQ_-NlijAsMD3sU0NsmtSM9JMdV7OaoqT5VMNNUgMszZzNu0qsZPSA1DrwdWpXofkPc",
+          "in_library": 1,
+          "display_title": "蜘蛛侠:崭新之日",
+          "poster": "/api/img/tmdb/w500/9zFVOpQ0QSg0pOHQdFtNj7NDamp.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Give Me Some Sugah",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1559982,
+          "show_id": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+          "in_library": 1,
+          "display_title": "人生来点甜",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ac/ac9c39c29c80fce050ec1ae0c5ce2b955c74cb8bdbcfe2adcb1f30dcd36c8969.webp"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "The Lychee Road",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1356587,
+          "show_id": "av_6FzB_J8H2sbhsodgvHHR8SO3UQh2MZtS3LsBlD6p0d3B8_RyV2MHcZp81I0JErfq5mAq7sMT8pQjmzA",
+          "in_library": 1,
+          "display_title": "长安的荔枝",
+          "poster": "/api/img/tmdb/w500/S8XM9nknYxBHCp1AO1TNpqwRzo.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Busted Water Pipes",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1537690,
+          "show_id": "av_pJeE0tZdQiGKwFjriaHCyD3-rTC_KIOOur5RQap3BaAx7oOk6PkoCkTETD1-5b0DZb6_AOcflfc7ltw",
+          "in_library": 1,
+          "display_title": "爆水管",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/0e/0ee7c5ca4687beef6affa16d376c6bb0fe5cca265408c88fb6b69a3819674bc0.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Insidious: Out of the Further",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1291595,
+          "show_id": "av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+          "in_library": 1,
+          "display_title": "潜伏6",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/aa/aa0857a9a49729bba31bc3c8b296f24a52fa2ad2af3f0b501d54a69f6a8d7404.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Dune",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 438631,
+          "show_id": "av_4M8WxK6oBGtN8xXckAudxYjg7xUelIlH5DL7-usbuPso3isFwuFFv5LIogjeJi7PaC3CWVLDEnOZKiI",
+          "in_library": 1,
+          "display_title": "沙丘",
+          "poster": "/api/img/tmdb/w500/pJ39749QfmtCJELCct9JzMTtrjE.jpg"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "Our Blues",
+          "season_title": "Our Blues: Season 1",
+          "match_status": "ambiguous",
+          "match_reason": "",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Our Blues",
+          "poster": ""
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Tantara",
+          "season_title": "Tantara: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 256726,
+          "show_id": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+          "in_library": 1,
+          "display_title": "梦响年代",
+          "poster": "/api/img/tmdb/w500/oZ9F9MB1zQFBIpJQ1CMm6G5filQ.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Gift",
+          "season_title": "Gift: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 302987,
+          "show_id": "av_-qiHf51gPdRl8-OSMB2H5sVMOU9yYMSGWw2ttB-iEaFott6sZKur8kImi0AKlyigifG6rO84ba6H53s",
+          "in_library": 1,
+          "display_title": "天赋",
+          "poster": "/api/img/tmdb/w500/mLt9ra3NoSgF1zEwEbsQa7m2eGa.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "100 Days of Deception",
+          "season_title": "100 Days of Deception: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 293607,
+          "show_id": "av_uINT-KhXlsuzq7Rb9w5G-WATPmO7pCw2rzjt0l2PZHTxH2e9uE75U6KqkEfR85q8fVOE4EOg_E-FvVk",
+          "in_library": 1,
+          "display_title": "百日谎言",
+          "poster": "/api/img/tmdb/w500/xNE0eyVaBy4vfj2K8EjjmHR6Xbb.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "The Apothecary Diaries",
+          "season_title": "The Apothecary Diaries: Season 3",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 220542,
+          "show_id": "av_iUKpY7XSZavZlp-Lk4M7bV_QWEx3i2WHGV8BSxex4fOooemWMFSB4maD-I1Jc9DJSSSXWRuf3Wvx71w",
+          "in_library": 1,
+          "display_title": "药屋少女的呢喃",
+          "poster": "/api/img/tmdb/w500/nUFTbH417TqmCbw2b2mPSAESoTb.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Fool Night",
+          "season_title": "Fool Night: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 326247,
+          "show_id": "av_OV-f_LOTD5XbfzE0gDNZgPuCYwk4GYEjPgLwtAC1z3_Zxs3sCqNsYamM0z3GbuayW847WLAR5cvx02c",
+          "in_library": 1,
+          "display_title": "愚者之夜",
+          "poster": "/api/img/tmdb/w500/id15rr4VKQOrxBBBgMe7MfITzTT.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "River of No Return",
+          "season_title": "River of No Return: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 203483,
+          "show_id": "av_vBVdDjf5WyTk-_OwbuOBOLRNdlSaVIUc21LnRU5NDWNzKg9pFz838kEM0JDoQW972PoO3Q9vmnNX1jg",
+          "in_library": 1,
+          "display_title": "两京十五日",
+          "poster": "/api/img/tmdb/w500/oqHkgdVFO9LpGnwTx0zXZcUJ82p.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 1",
+          "match_status": "manual",
+          "match_reason": "",
+          "tmdb_id": 113962,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "特别行动：母狮",
+          "poster": "/api/img/tmdb/w500/bzPng0lOpPqkYVUsdLNY7kZhWAX.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "The Story Untold",
+          "season_title": "The Story Untold: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 292044,
+          "show_id": "av_8ObRT3e-RHkaw40twlV8CSMFwrYJLsCAwBpdBQx_XpRAagvnfHE-vTKjL8HeF6RE30qSOf2HmbOaemQ",
+          "in_library": 1,
+          "display_title": "不为人知的故事",
+          "poster": "/api/img/tmdb/w500/1oKugvOeI1T4qtAFs737n7n5uRj.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Miracles of the ER",
+          "season_title": "Miracles of the ER: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 312661,
+          "show_id": "av_idWI8BfPKIBsWwKMskU7rVWcsLhUEi8biAIjLptFYE2YSicjQBJ7gB0XvKOKc-3CbyGVVhRt8Uy1pZQ",
+          "in_library": 1,
+          "display_title": "急诊室的奇迹",
+          "poster": "/api/img/tmdb/w500/mATM7o9RNG014Z72LkuWlVPmXNe.jpg"
+        }
+      ]
+    },
+    "SG": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Kungfu (International Cut)",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1272405,
+          "show_id": "av_KBkFLLkbc7xcXL44SfP6DQxJREdjQB9sQWW9WdUD6sZVeybshEZccflBRDbWJehuitVpMQ-57Dy_-lU",
+          "in_library": 1,
+          "display_title": "功夫",
+          "poster": "/api/img/tmdb/w500/ePp3zpFrhqR2qJFG0A5kShtBl8J.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "O.M Operation Mole",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1384528,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "O.M：鼹鼠行动",
+          "poster": "/api/img/tmdb/w500/gWWedXJXLrEaKCTrC4nMPPumDSb.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "John Doe",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1655020,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "无名氏",
+          "poster": "/api/img/tmdb/w500/hitsDI6jkuuJRdbC8KZPHeGaqb9.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Spider-Man: Brand New Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 969681,
+          "show_id": "av_qiMAZXLo49iYnQ_-NlijAsMD3sU0NsmtSM9JMdV7OaoqT5VMNNUgMszZzNu0qsZPSA1DrwdWpXofkPc",
+          "in_library": 1,
+          "display_title": "蜘蛛侠:崭新之日",
+          "poster": "/api/img/tmdb/w500/9zFVOpQ0QSg0pOHQdFtNj7NDamp.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Confessions of a Shaman",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1536008,
+          "show_id": "av_OvyjSiJqRpUMABz-DXzIiqshtF-QA8goI4HkTdQWjwUaAT7zS1Hl5H1geY6iHkPsr1ep2Oj4ysZfBv8",
+          "in_library": 1,
+          "display_title": "巫师的忏悔",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/20/20503bf7ee4546da754123e167abd2d3ee2a3729fbf4a28484b7ec391454c3e6.webp"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "V",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1567937,
+          "show_id": "av_VD97eiVmcqY_sAQ9nG_eQih6GIRYKed77nxDjcmnI4xJA4vy8Vv2XV9VIezdpKB9A_YchEswUDPYy4k",
+          "in_library": 1,
+          "display_title": "空枪",
+          "poster": "/api/img/tmdb/w500/rNqQQ3hFknhKpy8OTyGfzk7FY20.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Give Me Some Sugah",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1559982,
+          "show_id": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+          "in_library": 1,
+          "display_title": "人生来点甜",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ac/ac9c39c29c80fce050ec1ae0c5ce2b955c74cb8bdbcfe2adcb1f30dcd36c8969.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Insidious: Out of the Further",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1291595,
+          "show_id": "av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+          "in_library": 1,
+          "display_title": "潜伏6",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/aa/aa0857a9a49729bba31bc3c8b296f24a52fa2ad2af3f0b501d54a69f6a8d7404.webp"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "Gift",
+          "season_title": "Gift: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 302987,
+          "show_id": "av_-qiHf51gPdRl8-OSMB2H5sVMOU9yYMSGWw2ttB-iEaFott6sZKur8kImi0AKlyigifG6rO84ba6H53s",
+          "in_library": 1,
+          "display_title": "天赋",
+          "poster": "/api/img/tmdb/w500/mLt9ra3NoSgF1zEwEbsQa7m2eGa.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Tantara",
+          "season_title": "Tantara: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 256726,
+          "show_id": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+          "in_library": 1,
+          "display_title": "梦响年代",
+          "poster": "/api/img/tmdb/w500/oZ9F9MB1zQFBIpJQ1CMm6G5filQ.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 1",
+          "match_status": "manual",
+          "match_reason": "",
+          "tmdb_id": 113962,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "特别行动：母狮",
+          "poster": "/api/img/tmdb/w500/bzPng0lOpPqkYVUsdLNY7kZhWAX.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 2",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 113962,
+          "show_id": "av_wrS8smxxwnoxZMJlvVgPrlw-_JE8ZhB2oj97lSCeCOSAs32B1bJMu-r4oigcnmZRPtINT21LXVI2Vaw",
+          "in_library": 1,
+          "display_title": "母狮 第2季",
+          "poster": "/api/img/tmdb/w500/pKsuIqywtbYnqYBxwIbkUdg0NxW.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "100 Days of Deception",
+          "season_title": "100 Days of Deception: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 293607,
+          "show_id": "av_uINT-KhXlsuzq7Rb9w5G-WATPmO7pCw2rzjt0l2PZHTxH2e9uE75U6KqkEfR85q8fVOE4EOg_E-FvVk",
+          "in_library": 1,
+          "display_title": "百日谎言",
+          "poster": "/api/img/tmdb/w500/xNE0eyVaBy4vfj2K8EjjmHR6Xbb.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "The Murder of JonBenét Ramsey",
+          "season_title": "The Murder of JonBenét Ramsey: Limited Series",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 270596,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "头条背后：琼贝尼特·拉姆齐谋杀案",
+          "poster": "/api/img/tmdb/w500/eWA3mbTQx1kTvo70cwYSiJmq3BY.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Selling Sunset",
+          "season_title": "Selling Sunset: Season 10",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 87826,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "日落家园",
+          "poster": "/api/img/tmdb/w500/tncy23LyA3OXsVmyH1tlqjvL7eF.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Trinity",
+          "season_title": "Trinity: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 294607,
+          "show_id": "av_ti1JhOZC8cyVAxKKJlClBMHrkeiy5bEmKAKTbIjRQdEd_s5FBklXdG-rktPDDCfUCRe2B6neAZgfVU0",
+          "in_library": 1,
+          "display_title": "核潜密令",
+          "poster": "/api/img/tmdb/w500/57HDehyGb3HDLah0infmvT8padS.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Raw",
+          "season_title": "Raw: December 14, 2026",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 4656,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Raw",
+          "poster": "/api/img/tmdb/w500/fstEe6RsyNyPUnMwNcL20iNl0nE.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Doctor X: Mafia in White",
+          "season_title": "Doctor X: Mafia in White: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 293610,
+          "show_id": "av_oFMoTXnPJtAnoXy8MSu6fK-Sv8wTkv31LtB8uRF4bz0Ph2HBJbHusQpXj2k4z0qFUYqIPdb2B4pCrPg",
+          "in_library": 1,
+          "display_title": "Doctor X:白色黑手党时代",
+          "poster": "/api/img/tmdb/w500/3vdziRiueKXLnyxFjKCQH5mEQ6B.jpg"
+        }
+      ]
+    },
+    "KR": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Hope",
+          "season_title": "N/A",
+          "match_status": "ambiguous",
+          "match_reason": "",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Hope",
+          "poster": ""
+        },
+        {
+          "rank": 2,
+          "netflix_title": "OK! Madam: Bon Voyage",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1307247,
+          "show_id": "av_A5G6gJ_EVmw__D4SZQMjQmJbySRhuundW-6bqJAmmfF7g-ZrjoTkWaEhLNGm0ZYHnB4oLYC9Dbgtvi0",
+          "in_library": 1,
+          "display_title": "OK老板娘2",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/8a/8abd0c9a9a6b449a27d1e444cc28707838b670dd2834cd4d57823574003d6735.webp"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Spider-Man: Brand New Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 969681,
+          "show_id": "av_qiMAZXLo49iYnQ_-NlijAsMD3sU0NsmtSM9JMdV7OaoqT5VMNNUgMszZzNu0qsZPSA1DrwdWpXofkPc",
+          "in_library": 1,
+          "display_title": "蜘蛛侠:崭新之日",
+          "poster": "/api/img/tmdb/w500/9zFVOpQ0QSg0pOHQdFtNj7NDamp.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Kungfu (International Cut)",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1272405,
+          "show_id": "av_KBkFLLkbc7xcXL44SfP6DQxJREdjQB9sQWW9WdUD6sZVeybshEZccflBRDbWJehuitVpMQ-57Dy_-lU",
+          "in_library": 1,
+          "display_title": "功夫",
+          "poster": "/api/img/tmdb/w500/ePp3zpFrhqR2qJFG0A5kShtBl8J.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Nobody",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 615457,
+          "show_id": "av_KAA1KfGqmfDmJ3s9370iZ8B87EVCZdR1BMGozVCClp9kkPBm4JHWIK0z3XD2eDIEgKFTOdfehbq4pCM",
+          "in_library": 1,
+          "display_title": "小人物",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/fe/feb591b832d331e3fcd61ff8739acb1f7deef4cd32718f65fbc91ec07f080d55.webp"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "The Journey to Gyeong-ju",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1235769,
+          "show_id": "av_REWOl27oEhx9vGj56qX_Ws-ZHH3SajUzEb0zgSCAa85jqaY1WXxEK5k2LeNVNRwlhkoC2Qpu6c9ej2s",
+          "in_library": 1,
+          "display_title": "庆州纪行",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/03/033c081835c42f1c864e49c9b3c7c03baa375913af35778f6d15ad9180c3570e.webp"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Insidious: Out of the Further",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1291595,
+          "show_id": "av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+          "in_library": 1,
+          "display_title": "潜伏6",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/aa/aa0857a9a49729bba31bc3c8b296f24a52fa2ad2af3f0b501d54a69f6a8d7404.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Possible Love",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1483525,
+          "show_id": "av_NwwqjErIGv66Qo1yB8PykHI1NHmndskK93Vb2htv4Z7yJvnbHZilw4A2Pd_XfiLhHENI1PW0v1_1tRU",
+          "in_library": 1,
+          "display_title": "可能的爱",
+          "poster": "/api/img/tmdb/w500/7o6hwgUhpWjm1UqLu5IKuXXfxvP.jpg"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "Tantara",
+          "season_title": "Tantara: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 256726,
+          "show_id": "av_E-7pc4aad6BVyFLBI1XZA-zURfgRe2XBEzHAzz8D-jO76C9doHOhRsER4TcfG7lKaKdWQyY6yaGztxI",
+          "in_library": 1,
+          "display_title": "梦响年代",
+          "poster": "/api/img/tmdb/w500/oZ9F9MB1zQFBIpJQ1CMm6G5filQ.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Good Partner",
+          "season_title": "Good Partner: Season 2",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 243761,
+          "show_id": "av_gCOOJBVA1lZF3u1bh2Ar72LYGPQcaCgznwhI0dd9VdkdBzaMKtRfnSueOfyJ7peJ4HQUBtx8VcpzmBg",
+          "in_library": 1,
+          "display_title": "好搭档 第2季",
+          "poster": "/api/img/tmdb/w500/fruuYs0gfRmyboJActuc8NEEpCB.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Gift",
+          "season_title": "Gift: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 302987,
+          "show_id": "av_-qiHf51gPdRl8-OSMB2H5sVMOU9yYMSGWw2ttB-iEaFott6sZKur8kImi0AKlyigifG6rO84ba6H53s",
+          "in_library": 1,
+          "display_title": "天赋",
+          "poster": "/api/img/tmdb/w500/mLt9ra3NoSgF1zEwEbsQa7m2eGa.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "100 Days of Deception",
+          "season_title": "100 Days of Deception: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 293607,
+          "show_id": "av_uINT-KhXlsuzq7Rb9w5G-WATPmO7pCw2rzjt0l2PZHTxH2e9uE75U6KqkEfR85q8fVOE4EOg_E-FvVk",
+          "in_library": 1,
+          "display_title": "百日谎言",
+          "poster": "/api/img/tmdb/w500/xNE0eyVaBy4vfj2K8EjjmHR6Xbb.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Nine to Six",
+          "season_title": "Nine to Six: Season1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 310209,
+          "show_id": "av_SLIeNC1CT5TLQZdTWVNcPVmo_eXHwj1IGbsEpac9MoOdzC2ak9yyYTx9e2s9NroY4MeawPuBAbTthZw",
+          "in_library": 1,
+          "display_title": "朝九晚六",
+          "poster": "/api/img/tmdb/w500/3kDdxXirDJwfQEmm0FbxuW9PtCM.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Sword & Silence",
+          "season_title": "Sword & Silence: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 301354,
+          "show_id": "av_6iPkO5paMqQfV9B2qWDel9rZsZFPBxPog_ewEdGDKC-q0ZSqmHAnMWQ4MTf3fOsuDYtFZDEFNvxLQ4M",
+          "in_library": 1,
+          "display_title": "文武",
+          "poster": "/api/img/tmdb/w500/wVpTtPknLaYCeXnRKO6p2dQle5Z.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "I am Solo",
+          "season_title": "I am Solo: Part 34 - 35",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 129236,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "我是单身",
+          "poster": "/api/img/tmdb/w500/ee5oS2TMiImM4m1rYTn1GpnCLTZ.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "The Blue Road",
+          "season_title": "The Blue Road: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 300523,
+          "show_id": "av_0OYlhDfsPkEHCGWYnEsDgAzODxOYB6pcfqdC_Nay4m8vTJj8TQkOZGGbq5ggF70FvGfx4EPM1piuxPY",
+          "in_library": 1,
+          "display_title": "罪蓝之路",
+          "poster": "/api/img/tmdb/w500/cQ8pU9IimyWiLqP0e0qZqtktbma.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Signal",
+          "season_title": "Signal: Limited Series",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 64840,
+          "show_id": "av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k",
+          "in_library": 1,
+          "display_title": "信号",
+          "poster": "/api/img/tmdb/w500/ch9wtPm9cQBTrR5jcCoc5OvyRUP.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Special Ops: Lioness",
+          "season_title": "Special Ops: Lioness: Season 1",
+          "match_status": "manual",
+          "match_reason": "",
+          "tmdb_id": 113962,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "特别行动：母狮",
+          "poster": "/api/img/tmdb/w500/bzPng0lOpPqkYVUsdLNY7kZhWAX.jpg"
+        }
+      ]
+    },
+    "JP": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "AnyMart",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1616908,
+          "show_id": "av_MNExv7EbmlCOuRcf9wwyCQ2zghacOcz7BjzXa4kqa2o7u604qo625lIMGHNAvzyduTtwJdDIaVCPolY",
+          "in_library": 1,
+          "display_title": "冷藏",
+          "poster": "/api/img/tmdb/w500/9tKmCvDkuutJvUfbzYY5vl2n7DC.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "My Crazy Feminist Girlfriend",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1591961,
+          "show_id": "av_kTyXM-2sza6pEkl9qsOUtTab6Tj5KjWdDqUqtlpO4kqaWUHfBrtweDzquu9zdnXqS96rem2d10WFlr0",
+          "in_library": 1,
+          "display_title": "疯了!我女友是女性主义者",
+          "poster": "/api/img/tmdb/w500/wWDf7exT80LnYkbHNWo6nwz6OoL.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Frontline - Yokohama Bay",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1406357,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "战疫前线",
+          "poster": "/api/img/tmdb/w500/k2kwGIz3c6G7cv9ahHHu6RZoC8w.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Flight Risk",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1126166,
+          "show_id": "av_I4vM45dDePWSo474yj43pDZ_Z3weHxB_STrLxXbVlRusfz5gWusJW5AKCmB3tBz-sxZnEoB_qn07X-Y",
+          "in_library": 1,
+          "display_title": "插翅难飞",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/9b/9b343eddf824dd12f3d3e236c796d3a5494bbf0096bfe80a951b6dcfd79c206d.webp"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Himeanole",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 394448,
+          "show_id": "av__Cxrx907Yl7bJNWsOSxWDFSfqqDO9miIkzJUVz12lRgUYZRyIPJoA2Hdu1sJXUOJU7VLBIdFEMqaXzo",
+          "in_library": 1,
+          "display_title": "白昼之雨",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/63/63c3d17758337c3751dc2c0472b22f016c67a81801cedd42f71e3e6112f39ac9.webp"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "The Back of Shadow",
+          "season_title": "N/A",
+          "match_status": "unmatched",
+          "match_reason": "title_not_found",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "The Back of Shadow",
+          "poster": ""
+        },
+        {
+          "rank": 8,
+          "netflix_title": "EVANGELION:1.11 You Are (Not) Alone.",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 15137,
+          "show_id": "av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU",
+          "in_library": 1,
+          "display_title": "EVA 新世纪福音战士新剧场版1.11序",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/98/983943706f726212b2b17c0023d976686a2b4940ae22dd25acd7dd063da5e29c.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Kandahar",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 717930,
+          "show_id": "av_pAfuAW50iteo_M5f5rPFkyKFhhHRTbxvtHvI5W4nNWWzr7hJVE-tQl2GS6kiinmNjRutGQ0vQn7vm8Y",
+          "in_library": 1,
+          "display_title": "坎大哈陷落",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/b6/b6d5f91864fbb011ec1df51812d8136747e3a0d43ca543bd8e7ebf694286e1cc.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "EVANGELION:3.0+1.01 Thrice Upon a Time",
+          "season_title": "N/A",
+          "match_status": "unmatched",
+          "match_reason": "title_not_found",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "EVANGELION:3.0+1.01 Thrice Upon a Time",
+          "poster": ""
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "HONEY TRAP",
+          "season_title": "HONEY TRAP: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 344318,
+          "show_id": "av_SWyRrJ0O6ma_S-P8cW9SYSwgGUAPArGNWLfRiJTdTl2PJphB_1nJlRXrob3bnrh4lZQkNWLCAunXKTs",
+          "in_library": 1,
+          "display_title": "恋爱陷阱大实验",
+          "poster": "/api/img/tmdb/w500/uWncwtXSLPWM6KrKysjQfeHQqsc.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Quiztopia",
+          "season_title": "Quiztopia: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 283220,
+          "show_id": "av_q4zhNjz_CI3X9DhDqpvLK5SR0rcffE1gciuCH-IV98bSOxDlllWyjl_bmeJ16rkGiYtq0G33lCLvDKo",
+          "in_library": 1,
+          "display_title": "国民Quiz",
+          "poster": "/api/img/tmdb/w500/mThG1g4sGys1Os3kciE6VDwiErq.jpg"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "LOST10",
+          "season_title": "LOST10: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 329490,
+          "show_id": "av_xOitpIr9__686r-yHeDSFvkC0PohsNP9wmduLgjoP51BdjkJweJSKWFqMV1YbXnEJueV_tzovl-JKpg",
+          "in_library": 1,
+          "display_title": "LOST10",
+          "poster": "/api/img/tmdb/w500/xNYh0RLebPsb9noMdctjKTeqe0v.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Extraordinary Attorney Minami",
+          "season_title": "Extraordinary Attorney Minami: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 332713,
+          "show_id": "av_DrJV2DaHMsEl3ZuaY3G72kCskAc1GY142zW7UVNWYiiakPf3SdCqpLKSA7-UXnVxjndsstK5kqBtZuA",
+          "in_library": 1,
+          "display_title": "非常律师南田南",
+          "poster": "/api/img/tmdb/w500/wLBuxgv5eiWNpaDx0iVl6RoRFUv.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "The Apothecary Diaries",
+          "season_title": "The Apothecary Diaries: Season 3",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 220542,
+          "show_id": "av_iUKpY7XSZavZlp-Lk4M7bV_QWEx3i2WHGV8BSxex4fOooemWMFSB4maD-I1Jc9DJSSSXWRuf3Wvx71w",
+          "in_library": 1,
+          "display_title": "药屋少女的呢喃",
+          "poster": "/api/img/tmdb/w500/nUFTbH417TqmCbw2b2mPSAESoTb.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "PoliticaLupin",
+          "season_title": "PoliticaLupin: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 332261,
+          "show_id": "av_0kY69oKk7ANxArG_0o0tABHUNqK3-f0HCofn0-m7XSoyLOrJn8DIGta9rLgyyXUtSidl74__gewfh5c",
+          "in_library": 1,
+          "display_title": "政盗鲁邦",
+          "poster": "/api/img/tmdb/w500/hZtrOm4lgEcGtzidBThjhVxoaTx.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "Fool Night",
+          "season_title": "Fool Night: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 326247,
+          "show_id": "av_OV-f_LOTD5XbfzE0gDNZgPuCYwk4GYEjPgLwtAC1z3_Zxs3sCqNsYamM0z3GbuayW847WLAR5cvx02c",
+          "in_library": 1,
+          "display_title": "愚者之夜",
+          "poster": "/api/img/tmdb/w500/id15rr4VKQOrxBBBgMe7MfITzTT.jpg"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Vivant",
+          "season_title": "Vivant: (2023)",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 218038,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "VIVANT",
+          "poster": "/api/img/tmdb/w500/rFKgeJwVJxcCLTNcnSbqvsoJlGN.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Lucky Seven",
+          "season_title": "Lucky Seven: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 44727,
+          "show_id": "av_Upz7Zg3aKdmJV0O-GBuxlMP86O-PBBoVSdj3huMuh3giIz-S8UUmNPpGoteXgV-FZLVt9dx5T_AifSM",
+          "in_library": 1,
+          "display_title": "幸运七人组",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/40/40205a9ae1d044c495fbc6997e113bc980a3d68dd4b62341c7312bf7219c2a12.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Scream",
+          "season_title": "Scream: Season 1",
+          "match_status": "unmatched",
+          "match_reason": "title_not_found",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Scream",
+          "poster": ""
+        }
+      ]
+    },
+    "US": {
+      "movie": [
+        {
+          "rank": 1,
+          "netflix_title": "Dr. Seuss' The Grinch",
+          "season_title": "N/A",
+          "match_status": "manual",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 360920,
+          "show_id": "av_JuuLIywnYq79dWZldQi3sMcWYlI_SIc9Kuw-5SvlGeE7Ncp88qXbb2wCRmULwk_vgi_MzgCKyN8IYx8",
+          "in_library": 1,
+          "display_title": "绿毛怪格林奇",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/6c/6cd62c69726791c16775771d9779bb532121f48cf27e278f360e00cc7fd4bc91.webp"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Give Me Some Sugah",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1559982,
+          "show_id": "av_5YScumjD5a4-F3u-2Nkyeia1clQD_srAr0QkZuBrA8G6gJdZ5-g7Lu4Er5bmYvW6EZuybk9vdR9TOfI",
+          "in_library": 1,
+          "display_title": "人生来点甜",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ac/ac9c39c29c80fce050ec1ae0c5ce2b955c74cb8bdbcfe2adcb1f30dcd36c8969.webp"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "Bad Day",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1515392,
+          "show_id": "av_RzyKBR-Hy0eOh57US93R3Sn8BZXs2W-soj-CvIO7tQ7HNBg3wfZhLXr1qTdzCOxsbfujPqE0b4IwZ3s",
+          "in_library": 1,
+          "display_title": "超级倒霉日",
+          "poster": "/api/img/tmdb/w500/vcnI9AjHLgLtSA6xPLoo0pMgDfl.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Gifted",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 400928,
+          "show_id": "av_hTE9lEzKpnw_1XYBXI9Lm-81n4Qf5D76sFXnmrq_GGdI7iLeGKes8yLxhVjMt1ITGSKQbi1hGAfSBs4",
+          "in_library": 1,
+          "display_title": "天才少女",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/67/67018bdd186cf5019ae8bd9d868c1babf5da0f8d90807a7443b429f7f0e96e4c.webp"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "A Deadly Affair: The Pamela Smart Story",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1831555,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "致命婚外情：未成年情人杀夫案",
+          "poster": "/api/img/tmdb/w500/4m2ZAKU3FBRHVjsjnDhZPF9FSZv.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Proxies",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 1623160,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Proxies",
+          "poster": "/api/img/tmdb/w500/n4dQX2kYjni6UUHVcgHBJzaGiux.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "The Peanuts Movie",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 227973,
+          "show_id": "av_pbxzMRTR_iDw5tidnDeAP-Q12SIleXh3czfiJngIj9fXKMLM01Wjdg15KtlVxcDj5QEkm73Ejd2XZsQ",
+          "in_library": 1,
+          "display_title": "史努比:花生大电影",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/bb/bbc945ea2ef743d9a6517ddba97ebc97f3867ee5d6fbc6cd87f72cf7f5c997db.webp"
+        },
+        {
+          "rank": 8,
+          "netflix_title": "The Super Mario Galaxy Movie",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1226863,
+          "show_id": "av_ca3luGkfM3LTiRPkezMda04qDfKEt6ZzP6LaJkCYSmBmUknmiOp9BCIK0fFDYgowMCgmxcT8YLNzCsU",
+          "in_library": 1,
+          "display_title": "超级马力欧银河大电影",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/94/943c72200aac58d7477a6311dded9062e70438c0bcb881fafc7b4a3fb8e255dd.webp"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "In a Holidaze",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 1588626,
+          "show_id": "av_-auSGe20B5iPytt5W0eldwnFfVoB9jGIai6mnteLE3VA1DJyVwhWmsaRC_l54Q7XvnT9P4fcKXto5qc",
+          "in_library": 1,
+          "display_title": "重返心动圣诞",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/c1/c19e16c29a2656e8dc3b71898f45bf5a323e67fbec6796c831171b3d8d118bc2.webp"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "All the Money in the World",
+          "season_title": "N/A",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 446791,
+          "show_id": "av_o2rnTcLSW3fvIO-nj0vxr2ecUnJhUN3XXf4-9m7MizOX3fl9AavYk39JOmpAZjyrjJ0x88Hz2PrMvs4",
+          "in_library": 1,
+          "display_title": "金钱世界",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/aa/aac197b19fc9087b863a4b757f992bd1d5b4c3905187ff818e1f1ec42a05c689.webp"
+        }
+      ],
+      "tv": [
+        {
+          "rank": 1,
+          "netflix_title": "The Murder of JonBenét Ramsey",
+          "season_title": "The Murder of JonBenét Ramsey: Limited Series",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 270596,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "头条背后：琼贝尼特·拉姆齐谋杀案",
+          "poster": "/api/img/tmdb/w500/eWA3mbTQx1kTvo70cwYSiJmq3BY.jpg"
+        },
+        {
+          "rank": 2,
+          "netflix_title": "Raising The Cannons",
+          "season_title": "Raising The Cannons: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 342511,
+          "show_id": "av_5BoLHDLkfWELJXZ-1IInrwTwC0PaMLhJFuTAutnXi0sUfZs0JHLBPA4Og-Kb55aJzCgpff-7Pws-8kg",
+          "in_library": 1,
+          "display_title": "尼克·卡农当爸趣",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/2e/2e9664499a0a8b37a92dff05d9ce33b40ac938fb9094cebcf43129827edf87a2.webp"
+        },
+        {
+          "rank": 3,
+          "netflix_title": "The Hunting Wives",
+          "season_title": "The Hunting Wives: Season 2",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 244447,
+          "show_id": "av_gDKcEgm-AV4EAjala5a_9QGE4P4KTKcSqOkksadtkHfRiBdGP5me8IyeamJLhkKjPSjvTSUsEqhzY2o",
+          "in_library": 1,
+          "display_title": "狩猎之妻 第2季",
+          "poster": "/api/img/tmdb/w500/jxZSOeuhYiRURWmG83tGbxV3nwz.jpg"
+        },
+        {
+          "rank": 4,
+          "netflix_title": "Danny Go!",
+          "season_title": "Danny Go!: Season 3",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 258124,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Danny Go!",
+          "poster": "/api/img/tmdb/w500/fB0oxr8ewSr7Cb37sRZ3LHCg970.jpg"
+        },
+        {
+          "rank": 5,
+          "netflix_title": "Trinity",
+          "season_title": "Trinity: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 294607,
+          "show_id": "av_ti1JhOZC8cyVAxKKJlClBMHrkeiy5bEmKAKTbIjRQdEd_s5FBklXdG-rktPDDCfUCRe2B6neAZgfVU0",
+          "in_library": 1,
+          "display_title": "核潜密令",
+          "poster": "/api/img/tmdb/w500/57HDehyGb3HDLah0infmvT8padS.jpg"
+        },
+        {
+          "rank": 6,
+          "netflix_title": "Raw",
+          "season_title": "Raw: December 14, 2026",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 4656,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Raw",
+          "poster": "/api/img/tmdb/w500/fstEe6RsyNyPUnMwNcL20iNl0nE.jpg"
+        },
+        {
+          "rank": 7,
+          "netflix_title": "WWE Raw: John Cena Classic",
+          "season_title": "N/A",
+          "match_status": "unmatched",
+          "match_reason": "title_not_found",
+          "tmdb_id": null,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "WWE Raw: John Cena Classic",
+          "poster": ""
+        },
+        {
+          "rank": 8,
+          "netflix_title": "Pride and Prejudice",
+          "season_title": "Pride and Prejudice: Limited Series",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 288672,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "Pride and Prejudice",
+          "poster": "/api/img/tmdb/w500/aiUV408gBo2yuKhLg5YoVs3Z6TU.jpg"
+        },
+        {
+          "rank": 9,
+          "netflix_title": "Eastbound & Down",
+          "season_title": "Eastbound & Down: Season 1",
+          "match_status": "matched",
+          "match_reason": "",
+          "tmdb_id": 8624,
+          "show_id": null,
+          "in_library": 0,
+          "display_title": "体育老师笑传",
+          "poster": "/api/img/tmdb/w500/z8urEcscCYugJzu5jGwcVdZAGOw.jpg"
+        },
+        {
+          "rank": 10,
+          "netflix_title": "Ms. Rachel",
+          "season_title": "Ms. Rachel: Season 1",
+          "match_status": "matched",
+          "match_reason": "direct-tmdb-id",
+          "tmdb_id": 282238,
+          "show_id": "av_0frW-7S8FPccZWJps44RS9PesdVzDgO_pfL09ZGnE0SWqq96Bnc9k-Y6QUtN1nQyxDcTCcWvSpSJnS4",
+          "in_library": 1,
+          "display_title": "瑞秋女士",
+          "poster": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/fb/fbeadd36ebefcfdded18a05b4ef68e61f2482bbad645274a10ed3d7f4016eac2.webp"
+        }
+      ]
+    }
+  }
+}

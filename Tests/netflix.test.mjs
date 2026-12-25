@@ -6,7 +6,7 @@ import worker from '../worker/api/src/index.js'
 import {
   NETFLIX_REGIONS, parseNetflixBadge, netflixFromRow, runNetflixBadgeBatch,
   parseGlobalWeeklyTsv, parseCountriesWeeklyTsv, weekPeriodFromEnd, parseTsvStream,
-  matchNetflixTmdbCandidate, netflixBaseTitle, buildTop10WeekSql,
+  matchNetflixTmdbCandidate, netflixBaseTitle, buildTop10WeekSql, NETFLIX_TOP10_REGIONS,
 } from '../worker/api/src/netflix.js'
 import { NETFLIX_MANUAL_TV_MAP } from '../worker/api/src/netflix-manual-map.js'
 
@@ -242,7 +242,7 @@ test('周榜 SQL 只在新期全部写入后清旧期；D1 存周期/名次/TMDB
   db.exec(read('worker/api/migrate-v15.sql'))
   const makeWeek = (weekEnd, titlePrefix) => {
     const charts = {}
-    for (const region of ['GLOBAL', ...NETFLIX_REGIONS]) {
+    for (const region of NETFLIX_TOP10_REGIONS) {
       charts[region] = { movie: [], tv: [] }
       for (const mt of ['movie', 'tv']) {
         for (let rank = 1; rank <= 10; rank++) {
@@ -254,7 +254,7 @@ test('周榜 SQL 只在新期全部写入后清旧期；D1 存周期/名次/TMDB
   }
   const w1 = makeWeek('2026-12-13', '上周')
   db.exec(w1.statements.join('\n'))
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM netflix_top10_entries').get().n, 120)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM netflix_top10_entries').get().n, NETFLIX_TOP10_REGIONS.length * 20)
   const w2 = makeWeek('2026-12-20', '本周')
   // 先执行 INSERT 段，尚未执行 DELETE 时上周数据仍在
   const firstDelete = w2.statements.findIndex((s) => s.startsWith('DELETE FROM'))
@@ -263,7 +263,7 @@ test('周榜 SQL 只在新期全部写入后清旧期；D1 存周期/名次/TMDB
   db.exec(w2.statements.slice(firstDelete).join('\n'))
   assert.equal(db.prepare('SELECT COUNT(DISTINCT week_start) n FROM netflix_top10_entries').get().n, 1)
   const meta = db.prepare('SELECT week_start,entry_count FROM netflix_top10_meta').get()
-  assert.deepEqual({ ...meta }, { week_start: '2026-12-14', entry_count: 120 })
+  assert.deepEqual({ ...meta }, { week_start: '2026-12-14', entry_count: NETFLIX_TOP10_REGIONS.length * 20 })
   db.close()
 })
 
@@ -375,15 +375,15 @@ test('管理接口鉴权与批量入库：未授权拒绝、参数校验保留�
   function runOne(stmt, targetShows, targetTop, targetMeta) {
     const { sql, args } = stmt
     if (/^UPDATE shows SET netflix_regions=/.test(sql)) {
-      const [regions, orig, ts, id] = args
+      const [regions, orig, ts, , tmVal, id] = args
       const r = targetShows.get(id)
-      if (r) { r.netflix_regions = regions; r.netflix_original = orig; r.netflix_updated_at = ts }
+      if (r) { r.netflix_regions = regions; r.netflix_original = orig; r.netflix_updated_at = ts; if (tmVal) r.tmdb_media = tmVal }
       return { meta: { changes: r ? 1 : 0 } }
     }
     if (/^UPDATE shows SET tmdb_id=/.test(sql)) {
-      const [tid, id] = args
+      const [tid, , tmVal, id] = args
       const r = targetShows.get(id)
-      if (r) r.tmdb_id = tid
+      if (r) { r.tmdb_id = tid; if (tmVal) r.tmdb_media = tmVal }
       return { meta: { changes: r ? 1 : 0 } }
     }
     if (/^DELETE FROM netflix_top10_entries WHERE week_start=\?/.test(sql)) {
@@ -487,18 +487,19 @@ test('管理接口鉴权与批量入库：未授权拒绝、参数校验保留�
   assert.equal(topRows[0].netflix_title, 'Old Week')
   assert.equal(batchCalls, bBeforeTop)
 
-  // 7) 合法 120 条：整期原子替换，片名/字段完整；GET library 返回全部行
+  // 7) 合法全量条目（含 JP）：整期原子替换，片名/字段完整；GET library 返回全部行
+  const expectedTopCount = NETFLIX_TOP10_REGIONS.length * 20
   const entries = []
-  for (const region of ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'US']) {
+  for (const region of NETFLIX_TOP10_REGIONS) {
     for (const mediaType of ['movie', 'tv']) {
       for (let rank = 1; rank <= 10; rank++) entries.push({ region, mediaType, rank, netflixTitle: `${region}-${mediaType}-${rank}`, matchStatus: 'unmatched', tmdbId: 0, showId: null, inLibrary: false, displayTitle: `D${rank}`, poster: '/api/img/tmdb/w500/x.jpg' })
     }
   }
   const tRes = await post('/api/admin/netflix/top10', { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, fetchedAt: 1798137000000, entries })
   assert.equal(tRes.status, 200)
-  assert.equal(topRows.length, 120)
+  assert.equal(topRows.length, expectedTopCount)
   assert.equal(topRows.some((r) => r.week_start === '2026-12-13'), false)
-  assert.equal(metaRows[0].entry_count, 120)
+  assert.equal(metaRows[0].entry_count, expectedTopCount)
   const libRes = await worker.fetch(new Request('https://api.test/api/admin/netflix/library', { headers: { 'x-sync-key': key } }), env, { waitUntil() {} })
   assert.equal(libRes.status, 200)
   assert.equal((await libRes.json()).rows.length, 2)
@@ -528,7 +529,7 @@ test('返工回归：严格 UTC 日期往返校验拒绝 2026-02-30，伪日期�
   let batchCalls = 0
   const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({ sql, args }) }), batch: async () => { batchCalls++ } } }
   const entries = []
-  for (const region of ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'US']) {
+  for (const region of NETFLIX_TOP10_REGIONS) {
     for (const mediaType of ['movie', 'tv']) {
       for (let rank = 1; rank <= 10; rank++) entries.push({ region, mediaType, rank, netflixTitle: `${region}-${mediaType}-${rank}` })
     }
@@ -538,6 +539,7 @@ test('返工回归：严格 UTC 日期往返校验拒绝 2026-02-30，伪日期�
 })
 
 test('返工回归：TV 与电影 tmdb_id 同号分命名空间，库匹配校验 content_kind；重复/缺项周榜键拒绝且保留旧期', async () => {
+  const expectedTopCount = NETFLIX_TOP10_REGIONS.length * 20
   const { buildLibraryTmdbIndex } = await import('../scripts/sync-netflix.mjs')
   const { libraryContentKindMatches, saveNetflixTop10Week } = await import('../worker/api/src/netflix.js')
   const libRows = [
@@ -585,7 +587,7 @@ test('返工回归：TV 与电影 tmdb_id 同号分命名空间，库匹配校�
   }
 
   const entries = []
-  for (const region of ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'US']) {
+  for (const region of NETFLIX_TOP10_REGIONS) {
     for (const mediaType of ['movie', 'tv']) {
       for (let rank = 1; rank <= 10; rank++) entries.push({ region, mediaType, rank, netflixTitle: `${region}-${mediaType}-${rank}` })
     }
@@ -596,9 +598,9 @@ test('返工回归：TV 与电影 tmdb_id 同号分命名空间，库匹配校�
   const a1 = mkEnv(true)
   await assert.rejects(saveNetflixTop10Week(a1.env, { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, entries: dup }), /重复榜单键/)
   assert.equal(a1.state.batch, 0, '重复键在写库前拦截，旧期不动')
-  // 缺项：119 条直接拒绝
+  // 缺项：少 1 条直接拒绝
   const a2 = mkEnv(true)
-  await assert.rejects(saveNetflixTop10Week(a2.env, { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, entries: entries.slice(0, 119) }), /条目数必须为 120/)
+  await assert.rejects(saveNetflixTop10Week(a2.env, { period: { weekStart: '2026-12-14', weekEnd: '2026-12-20' }, entries: entries.slice(0, expectedTopCount - 1) }), new RegExp(`条目数必须为 ${expectedTopCount}`))
   assert.equal(a2.state.batch, 0)
 
   // 端到端接口侧：GLOBAL tv 榜存了指向 movie 行 show_id，返回库外英文原名、无 showId、不挂 N 标
@@ -622,7 +624,7 @@ test('返工回归：--db-name 直读 D1 库映射查询选出 content_kind，mo
   const week = '2026-12-20'
   const cHead = 'country_name\tcountry_iso2\tweek\tcategory\tweekly_rank\tshow_title\tseason_title\tcumulative_weeks_in_top_10'
   const cLines = [cHead]
-  for (const code of ['HK', 'TW', 'SG', 'KR', 'US']) {
+  for (const code of ['HK', 'TW', 'SG', 'KR', 'JP', 'US']) {
     for (const [cat, mt] of [['TV', 'tv'], ['Films', 'movie']]) {
       for (let rank = 1; rank <= 10; rank++) {
         const title = code === 'HK' && mt === 'tv' && rank === 1 ? 'Special Ops: Lioness'

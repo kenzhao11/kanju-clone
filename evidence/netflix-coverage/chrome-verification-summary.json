@@ -1,0 +1,75 @@
+{
+  "pageErrorCount": 0,
+  "initialLoaded": true,
+  "periodText": "周期：2026年12月14日 – 12月20日（周一至周日）",
+  "regionTabs": [
+    "全球:GLOBAL",
+    "香港:HK",
+    "台湾:TW",
+    "新加坡:SG",
+    "韩国:KR",
+    "日本:JP",
+    "美国:US"
+  ],
+  "jpTvCount": 10,
+  "greyUnavailableSample": [
+    {
+      "title": "Proxies",
+      "unavailable": true,
+      "tag": "暂无片源",
+      "href": ""
+    },
+    {
+      "title": "我是单身",
+      "unavailable": true,
+      "tag": "暂无片源",
+      "href": ""
+    },
+    {
+      "title": "特别行动：母狮",
+      "unavailable": true,
+      "tag": "暂无片源",
+      "href": ""
+    }
+  ],
+  "targetsInLists": [
+    {
+      "title": "潜伏6",
+      "unavailable": false,
+      "tag": "",
+      "href": "/player/?id=av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc"
+    },
+    {
+      "title": "EVA 新世纪福音战士新剧场版1.11序",
+      "unavailable": false,
+      "tag": "",
+      "href": "/player/?id=av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU"
+    },
+    {
+      "title": "信号",
+      "unavailable": false,
+      "tag": "",
+      "href": "/player/?id=av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k"
+    }
+  ],
+  "detailPages": [
+    {
+      "expectTitle": "潜伏6",
+      "url": "/player/?id=av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    },
+    {
+      "expectTitle": "EVA 新世纪福音战士新剧场版1.11序",
+      "url": "/player/?id=av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    },
+    {
+      "expectTitle": "信号",
+      "url": "/player/?id=av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k",
+      "bodyHasTitle": true,
+      "newPageErrors": 0
+    }
+  ]
+}

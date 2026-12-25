@@ -3,14 +3,17 @@ import { NETFLIX_MANUAL_MOVIE_MAP, NETFLIX_MANUAL_TV_MAP } from './netflix-manua
 // Netflix 平台与地区常量：全站唯一口径，固定顺序，改这里同时影响接口与 UI 展示。
 export const NETFLIX_PROVIDER_ID = 8
 export const NETFLIX_NETWORK_ID = 213
+// 海报 N 标上架标识地区保持 HK/TW/SG/KR/US 五地；周榜地区额外包含日本 JP（两者分开，互不影响）。
 export const NETFLIX_REGIONS = ['HK', 'TW', 'SG', 'KR', 'US']
-export const NETFLIX_TOP10_REGIONS = ['GLOBAL', ...NETFLIX_REGIONS]
+export const NETFLIX_TOP10_REGIONS = ['GLOBAL', 'HK', 'TW', 'SG', 'KR', 'JP', 'US']
+export const NETFLIX_TOP10_COUNTRY_REGIONS = NETFLIX_TOP10_REGIONS.filter((code) => code !== 'GLOBAL')
 export const NETFLIX_REGION_NAMES = {
   GLOBAL: '全球',
   HK: '香港',
   TW: '台湾',
   SG: '新加坡',
   KR: '韩国',
+  JP: '日本',
   US: '美国',
 }
 
@@ -319,12 +322,102 @@ export function isValidIsoDate(value) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d && dt.toISOString().slice(0, 10) === s
 }
 
-// 阿噗 shows.content_kind 与榜单媒体类型匹配：电影只认 content_kind='movie'；剧集只认明确非电影的非空类型（series/anime/variety/short_drama 等）。
-export function libraryContentKindMatches(mediaType, contentKind) {
+// 阿噗 shows 与榜单媒体类型匹配：优先看独立命名空间字段 tmdb_media（这条 tmdb_id 在 TMDB /movie 还是 /tv 下对上），
+// 不盲信 content_kind（anime/documentary 里的剧场版/纪录电影 content_kind 并不是 movie）。
+// 老数据 tmdb_media 为空时回退 content_kind：anime/documentary 里只有 1 集或标题含「剧场版/电影版」的可按 movie 两边都试。
+export function isAnimeDocMovieLikeRow(row) {
+  if (!row || typeof row !== 'object') return false
+  const kind = String(row.content_kind || '').trim()
+  if (kind !== 'anime' && kind !== 'documentary') return false
+  const ep = Number(row.episode_count)
+  return (Number.isFinite(ep) && ep > 0 && ep <= 1) || /剧场版|劇場版|电影版|電影版/.test(String(row.title || ''))
+}
+
+export function libraryContentKindMatches(mediaType, contentKind, row = null) {
+  const tmdbMedia = typeof row === 'string'
+    ? (row === 'movie' || row === 'tv' ? row : '')
+    : (row && typeof row.tmdb_media === 'string' ? row.tmdb_media.trim() : '')
+  if (tmdbMedia === 'movie' || tmdbMedia === 'tv') return tmdbMedia === mediaType
   const kind = String(contentKind || '').trim()
-  if (mediaType === 'movie') return kind === 'movie'
+  if (mediaType === 'movie') {
+    if (kind === 'movie') return true
+    if ((kind === 'anime' || kind === 'documentary') && row && typeof row === 'object' && isAnimeDocMovieLikeRow(row)) return true
+    return false
+  }
   if (mediaType === 'tv') return kind !== '' && kind !== 'movie'
   return false
+}
+
+// 该片库行去 TMDB 搜索时应尝试的媒体命名空间列表。
+export function candidateMediaTypesForRow(row) {
+  const tmdbMedia = String(row?.tmdb_media || '').trim()
+  if (tmdbMedia === 'movie' || tmdbMedia === 'tv') return [tmdbMedia]
+  const kind = String(row?.content_kind || row?.kind || '').trim()
+  if (kind === 'movie') return ['movie']
+  if (isAnimeDocMovieLikeRow({ ...row, content_kind: kind })) return ['movie', 'tv']
+  return ['tv']
+}
+
+function chineseDigitsToInt(text) {
+  const raw = String(text || '')
+  if (!raw) return 0
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const d = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+  if (raw === '十') return 10
+  if (raw.includes('十')) {
+    const [a, b] = raw.split('十')
+    return (a ? d[a] || 0 : 1) * 10 + (b ? d[b] || 0 : 0)
+  }
+  return d[raw] || 0
+}
+
+// 标题清洗：NFKC 统一全半角（含全角冒号/数字），去【】/[]标签、EVA 这类前置英文缩写、「国语/粤语」等语言后缀。
+// 返回可供搜索的查询串列表（保留原标题变体 + 去前缀/去后缀变体），比较键由 cleanTitleKey 统一生成。
+export function cleanTitleQueries(value) {
+  const noBracket = String(value || '').normalize('NFKC')
+    .replace(/\[[^\]]*\]/g, ' ').replace(/【[^】]*】/g, ' ').trim()
+    .replace(/[：︰]/g, ':')
+  const stripLang = (x) => {
+    let out = String(x || '').trim()
+    const langRe = /^(.*?)\s*(?:[（(]\s*)?(?:台配国语|国语|粤语|普通话|英语|日语|韩语|中字|双语字幕|双语|配音版|国语版|粤语版|港版|台版)(?:\s*[）)])?\s*$/
+    for (let i = 0; i < 3; i++) {
+      const m = langRe.exec(out)
+      if (!m || !m[1].trim()) break
+      out = m[1].trim()
+    }
+    return out
+  }
+  const stripPrefix = (x) => x.replace(/^[A-Za-z]{2,8}\s+(?=[\u3400-\u9fff])/, '').trim()
+  const unifySeasonNum = (x) => x.replace(/第\s*([0-9零一二两三四五六七八九十]+)\s*季/g, (_, n) => `第${chineseDigitsToInt(n)}季`)
+  const base = stripLang(noBracket)
+  const variants = [base, stripPrefix(base), stripLang(base.replace(/[·・]/g, ' ')), base ]
+  const out = []
+  for (const v of variants) {
+    const q = unifySeasonNum(String(v).replace(/\s+/g, ' ').replace(/\s*:\s*/g, '：').trim())
+    if (q && !out.includes(q)) out.push(q)
+  }
+  return out
+}
+
+// 匹配用归一化键：在查询变体基础上去掉标点/空格/「剧场版/电影版」后缀词并统一第N季数字。
+export function cleanTitleKey(value) {
+  const q = cleanTitleQueries(value)[0] || ''
+  return q
+    .replace(/[\s:：·・‧•∙,，.。!！?？\-—–_()（）\[\]【】《》<>〈〉「」『』'"“”‘’~～&＆]/g, '')
+    .toLowerCase()
+}
+
+// 周榜条目的季号：Netflix season_title 形如 "Name: Season 2" / "Season 2" / "第2季"，"N/A" 视为无季号。
+export function netflixSeasonNumberOf(item) {
+  const st = String(item?.season_title || '').trim()
+  if (st && st !== 'N/A') {
+    const m = /Season\s*(\d+)|第\s*([0-9零一二两三四五六七八九十]+)\s*季/i.exec(st)
+    if (m) return Number(m[1] || chineseDigitsToInt(m[2])) || null
+  }
+  const raw = String(item?.show_title || item?.netflix_title || '').trim()
+  const m2 = /Season\s*(\d+)|第\s*([0-9零一二两三四五六七八九十]+)\s*季\s*$/i.exec(raw)
+  if (m2) return Number(m2[1] || chineseDigitsToInt(m2[2])) || null
+  return null
 }
 
 export function weekPeriodFromEnd(weekEnd) {
@@ -392,6 +485,7 @@ function validProvidersPayload(payload) {
 }
 
 // 批量刷新上架标识：只处理有 tmdb_id 的条目；接口报错或返回结构异常时不调用 saveBadge（旧值保留），并发受控。
+// fetchDetail 可在返回对象上附非枚举/普通字段 __mediaType（TMDB 实际命中的是 /movie 还是 /tv），供回填 tmdb_media。
 export async function runNetflixBadgeBatch(rows, { fetchDetail, saveBadge, concurrency = 6, onProgress = null } = {}) {
   const list = (rows || []).filter((r) => Number(r?.tmdb_id) > 0)
   const stats = { total: list.length, updated: 0, failed: 0, skipped: (rows || []).length - list.length, errors: [] }
@@ -403,8 +497,9 @@ export async function runNetflixBadgeBatch(rows, { fetchDetail, saveBadge, concu
       try {
         const detail = await fetchDetail(row)
         if (!validProvidersPayload(detail)) throw new Error('TMDB watch/providers 返回结构无效')
-        const badge = parseNetflixBadge(detail, null, row.media_type || row.kind || 'tv')
-        const saved = await saveBadge(row, badge)
+        const resolvedMt = detail.__mediaType === 'movie' || detail.__mediaType === 'tv' ? detail.__mediaType : null
+        const badge = parseNetflixBadge(detail, null, resolvedMt || row.media_type || row.kind || 'tv')
+        const saved = await saveBadge(row, badge, resolvedMt)
         if (saved === false) throw new Error('写入失败')
         stats.updated++
       } catch (error) {
@@ -440,7 +535,7 @@ function assertPlainObjectArray(value, maxLen, name) {
   }
 }
 
-// 只更新 shows 的 netflix_regions / netflix_original / netflix_updated_at 三列，绝不触碰 poster/poster_hd/片名等旧字段。
+// 只更新 shows 的 netflix_regions / netflix_original / netflix_updated_at（及显式传入时的 tmdb_media），绝不触碰 poster/poster_hd/片名等旧字段。
 export async function saveNetflixBadges(env, items, { now = Date.now() } = {}) {
   assertPlainObjectArray(items, 500, 'items')
   const clean = items.map((it) => {
@@ -449,34 +544,62 @@ export async function saveNetflixBadges(env, items, { now = Date.now() } = {}) {
     const codes = it.regions === undefined ? [] : it.regions
     if (!Array.isArray(codes) || codes.some((c) => !NETFLIX_REGIONS.includes(c))) throw new Error('regions 含非法地区码')
     const ordered = NETFLIX_REGIONS.filter((c) => codes.includes(c))
-    return { id, regions: ordered.join(','), original: it.original === true || it.original === 1 ? 1 : 0 }
+    const tmdbMedia = it.tmdbMedia === 'movie' || it.tmdbMedia === 'tv' ? it.tmdbMedia : ''
+    return { id, regions: ordered.join(','), original: it.original === true || it.original === 1 ? 1 : 0, tmdbMedia }
   })
   for (let i = 0; i < clean.length; i += 100) {
     const chunk = clean.slice(i, i + 100)
     await env.DB.batch(chunk.map((it) => env.DB.prepare(
-      'UPDATE shows SET netflix_regions=?,netflix_original=?,netflix_updated_at=? WHERE id=?'
-    ).bind(it.regions, it.original, now, it.id)))
+      "UPDATE shows SET netflix_regions=?,netflix_original=?,netflix_updated_at=?,tmdb_media=CASE WHEN ?<>'' THEN ? ELSE tmdb_media END WHERE id=?"
+    ).bind(it.regions, it.original, now, it.tmdbMedia, it.tmdbMedia, it.id)))
   }
   return { updated: clean.length }
 }
 
-// 一次性/补登 TMDB id 映射：只写 tmdb_id，不碰展示与海报字段。
+// 一次性/补登 TMDB id 映射：只写 tmdb_id（及显式传入的 tmdb_media），不碰展示与海报字段。
 export async function saveNetflixTmdbMap(env, items) {
   assertPlainObjectArray(items, 500, 'items')
   const clean = items.map((it) => {
     const id = String(it.id || '').trim()
     const n = Number(it.tmdbId)
+    const tmdbMedia = it.tmdbMedia === 'movie' || it.tmdbMedia === 'tv' ? it.tmdbMedia : ''
     if (!id || !Number.isInteger(n) || n <= 0) throw new Error('tmdbId 必须为正整数且 id 非空')
-    return { id, tmdbId: n }
+    return { id, tmdbId: n, tmdbMedia }
   })
   for (let i = 0; i < clean.length; i += 100) {
     const chunk = clean.slice(i, i + 100)
-    await env.DB.batch(chunk.map((it) => env.DB.prepare('UPDATE shows SET tmdb_id=? WHERE id=?').bind(it.tmdbId, it.id)))
+    await env.DB.batch(chunk.map((it) => env.DB.prepare(
+      "UPDATE shows SET tmdb_id=?,tmdb_media=CASE WHEN ?<>'' THEN ? ELSE tmdb_media END WHERE id=?"
+    ).bind(it.tmdbId, it.tmdbMedia, it.tmdbMedia, it.id)))
   }
   return { updated: clean.length }
 }
 
-// 周榜整期原子替换：严格日期 + 六地区×两类型×名次1–10 完整唯一 120 条校验（全部在写库前完成）；
+// 每日刷新标识后重算当前周榜：只更新已存在条目的 show_id/in_library/display_title/poster，不增删条目、不改周期。
+export async function relinkNetflixTop10Rows(env, items, { now = Date.now() } = {}) {
+  if (!Array.isArray(items) || items.length > 200) throw new Error('relink items 必须是不超过 200 条的数组')
+  const stmts = []
+  for (const it of items) {
+    const weekStart = String(it.weekStart || '')
+    if (!isValidIsoDate(weekStart)) throw new Error('relink weekStart 无效')
+    if (!NETFLIX_TOP10_REGIONS.includes(it.region)) throw new Error('relink 非法地区')
+    if (it.mediaType !== 'movie' && it.mediaType !== 'tv') throw new Error('relink 非法类型')
+    const rank = Number(it.rank)
+    if (!Number.isInteger(rank) || rank < 1 || rank > 10) throw new Error('relink 非法名次')
+    const showId = it.showId ? String(it.showId) : null
+    const inLibrary = it.inLibrary && showId ? 1 : 0
+    stmts.push(env.DB.prepare(
+      'UPDATE netflix_top10_entries SET show_id=?,in_library=?,display_title=?,poster=?,updated_at=? WHERE week_start=? AND region=? AND media_type=? AND rank=?'
+    ).bind(inLibrary ? showId : null, inLibrary, String(it.displayTitle || ''), String(it.poster || ''), now,
+      weekStart, it.region, it.mediaType, rank))
+  }
+  for (let i = 0; i < stmts.length; i += 100) {
+    await env.DB.batch(stmts.slice(i, i + 100))
+  }
+  return { updated: items.length }
+}
+
+// 周榜整期原子替换：严格日期 + 地区列表（全球+HK/TW/SG/KR/JP/US）×两类型×名次1–10 完整唯一条目校验（全部在写库前完成）；
 // 随后单个 env.DB.batch 原子提交，任何校验或写库失败均保留旧期，entry_count 与实际写入行数一致。
 export async function saveNetflixTop10Week(env, payload) {
   const p = payload?.period || {}

@@ -118,40 +118,7 @@ export async function syncOnce(env, fetchJson, { maxShows = 20, maxPages = 3, lo
       if (row && sort === 'update_desc' && c.updated_at && String(c.updated_at) < cutoff && Number(c.heat_value || 0) === Number(row.heat_value || 0)) continue
 
       budget--
-      const av = c.availability || {}
-      await env.DB.prepare(UPSERT_SHOW)
-        .bind(
-          c.id,
-          c.work_id ?? null,
-          c.export_id ?? null,
-          c.title ?? null,
-          c.normalized_title ?? null,
-          J(c.aliases),
-          c.content_kind ?? null,
-          c.year ?? null,
-          c.area ?? null,
-          c.language ?? null,
-          J(c.genres),
-          J(c.actors),
-          J(c.directors),
-          c.poster_url ?? null,
-          c.backdrop_url ?? null,
-          null,
-          c.remarks ?? null,
-          null,
-          null,
-          c.episode_count ?? null,
-          c.available_episode_count ?? null,
-          c.heat_value ?? null,
-          c.playback_count ?? null,
-          S(c.updated_at),
-          S(c.updated_at),
-          new Date().toISOString(),
-          S(av.state),
-          S(av.label),
-          c.detail_url ?? null
-        )
-        .run()
+      await env.DB.prepare(UPSERT_SHOW).bind(...buildShowBindArgs(c)).run()
       if (!row) out.newShows++
       else out.updatedShows++
 
@@ -184,5 +151,72 @@ export async function syncOnce(env, fetchJson, { maxShows = 20, maxPages = 3, lo
   if (out.pages > 0) await setMeta(env, 'last_sync_at', new Date().toISOString())
   out.complete = complete
   out.finishedAt = new Date().toISOString()
+  return out
+}
+
+export { UPSERT_SHOW, UPSERT_EP }
+
+// UPSERT_SHOW 的 29 个绑定值（顺序与列清单一一对应），供整批同步与单部补抓共用，避免两处口径漂移。
+export function buildShowBindArgs(c) {
+  const av = c.availability || {}
+  return [
+    c.id,
+    c.work_id ?? null,
+    c.export_id ?? null,
+    c.title ?? null,
+    c.normalized_title ?? null,
+    J(c.aliases),
+    c.content_kind ?? null,
+    c.year ?? null,
+    c.area ?? null,
+    c.language ?? null,
+    J(c.genres),
+    J(c.actors),
+    J(c.directors),
+    c.poster_url ?? c.poster ?? null,
+    c.backdrop_url ?? c.backdrop ?? null,
+    null,
+    c.remarks ?? null,
+    null,
+    null,
+    c.episode_count ?? null,
+    c.available_episode_count ?? null,
+    c.heat_value ?? null,
+    c.playback_count ?? null,
+    S(c.updated_at),
+    S(c.updated_at),
+    new Date().toISOString(),
+    S(av.state),
+    S(av.label),
+    c.detail_url ?? null,
+  ]
+}
+
+// 按现有入库流程把一部原站影片（shows + 简介 + 分集）写入传入的 D1 env，并可顺带写上已核实的 tmdb_id / tmdb_media。
+// 复用 syncOnce 相同的 UPSERT_SHOW / 详情简介补全 / syncEpisodes 逻辑；节流由调用方传入的 fetchJson 负责。
+export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdbMedia = '' } = {}) {
+  const out = { id: String(card?.id || ''), episodes: 0, errors: [] }
+  if (!out.id) throw new Error('card.id 不能为空')
+  const existingRow = await env.DB.prepare('SELECT updated_at, episode_count, heat_value, description FROM shows WHERE id=?').bind(out.id).first().catch(() => null)
+  const existingEps = await episodeCount(env, out.id)
+  await env.DB.prepare(UPSERT_SHOW).bind(...buildShowBindArgs(card)).run()
+  if (!existingRow || !existingRow.description) {
+    try {
+      const d = await fetchJson(`/v1/catalog/${card.id}`)
+      const detail = d?.catalog || d?.card || d
+      if (detail?.description) await env.DB.prepare('UPDATE shows SET description=? WHERE id=?').bind(detail.description, out.id).run()
+    } catch (e) {
+      out.errors.push(`detail: ${String(e.message || e).slice(0, 80)}`)
+    }
+  }
+  try {
+    const eps = await syncEpisodes(env, fetchJson, card, { existing: existingEps })
+    out.episodes = eps.episodes
+  } catch (e) {
+    out.errors.push(`episodes: ${String(e.message || e).slice(0, 80)}`)
+  }
+  if (Number(tmdbId) > 0 && (tmdbMedia === 'movie' || tmdbMedia === 'tv')) {
+    await env.DB.prepare('UPDATE shows SET tmdb_id=?, tmdb_media=? WHERE id=?').bind(Math.round(Number(tmdbId)), tmdbMedia, out.id).run()
+  }
   return out
 }

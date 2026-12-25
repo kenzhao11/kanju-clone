@@ -14,6 +14,7 @@ const REGIONS = [
   ['TW', '台湾'],
   ['SG', '新加坡'],
   ['KR', '韩国'],
+  ['JP', '日本'],
   ['US', '美国'],
 ]
 const TYPES = [
@@ -81,9 +82,12 @@ function render() {
   const typeLabel = TYPES.find(([code]) => code === activeType)?.[1] || ''
   const regionLabel = REGIONS.find(([code]) => code === activeRegion)?.[1] || ''
   grid.innerHTML = items.map((item) => {
+    // 片库有但 0 集可播也算暂无片源：不渲染跳转链接，保持灰色「暂无片源」样式。
+    const playableCount = item.playableCount !== undefined && item.playableCount !== null ? Number(item.playableCount) : (item.inLibrary ? 1 : 0)
+    const canPlay = !!(item.inLibrary && item.showId && playableCount > 0)
     const poster = item.poster ? resolveImageUrl(item.poster) : posterSrc({ title: item.title }, 500, 750)
-    const posterHtml = `<div class="nfx-poster"><span class="nfx-rank">${Number(item.rank) || ''}</span><img src="${esc(poster)}" alt="${esc(item.title)}海报" width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${netflixBadgeHTML(item.netflix)}${!item.inLibrary ? '<span class="nfx-unavailable-tag">暂无片源</span>' : ''}</div>`
-    if (item.inLibrary && item.showId) {
+    const posterHtml = `<div class="nfx-poster"><span class="nfx-rank">${Number(item.rank) || ''}</span><img src="${esc(poster)}" alt="${esc(item.title)}海报" width="270" height="405" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${netflixBadgeHTML(item.netflix)}${!canPlay ? '<span class="nfx-unavailable-tag">暂无片源</span>' : ''}</div>`
+    if (canPlay) {
       return `<article class="nfx-card" data-nfx-rank="${Number(item.rank)}">
         <a class="nfx-card-link" href="${u('/player/')}?id=${encodeURIComponent(item.showId)}">${posterHtml}
           <b class="nfx-title" title="${esc(item.title)}">${esc(item.title)}</b>

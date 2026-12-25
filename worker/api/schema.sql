@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS shows (
   poster_hd TEXT,
   backdrop_hd TEXT,
   tmdb_id INTEGER,
+  tmdb_media TEXT NOT NULL DEFAULT '',
   netflix_regions TEXT NOT NULL DEFAULT '',
   netflix_original INTEGER NOT NULL DEFAULT 0,
   netflix_updated_at INTEGER,

@@ -1,0 +1,44 @@
+{
+  "api": {
+    "total7": 140,
+    "inLibrary7_playable": 105,
+    "old6Total": 120,
+    "old6InLibrary_playable": 90,
+    "tmdb7Count": 133,
+    "byRegion": {
+      "GLOBAL": 15,
+      "HK": 17,
+      "TW": 17,
+      "SG": 13,
+      "KR": 16,
+      "JP": 15,
+      "US": 12
+    }
+  },
+  "targets": {
+    "1291595": {
+      "inLibrary": true,
+      "title": "潜伏6",
+      "showId": "av_XJg7y3ZBBeTB4NQiLxyDE-Al0tPH8CEt7LP8fqA2kAjD-Hd2llbJ1uKclcyJri-W_0PbZ-UGDsGkuAc",
+      "detailTitle": "潜伏6",
+      "episodes": 2,
+      "playable": 2
+    },
+    "15137": {
+      "inLibrary": true,
+      "title": "EVA 新世纪福音战士新剧场版1.11序",
+      "showId": "av_SqsKvO731-gs0xwHWhTz0rGd6DCmZ2JO6nj4XOi35QnTAp2gyz_o4hGsJrAfghiJpHyteUhDBb5oouU",
+      "detailTitle": "EVA 新世纪福音战士新剧场版1.11序",
+      "episodes": 1,
+      "playable": 1
+    },
+    "64840": {
+      "inLibrary": true,
+      "title": "信号",
+      "showId": "av_eqfnx5IiE4uiZ8boXgaMwSt-illjl3B9X6KgQnqqRLoWzW0bU-3FnZucWYv7TVP3jfroy24kwPVTd-k",
+      "detailTitle": "信号",
+      "episodes": 16,
+      "playable": 16
+    }
+  }
+}

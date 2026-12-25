@@ -1,7 +1,7 @@
 // kanju-api —— Cloudflare Worker 版片源服务（D1）
-import { syncOnce } from './sync.js'
+import { syncOnce, syncSingleShow } from './sync.js'
 import { handleTmdbImage } from './poster-images.js'
-import { netflixFromRow, formatPeriodLabel, NETFLIX_TOP10_REGIONS, NETFLIX_REGION_NAMES, saveNetflixBadges, saveNetflixTmdbMap, saveNetflixTop10Week, libraryContentKindMatches } from './netflix.js'
+import { netflixFromRow, formatPeriodLabel, NETFLIX_TOP10_REGIONS, NETFLIX_REGION_NAMES, saveNetflixBadges, saveNetflixTmdbMap, saveNetflixTop10Week, relinkNetflixTop10Rows, libraryContentKindMatches } from './netflix.js'
 import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
@@ -1689,20 +1689,33 @@ async function netflixTop10Payload(env, origin = '') {
   const rows = await dbAll(env, 'SELECT * FROM netflix_top10_entries WHERE week_start=? ORDER BY region,media_type,rank', meta.week_start).catch(() => [])
   const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => String(r.show_id)))]
   const byId = new Map()
+  const epStats = new Map()
   for (let i = 0; i < showIds.length; i += 80) {
     const chunk = showIds.slice(i, i + 80)
+    const marks = chunk.map(() => '?').join(',')
     const found = await dbAll(
       env,
-      `SELECT id,title,poster,poster_hd,content_kind,netflix_regions,netflix_original FROM shows WHERE id IN (${chunk.map(() => '?').join(',')})`,
+      `SELECT id,title,poster,poster_hd,content_kind,tmdb_media,available_episode_count,netflix_regions,netflix_original FROM shows WHERE id IN (${marks})`,
       ...chunk
     ).catch(() => [])
     for (const show of found) byId.set(String(show.id), show)
+    // 只查当周涉及影片的分集 token（走 idx_episodes_show），「有条目但 0 集可播」按暂无片源处理。
+    const statsRows = await dbAll(
+      env,
+      `SELECT show_id, COUNT(*) AS total_eps, SUM(CASE WHEN token IS NOT NULL AND token<>'' THEN 1 ELSE 0 END) AS playable_eps FROM episodes WHERE show_id IN (${marks}) GROUP BY show_id`,
+      ...chunk
+    ).catch(() => [])
+    for (const st of statsRows) epStats.set(String(st.show_id), st)
   }
   const lists = emptyLists()
   for (const row of rows) {
     if (!lists[row.region] || !lists[row.region][row.media_type]) continue
     const show = row.in_library ? byId.get(String(row.show_id || '')) : null
-    const inLibrary = !!show && libraryContentKindMatches(row.media_type, show.content_kind)
+    const st = show ? epStats.get(String(show.id)) : null
+    const playableCount = !show ? 0
+      : st ? Number(st.playable_eps || 0)
+        : (Number(show.available_episode_count) > 0 || show.available_episode_count == null ? 1 : 0)
+    const inLibrary = !!show && libraryContentKindMatches(row.media_type, show.content_kind, show) && playableCount > 0
     lists[row.region][row.media_type].push({
       rank: Number(row.rank) || 0,
       inLibrary,
@@ -1710,6 +1723,7 @@ async function netflixTop10Payload(env, origin = '') {
       title: inLibrary ? show.title : (row.display_title || row.netflix_title || ''),
       poster: absPoster(inLibrary ? (show.poster_hd || show.poster || '') : (row.poster || '')),
       tmdbId: row.tmdb_id ? Number(row.tmdb_id) : null,
+      playableCount,
       netflix: inLibrary ? netflixFromRow(show) : { regions: [], original: false },
     })
   }
@@ -2371,21 +2385,58 @@ export default {
       }
 
       // Netflix 批量同步管理接口（复用 x-sync-key = sha256(KJ_SECRET + ':sync')；只做参数化写入）
-      if (u.pathname === '/api/admin/netflix/library' || u.pathname === '/api/admin/netflix/badges' || u.pathname === '/api/admin/netflix/tmdb-map' || u.pathname === '/api/admin/netflix/top10') {
+      if (u.pathname === '/api/admin/netflix/library' || u.pathname === '/api/admin/netflix/badges' || u.pathname === '/api/admin/netflix/tmdb-map' || u.pathname === '/api/admin/netflix/top10' || u.pathname === '/api/admin/netflix/top10-relink' || u.pathname === '/api/admin/netflix/ingest') {
         if (!env.KJ_SECRET) return json({ error: 'forbidden' }, 403)
         const key = request.headers.get('x-sync-key') || ''
         if (!safeEqual(key, await sha(env.KJ_SECRET + ':sync'))) return json({ error: 'forbidden' }, 403)
         try {
           if (u.pathname === '/api/admin/netflix/library') {
             if (request.method !== 'GET') return json({ error: 'GET only' }, 405)
-            const rows = await dbAll(env, 'SELECT id,title,year,content_kind,poster,poster_hd,heat_value,episode_count,available_episode_count,tmdb_id FROM shows')
+            const rows = await dbAll(env, 'SELECT id,title,year,content_kind,poster,poster_hd,heat_value,episode_count,available_episode_count,tmdb_id,tmdb_media FROM shows')
             return json({ rows })
+          }
+          if (u.pathname === '/api/admin/netflix/top10' && request.method === 'GET') {
+            const meta = await dbFirst(env, 'SELECT week_start,week_end FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
+            if (!meta) return json({ weekStart: null, weekEnd: null, rows: [] })
+            const rows = await dbAll(env, 'SELECT * FROM netflix_top10_entries WHERE week_start=? ORDER BY region,media_type,rank', meta.week_start)
+            return json({ weekStart: meta.week_start, weekEnd: meta.week_end, rows })
           }
           if (request.method !== 'POST') return json({ error: 'POST only' }, 405)
           const body = await request.json().catch(() => null)
           if (!body || typeof body !== 'object') return json({ error: 'bad json' }, 400)
           if (u.pathname === '/api/admin/netflix/badges') return json(await saveNetflixBadges(env, body.items))
           if (u.pathname === '/api/admin/netflix/tmdb-map') return json(await saveNetflixTmdbMap(env, body.items))
+          if (u.pathname === '/api/admin/netflix/top10-relink') return json(await relinkNetflixTop10Rows(env, body.items))
+          if (u.pathname === '/api/admin/netflix/ingest') {
+            // 真没片源自动补抓：单批最多 60 条，并受 meta 里按周计数上限约束（每周最多补抓 60 条）；节流沿用现有 fetchJson throttle。
+            if (!Array.isArray(body.items) || body.items.length > 60) return json({ error: 'items 须为不超过 60 条的数组' }, 400)
+            const metaRow = await dbFirst(env, 'SELECT week_start FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
+            const weekStart = metaRow?.week_start || new Date().toISOString().slice(0, 10)
+            const countKey = `netflix_auto_ingest_count:${weekStart}`
+            const cntRow = await dbFirst(env, 'SELECT value FROM meta WHERE key=?', countKey).catch(() => null)
+            let used = Number(cntRow?.value || 0) || 0
+            const ingested = []
+            const errors = []
+            for (const it of body.items) {
+              if (used >= 60) break
+              const id = String(it?.id || '').trim()
+              const tmdbId = Number(it?.tmdbId)
+              const tmdbMedia = it?.tmdbMedia === 'movie' || it?.tmdbMedia === 'tv' ? it.tmdbMedia : ''
+              if (!id || !(tmdbId > 0) || !tmdbMedia) continue
+              try {
+                const d = await fetchJson(env, `/v1/catalog/${id}`)
+                const base = d?.catalog || d?.card || d
+                const card = { ...base, id: base?.id || id }
+                await syncSingleShow(env, (p) => fetchJson(env, p), card, { tmdbId, tmdbMedia })
+                used++
+                ingested.push(id)
+              } catch (e) {
+                errors.push({ id, error: String(e?.message || e).slice(0, 120) })
+              }
+            }
+            await env.DB.prepare("INSERT INTO meta(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(countKey, String(used)).run()
+            return json({ ingested: ingested.length, ids: ingested, used, limit: 60, errors })
+          }
           return json(await saveNetflixTop10Week(env, body))
         } catch (e) {
           return json({ error: String(e?.message || e).slice(0, 200) }, 400)

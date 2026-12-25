@@ -86,6 +86,14 @@ node sync-all.mjs update 4    # 最近更新的新剧/新集
 - 苹果CMS热度列表按 `content_kind` 拆查 `(content_kind, heat_value DESC, updated_ts DESC)` 索引后归并；首页、`/api/list` 非搜索与苹果CMS非搜索列表走 Workers Cache API 缓存 5 分钟，同步后 bump `meta.catalog_cache_epoch` 立即换缓存键。
 - 搜索：含连续 ≥3 字片段时走 `shows_fts`（FTS5 trigram，触发器同步）缩候选再套原 `LIKE` 保证结果一致；单字/两字自动回退 `LIKE`。上线前先执行 `migrate-v16.sql`（回滚脚本 `rollback-v16.sql`）。
 
+## Netflix 周榜片库匹配与 tmdb_media（migrate-v17，分支 fix/netflix-match-coverage）
+
+- `migrate-v17.sql` 给 `shows` 新增 `tmdb_media`（`'movie'|'tv'|''`）：记录该 `tmdb_id` 在 TMDB `/movie` 还是 `/tv` 命名空间对上；周榜接口优先按它判断影片/剧集类型，不再只看 `content_kind`。迁移后 `tmdb_id` 与 `tmdb_media` 由同步脚本写库。
+- 周榜地区为 `GLOBAL + HK/TW/SG/KR/JP/US`（含日本，共 7 地区 × 2 类型 × 10 名 = 140 条）；海报 N 标上架地区仍保持 `HK/TW/SG/KR/US` 五地不变。
+- 管理接口（均需 `x-sync-key = sha256(KJ_SECRET + ':sync')` 前 16 位）：新增 `GET /api/admin/netflix/top10`、`POST /api/admin/netflix/top10-relink`（只更新已存在周榜行的 `show_id/in_library/display_title`）、`POST /api/admin/netflix/ingest`（按现有入库流程补抓单部并写 `tmdb_id/tmdb_media`，`meta` 表按周强制上限 60 条）。`badges`/`tmdb-map` 支持可选 `tmdbMedia` 写入。
+- `/api/netflix/top10` 增加 `playableCount`：片库有关联但 0 集可播（有分集行但 token 全空）时 `inLibrary=false`，前端保持灰色「暂无片源」且不跳转。
+- 同步脚本 `scripts/sync-netflix.mjs`：新增 `--link-tmdb`（正向三语言+年份±1+详情别名复核唯一候选）、`--relink-top10`、`--sqlite-file <path>`（本地预览 SQLite 跑全流程，零生产写库），`--weekly` 支持 `--auto-ingest`（原站 `/v1/browse/catalog` 的 `q` 关键词搜索补抓，每周≤60 条），`--badges` 默认跑完后重算当前周榜 `in_library/show_id`（`--no-relink-top10` 可关）。片库手动对照表在 `worker/api/src/netflix-show-manual-map.js`（与英文名对照表分开）。
+
 ## 增量同步
 
 `wrangler.toml` 里配置了 Cron：`0 18 * * *`（每天 UTC 18:00，即北京时间 02:00）。

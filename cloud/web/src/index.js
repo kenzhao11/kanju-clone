@@ -182,15 +182,30 @@ function tipHtml({ error = '', lockMinutes = 0, fails = 0 } = {}) {
   return `<p class="err">${esc(error)}${tail}</p>`
 }
 
-function loginPage({ next = '/', error = '', lockMinutes = 0, fails = 0 } = {}) {
+const SITE_ORIGIN = 'https://zhuiju.dpdns.org'
+const ROBOTS_TXT = `User-agent: *\nAllow: /$\nDisallow: /\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
+const SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${SITE_ORIGIN}/</loc></url>\n</urlset>\n`
+
+function loginPage({ next = '/', error = '', lockMinutes = 0, fails = 0, indexable = false } = {}) {
   const tip = tipHtml({ error, lockMinutes, fails })
+  const meta = indexable
+    ? `<meta name="description" content="阿噗影视，个人影视收藏与播放应用，支持网页、iOS 与安卓客户端。">
+<meta property="og:title" content="阿噗影视">
+<meta property="og:description" content="阿噗影视，个人影视收藏与播放应用，支持网页、iOS 与安卓客户端。">
+<meta property="og:image" content="${SITE_ORIGIN}/icons/icon-512.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${SITE_ORIGIN}/">
+<meta name="google-site-verification" content="">
+<meta name="msvalidate.01" content="">`
+    : `<meta name="robots" content="noindex,nofollow">`
+  const title = indexable ? '阿噗影视' : '需要密码 · 阿噗影视'
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>需要密码 · 阿噗影视</title>
+${meta}
+<title>${title}</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
@@ -198,7 +213,8 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
   background:#0f1115;color:#e8eaed;padding:24px}
 .card{width:100%;max-width:340px;background:#181b21;border:1px solid #262b33;border-radius:14px;padding:26px 24px}
 h1{margin:0 0 6px;font-size:18px;font-weight:600}
-p.sub{margin:0 0 18px;font-size:13px;color:#8b939f}
+p.sub{margin:0 0 8px;font-size:13px;color:#8b939f}
+p.app-note{margin:0 0 18px;font-size:12px;line-height:1.6;color:#8b939f}
 input[type=password]{width:100%;padding:11px 12px;font-size:15px;color:#e8eaed;background:#10131a;
   border:1px solid #2c323c;border-radius:9px;outline:none}
 input[type=password]:focus{border-color:#4c8dff}
@@ -212,6 +228,7 @@ button:active{background:#2860d0}
 <form class="card" method="post" action="/__login">
   <h1>阿噗影视</h1>
   <p class="sub">本站仅限私用，请输入访问密码</p>
+  ${indexable ? '<p class="app-note">阿噗影视是个人影视收藏与播放应用，支持网页、iOS 与安卓 App，登录后即可使用。</p>' : ''}
   ${tip}
   <input type="password" name="password" inputmode="text" autocomplete="current-password"
          placeholder="访问密码" autofocus required>
@@ -222,11 +239,11 @@ button:active{background:#2860d0}
 </html>`
 }
 
-function pageResponse({ status = 200, next, error, lockMinutes, fails } = {}) {
-  return new Response(loginPage({ next, error, lockMinutes, fails }), {
+function pageResponse({ status = 200, next, error, lockMinutes, fails, indexable = false } = {}) {
+  return new Response(loginPage({ next, error, lockMinutes, fails, indexable }), {
     status,
     headers: {
-      ...NOINDEX,
+      ...(indexable ? {} : NOINDEX),
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
@@ -331,10 +348,15 @@ export default {
     const path = url.pathname
     const method = request.method
 
-    // 收录拦截：无需登录，爬虫才拿得到
+    // 首页收录：robots.txt / sitemap.xml 无需登录，爬虫才拿得到
     if (path === '/robots.txt') {
-      return new Response('User-agent: *\nDisallow: /\n', {
-        headers: { ...NOINDEX, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+      return new Response(ROBOTS_TXT, {
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+      })
+    }
+    if (path === '/sitemap.xml') {
+      return new Response(SITEMAP_XML, {
+        headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=86400' },
       })
     }
     // 图标 / manifest：匿名可读，但不带任何站点内容（也不下发 cookie）
@@ -410,7 +432,10 @@ export default {
       return forwardApi(request, env)
     }
 
-    if (!authed) return pageResponse({ next: path + url.search })
+    if (!authed) {
+      const indexable = path === '/' && (method === 'GET' || method === 'HEAD')
+      return pageResponse({ next: path + url.search, indexable })
+    }
 
     if (method !== 'GET' && method !== 'HEAD') {
       return new Response('Method Not Allowed', { status: 405, headers: { ...NOINDEX, allow: 'GET, HEAD' } })

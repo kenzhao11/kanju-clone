@@ -644,12 +644,10 @@ export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runne
       const detailRes = await fetchUpstream(`/v1/catalog/${matchedCard.card.id}`)
       const base = detailRes?.catalog || detailRes?.card || detailRes
       const card = { ...base, id: base?.id || matchedCard.card.id }
-      const res = await syncSingleShow(d1Env, (p) => fetchUpstream(p), card, { tmdbId, tmdbMedia: mt })
+      const res = await syncSingleShow(d1Env, (p) => fetchUpstream(p), card, { tmdbId, tmdbMedia: mt, requirePlayable: true })
       if (d1Env._flush) d1Env._flush()
       const check = runner.query(`SELECT id,title,year,poster,poster_hd,episode_count,available_episode_count FROM shows WHERE id=${sqlEscape(String(card.id))}`)
       if (!check.length) throw new Error('补抓后 shows 中仍无该条')
-      const playable = runner.query(`SELECT COUNT(*) AS c FROM episodes WHERE show_id=${sqlEscape(String(card.id))} AND token IS NOT NULL AND token<>''`)[0]
-      if (!(Number(playable?.c) > 0)) throw new Error('分集同步后 0 集可播')
       const libRow = check[0]
       ingestReport.push({ showId: String(card.id), libraryTitle: libRow.title, year: Number(libRow.year), tmdbId, tmdbMedia: mt, searchedName: matchedCard.matchedName, episodesSynced: res.episodes })
       claimed = true

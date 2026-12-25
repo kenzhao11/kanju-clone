@@ -194,7 +194,8 @@ export function buildShowBindArgs(c) {
 
 // 按现有入库流程把一部原站影片（shows + 简介 + 分集）写入传入的 D1 env，并可顺带写上已核实的 tmdb_id / tmdb_media。
 // 复用 syncOnce 相同的 UPSERT_SHOW / 详情简介补全 / syncEpisodes 逻辑；节流由调用方传入的 fetchJson 负责。
-export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdbMedia = '' } = {}) {
+// requirePlayable=true 时（自动补抓用）：分集同步失败或同步后 0 集可播即抛错，且不写入 tmdb_id/tmdb_media。
+export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdbMedia = '', requirePlayable = false } = {}) {
   const out = { id: String(card?.id || ''), episodes: 0, errors: [] }
   if (!out.id) throw new Error('card.id 不能为空')
   const existingRow = await env.DB.prepare('SELECT updated_at, episode_count, heat_value, description FROM shows WHERE id=?').bind(out.id).first().catch(() => null)
@@ -219,6 +220,10 @@ export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdb
     const err = new Error(msg)
     err.partial = out
     throw err
+  }
+  if (requirePlayable) {
+    const playable = await env.DB.prepare("SELECT COUNT(*) AS c FROM episodes WHERE show_id=? AND token IS NOT NULL AND token<>''").bind(out.id).first().catch(() => null)
+    if (!(Number(playable?.c) > 0)) throw new Error('分集同步后 0 集可播')
   }
   if (Number(tmdbId) > 0 && (tmdbMedia === 'movie' || tmdbMedia === 'tv')) {
     await env.DB.prepare('UPDATE shows SET tmdb_id=?, tmdb_media=? WHERE id=?').bind(Math.round(Number(tmdbId)), tmdbMedia, out.id).run()

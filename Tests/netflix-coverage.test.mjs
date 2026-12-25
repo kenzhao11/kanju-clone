@@ -451,9 +451,10 @@ test('Worker 补抓分集失败或 0 集可播不计成功、归还周额度', a
   assert.equal(body.errors.length, 2)
   assert.equal(body.used, 1)
   assert.equal(Number(sqlite.prepare('SELECT value FROM meta WHERE key=?').get('netflix_auto_ingest_count:' + period.weekStart).value), 1, '失败的两条必须归还周额度')
-  const linked = sqlite.prepare('SELECT id FROM shows WHERE tmdb_id IS NOT NULL ORDER BY id').all().map((r) => r.id)
-  assert.ok(linked.includes('good-ep'))
-  assert.ok(!linked.includes('bad-ep'), '分集请求失败不得写入 tmdb_id')
+  const linked = sqlite.prepare('SELECT id FROM shows WHERE tmdb_id IS NOT NULL').all().map((r) => r.id)
+  assert.deepEqual(linked, ['good-ep'], '分集失败与 0 集可播都不得写入 tmdb_id')
+  const emptyRow = sqlite.prepare("SELECT tmdb_id, tmdb_media FROM shows WHERE id='empty-ep'").get()
+  assert.ok(emptyRow && emptyRow.tmdb_id == null && (emptyRow.tmdb_media == null || emptyRow.tmdb_media === ''), 'empty-ep 的 tmdb_id/tmdb_media 必须为空')
 })
 
 test('脚本直连库补抓分集失败不计成功、归还周额度', async () => {
@@ -466,20 +467,28 @@ test('脚本直连库补抓分集失败不计成功、归还周额度', async ()
   const charts = {}
   for (const r of NETFLIX_TOP10_REGIONS) charts[r] = { movie: [], tv: [] }
   charts.GLOBAL.movie.push({ rank: 1, netflix_title: 'Fail Film', tmdb_id: 555101, in_library: 0, display_title: '失败片', poster: '' })
-  const tmdbGetImpl = async () => ({ title: '失败片', release_date: '2025-05-01' })
+  charts.GLOBAL.movie.push({ rank: 2, netflix_title: 'Empty Film', tmdb_id: 555102, in_library: 0, display_title: '空集片', poster: '' })
+  const tmdbGetImpl = async (pathname) => (pathname === '/movie/555102' ? { title: '空集片', release_date: '2025-06-01' } : { title: '失败片', release_date: '2025-05-01' })
   const fetchUpstream = async (p) => {
-    if (p.startsWith('/v1/browse/catalog?')) return { cards: [{ id: 'up-fail', title: '失败片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }] }
+    if (p.startsWith('/v1/browse/catalog?')) {
+      const q = new URL(p, 'https://kanju32.com').searchParams.get('q')
+      if (q === '空集片') return { cards: [{ id: 'up-empty', title: '空集片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }] }
+      return { cards: [{ id: 'up-fail', title: '失败片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }] }
+    }
     if (p === '/v1/catalog/up-fail') return { id: 'up-fail', title: '失败片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }
     if (p.startsWith('/v1/catalog/up-fail/episodes')) throw new Error('HTTP 500 upstream down')
+    if (p === '/v1/catalog/up-empty') return { id: 'up-empty', title: '空集片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }
+    if (p.startsWith('/v1/catalog/up-empty/episodes')) return { episodes: [], pagination: { has_more: false, offset: 0, limit: 48 } }
     throw new Error('unexpected upstream ' + p)
   }
   try {
     const r = await autoIngestMissingWeekly({ enrichedCharts: charts, weekStart: '2026-12-14', runner, apply: true, tmdbGetImpl, fetchUpstream, onLog: () => {} })
     assert.equal(r.ingested, 0)
     assert.equal(r.usedAfter, 0)
-    assert.equal(r.errors.length, 1)
+    assert.equal(r.errors.length, 2)
     assert.equal(charts.GLOBAL.movie[0].in_library, 0)
-    assert.equal(runner.query("SELECT COUNT(*) n FROM shows WHERE id='up-fail' AND tmdb_id IS NOT NULL")[0].n, 0)
+    assert.equal(charts.GLOBAL.movie[1].in_library, 0)
+    assert.equal(runner.query("SELECT COUNT(*) n FROM shows WHERE tmdb_id IS NOT NULL OR (tmdb_media IS NOT NULL AND tmdb_media<>'')")[0].n, 0, '分集失败与 0 集可播都不得写 TMDB 映射')
     assert.equal(Number(runner.query("SELECT value FROM meta WHERE key='netflix_auto_ingest_count:2026-12-14'")[0]?.value || 0), 0)
   } finally {
     runner.close()

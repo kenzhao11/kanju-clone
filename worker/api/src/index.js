@@ -2429,6 +2429,8 @@ export default {
                 const base = d?.catalog || d?.card || d
                 const card = { ...base, id: base?.id || id }
                 await syncSingleShow(env, (p) => fetchJson(env, p), card, { tmdbId, tmdbMedia })
+                const playable = await dbFirst(env, "SELECT COUNT(*) AS c FROM episodes WHERE show_id=? AND token IS NOT NULL AND token<>''", id).catch(() => null)
+                if (!(Number(playable?.c) > 0)) throw new Error('分集同步后 0 集可播')
                 used = Number(claim.value) || used + 1
                 ingested.push(id)
                 keepClaim = true

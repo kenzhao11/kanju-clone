@@ -425,6 +425,68 @@ test('Worker Netflix 并发补抓通过原子领取额度最多写入 60 条', a
   assert.equal(Number(sqlite.prepare('SELECT value FROM meta WHERE key=?').get('netflix_auto_ingest_count:' + period.weekStart).value), 60)
 })
 
+test('Worker 补抓分集失败或 0 集可播不计成功、归还周额度', async (t) => {
+  const { sqlite, admin } = fixture(t)
+  const period = weekPeriodFromEnd('2026-12-20')
+  sqlite.prepare('INSERT INTO netflix_top10_meta(week_start,week_end,label,fetched_at,entry_count) VALUES(?,?,?,?,?)').run(period.weekStart, period.weekEnd, period.label, 1, 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes('/catalog/bad-ep/episodes')) return new Response('upstream down', { status: 500 })
+    if (url.includes('/catalog/empty-ep/episodes')) return new Response(JSON.stringify({ episodes: [], pagination: { has_more: false, offset: 0, limit: 48 } }), { status: 200 })
+    if (url.includes('/catalog/good-ep/episodes')) return new Response(JSON.stringify({ episodes: [{ number: 1, title: '正片', token: 'tok-good' }], pagination: { has_more: false, offset: 0, limit: 48 } }), { status: 200 })
+    const id = decodeURIComponent(new URL(url).pathname.split('/').pop())
+    return new Response(JSON.stringify({ id, title: '分集失败测试', year: 2026, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }), { status: 200 })
+  }
+  t.after(() => { globalThis.fetch = originalFetch })
+  const res = await admin('/api/admin/netflix/ingest', 'POST', { items: [
+    { id: 'bad-ep', tmdbId: 920001, tmdbMedia: 'movie' },
+    { id: 'empty-ep', tmdbId: 920002, tmdbMedia: 'movie' },
+    { id: 'good-ep', tmdbId: 920003, tmdbMedia: 'movie' },
+  ] })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.ingested, 1)
+  assert.deepEqual(body.ids, ['good-ep'])
+  assert.equal(body.errors.length, 2)
+  assert.equal(body.used, 1)
+  assert.equal(Number(sqlite.prepare('SELECT value FROM meta WHERE key=?').get('netflix_auto_ingest_count:' + period.weekStart).value), 1, '失败的两条必须归还周额度')
+  const linked = sqlite.prepare('SELECT id FROM shows WHERE tmdb_id IS NOT NULL ORDER BY id').all().map((r) => r.id)
+  assert.ok(linked.includes('good-ep'))
+  assert.ok(!linked.includes('bad-ep'), '分集请求失败不得写入 tmdb_id')
+})
+
+test('脚本直连库补抓分集失败不计成功、归还周额度', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'nfx-ingest-fail-'))
+  const file = path.join(dir, 'preview.sqlite')
+  const initDb = new DatabaseSync(file)
+  initDb.exec(read('worker/api/schema.sql'))
+  initDb.close()
+  const runner = makeSqlRunner({ dbName: 'local', sqliteFile: file })
+  const charts = {}
+  for (const r of NETFLIX_TOP10_REGIONS) charts[r] = { movie: [], tv: [] }
+  charts.GLOBAL.movie.push({ rank: 1, netflix_title: 'Fail Film', tmdb_id: 555101, in_library: 0, display_title: '失败片', poster: '' })
+  const tmdbGetImpl = async () => ({ title: '失败片', release_date: '2025-05-01' })
+  const fetchUpstream = async (p) => {
+    if (p.startsWith('/v1/browse/catalog?')) return { cards: [{ id: 'up-fail', title: '失败片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }] }
+    if (p === '/v1/catalog/up-fail') return { id: 'up-fail', title: '失败片', year: 2025, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }
+    if (p.startsWith('/v1/catalog/up-fail/episodes')) throw new Error('HTTP 500 upstream down')
+    throw new Error('unexpected upstream ' + p)
+  }
+  try {
+    const r = await autoIngestMissingWeekly({ enrichedCharts: charts, weekStart: '2026-12-14', runner, apply: true, tmdbGetImpl, fetchUpstream, onLog: () => {} })
+    assert.equal(r.ingested, 0)
+    assert.equal(r.usedAfter, 0)
+    assert.equal(r.errors.length, 1)
+    assert.equal(charts.GLOBAL.movie[0].in_library, 0)
+    assert.equal(runner.query("SELECT COUNT(*) n FROM shows WHERE id='up-fail' AND tmdb_id IS NOT NULL")[0].n, 0)
+    assert.equal(Number(runner.query("SELECT value FROM meta WHERE key='netflix_auto_ingest_count:2026-12-14'")[0]?.value || 0), 0)
+  } finally {
+    runner.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('renderAuditMarkdown 输出含日本地区与「待人工确认」清单（周榜名/TMDB id/片库候选 id 和标题）', async () => {
   const { renderAuditMarkdown } = await import('../scripts/sync-netflix.mjs')
   const audit = {

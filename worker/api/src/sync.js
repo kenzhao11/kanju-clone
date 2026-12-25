@@ -213,7 +213,12 @@ export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdb
     const eps = await syncEpisodes(env, fetchJson, card, { existing: existingEps })
     out.episodes = eps.episodes
   } catch (e) {
-    out.errors.push(`episodes: ${String(e.message || e).slice(0, 80)}`)
+    // 分集同步是入库的关键步骤：失败必须让调用方知道，不能当成功计入补抓额度。
+    const msg = `episodes: ${String(e.message || e).slice(0, 80)}`
+    out.errors.push(msg)
+    const err = new Error(msg)
+    err.partial = out
+    throw err
   }
   if (Number(tmdbId) > 0 && (tmdbMedia === 'movie' || tmdbMedia === 'tv')) {
     await env.DB.prepare('UPDATE shows SET tmdb_id=?, tmdb_media=? WHERE id=?').bind(Math.round(Number(tmdbId)), tmdbMedia, out.id).run()

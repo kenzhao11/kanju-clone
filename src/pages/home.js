@@ -632,7 +632,13 @@ function handleRailClick(e) {
   if (more) {
     const row = findRow(more.dataset.more)
     if (!row) return true
-    openBrowse({ title: row.title || '全部影视' })
+    const key = LIBRARY_CAT_KEYS.has(row.id) && row.id !== 'all' ? row.id : 'all'
+    state.cat = key
+    state.q = ''
+    const ta = document.getElementById('q')
+    if (ta) ta.value = ''
+    history.replaceState(null, '', u('/') + '?cat=' + key)
+    renderResultView()
     return true
   }
   if (e.target.closest('#browseMore')) {

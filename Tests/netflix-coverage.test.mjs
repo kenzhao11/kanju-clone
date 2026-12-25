@@ -404,6 +404,27 @@ test('Worker /api/admin/netflix/ingest 需鉴权、超 60 拒绝、本周计数�
   assert.equal(upstreamCalls, 0)
 })
 
+test('Worker Netflix 并发补抓通过原子领取额度最多写入 60 条', async (t) => {
+  const { sqlite, admin } = fixture(t)
+  const period = weekPeriodFromEnd('2026-12-20')
+  sqlite.prepare('INSERT INTO netflix_top10_meta(week_start,week_end,label,fetched_at,entry_count) VALUES(?,?,?,?,?)').run(period.weekStart, period.weekEnd, period.label, 1, 0)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes('/episodes?')) return new Response(JSON.stringify({ episodes: [{ number: 1, title: '正片', token: 'token' }], pagination: { has_more: false, offset: 0, limit: 48 } }), { status: 200 })
+    const id = decodeURIComponent(new URL(url).pathname.split('/').pop())
+    return new Response(JSON.stringify({ id, title: '并发测试', year: 2026, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }), { status: 200 })
+  }
+  t.after(() => { globalThis.fetch = originalFetch })
+  const itemsA = Array.from({ length: 60 }, (_, i) => ({ id: 'concurrent-a-' + i, tmdbId: 900000 + i, tmdbMedia: 'movie' }))
+  const itemsB = Array.from({ length: 60 }, (_, i) => ({ id: 'concurrent-b-' + i, tmdbId: 910000 + i, tmdbMedia: 'movie' }))
+  const responses = await Promise.all([admin('/api/admin/netflix/ingest', 'POST', { items: itemsA }), admin('/api/admin/netflix/ingest', 'POST', { items: itemsB })])
+  const bodies = await Promise.all(responses.map((response) => response.json()))
+  assert.equal(bodies.reduce((sum, body) => sum + body.ingested, 0), 60)
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM shows WHERE tmdb_id IS NOT NULL').get().n, 60)
+  assert.equal(Number(sqlite.prepare('SELECT value FROM meta WHERE key=?').get('netflix_auto_ingest_count:' + period.weekStart).value), 60)
+})
+
 test('renderAuditMarkdown 输出含日本地区与「待人工确认」清单（周榜名/TMDB id/片库候选 id 和标题）', async () => {
   const { renderAuditMarkdown } = await import('../scripts/sync-netflix.mjs')
   const audit = {

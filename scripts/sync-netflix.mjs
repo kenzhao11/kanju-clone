@@ -534,10 +534,10 @@ export async function relinkCurrentTop10({ dbName, remote = true, cwd, apply = f
 // 4. 自动补抓真没片源的周榜条目：原站 /v1/browse/catalog 的 q 参数支持关键词搜索。
 // 用 TMDB 中文名/港台名搜原站，名字等价 + 年份±1 对上就按现有 syncSingleShow 流程入库并写 tmdb_id/tmdb_media；每周最多 60 条。
 export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runner, apply = false, pushApi = '', apiSecret = process.env.KJ_SECRET || '', tmdbGetImpl = tmdbGet, fetchUpstream = upstreamCallDefault, maxPerWeek = 60, onLog = console.error }) {
+  const countKey = `netflix_auto_ingest_count:${weekStart}`
   let usedBefore = 0
   if (!pushApi) {
-    const key = `netflix_auto_ingest_count:${weekStart}`
-    const r = runner.query(`SELECT value FROM meta WHERE key=${sqlEscape(key)}`)
+    const r = runner.query(`SELECT value FROM meta WHERE key=${sqlEscape(countKey)}`)
     usedBefore = Number(r[0]?.value || 0) || 0
   }
   const budget = Math.max(0, maxPerWeek - usedBefore)
@@ -564,8 +564,9 @@ export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runne
   const ingestReport = []
   const errors = []
   const tmdbNameCache = new Map()
+  let reserved = 0
   for (const targetItem of targets) {
-    if (ingestReport.length >= budget) break
+    if (pushApi ? ingestReport.length >= budget : reserved >= budget) break
     const { item, mt, tmdbId, seasonNumber } = targetItem
     let info = tmdbNameCache.get(`${mt}:${tmdbId}`)
     if (!info) {
@@ -608,6 +609,13 @@ export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runne
     }
     if (!matchedCard) continue
 
+    let claimed = false
+    if (!pushApi) {
+      const claim = runner.rawDb.prepare("INSERT INTO meta(key,value,updated_at) VALUES(?,'1',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=CAST(meta.value AS INTEGER)+1,updated_at=datetime('now') WHERE CAST(meta.value AS INTEGER)<? RETURNING value")
+      if (!claim.get(countKey, maxPerWeek)) break
+      reserved++
+    }
+
     if (pushApi) {
       try {
         const r = await pushApiJson(pushApi, apiSecret, '/api/admin/netflix/ingest', { items: [{ id: String(matchedCard.card.id), tmdbId, tmdbMedia: mt }] })
@@ -642,6 +650,7 @@ export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runne
       if (!check.length) throw new Error('补抓后 shows 中仍无该条')
       const libRow = check[0]
       ingestReport.push({ showId: String(card.id), libraryTitle: libRow.title, year: Number(libRow.year), tmdbId, tmdbMedia: mt, searchedName: matchedCard.matchedName, episodesSynced: res.episodes })
+      claimed = true
       for (const region of NETFLIX_TOP10_REGIONS) {
         for (const it of enrichedCharts[region]?.[mt] || []) {
           if (!it.in_library && Number(it.tmdb_id) === tmdbId) {
@@ -655,16 +664,17 @@ export async function autoIngestMissingWeekly({ enrichedCharts, weekStart, runne
       onLog(`补抓入库 ${ingestReport.length}/${budget}：${libRow.title} (${libRow.year}) -> tmdb ${tmdbId}，分集同步 ${res.episodes} 条`)
     } catch (e) {
       errors.push({ tmdbId, id: matchedCard.card.id, step: 'ingest-db', error: String(e?.message || e).slice(0, 120) })
+    } finally {
+      if (!pushApi && !claimed) {
+        runner.rawDb.prepare("UPDATE meta SET value=CAST(value AS INTEGER)-1,updated_at=datetime('now') WHERE key=? AND CAST(value AS INTEGER)>0").run(countKey)
+        reserved--
+      }
     }
   }
 
-  if (!pushApi && ingestReport.length) {
-    const key = `netflix_auto_ingest_count:${weekStart}`
-    const newUsed = usedBefore + ingestReport.length
-    runner.execSql(`INSERT INTO meta(key,value,updated_at) VALUES(${sqlEscape(key)},'${newUsed}',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at;`)
-  }
-  onLog(`真没片源自动补抓完成：本次新补抓 ${ingestReport.length} 条（本周累计 ${usedBefore + ingestReport.length}/${maxPerWeek}）`)
-  return { ingested: ingestReport.length, usedBefore, usedAfter: usedBefore + ingestReport.length, limit: maxPerWeek, items: ingestReport, errors: errors.slice(0, 50) }
+  const finalCount = pushApi ? usedBefore + ingestReport.length : Number(runner.query(`SELECT value FROM meta WHERE key=${sqlEscape(countKey)}`)[0]?.value || 0)
+  onLog(`真没片源自动补抓完成：本次新补抓 ${ingestReport.length} 条（本周累计 ${finalCount}/${maxPerWeek}）`)
+  return { ingested: ingestReport.length, usedBefore, usedAfter: finalCount, limit: maxPerWeek, items: ingestReport, errors: errors.slice(0, 50) }
 }
 
 export async function runWeeklySync({ globalFile, countriesFile, dbName, libraryRows: providedLibraryRows = null, queryRows = queryD1Rows, remote = true, cwd, apply = false, sqlDir, auditDir, pushApi = '', apiSecret = process.env.KJ_SECRET || '', autoIngest = false, fetchUpstream = upstreamCallDefault, tmdbGetImpl = tmdbGet, sqliteFile = '', onLog = console.error }) {

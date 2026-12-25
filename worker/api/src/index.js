@@ -2413,28 +2413,33 @@ export default {
             const metaRow = await dbFirst(env, 'SELECT week_start FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
             const weekStart = metaRow?.week_start || new Date().toISOString().slice(0, 10)
             const countKey = `netflix_auto_ingest_count:${weekStart}`
-            const cntRow = await dbFirst(env, 'SELECT value FROM meta WHERE key=?', countKey).catch(() => null)
-            let used = Number(cntRow?.value || 0) || 0
+            let used = 0
             const ingested = []
             const errors = []
             for (const it of body.items) {
-              if (used >= 60) break
               const id = String(it?.id || '').trim()
               const tmdbId = Number(it?.tmdbId)
               const tmdbMedia = it?.tmdbMedia === 'movie' || it?.tmdbMedia === 'tv' ? it.tmdbMedia : ''
               if (!id || !(tmdbId > 0) || !tmdbMedia) continue
+              const claim = await env.DB.prepare("INSERT INTO meta(key,value,updated_at) VALUES(?,'1',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=CAST(meta.value AS INTEGER)+1,updated_at=datetime('now') WHERE CAST(meta.value AS INTEGER)<60 RETURNING value").bind(countKey).first()
+              if (!claim) break
+              let keepClaim = false
               try {
                 const d = await fetchJson(env, `/v1/catalog/${id}`)
                 const base = d?.catalog || d?.card || d
                 const card = { ...base, id: base?.id || id }
                 await syncSingleShow(env, (p) => fetchJson(env, p), card, { tmdbId, tmdbMedia })
-                used++
+                used = Number(claim.value) || used + 1
                 ingested.push(id)
+                keepClaim = true
               } catch (e) {
                 errors.push({ id, error: String(e?.message || e).slice(0, 120) })
+              } finally {
+                if (!keepClaim) await env.DB.prepare("UPDATE meta SET value=CAST(value AS INTEGER)-1,updated_at=datetime('now') WHERE key=? AND CAST(value AS INTEGER)>0").bind(countKey).run()
               }
             }
-            await env.DB.prepare("INSERT INTO meta(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(countKey, String(used)).run()
+            const finalCount = await dbFirst(env, 'SELECT value FROM meta WHERE key=?', countKey).catch(() => null)
+            used = Number(finalCount?.value || 0) || 0
             return json({ ingested: ingested.length, ids: ingested, used, limit: 60, errors })
           }
           return json(await saveNetflixTop10Week(env, body))

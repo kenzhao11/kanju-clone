@@ -196,7 +196,7 @@ function loginPage({ next = '/', error = '', lockMinutes = 0, fails = 0, indexab
 <meta property="og:type" content="website">
 <meta property="og:url" content="${SITE_ORIGIN}/">
 <meta name="google-site-verification" content="GPkdTBr6IdbsCa77NwXzMrcbnKIlyF5CWbbfJNkzvbg">
-<meta name="msvalidate.01" content="">`
+<meta name="msvalidate.01" content="94BB406E4BE8CD924AF9C186FF10F1CE">`
     : `<meta name="robots" content="noindex,nofollow">`
   const title = indexable ? '阿噗影视' : '需要密码 · 阿噗影视'
   return `<!doctype html>

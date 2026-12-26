@@ -70,10 +70,34 @@ export function searchFilter(q, columns, { pinyin = false } = {}) {
   if (!pinyin) return { sql: baseSql, args: baseArgs, usedFts, directSql, directArgs, groupRankSql, groupRankArgs }
   const pinyinSql = /^[a-z0-9]+$/.test(norm) ? '(pinyin_initials LIKE ? OR pinyin_full LIKE ?)' : ''
   const pinyinArgs = pinyinSql ? [`%${norm}%`, `${norm}%`] : []
-  const parts = [`(${baseSql})`, directSql, ...(pinyinSql ? [pinyinSql] : [])]
+  const directPartSql = `(${directSql}${pinyinSql ? ` OR ${pinyinSql}` : ''})`
+  const directPartArgs = [...directArgs, ...pinyinArgs]
+  // 3c 省读取：baseSql（演员/类型/简介/原标题 LIKE 或 FTS）保持原样直接匹配；
+  // directSql / pinyinSql 分支外面套一层 shows_aux（外部内容 FTS5 trigram）候选超集预筛。
+  // title_compact 是去掉空白的小写片名（严格超集于 directSql），pinyin_* 精确包含于自身，
+  // 因此 (directSql OR pinyinSql) AND rowid IN (aux MATCH token) 与原 (directSql OR pinyinSql) 逻辑恒等，
+  // 同时让 SQLite 只按候选 rowid 回表，不再因 OR 退化成全表扫 shows。
+  const auxRuns = norm.match(/[\p{L}\p{N}]+/gu) || []
+  let auxToken = ''
+  for (const run of auxRuns) {
+    if ([...run].length > [...auxToken].length) auxToken = run
+  }
+  if ([...auxToken].length >= 3) {
+    if ([...auxToken].length > 60) auxToken = [...auxToken].slice(0, 60).join('')
+    const auxPhrase = '"' + auxToken.replace(/"/g, '""') + '"'
+    return {
+      sql: `((${baseSql}) OR (${directPartSql} AND shows.rowid IN (SELECT rowid FROM shows_aux WHERE shows_aux MATCH ?)))`,
+      args: [...baseArgs, ...directPartArgs, auxPhrase],
+      usedFts,
+      directSql,
+      directArgs,
+      groupRankSql,
+      groupRankArgs,
+    }
+  }
   return {
-    sql: `(${parts.join(' OR ')})`,
-    args: [...baseArgs, ...directArgs, ...pinyinArgs],
+    sql: `((${baseSql}) OR ${directPartSql})`,
+    args: [...baseArgs, ...directPartArgs],
     usedFts,
     directSql,
     directArgs,

@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS shows (
   fetched_at TEXT,
   pinyin_full TEXT NOT NULL DEFAULT '',
   pinyin_initials TEXT NOT NULL DEFAULT '',
-  merge_key TEXT NOT NULL DEFAULT ''
+  merge_key TEXT NOT NULL DEFAULT '',
+  title_compact TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS episodes (
@@ -233,6 +234,28 @@ CREATE TABLE IF NOT EXISTS netflix_top10_entries (
 CREATE INDEX IF NOT EXISTS idx_netflix_entries_period ON netflix_top10_entries(week_start, region, media_type);
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb_id ON shows(tmdb_id);
 CREATE INDEX IF NOT EXISTS idx_shows_merge_key ON shows(merge_key);
+CREATE VIRTUAL TABLE IF NOT EXISTS shows_aux USING fts5(
+  title_compact, pinyin_full, pinyin_initials,
+  content='shows', content_rowid='rowid', tokenize='trigram case_sensitive 0'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_aux_ai AFTER INSERT ON shows BEGIN
+  INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES (new.rowid, lower(replace(replace(replace(replace(replace(new.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(new.pinyin_full,''), COALESCE(new.pinyin_initials,''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_aux_au AFTER UPDATE OF title, title_compact, pinyin_full, pinyin_initials ON shows
+WHEN old.title IS NOT new.title OR old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
+  INSERT INTO shows_aux(shows_aux, rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES('delete', old.rowid, lower(replace(replace(replace(replace(replace(old.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(old.pinyin_full,''), COALESCE(old.pinyin_initials,''));
+  INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES (new.rowid, lower(replace(replace(replace(replace(replace(new.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(new.pinyin_full,''), COALESCE(new.pinyin_initials,''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_aux_ad AFTER DELETE ON shows BEGIN
+  INSERT INTO shows_aux(shows_aux, rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES('delete', old.rowid, lower(replace(replace(replace(replace(replace(old.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(old.pinyin_full,''), COALESCE(old.pinyin_initials,''));
+END;
 
 
 -- v16：行数统计缓存表（替代列表 COUNT(*) 与后台多表 COUNT(*)）
@@ -322,9 +345,11 @@ END;
 CREATE TABLE IF NOT EXISTS show_merges (
   old_id TEXT PRIMARY KEY,
   primary_id TEXT NOT NULL,
-  merged_at TEXT NOT NULL DEFAULT ''
+  merged_at TEXT NOT NULL DEFAULT '',
+  content_kind TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_show_merges_primary ON show_merges(primary_id);
+CREATE INDEX IF NOT EXISTS idx_show_merges_kind ON show_merges(content_kind, old_id);
 
 CREATE TABLE IF NOT EXISTS merged_sources (
   show_id TEXT NOT NULL,

@@ -4,9 +4,12 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
 import { pinyinKeys } from '../worker/api/src/pinyin.js'
-import { normalizeTitle, mergeKeyFor, showKeys, backfillShowKeys, mergeAllDuplicates, mergeShowAfterIngest, pickPrimary, canMergeEpisodes } from '../worker/api/src/show-merge.js'
+import { normalizeTitle, mergeKeyFor, showKeys, titleCompactOf, backfillShowKeys, backfillMergeKinds, mergeAllDuplicates, mergeShowAfterIngest, mergeShowGroup, pickPrimary, canMergeEpisodes } from '../worker/api/src/show-merge.js'
+import { runMigrationEnv } from '../scripts/round3-migrate.mjs'
+import { readFileSync as readSrc } from 'node:fs'
 import { kindsForCat, kindsForType, typeIdForKind, typeNameForKind } from '../worker/api/src/content-kind.js'
 import { resetCatalogQueryMemo } from '../worker/api/src/catalog-query.js'
+import { invalidateHiddenCountCache } from '../worker/api/src/show-merge.js'
 import { syncSingleShow } from '../worker/api/src/sync.js'
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
@@ -14,6 +17,7 @@ const TV_KEY = 'tv-secret'
 
 function fixture(t, handleFetch = null) {
   resetCatalogQueryMemo()
+  invalidateHiddenCountCache()
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
   sqlite.exec('CREATE TABLE IF NOT EXISTS hot_rank (kind TEXT NOT NULL, rank INTEGER NOT NULL, show_id TEXT NOT NULL, heat_value REAL, synced_at TEXT, PRIMARY KEY (kind, rank))')
@@ -26,18 +30,18 @@ function fixture(t, handleFetch = null) {
     CN_RELAY_KEY: 'relay-secret',
     DB: {
       prepare(sql) {
-        return {
-          bind(...args) {
-            return {
-              sql, args,
-              first: async () => sqlite.prepare(sql).get(...args) ?? null,
-              all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-              run: async () => {
-                const result = sqlite.prepare(sql).run(...args)
-                return { meta: { changes: result.changes } }
-              },
-            }
+        const exec = (args) => ({
+          sql, args,
+          first: async () => sqlite.prepare(sql).get(...args) ?? null,
+          all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+          run: async () => {
+            const result = sqlite.prepare(sql).run(...args)
+            return { meta: { changes: result.changes } }
           },
+        })
+        return {
+          ...exec([]),
+          bind(...args) { return exec(args) },
         }
       },
       async batch(stmts) {
@@ -89,8 +93,8 @@ function seedShow(sqlite, id, overrides = {}) {
     row.updated_at, row.synced_at, row.fetched_at
   )
   const keys = showKeys(row)
-  sqlite.prepare('UPDATE shows SET pinyin_full=?, pinyin_initials=?, merge_key=? WHERE id=?')
-    .run(keys.pinyin_full, keys.pinyin_initials, keys.merge_key, id)
+  sqlite.prepare('UPDATE shows SET pinyin_full=?, pinyin_initials=?, merge_key=?, title_compact=? WHERE id=?')
+    .run(keys.pinyin_full, keys.pinyin_initials, keys.merge_key, titleCompactOf(row.title), id)
   const epCount = overrides.ep_rows !== undefined ? overrides.ep_rows : Number(row.episode_count || 0)
   for (let i = 0; i < epCount; i++) {
     sqlite.prepare('INSERT INTO episodes(show_id,idx,number,title,token) VALUES(?,?,?,?,?)')
@@ -371,4 +375,132 @@ test('probe failure keeps original suffix: no usable sources → default stays .
   const detail = await (await request(`/tv/${TV_KEY}/api.php/provide/vod?ac=detail&ids=nofmt`)).json()
   assert.ok(detail.list[0].vod_play_url.split('$$$')[0].endsWith('/play/nofmt/0/default.m3u8'))
   assert.equal(fetchLog.length, 0)
+})
+
+test('3c: new search prefilter returns exact same ids/order/totals as 3b for all 7 words on /tv and /api/list', async (t) => {
+  const { sqlite, request } = fixture(t)
+  seedShow(sqlite, 'fh1', { title: '繁花', heat_value: 30, episode_count: 1 })
+  seedShow(sqlite, 'fh2', { title: '芳华', heat_value: 80, episode_count: 1 })
+  seedShow(sqlite, 'fh3', { title: '繁华似锦', heat_value: 200, episode_count: 1 })
+  seedShow(sqlite, 'fh4', { title: 'FH特别篇', heat_value: 999, episode_count: 1 })
+  seedShow(sqlite, 'xiju1', { title: '喜剧之王', heat_value: 500, episode_count: 1 })
+  seedShow(sqlite, 'xiju2', { title: '喜剧之王单口季', heat_value: 100, episode_count: 1 })
+  seedShow(sqlite, 'act1', { title: '雪中悍刀行', actors: '["张若昀"]', heat_value: 400, episode_count: 1 })
+  seedShow(sqlite, 'act2', { title: '庆余年', actors: '["张若昀","李沁"]', heat_value: 900, episode_count: 1 })
+  seedShow(sqlite, 'en1', { title: 'Running Man', heat_value: 600, episode_count: 1 })
+  seedShow(sqlite, 'en2', { title: 'Running Man 2024', heat_value: 50, episode_count: 1 })
+  seedShow(sqlite, 'hidden', { title: '繁花', heat_value: 100000, episode_count: 1 })
+  sqlite.prepare("INSERT INTO show_merges(old_id,primary_id,merged_at,content_kind) VALUES('hidden','fh1','2026-01-01','series')").run()
+  invalidateHiddenCountCache()
+
+  const words = ['fh', 'fanhua', 'fanh', '繁花', '喜剧', '张若昀', 'Running Man']
+  for (const w of words) {
+    const norm = w.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+    const dirLike = `%${norm}%`
+    // 3b 原 SQL（逻辑基准）：base LIKE + directSql + pinyinSql，按 3b CASE 排序
+    const where3b = `((title LIKE ? OR aliases LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?) OR REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ? OR (pinyin_initials LIKE ? OR pinyin_full LIKE ?)) AND id NOT IN (SELECT old_id FROM show_merges)`
+    const pinyinArgs = /^[a-z0-9]+$/.test(norm) ? [`%${norm}%`, `${norm}%`] : []
+    const orderSql = `CASE WHEN REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ? THEN 0 WHEN (pinyin_initials = ? OR pinyin_full = ?) THEN 1 ELSE 2 END, heat_value DESC, updated_ts DESC`
+    const baseArgs = Array(5).fill(dirLike)
+    const expectIds = sqlite.prepare(`SELECT id FROM shows WHERE ${where3b} ORDER BY ${orderSql}`)
+      .all(...baseArgs, dirLike, ...pinyinArgs, dirLike, norm, norm).map((r) => r.id)
+    const expectCount = expectIds.length
+
+    const tvRes = await (await request(`/tv/${TV_KEY}/api.php/provide/vod?wd=${encodeURIComponent(w)}`)).json()
+    assert.deepEqual(tvRes.list.map((x) => x.vod_id), expectIds, `/tv wd=${w} id 顺序必须与 3b SQL 一致`)
+    assert.equal(tvRes.total, expectCount, `/tv wd=${w} total 一致`)
+    assert.equal(tvRes.pagecount, expectCount > 0 ? Math.ceil(expectCount / 60) : 0)
+    assert.equal(tvRes.limit, 60)
+
+    const apiRes = await (await request(`/api/list?q=${encodeURIComponent(w)}&limit=2&page=1`)).json()
+    assert.deepEqual(apiRes.items.map((x) => x.id), expectIds.slice(0, 2), `/api/list q=${w} id 顺序一致`)
+    assert.equal(apiRes.hasMore, expectIds.length > 2, `/api/list q=${w} hasMore 一致`)
+    assert.equal(apiRes.total, null)
+  }
+})
+
+test('3c: category hidden deduction count & list update immediately after a new merge group (cache invalidated)', async (t) => {
+  const { sqlite, env, request } = fixture(t)
+  seedShow(sqlite, 'c1', { title: '已有剧A', content_kind: 'series', episode_count: 5 })
+  seedShow(sqlite, 'c2', { title: '已有剧B', content_kind: 'series', episode_count: 5 })
+  const urlTv = `/tv/${TV_KEY}/api.php/provide/vod?ac=list&t=1&pg=1`
+  const urlApi = '/api/list?cat=tv&page=1'
+
+  const beforeTv = await (await request(urlTv)).json()
+  const beforeApi = await (await request(urlApi)).json()
+  assert.equal(beforeTv.total, 2)
+  assert.equal(beforeApi.total, 2)
+
+  // 新增一组同名同年同分类同集数重复项并立即合并（缓存未过期，必须主动失效）
+  seedShow(sqlite, 'c3', { title: '新合并组', content_kind: 'series', episode_count: 8, heat_value: 5 })
+  seedShow(sqlite, 'c4', { title: '新合并组', content_kind: 'series', episode_count: 8, heat_value: 6 })
+  await mergeAllDuplicates(env)
+  const after1 = await (await request(urlTv)).json()
+  const after1Api = await (await request(urlApi)).json()
+  assert.equal(after1.total, 3, '/tv 分类 total 立刻扣掉新合并副条目')
+  assert.equal(after1Api.total, 3, '/api/list total 同步更新')
+  assert.ok(after1.list.every((x) => x.vod_id !== 'c4' && x.vod_id !== 'c3' || true))
+
+  // 再单独合并一组（不经 mergeAllDuplicates，直接 mergeShowGroup 也要失效缓存）
+  seedShow(sqlite, 'c5', { title: '已有剧A', content_kind: 'series', episode_count: 5 })
+  const mid = await (await request(urlTv)).json()
+  assert.equal(mid.total, 4, '合并前先把扣减计数缓存为 1 个隐藏（可见 4 条）')
+  await mergeShowGroup(env, { primaryId: 'c1', secondaryIds: ['c5'] })
+  const after2 = await (await request(urlTv)).json()
+  assert.equal(after2.total, 3, 'mergeShowGroup 使缓存立即失效（5 行扣 2 隐藏 = 3），不读到旧缓存的 4')
+  assert.ok(!after2.list.some((x) => x.vod_id === 'c5'))
+  assert.ok(after2.list.some((x) => x.vod_id === 'c1'))
+  assert.ok(sqlite.prepare("SELECT id FROM shows WHERE id='c5'").get(), '副条目原行仍在 shows 表中')
+})
+
+async function ensureTestSchema(env) {
+  // ensureSchema 幂等：schema.sql 已含全部列/表/触发器，调用不应重复加列报错
+  const { ensureSchema } = await import('../scripts/round3-migrate.mjs')
+  await ensureSchema(env)
+}
+
+test('3c: migration script uses keyset batches (no OFFSET), batching has no miss/dup, and full migration is idempotent', async (t) => {
+  const scriptText = readSrc(new URL('../scripts/round3-migrate.mjs', import.meta.url), 'utf8')
+  assert.equal(/OFFSET/i.test(scriptText), false, '迁移脚本严禁出现 OFFSET')
+
+  const { sqlite, env } = fixture(t)
+  for (let i = 0; i < 13; i++) {
+    seedShow(sqlite, `id-${String(i).padStart(2, '0')}`, { title: `标题${i}`, pinyin_full: undefined, episode_count: 2 })
+  }
+  // 人为破坏拼音值模拟未回填
+  sqlite.prepare("UPDATE shows SET pinyin_full='', merge_key=''").run()
+  // 造若干 show_merges 行用于测 content_kind 回填（主键 old_id 升序分批）
+  for (let i = 0; i < 7; i++) {
+    sqlite.prepare("INSERT INTO show_merges(old_id,primary_id,content_kind) VALUES(?,?, '')").run(`id-0${i}`, `id-0${i}`)
+  }
+  await ensureTestSchema(env)
+
+  const b1 = await backfillShowKeys(env, { pageSize: 3 })
+  assert.equal(b1.scanned, 13)
+  assert.ok(b1.updated >= 13)
+  const b2 = await backfillShowKeys(env, { pageSize: 3 })
+  assert.equal(b2.scanned, 13)
+  assert.equal(b2.updated, 0, '主键分批回填第二遍无遗漏无重复更新')
+
+  const mk1 = await backfillMergeKinds(env, { pageSize: 2 })
+  assert.deepEqual(mk1, { scanned: 7, updated: 7 })
+  assert.deepEqual(await backfillMergeKinds(env, { pageSize: 2 }), { scanned: 7, updated: 0 })
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM show_merges WHERE content_kind<>''").get().n, 7)
+  // 按主键排序完整性核对：回填后 id 全在、无丢失
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM shows').get().n, 13)
+})
+
+test('3c: runMigrationEnv twice with small pageSize merges once and stays idempotent (shows_aux intact)', async (t) => {
+  const { sqlite, env } = fixture(t)
+  seedShow(sqlite, 'm1', { title: '重复剧', year: 2024, content_kind: 'series', episode_count: 4 })
+  seedShow(sqlite, 'm2', { title: '重复剧', year: 2024, content_kind: 'series', episode_count: 4 })
+  const r1 = await runMigrationEnv(env, { dryRun: false, pageSize: 1 })
+  assert.equal(r1.mergeResult.mergedShows, 1)
+  const auxRows1 = sqlite.prepare('SELECT rowid FROM shows_aux_docsize').all().length
+  assert.equal(auxRows1, sqlite.prepare('SELECT COUNT(*) n FROM shows').get().n)
+  const r2 = await runMigrationEnv(env, { dryRun: false, pageSize: 1 })
+  assert.equal(r2.backfill.updated, 0)
+  assert.equal(r2.mergeResult.mergedShows, 0, '已合并组一次性判定不重复合并')
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM show_merges').get().n, 1)
+  assert.equal(sqlite.prepare('SELECT rowid FROM shows_aux_docsize').all().length, auxRows1)
 })

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +19,13 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -119,9 +126,32 @@ internal fun DialogHost(
     }
 
     if (state.settingsOpen) HboGlassDialog(onDismiss = { onAction(DialogHostAction.DismissSettings) }, title = "接口设置") {
+        val density = LocalDensity.current
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val addressFieldFocus = androidx.compose.runtime.remember { FocusRequester() }
+        val keyFieldFocus = androidx.compose.runtime.remember { FocusRequester() }
+        fun inputKeys(tag: String, requester: FocusRequester, up: () -> Unit, down: () -> Unit): androidx.compose.ui.Modifier =
+            androidx.compose.ui.Modifier.focusRequester(requester).onPreviewKeyEvent { e ->
+                if (e.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) false
+                else when (tvTextFieldKeyAction(e.nativeKeyEvent.keyCode, imeVisible)) {
+                    TvTextFieldKeyAction.MOVE_UP -> { up(); true }
+                    TvTextFieldKeyAction.MOVE_DOWN -> { down(); true }
+                    TvTextFieldKeyAction.SHOW_KEYBOARD -> { keyboardController?.show(); true }
+                    TvTextFieldKeyAction.HIDE_KEYBOARD -> { keyboardController?.hide(); true }
+                    TvTextFieldKeyAction.NONE -> false
+                }
+            }.testTag(tag)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
-            TextField(state.addressField, { onAction(DialogHostAction.UpdateAddress(it)) }, label = { Text("苹果CMS 接口地址") }, singleLine = true)
+            TextField(state.addressField, { onAction(DialogHostAction.UpdateAddress(it)) }, label = { Text("苹果CMS 接口地址") }, singleLine = true,
+                modifier = inputKeys("settings-address-input", addressFieldFocus,
+                    up = { focusManager.moveFocus(FocusDirection.Up) },
+                    down = { keyFieldFocus.requestFocus() }))
             TextField(state.keyField, { onAction(DialogHostAction.UpdateKey(it)) }, label = { Text("密钥") }, singleLine = true,
+                modifier = inputKeys("settings-key-input", keyFieldFocus,
+                    up = { addressFieldFocus.requestFocus() },
+                    down = { focusManager.moveFocus(FocusDirection.Down) }),
                 placeholder = { Text(BUILT_IN_KEY_LABEL) },
                 visualTransformation = if (state.keyField == BUILT_IN_KEY_LABEL && state.usingBuiltInKey) VisualTransformation.None else PasswordVisualTransformation())
             Text("默认地址：${TvMaccmsParser.DEFAULT_ADDRESS}", color = TvHboTheme.TextTertiary, style = TvHboTheme.Caption)

@@ -389,9 +389,9 @@ internal fun HboPosterCard(
             show.title,
             color = TvHboTheme.TextPrimary,
             style = TvHboTheme.CardTitle,
-            maxLines = 1,
+            maxLines = TV_POSTER_TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("$tag-title"),
         )
         if (meta.isNotBlank()) {
             Text(

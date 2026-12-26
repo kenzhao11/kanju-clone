@@ -169,10 +169,14 @@ internal interface TvTokenStore {
 internal class TvAccountManager(
     private val store: TvTokenStore,
     private val api: TvApiClient = TvApiClient(TvApiClient.DEFAULT_BASE, BuildConfig.TVBOX_KEY),
+    private val apiProvider: (() -> TvApiClient)? = null,
 ) : TvAccountService {
     @Volatile private var sessionInvalidatedListener: () -> Unit = { }
 
     constructor(prefs: SharedPreferences) : this(TvEncryptedTokenStore(prefs))
+    constructor(prefs: SharedPreferences, apiProvider: () -> TvApiClient) : this(TvEncryptedTokenStore(prefs), apiProvider = apiProvider)
+
+    private fun client(): TvApiClient = apiProvider?.invoke() ?: api
 
     override fun setSessionInvalidatedListener(listener: () -> Unit) {
         sessionInvalidatedListener = listener
@@ -196,7 +200,7 @@ internal class TvAccountManager(
     override fun restoreSession(): TvAccountUser? {
         val token = bearerToken() ?: return null
         return try {
-            val json = api.request("/api/auth/me", "GET", null, token)
+            val json = client().request("/api/auth/me", "GET", null, token)
             val name = TvAccountRules.parseUser(json)?.username?.takeIf { it.isNotBlank() }
                 ?: store.username()
                 ?: ""
@@ -221,7 +225,7 @@ internal class TvAccountManager(
         }
         val body = JSONObject().put("username", name).put("password", password)
         return try {
-            val json = api.request("/api/auth/login", "POST", body, "")
+            val json = client().request("/api/auth/login", "POST", body, "")
             val token = json.optString("token").trim()
             if (token.isEmpty()) throw TvAuthException(500, "登录响应缺少凭证")
             val user = TvAccountRules.parseUser(json)?.username?.takeIf { it.isNotBlank() } ?: name
@@ -239,7 +243,7 @@ internal class TvAccountManager(
     override fun logout() {
         val token = bearerToken()
         if (token != null) {
-            try { api.request("/api/auth/logout", "POST", JSONObject(), token) } catch (_: Exception) { }
+            try { client().request("/api/auth/logout", "POST", JSONObject(), token) } catch (_: Exception) { }
         }
         store.clear()
     }
@@ -249,7 +253,7 @@ internal class TvAccountManager(
         val token = bearerToken() ?: return null
         val encoded = URLEncoder.encode(showId, "UTF-8").replace("+", "%20")
         return try {
-            val json = api.request("/api/user/progress?show=$encoded", "GET", null, token)
+            val json = client().request("/api/user/progress?show=$encoded", "GET", null, token)
             val items = TvAccountRules.parseProgressItems(json)
             items.firstOrNull { it.showId == showId } ?: items.firstOrNull()
         } catch (e: TvApiClient.ApiException) {

@@ -77,7 +77,9 @@ internal class FakeTvData : TvDataSource {
     @Volatile var customLines: List<TvLine>? = null
     @Volatile var searchResults: List<TvShow>? = null
     @Volatile var searchPages: Map<Int, List<TvShow>>? = null
+    @Volatile var catalogPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
+    @Volatile var searchLimit: Int = 0
     @Volatile var remoteLines: List<TvLineOption>? = null
     @Volatile var linesFailures: Int = 0
     @Volatile var linesGate: CountDownLatch? = null
@@ -116,11 +118,12 @@ internal class FakeTvData : TvDataSource {
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
         val listed = if (query.isNotBlank()) searchPages?.get(page) ?: searchResults ?: listOf(show())
-            else (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
+            else catalogPages?.get(page) ?: (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
         return TvPage(
             shows = listed, page = page,
             pageCount = if (query.isNotBlank()) searchPageCount else 2, total = listed.size,
             categories = listOf(TvCategory(1, "电视剧"), TvCategory(2, "电影"), TvCategory(3, "动漫"), TvCategory(4, "综艺")),
+            limit = if (query.isNotBlank()) searchLimit else 0,
         )
     }
 
@@ -814,35 +817,37 @@ class TvComposeUiTest {
 
     @Test fun controlBarLeftRightMovesFocusButProgressStillSeeks() {
         startPlayback()
-        rule.runOnIdle { player.signalReady() }
+        rule.runOnIdle { player.signalReady(); player.positionMs = 100_000L }
         rule.waitForIdle()
         rule.onNodeWithText("暂停").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(0, player.seekBacks)
+        assertEquals(100_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertEquals(0, player.seekForwards)
+        assertEquals(100_000L, player.positionMs)
         rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertEquals(1, player.seekForwards)
+        assertEquals(110_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(1, player.seekBacks)
+        assertEquals(100_000L, player.positionMs)
     }
 
-    @Test fun pausedPlaybackIgnoresDpadSeekKeysEvenWithProgressFocused() {
+    // 任务 2 新契约：焦点在进度条上时左/右键各跳 10 秒（含暂停状态）。
+    @Test fun pausedPlaybackSeeksWhenProgressFocused() {
         startPlayback()
-        rule.runOnIdle { player.signalReady() }
+        rule.runOnIdle { player.signalReady(); player.positionMs = 50_000L }
         rule.waitForIdle()
         rule.onNodeWithText("暂停").performClick()
         rule.waitForIdle()
         assertFalse(player.isPlaying)
+        rule.runOnIdle { player.positionMs = 50_000L }
         rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(60_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(0, player.seekForwards)
-        assertEquals(0, player.seekBacks)
+        assertEquals(50_000L, player.positionMs)
     }
 
     @Test fun tappingPlayerProgressSeeksToTappedPosition() {
@@ -1395,7 +1400,8 @@ class TvComposeUiTest {
         assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路B decode=hardware reason=user result=error"))
     }
 
-    @Test fun carouselPausesWhenWatchOrLibraryFocusedAndResumesAfterLeave() {
+    // 任务 11 新契约：轮播数据加载完成即开始按 6s 间隔计时，初始「立即观看」焦点不再卡住轮播。
+    @Test fun carouselStartsRotatingAfterLoadWithoutLeavingInitialWatchFocus() {
         val a = TvShow("h1", "嫁金钗", "", "2026", "", "电视剧", "", org.json.JSONObject())
         val b = TvShow("h2", "新聊斋", "", "2026", "", "电视剧", "", org.json.JSONObject())
         val c = TvShow("h3", "两京十五日", "", "2026", "", "电视剧", "", org.json.JSONObject())
@@ -1403,24 +1409,13 @@ class TvComposeUiTest {
         openHome()
         rule.onNodeWithText("立即观看").assertIsFocused()
         rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
-        rule.mainClock.advanceTimeBy(6_300L)
-        rule.waitForIdle()
-        rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
-        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
+        rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home-hero") and hasText("新聊斋", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("热门片库").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
-        rule.waitForIdle()
-        rule.onNodeWithTag("home-hero").assert(hasText("新聊斋", substring = true))
-        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
+        rule.onNodeWithText("立即观看").assertIsFocused()
+        rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home-hero") and hasText("两京十五日", substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -1435,7 +1430,7 @@ class TvComposeUiTest {
         openHome()
         rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(5_700L)
+        rule.mainClock.advanceTimeBy(1_000L)
         rule.waitForIdle()
         rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)

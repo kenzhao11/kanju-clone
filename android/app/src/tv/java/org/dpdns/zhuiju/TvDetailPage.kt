@@ -86,7 +86,7 @@ internal fun DetailPage(
         if (wideImage.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = TvHboTheme.SpaceXxl).width(180.dp).height(260.dp).clip(RoundedCornerShape(TvHboTheme.RadiusLg)).border(TvHboTheme.BorderThin, TvHboTheme.Outline, RoundedCornerShape(TvHboTheme.RadiusLg)))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = TvHboTheme.ScreenPaddingHorizontal, end = TvHboTheme.ScreenPaddingHorizontal, top = TvHboTheme.SpaceXxl, bottom = TvHboTheme.SpaceXl)) {
-            Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = TV_DETAIL_TITLE_MAX_LINES, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 880.dp).testTag("detail-title"))
             Row(Modifier.padding(top = TvHboTheme.SpaceSm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
                 if (s.remarks.isNotBlank()) HboBadge(s.remarks)
@@ -125,7 +125,7 @@ internal fun DetailPage(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")
                     .then(if (state.lineDialogOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
                     items(lines) { line ->
-                        HboFocusButton(line.name, Modifier.widthIn(min = 96.dp), HboButtonStyle.Category, selected = line.name == state.selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
+                        HboFocusButton(line.name, Modifier.widthIn(min = 96.dp).testTag("detail-line-${line.name}").semantics { this.selected = line.name == state.selectedLine }, HboButtonStyle.Category, selected = line.name == state.selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
                             onAction(DetailAction.SelectLine(line.name))
                         }
                     }

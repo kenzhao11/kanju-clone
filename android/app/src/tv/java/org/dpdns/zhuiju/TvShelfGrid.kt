@@ -110,6 +110,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     enterFromY: Float = 0f, enterSeq: Int = 0, onEnterHandled: () -> Unit = {},
     onResultFocused: (Int, Int) -> Unit = { _, _ -> },
     onLeftFromFirstColumn: (() -> Unit)? = null,
+    hasMore: Boolean = true,
 ) {
     val gridKeys = shows.map { "$focusPrefix-${it.id}" }
     val gridState = rememberLazyGridState()
@@ -163,8 +164,8 @@ import kotlinx.coroutines.withTimeoutOrNull
                     HboPosterCard(show, cellWidth, "poster-$key", onFocus = { onResultFocused(index, index % columns) },
                         onClick = { openWithFocus(show, key) }, focusRequester = focusRequesterFor(key), meta = show.remarks.ifBlank { show.year }, modifier = cardModifier)
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    if (shows.isNotEmpty()) HboFocusButton("加载更多", Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onResultFocused(-1, -1) }, HboButtonStyle.Secondary, compact = true) { loadMore() }
+                if (shows.isNotEmpty() && hasMore) item(key = "hbo-shelf-load-more", span = { GridItemSpan(maxLineSpan) }) {
+                    HboFocusButton("加载更多", Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onResultFocused(-1, -1) }, HboButtonStyle.Secondary, compact = true) { loadMore() }
                 }
                 if (shows.isEmpty() && status.isBlank()) item { Text("暂无内容", color = TvHboTheme.TextSecondary, style = TvHboTheme.MetaSmall) }
             }

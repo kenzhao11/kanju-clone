@@ -24,6 +24,8 @@ internal data class CatalogUiState(
     val shows: List<TvShow> = emptyList(),
     val status: String = "",
     val focusFirstPending: Boolean = false,
+    val hasMore: Boolean = true,
+    val pendingFocusIndex: Int? = null,
 ) {
     val title: String get() = "片库 · ${categories.firstOrNull { it.id == activeType }?.name ?: "全部"}"
 }
@@ -33,6 +35,7 @@ internal sealed interface CatalogAction {
     data class OpenShow(val show: TvShow, val focusKey: String) : CatalogAction
     data object LoadMore : CatalogAction
     data object FirstFocused : CatalogAction
+    data object PendingIndexFocused : CatalogAction
 }
 
 @Composable
@@ -59,6 +62,9 @@ internal fun CatalogPage(
                 columns = 6,
                 focusFirstPending = state.focusFirstPending,
                 onFirstFocused = { onAction(CatalogAction.FirstFocused) },
+                focusIndex = state.pendingFocusIndex,
+                onFocusIndexFocused = { onAction(CatalogAction.PendingIndexFocused) },
+                hasMore = state.hasMore,
             )
         }
     }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +27,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +47,7 @@ internal data class SearchUiState(
     val pendingFocusIndex: Int? = null,
     val enterY: Float = 0f,
     val enterSeq: Int = 0,
+    val hasMore: Boolean = true,
 )
 
 internal sealed interface SearchAction {
@@ -73,6 +78,9 @@ internal fun SearchPage(
     inputFocus: FocusRequester,
 ) {
     val searchControlY = remember { mutableMapOf<String, Float>() }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val keyboardController = LocalSoftwareKeyboardController.current
     fun enterResultsFrom(control: String) {
         if (state.shows.isEmpty()) return
         onAction(SearchAction.EnterResults(searchControlY[control] ?: 0f))
@@ -88,16 +96,17 @@ internal fun SearchPage(
                 modifier = Modifier.fillMaxWidth().focusRequester(inputFocus).background(TvHboTheme.SurfaceElevated, RoundedCornerShape(TvHboTheme.RadiusMd))
                     .onPreviewKeyEvent { e ->
                         if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
-                        else when (e.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        else when (tvTextFieldKeyAction(e.nativeKeyEvent.keyCode, imeVisible)) {
+                            TvTextFieldKeyAction.MOVE_UP, TvTextFieldKeyAction.MOVE_DOWN -> {
                                 try { keyboardFocus.requestFocus() } catch (_: Exception) { }
                                 true
                             }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                enterResultsFrom("input")
-                                true
+                            TvTextFieldKeyAction.SHOW_KEYBOARD -> { keyboardController?.show(); true }
+                            TvTextFieldKeyAction.HIDE_KEYBOARD -> { keyboardController?.hide(); true }
+                            TvTextFieldKeyAction.NONE -> when (e.nativeKeyEvent.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_RIGHT -> { enterResultsFrom("input"); true }
+                                else -> false
                             }
-                            else -> false
                         }
                     }
                     .onGloballyPositioned { coords -> searchControlY["input"] = coords.positionInRoot().y + coords.size.height / 2f }
@@ -175,6 +184,7 @@ internal fun SearchPage(
                 onEnterHandled = { onAction(SearchAction.EnterHandled) },
                 onResultFocused = { _, column -> onAction(SearchAction.ResultFocused(column)) },
                 onLeftFromFirstColumn = { onAction(SearchAction.LeftFromFirstColumn) },
+                hasMore = state.hasMore,
             )
         }
     }

@@ -9,7 +9,15 @@ def tvboxPropsFile = rootProject.file('local.properties')
 if (tvboxPropsFile.exists()) {
     tvboxPropsFile.withInputStream { stream -> tvboxProps.load(stream) }
 }
-def tvboxBuiltInKey = (System.getenv('TVBOX_KEY') ?: tvboxProps.getProperty('TVBOX_KEY', '')).toString()
+def tvboxBuiltInKey = (project.findProperty('TVBOX_KEY') ?: System.getenv('TVBOX_KEY') ?: tvboxProps.getProperty('TVBOX_KEY', '')).toString().trim()
+def verifyTvBoxKeyTask = tasks.register('verifyTvBoxKey') {
+    outputs.upToDateWhen { false }
+    doLast {
+        if (tvboxBuiltInKey.isEmpty()) {
+            throw new GradleException('TVBOX_KEY 为空：请在 android/local.properties 配置 TVBOX_KEY（或设置环境变量 TVBOX_KEY）后再打 TV 包，拒绝打出无内置密钥的 APK。')
+        }
+    }
+}
 def tvboxJavaStringLiteral = { String value ->
     def out = new StringBuilder()
     out.append((char) 0x22)
@@ -68,8 +76,8 @@ android {
         tv {
             dimension 'device'
             applicationIdSuffix '.tv'
-            versionCode 13
-            versionName '0.1.12'
+            versionCode 14
+            versionName '0.1.14'
             buildConfigField "String", "TVBOX_KEY", tvboxBuiltInKeyLiteral
         }
     }
@@ -88,6 +96,12 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    afterEvaluate {
+        tasks.matching { it.name.startsWith('packageTv') || it.name.startsWith('assembleTv') }.configureEach {
+            dependsOn verifyTvBoxKeyTask
+        }
     }
 
     testOptions {

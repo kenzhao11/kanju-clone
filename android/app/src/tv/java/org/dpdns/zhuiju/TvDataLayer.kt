@@ -51,6 +51,7 @@ internal data class TvPage(
     val pageCount: Int,
     val total: Int,
     val categories: List<TvCategory>,
+    val limit: Int = 0,
 )
 
 internal data class TvWatchRecord(
@@ -71,6 +72,13 @@ internal data class TvWatchRecord(
 internal class TvDataException(message: String) : Exception(message)
 
 internal const val BUILT_IN_KEY_LABEL = "已内置"
+
+/** 账号/进度同步使用的服务根地址：跟随当前接口地址的 https 源站，非法时回退默认站。 */
+internal fun tvApiBaseFromAddress(address: String): String = try {
+    val uri = URI(address.trim())
+    if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) "https://${uri.host.lowercase()}"
+    else "https://zhuiju.dpdns.org"
+} catch (_: Exception) { "https://zhuiju.dpdns.org" }
 
 /** 苹果CMS v10 接口地址、返回内容解析与片源校验；纯逻辑，便于单测。 */
 internal object TvMaccmsParser {
@@ -204,6 +212,7 @@ internal object TvMaccmsParser {
             pageCount = json.optInt("pagecount", 0).coerceAtLeast(0),
             total = json.optInt("total", 0).coerceAtLeast(0),
             categories = categories,
+            limit = json.optInt("limit", 0).coerceAtLeast(0),
         )
     }
 
@@ -404,6 +413,9 @@ internal interface TvDataSource {
     fun clearProgress(showId: String, line: String, episodeIndex: Int)
     fun speed(): Float
     fun saveSpeed(speed: Float)
+    /** 影片最后一次播放所用线路名，用于详情页线路标签同步。 */
+    fun lastLine(showId: String): String? = null
+    fun saveLastLine(showId: String, line: String) {}
     /** 软解开关（默认硬解 MediaCodec）。 */
     fun softwareDecoding(): Boolean = false
     fun saveSoftwareDecoding(enabled: Boolean) {}
@@ -424,7 +436,8 @@ internal class TvRepository(
     @Volatile private var usingBuiltIn: Boolean = builtIn.isNotEmpty() && (!customSaved || storedKey.isEmpty())
 
     @Volatile private var addressValue: String =
-        prefs.getString(KEY_ADDRESS, TvMaccmsParser.DEFAULT_ADDRESS) ?: TvMaccmsParser.DEFAULT_ADDRESS
+        if (usingBuiltIn) TvMaccmsParser.DEFAULT_ADDRESS
+        else (prefs.getString(KEY_ADDRESS, TvMaccmsParser.DEFAULT_ADDRESS) ?: TvMaccmsParser.DEFAULT_ADDRESS)
 
     @Volatile private var keyValue: String = if (usingBuiltIn) builtIn else storedKey
 
@@ -618,6 +631,13 @@ internal class TvRepository(
 
     override fun saveSpeed(speed: Float) {
         prefs.edit().putFloat(KEY_SPEED, speed.coerceIn(1f, 3f)).apply()
+    }
+
+    override fun lastLine(showId: String): String? = prefs.getString("lastLine:$showId", null)?.takeIf { it.isNotBlank() }
+
+    override fun saveLastLine(showId: String, line: String) {
+        if (showId.isBlank() || line.isBlank()) return
+        prefs.edit().putString("lastLine:$showId", line).apply()
     }
 
     override fun softwareDecoding(): Boolean = prefs.getBoolean(KEY_SOFTWARE_DECODING, false)

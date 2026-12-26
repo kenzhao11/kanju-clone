@@ -422,6 +422,8 @@ internal class PlaybackCoordinator(
     fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) {
         val show = host.currentShow()
         if (show != null && lineName.isNotBlank()) {
+            data.saveLastLine(show.id, lineName)
+            host.onSelectedLineChanged(lineName)
             val manualSelection = manualLineSelectionKey == tempSoftwareKey(lineName, episode.index)
             update { it.copy(failureReturnToLinePicker = false) }
             if (!autoFailover) {
@@ -513,6 +515,7 @@ internal class PlaybackCoordinator(
                             progressSnapshot()?.let { data.saveProgress(it) }
                         } else {
                             accountSyncJob?.cancel(); accountSyncJob = null
+                            reportProgress()
                         }
                     }
 
@@ -537,8 +540,9 @@ internal class PlaybackCoordinator(
                                 data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
                                     p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis(), completed = true))
                                 data.clearProgress(show.id, lineName, episode.index)
-                                update { it.copy(phase = PlaybackPhase.ENDED) }
+                                host.onControlsShown()
                                 setError("已播放完最后一集")
+                                update { it.copy(phase = PlaybackPhase.ENDED) }
                             }
                         }
                     }
@@ -664,13 +668,14 @@ internal class PlaybackCoordinator(
 
     fun seekBack() {
         val p = player ?: return
-        p.seekBack()
+        p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L))
         updatePositionFrom(p)
     }
 
     fun seekForward() {
         val p = player ?: return
-        p.seekForward()
+        val target = p.currentPosition + 10_000L
+        p.seekTo(if (p.duration > 0L) target.coerceAtMost(p.duration) else target)
         updatePositionFrom(p)
     }
 

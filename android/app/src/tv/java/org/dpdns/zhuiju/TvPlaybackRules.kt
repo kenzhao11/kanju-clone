@@ -50,6 +50,12 @@ internal class PlaybackAttempt(
 
 private const val KEYCODE_DPAD_LEFT = 21
 private const val KEYCODE_DPAD_RIGHT = 22
+private const val KEYCODE_BACK = 4
+private const val KEYCODE_DPAD_UP = 19
+private const val KEYCODE_DPAD_DOWN = 20
+private const val KEYCODE_DPAD_CENTER = 23
+private const val KEYCODE_ENTER = 66
+private const val KEYCODE_NUMPAD_ENTER = 160
 private const val KEYCODE_MENU = 82
 private const val KEYCODE_MEDIA_PLAY_PAUSE = 85
 private const val KEYCODE_PROG_RED = 183
@@ -121,8 +127,19 @@ internal fun isMalformedHlsError(error: Throwable): Boolean =
 /** 未播放时不要把左键全局吞掉做侧栏展开；侧栏由焦点进出控制展开，左键交回 Compose 焦点系统。 */
 internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false, onPlaybackScreen: Boolean = false): TvKeyAction = when (keyCode) {
     KEYCODE_MENU, KEYCODE_PROG_RED -> if (playing || onPlaybackScreen) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
-    KEYCODE_DPAD_LEFT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
-    KEYCODE_DPAD_RIGHT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
+    KEYCODE_DPAD_LEFT -> if ((if (onPlaybackScreen) true else playing) && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
+    KEYCODE_DPAD_RIGHT -> if ((if (onPlaybackScreen) true else playing) && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
     KEYCODE_MEDIA_PLAY_PAUSE -> TvKeyAction.TOGGLE_PLAY_PAUSE
     else -> TvKeyAction.NONE
+}
+
+internal enum class TvTextFieldKeyAction { MOVE_UP, MOVE_DOWN, SHOW_KEYBOARD, HIDE_KEYBOARD, NONE }
+
+/** TV 输入框按键规则：未弹键盘时上/下移动焦点、确认弹键盘；键盘弹出时返回只收键盘。 */
+internal fun tvTextFieldKeyAction(keyCode: Int, imeVisible: Boolean): TvTextFieldKeyAction = when (keyCode) {
+    KEYCODE_BACK -> if (imeVisible) TvTextFieldKeyAction.HIDE_KEYBOARD else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_UP -> if (!imeVisible) TvTextFieldKeyAction.MOVE_UP else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_DOWN -> if (!imeVisible) TvTextFieldKeyAction.MOVE_DOWN else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_CENTER, KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> if (!imeVisible) TvTextFieldKeyAction.SHOW_KEYBOARD else TvTextFieldKeyAction.NONE
+    else -> TvTextFieldKeyAction.NONE
 }

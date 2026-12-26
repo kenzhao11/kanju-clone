@@ -76,8 +76,8 @@ android {
         tv {
             dimension 'device'
             applicationIdSuffix '.tv'
-            versionCode 15
-            versionName '0.1.15'
+            versionCode 16
+            versionName '0.1.16'
             buildConfigField "String", "TVBOX_KEY", tvboxBuiltInKeyLiteral
         }
     }

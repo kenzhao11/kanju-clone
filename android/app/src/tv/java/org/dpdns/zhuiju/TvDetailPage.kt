@@ -96,6 +96,11 @@ internal fun DetailPage(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = TvHboTheme.ScreenPaddingHorizontal, end = TvHboTheme.ScreenPaddingHorizontal, top = TvHboTheme.SpaceXxl, bottom = TvHboTheme.SpaceXl)) {
             Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = TV_DETAIL_TITLE_MAX_LINES, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 880.dp).testTag("detail-title"))
+            val scoreText = tvScoreText(s.raw)
+            if (scoreText.isNotEmpty()) {
+                Text(scoreText, color = TvHboTheme.TextPrimary, style = TvHboTheme.Meta,
+                    modifier = Modifier.padding(top = TvHboTheme.SpaceXs).testTag("detail-score"))
+            }
             Row(Modifier.padding(top = TvHboTheme.SpaceSm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
                 if (s.remarks.isNotBlank()) HboBadge(s.remarks)
                 Text(listOf(s.year, s.category, s.raw.optString("vod_area").trim()).filter { it.isNotBlank() }.joinToString(" · "), color = TvHboTheme.TextSecondary, style = TvHboTheme.Meta)
@@ -188,4 +193,22 @@ internal fun DetailPage(
             }
         }
     }
+}
+
+/**
+ * 详情页标题下方评分：仅当 vod_score 能解析为 > 0 的有限数字时返回「评分 x.x」，
+ * 字段缺失、空串、0、负数或非数字（服务端未上线/上线前后）一律返回空串不显示该行。
+ */
+internal fun tvScoreText(raw: org.json.JSONObject): String {
+    if (!raw.has("vod_score") || raw.isNull("vod_score")) return ""
+    val value = raw.opt("vod_score")
+    val text = when (value) {
+        is String -> value.trim()
+        is Number -> value.toString()
+        else -> return ""
+    }
+    if (text.isEmpty()) return ""
+    val number = text.toDoubleOrNull() ?: return ""
+    if (!number.isFinite() || number <= 0.0) return ""
+    return "评分 $text"
 }

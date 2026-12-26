@@ -244,8 +244,8 @@ CREATE TRIGGER IF NOT EXISTS trg_shows_aux_ai AFTER INSERT ON shows BEGIN
   VALUES (new.rowid, lower(replace(replace(replace(replace(replace(new.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(new.pinyin_full,''), COALESCE(new.pinyin_initials,''));
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_shows_aux_au AFTER UPDATE OF title, title_compact, pinyin_full, pinyin_initials ON shows
-WHEN old.title IS NOT new.title OR old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
+CREATE TRIGGER IF NOT EXISTS trg_shows_aux_au AFTER UPDATE ON shows
+WHEN old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
   INSERT INTO shows_aux(shows_aux, rowid, title_compact, pinyin_full, pinyin_initials)
   VALUES('delete', old.rowid, lower(replace(replace(replace(replace(replace(old.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(old.pinyin_full,''), COALESCE(old.pinyin_initials,''));
   INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)

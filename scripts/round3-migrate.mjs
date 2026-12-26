@@ -193,8 +193,8 @@ const AUX_TRIGGER_DDL = [
     INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)
     VALUES (new.rowid, lower(replace(replace(replace(replace(replace(new.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(new.pinyin_full,''), COALESCE(new.pinyin_initials,''));
   END`,
-  `CREATE TRIGGER IF NOT EXISTS trg_shows_aux_au AFTER UPDATE OF title, title_compact, pinyin_full, pinyin_initials ON shows
-  WHEN old.title IS NOT new.title OR old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
+  `CREATE TRIGGER IF NOT EXISTS trg_shows_aux_au AFTER UPDATE ON shows
+  WHEN old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
     INSERT INTO shows_aux(shows_aux, rowid, title_compact, pinyin_full, pinyin_initials)
     VALUES('delete', old.rowid, lower(replace(replace(replace(replace(replace(old.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(old.pinyin_full,''), COALESCE(old.pinyin_initials,''));
     INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)
@@ -243,6 +243,9 @@ export async function ensureShowsAux(env) {
   if (!first) {
     await env.DB.prepare("INSERT INTO shows_aux(shows_aux) VALUES('rebuild')").run()
   }
+  // 旧写法（b6f05c2 的 AFTER UPDATE OF ...）先删掉再按新写法建；没有就直接建。可重复执行。
+  const oldAu = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_au'").first().catch(() => null)
+  if (oldAu && /UPDATE\s+OF/i.test(String(oldAu.sql || ''))) await env.DB.prepare('DROP TRIGGER IF EXISTS trg_shows_aux_au').run()
   for (const sql of AUX_TRIGGER_DDL) await env.DB.prepare(sql).run()
   return { created: true }
 }

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import worker from '../worker/api/src/index.js'
 import { pinyinKeys } from '../worker/api/src/pinyin.js'
 import { normalizeTitle, mergeKeyFor, showKeys, titleCompactOf, backfillShowKeys, backfillMergeKinds, mergeAllDuplicates, mergeShowAfterIngest, mergeShowGroup, pickPrimary, canMergeEpisodes } from '../worker/api/src/show-merge.js'
-import { runMigrationEnv } from '../scripts/round3-migrate.mjs'
+import { runMigrationEnv, ensureShowsAux } from '../scripts/round3-migrate.mjs'
 import { readFileSync as readSrc } from 'node:fs'
 import { kindsForCat, kindsForType, typeIdForKind, typeNameForKind } from '../worker/api/src/content-kind.js'
 import { resetCatalogQueryMemo } from '../worker/api/src/catalog-query.js'
@@ -23,6 +23,8 @@ function fixture(t, handleFetch = null) {
   sqlite.exec('CREATE TABLE IF NOT EXISTS hot_rank (kind TEXT NOT NULL, rank INTEGER NOT NULL, show_id TEXT NOT NULL, heat_value REAL, synced_at TEXT, PRIMARY KEY (kind, rank))')
   const fetchLog = []
   const pending = []
+  const runLog = []
+  const totalChanges = () => sqlite.prepare('SELECT total_changes() AS c').get().c
   const env = {
     TVBOX_KEY: TV_KEY,
     KJ_SECRET: 'test-secret',
@@ -35,8 +37,12 @@ function fixture(t, handleFetch = null) {
           first: async () => sqlite.prepare(sql).get(...args) ?? null,
           all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
           run: async () => {
+            const before = totalChanges()
             const result = sqlite.prepare(sql).run(...args)
-            return { meta: { changes: result.changes } }
+            const after = totalChanges()
+            const delta = after - before
+            runLog.push({ sql, args, changes: result.changes, totalChanges: delta })
+            return { meta: { changes: result.changes, totalChanges: delta } }
           },
         })
         return {
@@ -47,7 +53,13 @@ function fixture(t, handleFetch = null) {
       async batch(stmts) {
         sqlite.exec('BEGIN')
         try {
-          const out = stmts.map((st) => ({ meta: { changes: sqlite.prepare(st.sql).run(...st.args).changes }, results: [] }))
+          const out = stmts.map((st) => {
+            const before = totalChanges()
+            const changes = sqlite.prepare(st.sql).run(...st.args).changes
+            const delta = totalChanges() - before
+            runLog.push({ sql: st.sql, args: st.args, changes, totalChanges: delta })
+            return { meta: { changes, totalChanges: delta }, results: [] }
+          })
           sqlite.exec('COMMIT')
           return out
         } catch (e) { sqlite.exec('ROLLBACK'); throw e }
@@ -62,7 +74,7 @@ function fixture(t, handleFetch = null) {
   })
   const ctx = { waitUntil(promise) { pending.push(promise) } }
   const request = (path, options) => worker.fetch(new Request(`https://zhuiju.dpdns.org${path}`, options), env, ctx)
-  return { sqlite, env, request, fetchLog, pending }
+  return { sqlite, env, request, fetchLog, pending, runLog }
 }
 
 function seedShow(sqlite, id, overrides = {}) {
@@ -503,4 +515,90 @@ test('3c: runMigrationEnv twice with small pageSize merges once and stays idempo
   assert.equal(r2.mergeResult.mergedShows, 0, '已合并组一次性判定不重复合并')
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM show_merges').get().n, 1)
   assert.equal(sqlite.prepare('SELECT rowid FROM shows_aux_docsize').all().length, auxRows1)
+})
+
+
+const OLD_AUX_AU_DDL = `CREATE TRIGGER trg_shows_aux_au AFTER UPDATE OF title, title_compact, pinyin_full, pinyin_initials ON shows
+WHEN old.title IS NOT new.title OR old.title_compact IS NOT new.title_compact OR old.pinyin_full IS NOT new.pinyin_full OR old.pinyin_initials IS NOT new.pinyin_initials BEGIN
+  INSERT INTO shows_aux(shows_aux, rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES('delete', old.rowid, lower(replace(replace(replace(replace(replace(old.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(old.pinyin_full,''), COALESCE(old.pinyin_initials,''));
+  INSERT INTO shows_aux(rowid, title_compact, pinyin_full, pinyin_initials)
+  VALUES (new.rowid, lower(replace(replace(replace(replace(replace(new.title,' ',''),char(12288),''),char(9),''),char(10),''),char(13),'')), COALESCE(new.pinyin_full,''), COALESCE(new.pinyin_initials,''));
+END`
+
+test('3d: migration replaces old UPDATE OF shows_aux trigger with WHEN on 3 columns only; netflix-only UPDATE writes no shows_aux', async (t) => {
+  const { sqlite, env, request } = fixture(t)
+  // schema.sql 已是新写法：无 UPDATE OF，WHEN 只比较三列
+  const schemaText = readSrc(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
+  assert.equal(/trg_shows_aux_au[^;]*UPDATE\s+OF/i.test(schemaText), false)
+  assert.ok(/trg_shows_aux_au AFTER UPDATE ON shows\s+WHEN old\.title_compact IS NOT new\.title_compact OR old\.pinyin_full IS NOT new\.pinyin_full OR old\.pinyin_initials IS NOT new\.pinyin_initials BEGIN/.test(schemaText))
+
+  seedShow(sqlite, 'nf1', { title: '旧光剧', episode_count: 1 })
+  // 模拟 b6f05c2 旧写法触发器
+  sqlite.exec('DROP TRIGGER IF EXISTS trg_shows_aux_au')
+  sqlite.exec(OLD_AUX_AU_DDL)
+  const beforeSql = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_au'").get().sql
+  assert.ok(/UPDATE\s+OF/i.test(beforeSql), '旧触发器应包含 UPDATE OF')
+
+  // 迁移脚本幂等替换旧触发器；再跑一遍不重复破坏
+  await ensureShowsAux(env)
+  const afterSql = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_au'").get().sql
+  assert.equal(/UPDATE\s+OF/i.test(afterSql), false, '替换后不得含 UPDATE OF')
+  assert.ok(/WHEN old\.title_compact IS NOT new\.title_compact OR old\.pinyin_full IS NOT new\.pinyin_full OR old\.pinyin_initials IS NOT new\.pinyin_initials BEGIN/.test(afterSql))
+  await ensureShowsAux(env)
+  assert.equal(sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_au'").get().sql, afterSql, '重复执行幂等')
+  // INSERT / DELETE 触发器保持不变
+  const ai = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_ai'").get().sql
+  const ad = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_shows_aux_ad'").get().sql
+  assert.ok(/AFTER INSERT ON shows/.test(ai) && /AFTER DELETE ON shows/.test(ad))
+
+  // ① 只改 netflix 字段的 UPDATE：只写 shows 自身 1 行，不写 shows_aux（total_changes 不含 FTS shadow 写入）
+  const nfRes = await env.DB.prepare("UPDATE shows SET netflix_regions=?, netflix_original=?, netflix_updated_at=? WHERE id=?")
+    .bind('["HK","TW"]', 1, '2026-01-02 00:00:00', 'nf1').run()
+  assert.equal(nfRes.meta.changes, 1)
+  assert.equal(nfRes.meta.totalChanges, 1, '只改 netflix 字段不得产生 shows_aux 触发器写入')
+  const found = await (await request('/api/list?q=' + encodeURIComponent('旧光剧'))).json()
+  assert.ok(found.items.some((x) => x.id === 'nf1'))
+})
+
+test('3d: syncSingleShow with unchanged title writes no shows_aux; changed title updates pinyin index (new found, old not)', async (t) => {
+  const { sqlite, env, request, runLog } = fixture(t)
+  seedShow(sqlite, 'sg1', {
+    title: '旧光剧', year: 2024, content_kind: 'series', episode_count: 1,
+    aliases: '[]', genres: '["剧情"]', actors: '["演员甲"]', directors: '["导演甲"]', description: '简介内容', remarks: '全1集',
+  })
+  sqlite.prepare("UPDATE shows SET aliases='[]' WHERE id='sg1'").run()
+  const baseCard = {
+    id: 'sg1', title: '旧光剧', year: 2024, content_kind: 'series', episode_count: 1,
+    available_episode_count: 1, remarks: '全1集', description: '简介内容',
+    aliases: [], genres: ['剧情'], actors: ['演员甲'], directors: ['导演甲'],
+  }
+  const unchangedCard = { ...baseCard }
+  runLog.length = 0
+  await syncSingleShow(env, async () => { throw new Error('片名未变且已有分集，不应抓上游分集') }, unchangedCard)
+  const showWrites = runLog.filter((x) => /^\s*(UPDATE|INSERT\s+INTO)\s+shows\b/i.test(x.sql) || /ON CONFLICT\(id\) DO UPDATE SET/i.test(x.sql))
+  assert.ok(showWrites.length >= 2, '同步路径应包含 upsert 与 mergeShowAfterIngest 的 UPDATE')
+  for (const w of showWrites) assert.equal(w.totalChanges, w.changes, `片名未变时不得有触发器写入: ${w.sql.slice(0, 80)}`)
+
+  // ③ 同一条同步路径改片名：旧片名不出现在任何其他字段，新旧拼音互不包含
+  const newCard = { ...baseCard, title: '新星剧' }
+  await syncSingleShow(env, async () => { throw new Error('不应抓上游') }, newCard)
+  const row = sqlite.prepare("SELECT title, pinyin_full, pinyin_initials FROM shows WHERE id='sg1'").get()
+  assert.equal(row.title, '新星剧')
+  assert.equal(row.pinyin_full, 'xinxingju')
+  assert.equal(row.pinyin_initials, 'xxj')
+  const newFull = await (await request('/api/list?q=xinxingju')).json()
+  assert.ok(newFull.items.some((x) => x.id === 'sg1'), '新片名全拼应能搜到')
+  const newInit = await (await request('/api/list?q=xxj')).json()
+  assert.ok(newInit.items.some((x) => x.id === 'sg1'), '新片名首字母应能搜到')
+  const oldFull = await (await request('/api/list?q=jiuguangju')).json()
+  assert.ok(!oldFull.items.some((x) => x.id === 'sg1'), '旧片名全拼不应再搜到')
+  const oldTitle = await (await request('/api/list?q=' + encodeURIComponent('旧光剧'))).json()
+  assert.ok(!oldTitle.items.some((x) => x.id === 'sg1'), '旧片名不应再搜到')
+  // FTS 索引里新全拼命中、旧全拼不命中
+  const rowid = sqlite.prepare("SELECT rowid FROM shows WHERE id='sg1'").get().rowid
+  const hitNew = sqlite.prepare("SELECT rowid FROM shows_aux WHERE shows_aux MATCH '\"xinxingju\"'").all().map((r) => r.rowid)
+  const hitOld = sqlite.prepare("SELECT rowid FROM shows_aux WHERE shows_aux MATCH '\"jiuguangju\"'").all().map((r) => r.rowid)
+  assert.ok(hitNew.includes(rowid))
+  assert.ok(!hitOld.includes(rowid))
 })

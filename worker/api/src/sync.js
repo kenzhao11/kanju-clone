@@ -1,6 +1,7 @@
 // 增量同步：上游「最近更新」→ D1（shows / episodes）
 // 只处理 updated_at 有变化或新出现的剧，避免每次全量抓 5000 部。
 import { syncEpisodes, episodeCount, needsEpisodes } from './episodes.js'
+import { resolveShowId, mergeShowAfterIngest } from './show-merge.js'
 
 const J = (v) => JSON.stringify(v ?? [])
 const S = (v) => (v === null || v === undefined ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? String(v) : v)
@@ -84,6 +85,12 @@ export async function syncOnce(env, fetchJson, { maxShows = 20, maxPages = 3, lo
       }
       if (!c.id) continue
       out.seen++
+      // 已被合并掉的旧 id 不再重新入库（详情/播放/进度由 show_merges 映射到主条目）。
+      const mappedId = await resolveShowId(env, c.id).catch(() => c.id)
+      if (mappedId !== c.id) {
+        out.skipped++
+        continue
+      }
 
       const row = await env.DB.prepare('SELECT updated_at, episode_count, heat_value, description FROM shows WHERE id=?').bind(c.id).first()
       const existingEps = await episodeCount(env, c.id)
@@ -142,6 +149,12 @@ export async function syncOnce(env, fetchJson, { maxShows = 20, maxPages = 3, lo
       } catch (e) {
         out.errors.push(`episodes ${c.id.slice(0, 12)}: ${String(e.message || e).slice(0, 60)}`)
       }
+      // 新入库/更新的条目：写拼音与合并键，同组合重复条目立即按规则合并。
+      try {
+        await mergeShowAfterIngest(env, c.id)
+      } catch (e) {
+        out.errors.push(`merge ${c.id.slice(0, 12)}: ${String(e.message || e).slice(0, 60)}`)
+      }
     }
 
   }
@@ -198,6 +211,16 @@ export function buildShowBindArgs(c) {
 export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdbMedia = '', requirePlayable = false } = {}) {
   const out = { id: String(card?.id || ''), episodes: 0, errors: [] }
   if (!out.id) throw new Error('card.id 不能为空')
+  const mappedId = await resolveShowId(env, out.id).catch(() => out.id)
+  if (mappedId !== out.id) {
+    // 这个 id 已合并进主条目：不重新写入副条目，tmdb 信息记到主条目上。
+    out.mergedInto = mappedId
+    out.id = mappedId
+    if (Number(tmdbId) > 0 && (tmdbMedia === 'movie' || tmdbMedia === 'tv')) {
+      await env.DB.prepare('UPDATE shows SET tmdb_id=?, tmdb_media=? WHERE id=?').bind(Math.round(Number(tmdbId)), tmdbMedia, out.id).run()
+    }
+    return out
+  }
   const existingRow = await env.DB.prepare('SELECT updated_at, episode_count, heat_value, description FROM shows WHERE id=?').bind(out.id).first().catch(() => null)
   const existingEps = await episodeCount(env, out.id)
   await env.DB.prepare(UPSERT_SHOW).bind(...buildShowBindArgs(card)).run()
@@ -227,6 +250,13 @@ export async function syncSingleShow(env, fetchJson, card, { tmdbId = null, tmdb
   }
   if (Number(tmdbId) > 0 && (tmdbMedia === 'movie' || tmdbMedia === 'tv')) {
     await env.DB.prepare('UPDATE shows SET tmdb_id=?, tmdb_media=? WHERE id=?').bind(Math.round(Number(tmdbId)), tmdbMedia, out.id).run()
+  }
+  try {
+    const primaryId = await mergeShowAfterIngest(env, out.id)
+    if (primaryId && primaryId !== out.id) out.mergedInto = primaryId
+    if (primaryId) out.id = primaryId
+  } catch (e) {
+    out.errors.push(`merge: ${String(e.message || e).slice(0, 80)}`)
   }
   return out
 }

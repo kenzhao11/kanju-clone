@@ -29,9 +29,16 @@ export function heatRowCompare(a, b) {
   return ia < ib ? -1 : ia > ib ? 1 : 0
 }
 
+// 输入规范化：全半角统一、转小写、去掉所有空白（全拼/首字母搜索忽略大小写与空格）。
+export function normalizeQueryText(q) {
+  return String(q || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+}
+
 // trigram 分词要求至少有连续 >=3 个字母/数字字符才能走 FTS 索引；
 // 不满足（单字、两字中文名等）回退 LIKE。FTS 只用来筛候选超集，最终仍套原 LIKE 条件保证结果完全一致。
-export function searchFilter(q, columns) {
+// pinyin=true 时额外支持：片名包含（忽略空格/大小写）、首字母包含、全拼前缀。
+// directSql 供调用方做「片名直中在前、拼音/其他命中在后」的排序前缀。
+export function searchFilter(q, columns, { pinyin = false } = {}) {
   const keyword = String(q || '').trim()
   if (!keyword) return null
   const like = `%${keyword}%`
@@ -43,14 +50,30 @@ export function searchFilter(q, columns) {
     const len = [...run].length
     if (len >= 3 && len > [...token].length) token = run
   }
-  if (!token) return { sql: likeSql, args, usedFts: false }
-  if ([...token].length > 60) token = [...token].slice(0, 60).join('')
-  const phrase = '"' + token.replace(/"/g, '""') + '"'
-  // 注意：外层查询 FROM shows（不加别名），shows.rowid 指向 shows 主表行
+  let baseSql = likeSql
+  let baseArgs = args
+  let usedFts = false
+  if (token) {
+    if ([...token].length > 60) token = [...token].slice(0, 60).join('')
+    const phrase = '"' + token.replace(/"/g, '""') + '"'
+    // 注意：外层查询 FROM shows（不加别名），shows.rowid 指向 shows 主表行
+    baseSql = `shows.rowid IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?) AND ${likeSql}`
+    baseArgs = [phrase, ...args]
+    usedFts = true
+  }
+  const norm = normalizeQueryText(keyword)
+  const directSql = `REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ?`
+  const directArgs = [`%${norm}%`]
+  if (!pinyin) return { sql: baseSql, args: baseArgs, usedFts, directSql, directArgs }
+  const pinyinSql = /^[a-z0-9]+$/.test(norm) ? '(pinyin_initials LIKE ? OR pinyin_full LIKE ?)' : ''
+  const pinyinArgs = pinyinSql ? [`%${norm}%`, `${norm}%`] : []
+  const parts = [`(${baseSql})`, directSql, ...(pinyinSql ? [pinyinSql] : [])]
   return {
-    sql: `shows.rowid IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?) AND ${likeSql}`,
-    args: [phrase, ...args],
-    usedFts: true,
+    sql: `(${parts.join(' OR ')})`,
+    args: [...baseArgs, ...directArgs, ...pinyinArgs],
+    usedFts,
+    directSql,
+    directArgs,
   }
 }
 

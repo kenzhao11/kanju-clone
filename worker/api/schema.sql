@@ -38,7 +38,10 @@ CREATE TABLE IF NOT EXISTS shows (
   availability_state TEXT,
   availability_label TEXT,
   detail_url TEXT,
-  fetched_at TEXT
+  fetched_at TEXT,
+  pinyin_full TEXT NOT NULL DEFAULT '',
+  pinyin_initials TEXT NOT NULL DEFAULT '',
+  merge_key TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS episodes (
@@ -229,6 +232,7 @@ CREATE TABLE IF NOT EXISTS netflix_top10_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_netflix_entries_period ON netflix_top10_entries(week_start, region, media_type);
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb_id ON shows(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_shows_merge_key ON shows(merge_key);
 
 
 -- v16：行数统计缓存表（替代列表 COUNT(*) 与后台多表 COUNT(*)）
@@ -313,3 +317,39 @@ CREATE TRIGGER IF NOT EXISTS trg_shows_fts_ad AFTER DELETE ON shows BEGIN
   VALUES('delete', old.rowid, old.title, old.aliases, old.genres, old.actors, old.description);
 END;
 
+
+-- v18：全拼/首字母搜索字段、重复条目合并映射与追加线路、播放地址真实格式缓存
+CREATE TABLE IF NOT EXISTS show_merges (
+  old_id TEXT PRIMARY KEY,
+  primary_id TEXT NOT NULL,
+  merged_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_show_merges_primary ON show_merges(primary_id);
+
+CREATE TABLE IF NOT EXISTS merged_sources (
+  show_id TEXT NOT NULL,
+  ep_idx INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  label TEXT NOT NULL,
+  origin_show_id TEXT NOT NULL DEFAULT '',
+  origin_label TEXT NOT NULL DEFAULT '',
+  url TEXT,
+  kind TEXT,
+  fingerprint TEXT,
+  segments INTEGER,
+  duration REAL,
+  quality INTEGER,
+  status TEXT,
+  checked_at TEXT,
+  PRIMARY KEY (show_id, ep_idx, provider, label)
+);
+CREATE INDEX IF NOT EXISTS idx_merged_sources_show ON merged_sources(show_id, ep_idx);
+
+CREATE TABLE IF NOT EXISTS play_format_cache (
+  show_id TEXT NOT NULL,
+  ep_idx INTEGER NOT NULL,
+  line_key TEXT NOT NULL,
+  ext TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (show_id, ep_idx, line_key)
+);

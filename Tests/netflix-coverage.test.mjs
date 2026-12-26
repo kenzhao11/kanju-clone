@@ -413,7 +413,8 @@ test('Worker Netflix 并发补抓通过原子领取额度最多写入 60 条', a
     const url = String(input)
     if (url.includes('/episodes?')) return new Response(JSON.stringify({ episodes: [{ number: 1, title: '正片', token: 'token' }], pagination: { has_more: false, offset: 0, limit: 48 } }), { status: 200 })
     const id = decodeURIComponent(new URL(url).pathname.split('/').pop())
-    return new Response(JSON.stringify({ id, title: '并发测试', year: 2026, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }), { status: 200 })
+    // 标题带 id，避免 60 部同名同年同分类影片按 0.1.16 合并规则并成 1 条（本用例只测并发额度）。
+    return new Response(JSON.stringify({ id, title: '并发测试-' + id, year: 2026, content_kind: 'movie', episode_count: 1, available_episode_count: 1 }), { status: 200 })
   }
   t.after(() => { globalThis.fetch = originalFetch })
   const itemsA = Array.from({ length: 60 }, (_, i) => ({ id: 'concurrent-a-' + i, tmdbId: 900000 + i, tmdbMedia: 'movie' }))

@@ -132,3 +132,12 @@ wrangler secret put TVBOX_KEY
 - 线路第一条固定为「默认」并覆盖全部集；其余线路只来自 `sources` 表中 `status='ok'` 的记录，按 `lineKey` 跨集对齐、按 `orderLines` 排序；某集没有该线路就不列这一集，不做逐集补全。展示线路名会清洗 `$`/`#`，但播放地址里的 `lineKey` 保留原始标签并做 URL 编码。
 - 播放端点指定具体 `lineKey` 时按原线路严格匹配，不可用直接返回错误，不静默换线；只有「默认」按网站规则自动选线并允许回落。需要 Referer/额外请求头的线路在探测阶段不会以 `ok` 落盘，因此不会出现在列表中；`/play` 不做视频代理。
 - 密钥错或缺：`vod` 返回空 `list`，`tvbox.json` 返回空 `sites`，`/play` 返回 403。两份 `wrangler.toml` 显式关闭 `[observability]`/Workers Logs；日志和错误响应不输出完整 URL 或密钥（`zhuiju-web` 转发 `/tv/` 异常时只返回固定错误）。
+
+## 第三轮修复（fix/server-round3，migrate-v18）
+
+- 迁移脚本 `scripts/round3-migrate.mjs`：幂等补列/建表（`shows.pinyin_full/pinyin_initials/merge_key`、`show_merges`、`merged_sources`、`play_format_cache`）→ 回填全拼/首字母与合并键 → 按规则合并重复条目；支持 `--db <D1_ID>`（D1 HTTP API，凭据只读环境变量 `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`）与 `--sqlite <file>` 本地预演，`--dry-run` 只出计划，`--report <json>` 输出合并组明细。
+- 分类对应表统一在 `src/content-kind.js`：`series/short_drama→1 电视剧`、`movie→2 电影`、`anime/animation→3 动漫`、`variety/documentary/sports→4 综艺`；`/tv` 与 `/api/list` 共用，网页综艺分类补回漏掉的 `sports`。上游个别标错（如《鱿鱼游戏 第2季》被标 variety、部分真人剧被标 anime）不按片名硬编码改类。
+- 重复合并规则：规范化片名相同（NFKC + 小写 + 去空白标点）+ 两年份非空且相同 + 映射后分类相同；主条目取分集实际条数多者，同则入库更早者。副条目线路写入 `merged_sources`（重名标签追加 2/3…），旧 id 记入 `show_merges`：详情/播放/线路/进度接口自动映射到主条目；同步入库（`sync.js`）对新条目调用同一合并逻辑。
+- 全拼搜索：`src/pinyin.js` 提供全拼与首字母；`/tv` 的 `wd` 与 `/api/list` 的 `q` 支持片名包含（忽略大小写空格）、首字母包含、全拼前缀，排序片名直中在前、其余保持原排序；`/tv` 搜索 `total/pagecount` 精确计入拼音命中。
+- 播放地址后缀：详情里默认线路按 `play_format_cache`（`/tv/<key>/play` 实际探测后落库）→ 原站默认对照表 → 已落盘 sources 推断真实格式，MP4 用 `.mp4`、HLS 保持 `.m3u8`；推断不出时保持 `.m3u8`。播放端点同时接受 `.m3u8`/`.mp4`，旧地址继续 302 到同一视频。
+- 评分：上游 kanju32 接口（catalog/browse/detail/resolve）没有 `vod_score`/`vod_douban_score` 或任何评分字段，未做采集与补历史；详情预留 `vod_score` 字段固定返回空字符串，不编造、不抓第三方。

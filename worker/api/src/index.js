@@ -20,7 +20,7 @@ import { mergeEpisodes, officialEpisodeCount } from './episode-merge.js'
 import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
 import { searchFilter, readKindTotal, queryHeatRows } from './catalog-query.js'
 import { kindsForCat, typeIdForKind } from './content-kind.js'
-import { resolveShowId, findMergedLine, mergeShowAfterIngest } from './show-merge.js'
+import { resolveShowId, findMergedLine, mergeShowAfterIngest, NOT_HIDDEN_SHOW_SQL, readVisibleKindTotal, hiddenSecondaryCount, loadShowMergeMap } from './show-merge.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -100,6 +100,7 @@ async function maccmsVod(env, u, request, tv, ctx) {
   if (t) cacheUrl.searchParams.set('t', t)
   cacheUrl.searchParams.set('pg', String(page))
   cacheUrl.searchParams.set('cv', await getCatalogCacheEpoch(env))
+  cacheUrl.searchParams.set('v', 'r3b')
   const cacheKey = new Request(cacheUrl.toString(), { headers: { accept: 'application/json' } })
   if (!wd && cache) {
     const hit = await cache.match(cacheKey).catch(() => null)
@@ -115,14 +116,15 @@ async function maccmsVod(env, u, request, tv, ctx) {
     const conds = []
     const args = []
     if (kinds) { conds.push(`content_kind IN (${kinds.map(() => '?').join(',')})`); args.push(...kinds) }
+    conds.push(NOT_HIDDEN_SHOW_SQL)
     conds.push(sf.sql)
     args.push(...sf.args)
     const fetched = await dbAll(
       env,
       `SELECT ${select}, COUNT(*) OVER() AS __total FROM shows WHERE ${conds.join(' AND ')}
-       ORDER BY CASE WHEN ${sf.directSql} THEN 0 ELSE 1 END, heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
+       ORDER BY ${sf.groupRankSql}, heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
       ...args,
-      ...sf.directArgs,
+      ...sf.groupRankArgs,
       limit,
       offset
     ).catch(() => [])
@@ -134,11 +136,11 @@ async function maccmsVod(env, u, request, tv, ctx) {
     else total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows WHERE ${conds.join(' AND ')}`, ...args).catch(() => null))?.n || 0)
   } else {
     // 非搜索总数读 stats 表（stats 不可用时才回退 COUNT(*)）。
-    const kindFilter = kinds ? ` WHERE content_kind IN (${kinds.map(() => '?').join(',')})` : ''
+    const kindFilter = kinds ? ` WHERE content_kind IN (${kinds.map(() => '?').join(',')}) AND ${NOT_HIDDEN_SHOW_SQL}` : ` WHERE ${NOT_HIDDEN_SHOW_SQL}`
     const kindArgs = kinds || []
-    total = (await readKindTotal(env, kinds))
+    total = (await readVisibleKindTotal(env, kinds, readKindTotal))
       ?? Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${kindFilter}`, ...kindArgs).catch(() => null))?.n || 0)
-    rows = await queryHeatRows(env, { select, kinds, offset, limit })
+    rows = await queryHeatRows(env, { select, kinds, extraWhere: NOT_HIDDEN_SHOW_SQL, offset, limit })
   }
   const body = maccmsList({ rows, total, page, limit })
   if (!wd && cache) {
@@ -1884,6 +1886,20 @@ async function saveUserProgress(env, userId, item) {
   )
 }
 
+function filterCalendarDays(days, mergeMap) {
+  if (!Array.isArray(days)) return []
+  return days.map((day) => {
+    if (!day || typeof day !== 'object') return day
+    const copy = { ...day }
+    for (const key of ['items', 'cards', 'shows', 'list']) {
+      if (Array.isArray(day[key])) {
+        copy[key] = day[key].filter((it) => it && !mergeMap.has(String(it.id || '')) && !mergeMap.has(String(it.showId || it.show_id || '')))
+      }
+    }
+    return copy
+  })
+}
+
 async function netflixTop10Payload(env, origin = '') {
   const absPoster = (raw) => (raw && String(raw).startsWith('/') && origin ? String(origin).replace(/\/+$/, '') + raw : (raw || ''))
   const meta = await dbFirst(env, 'SELECT week_start,week_end,label,fetched_at,entry_count FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
@@ -1893,7 +1909,9 @@ async function netflixTop10Payload(env, origin = '') {
     return { object: 'netflix-top10', available: false, period: null, updatedAt: 0, regions: regionsMeta, lists: emptyLists() }
   }
   const rows = await dbAll(env, 'SELECT * FROM netflix_top10_entries WHERE week_start=? ORDER BY region,media_type,rank', meta.week_start).catch(() => [])
-  const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => String(r.show_id)))]
+  const mergeMap = await loadShowMergeMap(env)
+  const resolveMappedId = (id) => mergeMap.get(String(id)) || String(id)
+  const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => resolveMappedId(r.show_id)))]
   const byId = new Map()
   const epStats = new Map()
   for (let i = 0; i < showIds.length; i += 80) {
@@ -1916,7 +1934,7 @@ async function netflixTop10Payload(env, origin = '') {
   const lists = emptyLists()
   for (const row of rows) {
     if (!lists[row.region] || !lists[row.region][row.media_type]) continue
-    const show = row.in_library ? byId.get(String(row.show_id || '')) : null
+    const show = row.in_library ? byId.get(resolveMappedId(row.show_id || '')) : null
     const st = show ? epStats.get(String(show.id)) : null
     const playableCount = !show ? 0
       : st ? Number(st.playable_eps || 0)
@@ -2119,21 +2137,22 @@ export default {
       }
 
       if (u.pathname === '/api/home-calendar') {
-        const cacheKey = new Request(new URL('/api/home-calendar?week=current', request.url))
-        const cache = caches.default
-        const cached = await cache.match(cacheKey)
+        const cacheKey = new Request(new URL('/api/home-calendar?v=r3b&week=current', request.url))
+        const cache = defaultCache()
+        const cached = cache ? await cache.match(cacheKey) : null
         if (cached) return cached
         const upstream = await fetchJson(env, '/v1/watch-calendar?view=weekly&week=current&sort=heat&kind=all&limit=4')
-        const response = new Response(JSON.stringify({ object: 'home-calendar', days: upstream.days || [] }), {
+        const mergeMap = await loadShowMergeMap(env)
+        const response = new Response(JSON.stringify({ object: 'home-calendar', days: filterCalendarDays(upstream.days || [], mergeMap) }), {
           headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' },
         })
-        await cache.put(cacheKey, response.clone())
+        if (cache) await cache.put(cacheKey, response.clone())
         return response
       }
 
       if (u.pathname === '/api/home-feed') {
         const cv = await getCatalogCacheEpoch(env)
-        const cacheKey = new Request(new URL(`/api/home-feed?v=8&cv=${encodeURIComponent(cv)}`, request.url))
+        const cacheKey = new Request(new URL(`/api/home-feed?v=r3b8&cv=${encodeURIComponent(cv)}`, request.url))
         const cache = defaultCache()
         const cached = cache ? await cache.match(cacheKey).catch(() => null) : null
         if (cached) return cached
@@ -2155,6 +2174,7 @@ export default {
           heatValue: row.heat_value,
           updatedAt: textOf(row.updated_at),
         })
+        const mergeMap = await loadShowMergeMap(env)
         const [feedRows, calendar] = await Promise.all([
           dbAll(env, 'SELECT row_id,title,subtitle,position,items FROM feed_rows ORDER BY position').catch(() => []),
           fetchJson(env, '/v1/watch-calendar?view=weekly&week=current&sort=heat&kind=all&limit=4').catch(() => ({ days: [] })),
@@ -2163,7 +2183,10 @@ export default {
         const order = []
         if (feedRows.length) {
           // 栏目顺序、标题、条目全部来自原站 feed，逐条一致；高清图字段以 shows 表为准补入。
-          const feedItems = feedRows.map((r) => ({ ...r, items: parseJSON(r.items, []) }))
+          const feedItems = feedRows.map((r) => ({
+            ...r,
+            items: parseJSON(r.items, []).filter((it) => it && !mergeMap.has(String(it.id || '')) && !mergeMap.has(String(it.show_id || ''))),
+          }))
           const feedIds = [...new Set(feedItems.flatMap((r) => r.items.map((it) => it && it.id).filter(Boolean)))]
           const hdById = new Map()
           for (let i = 0; i < feedIds.length; i += 80) {
@@ -2184,16 +2207,18 @@ export default {
           }
         } else {
           // 还没跑过栏目同步：先用分类热度拼一版，等首次同步后自动切换
+          const hideWhere = `WHERE ${NOT_HIDDEN_SHOW_SQL}`
+          const hideAnd = `AND ${NOT_HIDDEN_SHOW_SQL}`
           const legacy = [
-            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
-            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
-            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
-            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
-            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
-            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows ${hideWhere} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
+            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
+            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
+            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
+            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ${hideAnd} ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' AND genres LIKE ? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
+            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
           ]
           const titles = { hot: '大家都在看', kr: '韩剧在追', jp: '日剧上新', us: '美剧续看', cn: '国产新剧', 'movie-high': '高分电影', 'movie-hot': '电影热播', theater: '院线热映', 'anime-series': '动画连载' }
           const results = await env.DB.batch(legacy.map(([, sql, args]) => env.DB.prepare(sql).bind(...args)))
@@ -2207,7 +2232,7 @@ export default {
           const variety = await dbAll(
             env,
             `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
-             FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' ORDER BY r.rank LIMIT 12`
+             FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' AND s.id NOT IN (SELECT old_id FROM show_merges) ORDER BY r.rank LIMIT 12`
           ).catch(() => [])
           if (variety.length) {
             rows['variety-hot'] = variety.map(itemOfRow)
@@ -2217,7 +2242,7 @@ export default {
             else order.push(entry)
           }
         }
-        const body = { object: 'home-feed', rows, order, calendar: calendar.days || [] }
+        const body = { object: 'home-feed', rows, order, calendar: filterCalendarDays(calendar.days || [], mergeMap) }
         const response = json(body, 200, 'public, max-age=300')
         if (cache) await cache.put(cacheKey, response.clone()).catch(() => {})
         return response
@@ -2233,7 +2258,7 @@ export default {
         const map = new Map(rows.map((r) => [r.key, r]))
         const val = (k) => Number(map.get(k)?.value || 0)
         const updatedAt = map.get('shows')?.updated_at || ''
-        return json({ object: 'stats', shows: val('shows'), episodes: val('episodes'), sources: val('sources'), origin_defaults: val('origin_defaults'), updatedAt }, 200, 'public, max-age=300')
+        return json({ object: 'stats', shows: Math.max(0, val('shows') - await hiddenSecondaryCount(env)), episodes: val('episodes'), sources: val('sources'), origin_defaults: val('origin_defaults'), updatedAt }, 200, 'public, max-age=300')
       }
 
       if (u.pathname === '/api/list') {
@@ -2248,8 +2273,8 @@ export default {
         const page = Math.max(1, Number(u.searchParams.get('page') || 1))
         const kindList = cat ? kindsForCat(cat) : null
         const kindWhere = kindList ? `content_kind IN (${kindList.map(() => '?').join(',')})` : ''
-        // 非 kind 的附加过滤条件
-        const where = []
+        // 非 kind 的附加过滤条件（隐藏已合并副条目）
+        const where = [NOT_HIDDEN_SHOW_SQL]
         const args = []
         if (area) {
           where.push('area LIKE ?')
@@ -2277,7 +2302,7 @@ export default {
         // 首页与分类列表对所有人一致：Cache API 缓存 5 分钟；搜索不进共享缓存。
         const cache = defaultCache()
         const cv = q ? '' : await getCatalogCacheEpoch(env)
-        const cacheKey = q ? null : new Request(new URL(`/api/list?v=5&cv=${encodeURIComponent(cv)}&` + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
+        const cacheKey = q ? null : new Request(new URL(`/api/list?v=r3b6&cv=${encodeURIComponent(cv)}&` + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
         if (cache && cacheKey) {
           const cached = await cache.match(cacheKey).catch(() => null)
           if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' } })
@@ -2304,9 +2329,9 @@ export default {
           qArgs.push(...sf.args)
           const fetched = await dbAll(
             env,
-            `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY CASE WHEN ${sf.directSql} THEN 0 ELSE 1 END, ${orderBy} LIMIT ? OFFSET ?`,
+            `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY ${sf.groupRankSql}, ${orderBy} LIMIT ? OFFSET ?`,
             ...qArgs,
-            ...sf.directArgs,
+            ...sf.groupRankArgs,
             limit + 1,
             offset
           ).catch(() => [])
@@ -2315,7 +2340,7 @@ export default {
           total = null
         } else {
           const simpleKindOnly = !area && !areaGroup && !genre && !minEpisodes
-          if (simpleKindOnly) total = (await readKindTotal(env, kindList)) ?? -1
+          if (simpleKindOnly) total = (await readVisibleKindTotal(env, kindList, readKindTotal)) ?? -1
           if (total < 0 || total === null || (!simpleKindOnly)) {
             const conds = []
             const cArgs = []
@@ -2328,11 +2353,10 @@ export default {
           }
           if (useHotRank) {
             // 分类热榜：按原站 heat_desc 分类名次排序，之后按热度补足，整条排序对所有页同一口径。
-            const kindClause = kindList ? `WHERE s.content_kind IN (${kindList.map(() => '?').join(',')})` : ''
             rows = await dbAll(
               env,
               `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
-               FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
+               FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? WHERE ${[kindWhere ? kindWhere.replace(/content_kind/g, 's.content_kind') : '', 's.id NOT IN (SELECT old_id FROM show_merges)'].filter(Boolean).join(' AND ')}
                ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
               hotKind,
               ...(kindList || []),

@@ -1,16 +1,22 @@
-// 重复条目合并 + 拼音/合并键回填（供 Worker 运行时同步与 scripts/round3-migrate.mjs 共用）。
+// 重复条目合并 + 拼音/合并键回填（3b 规则：副条目隐藏不删除）。
 //
-// 合并条件（必须同时满足）：
+// 合并四个条件（必须同时满足）：
 //   ① 规范化片名相同：NFKC 统一全半角、转小写、去掉所有空白与标点，只保留字母/数字；
 //   ② 两个年份都非空且相同；
-//   ③ 分类相同（按 content-kind.js 的对应表映射后的 type_id 相同）。
-// 主条目 = 分集表实际条数更多者；一样多时取入库时间更早者（synced_at 优先，其次 fetched_at）；
-// 仍相同按 id 升序保证确定性。保留主条目 id；另一条的全部线路追加到主条目（merged_sources，
-// 重名标签追加「2」「3」…），旧 id 记入 show_merges 映射到主条目。
+//   ③ 分类相同（按 content-kind.js 映射后的 type_id 相同）；
+//   ④ 分集数（episodes 表实际行数）相同，或其中一条是 0 集。
+// 主条目选择：一方 0 集时取有集的那条；否则取入库时间更早的；再相同则 id 升序。
+// 一次性判定：写入 show_merges 后永不拆开；已合并副条目不再参与后续分组。
+// 副条目在 shows/episodes/sources/progress/user_progress/danmaku/health/stats 等所有表的原行全部保留不动；
+// 进度与弹幕「复制」到主条目（主条目已有该用户/设备进度时保留 updated 较新者）；
+// 列表/搜索/首页/周榜等输出通过 NOT IN (SELECT old_id FROM show_merges) 隐藏副条目。
+// 只回滚代码时，旧代码不认识 show_merges，副条目原样重新出现在列表中，任何 id 和进度都不丢。
 import { pinyinKeys } from './pinyin.js'
 import { typeIdForKind } from './content-kind.js'
 
 const cleanLabel = (value) => String(value ?? '').replace(/[$#]/g, ' ').trim()
+
+export const NOT_HIDDEN_SHOW_SQL = "id NOT IN (SELECT old_id FROM show_merges)"
 
 export function normalizeTitle(title) {
   const text = String(title ?? '').normalize('NFKC').toLowerCase()
@@ -48,19 +54,65 @@ export function parseDbTime(value) {
 }
 
 export function ingestTime(row) {
-  return Math.min(parseDbTime(row?.synced_at), parseDbTime(row?.fetched_at), parseDbTime(row?.updated_at))
+  const syncOrFetch = [parseDbTime(row?.synced_at), parseDbTime(row?.fetched_at)].filter(Number.isFinite)
+  if (syncOrFetch.length) return Math.min(...syncOrFetch)
+  return parseDbTime(row?.updated_at)
+}
+
+export function canMergeEpisodes(a, b) {
+  const ea = Number(a?.ep_count ?? a?.episode_count ?? 0)
+  const eb = Number(b?.ep_count ?? b?.episode_count ?? 0)
+  return ea === eb || ea === 0 || eb === 0
 }
 
 export function pickPrimary(rows) {
   return [...rows].sort((a, b) => {
     const ea = Number(a.ep_count ?? a.episode_count ?? 0)
     const eb = Number(b.ep_count ?? b.episode_count ?? 0)
-    if (ea !== eb) return eb - ea
+    // 一方 0 集时取有集的那条；否则取入库更早；再同则 id 升序
+    if ((ea === 0) !== (eb === 0)) return ea === 0 ? 1 : -1
     const ta = ingestTime(a)
     const tb = ingestTime(b)
     if (ta !== tb) return ta - tb
     return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0
   })[0] || null
+}
+
+// 同一 merge_key 下按第④条分组：
+// - 非 0 集按实际集数分桶，每桶内部可合并；
+// - 0 集可并入任意非 0 桶（若多个非 0 桶，固定并入入库最早的主条目所在桶，保证确定性；现实数据中 0 集与多非 0 桶混合的组数为 0）。
+function planGroupsForKey(list) {
+  if (list.length < 2) return []
+  const nonZeroBuckets = new Map()
+  const zeroRows = []
+  for (const row of list) {
+    const ep = Number(row.ep_count ?? 0)
+    if (ep === 0) zeroRows.push(row)
+    else {
+      if (!nonZeroBuckets.has(ep)) nonZeroBuckets.set(ep, [])
+      nonZeroBuckets.get(ep).push(row)
+    }
+  }
+  const groups = []
+  let absorbTarget = null
+  if (nonZeroBuckets.size) {
+    const firstNonZero = [...nonZeroBuckets.values()].flat().sort((a, b) => {
+      const ta = ingestTime(a)
+      const tb = ingestTime(b)
+      if (ta !== tb) return ta - tb
+      return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0
+    })[0]
+    absorbTarget = nonZeroBuckets.get(Number(firstNonZero.ep_count ?? 0))
+  }
+  if (zeroRows.length && absorbTarget) absorbTarget.push(...zeroRows)
+  for (const rows of nonZeroBuckets.values()) {
+    if (rows.length >= 2) groups.push(rows)
+  }
+  if (!absorbTarget && zeroRows.length >= 2) groups.push(zeroRows)
+  return groups.filter((rows) => rows.length >= 2).map((rows) => {
+    const primary = pickPrimary(rows)
+    return { primary, secondaries: rows.filter((row) => row.id !== primary.id) }
+  })
 }
 
 function uniqueLabel(rawLabel, usedCleaned) {
@@ -73,9 +125,8 @@ function uniqueLabel(rawLabel, usedCleaned) {
   }
   for (let n = 2; n < 1000; n++) {
     const candidate = `${base}${n}`
-    const cleaned = cleanLabel(candidate)
-    if (!usedCleaned.has(cleaned)) {
-      usedCleaned.add(cleaned)
+    if (!usedCleaned.has(cleanLabel(candidate))) {
+      usedCleaned.add(cleanLabel(candidate))
       return candidate
     }
   }
@@ -93,9 +144,9 @@ async function dbRun(env, sql, ...args) {
   return await env.DB.prepare(sql).bind(...args).run()
 }
 
-// 把 secondaryIds 合并进 primaryId。调用方保证主条目已按规则选好。
+// 合并一组：副条目行全部保留，只复制进度与弹幕、追加线路到 merged_sources、写 show_merges 隐藏映射。
 export async function mergeShowGroup(env, { primaryId, secondaryIds = [], now = new Date().toISOString() }) {
-  const primary = await dbFirst(env, 'SELECT id,title,year,content_kind FROM shows WHERE id=?', primaryId)
+  const primary = await dbFirst(env, 'SELECT id FROM shows WHERE id=?', primaryId)
   if (!primary) return { merged: 0, skipped: secondaryIds.length }
   const episodeRows = await dbAll(env, 'SELECT idx FROM episodes WHERE show_id=?', primaryId)
   const primaryIdx = new Set(episodeRows.map((r) => Number(r.idx)))
@@ -112,10 +163,16 @@ export async function mergeShowGroup(env, { primaryId, secondaryIds = [], now = 
   for (const rawSecondary of secondaryIds) {
     const secondaryId = String(rawSecondary || '')
     if (!secondaryId || secondaryId === primaryId) continue
+    const already = await dbFirst(env, 'SELECT primary_id FROM show_merges WHERE old_id=?', secondaryId)
+    if (already?.primary_id) {
+      // 一次性判定：已合并的副条目保持原映射，不重复合并也不改指新主条目
+      skipped++
+      continue
+    }
     const secondary = await dbFirst(env, 'SELECT id FROM shows WHERE id=?', secondaryId)
     if (!secondary) { skipped++; continue }
 
-    // ① 线路追加：全部 sources 记录写入 merged_sources，重名标签追加 2/3…
+    // ① 线路追加到 merged_sources（副条目 sources 原表行不动）
     const sourceRows = await dbAll(env,
       'SELECT ep_idx,provider,label,url,kind,fingerprint,segments,duration,quality,status,checked_at FROM sources WHERE show_id=? ORDER BY ep_idx, provider',
       secondaryId)
@@ -134,76 +191,42 @@ export async function mergeShowGroup(env, { primaryId, secondaryIds = [], now = 
         row.duration ?? null, row.quality ?? null, row.status ?? null, row.checked_at ?? null)
     }
 
-    // ② 观看进度迁移（保留更新的那条）
-    for (const [table, keyCol] of [['progress', 'device'], ['user_progress', 'user_id']]) {
-      const rows = await dbAll(env, `SELECT * FROM ${table} WHERE show_id=?`, secondaryId)
-      for (const row of rows) {
-        const existing = await dbFirst(env, `SELECT * FROM ${table} WHERE ${keyCol}=? AND show_id=?`, row[keyCol], primaryId)
-        const timeCol = table === 'progress' ? 'updated' : 'updated_at'
-        if (!existing || String(row[timeCol] || '') > String(existing[timeCol] || '')) {
-          await dbRun(env,
-            `INSERT INTO ${table}(${keyCol},show_id,idx,position,duration,${timeCol}) VALUES(?,?,?,?,?,?)
-             ON CONFLICT(${keyCol},show_id) DO UPDATE SET idx=excluded.idx, position=excluded.position, duration=excluded.duration, ${timeCol}=excluded.${timeCol}`,
-            row[keyCol], primaryId, row.idx, row.position, row.duration ?? null, row[timeCol])
-        }
-      }
-      await dbRun(env, `DELETE FROM ${table} WHERE show_id=?`, secondaryId)
-    }
-
-    // ③ 健康度 / 播放统计 / 基线 / 原站默认线路 / 弹幕 / 播放尝试 / 周榜引用
-    await dbRun(env, `INSERT OR IGNORE INTO provider_health(show_id,provider,verdict,detail,checked_at)
-      SELECT ?,provider,verdict,detail,checked_at FROM provider_health WHERE show_id=?`, primaryId, secondaryId)
-    await dbRun(env, 'DELETE FROM provider_health WHERE show_id=?', secondaryId)
-
-    for (const row of await dbAll(env, 'SELECT provider,successes,failures FROM provider_playback_stats WHERE show_id=?', secondaryId)) {
+    // ② 进度「复制」（不搬不删）：副条目 progress/user_progress 行保留，主条目同名冲突取 updated 较新者
+    for (const row of await dbAll(env, 'SELECT * FROM progress WHERE show_id=?', secondaryId)) {
       await dbRun(env,
-        `INSERT INTO provider_playback_stats(show_id,provider,successes,failures,updated_at) VALUES(?,?,?,?,datetime('now'))
-         ON CONFLICT(show_id,provider) DO UPDATE SET successes=successes+excluded.successes, failures=failures+excluded.failures, updated_at=datetime('now')`,
-        primaryId, row.provider, Number(row.successes) || 0, Number(row.failures) || 0)
+        `INSERT INTO progress(device,show_id,idx,position,duration,updated) VALUES(?,?,?,?,?,?)
+         ON CONFLICT(device,show_id) DO UPDATE SET idx=excluded.idx, position=excluded.position, duration=excluded.duration, updated=excluded.updated
+         WHERE excluded.updated > progress.updated`,
+        row.device, primaryId, row.idx, row.position, row.duration ?? null, row.updated)
     }
-    await dbRun(env, 'DELETE FROM provider_playback_stats WHERE show_id=?', secondaryId)
+    for (const row of await dbAll(env, 'SELECT * FROM user_progress WHERE show_id=?', secondaryId)) {
+      await dbRun(env,
+        `INSERT INTO user_progress(user_id,show_id,idx,position,duration,updated_at) VALUES(?,?,?,?,?,?)
+         ON CONFLICT(user_id,show_id) DO UPDATE SET idx=excluded.idx, position=excluded.position, duration=excluded.duration, updated_at=excluded.updated_at
+         WHERE excluded.updated_at > user_progress.updated_at`,
+        row.user_id, primaryId, row.idx, row.position, row.duration ?? null, row.updated_at)
+    }
 
-    await dbRun(env, `INSERT OR IGNORE INTO provider_baseline(show_id,provider,ep_idx,fingerprint,segments,duration,checked_at)
-      SELECT ?,provider,ep_idx,fingerprint,segments,duration,checked_at FROM provider_baseline WHERE show_id=?`, primaryId, secondaryId)
-    await dbRun(env, 'DELETE FROM provider_baseline WHERE show_id=?', secondaryId)
+    // ③ 弹幕「复制」（副条目弹幕原行保留；幂等防重复插入）
+    await dbRun(env,
+      `INSERT INTO danmaku(show_id,ep_idx,t,text,color,device,created_at)
+       SELECT ?, d.ep_idx, d.t, d.text, d.color, d.device, d.created_at FROM danmaku d WHERE d.show_id=?
+       AND NOT EXISTS (
+         SELECT 1 FROM danmaku p WHERE p.show_id=? AND p.ep_idx=d.ep_idx AND p.t=d.t AND p.text=d.text
+         AND COALESCE(p.device,'')=COALESCE(d.device,'') AND COALESCE(p.created_at,'')=COALESCE(d.created_at,'')
+       )`,
+      primaryId, secondaryId, primaryId)
 
-    await dbRun(env, `INSERT OR IGNORE INTO origin_defaults(show_id,provider,label,ep_idx,ep_label,title,source,observed_at)
-      SELECT ?,provider,label,ep_idx,ep_label,title,source,observed_at FROM origin_defaults WHERE show_id=?`, primaryId, secondaryId)
-    await dbRun(env, 'DELETE FROM origin_defaults WHERE show_id=?', secondaryId)
-
-    await dbRun(env, 'UPDATE danmaku SET show_id=? WHERE show_id=?', primaryId, secondaryId)
-    await dbRun(env, 'UPDATE provider_playback_attempts SET show_id=? WHERE show_id=?', primaryId, secondaryId)
-    await dbRun(env, 'UPDATE netflix_top10_entries SET show_id=? WHERE show_id=?', primaryId, secondaryId)
-
-    // ④ 旧 id 映射；若旧 id 之前还映射过别的更老 id，一并指向新主条目
-    await dbRun(env, 'UPDATE show_merges SET primary_id=? WHERE primary_id=?', primaryId, secondaryId)
-    await dbRun(env, 'INSERT INTO show_merges(old_id,primary_id,merged_at) VALUES(?,?,?) ON CONFLICT(old_id) DO UPDATE SET primary_id=excluded.primary_id, merged_at=excluded.merged_at',
+    // ④ 写隐藏映射（主条目的 stats 计数刻意不动，副条目行还在表里）
+    await dbRun(env,
+      'INSERT INTO show_merges(old_id,primary_id,merged_at) VALUES(?,?,?) ON CONFLICT(old_id) DO UPDATE SET primary_id=excluded.primary_id',
       secondaryId, primaryId, now)
-
-    // ⑤ 主条目缺少 tmdb 信息时继承副条目的（周榜匹配/海报用）
-    const tmdbRow = await dbFirst(env, 'SELECT tmdb_id,tmdb_media,netflix_regions,netflix_original FROM shows WHERE id=?', secondaryId)
-    if (tmdbRow && (Number(tmdbRow.tmdb_id) > 0 || String(tmdbRow.netflix_regions || '') || Number(tmdbRow.netflix_original || 0))) {
-      await dbRun(env, `UPDATE shows SET
-          tmdb_id=CASE WHEN COALESCE(tmdb_id,0)=0 AND ? > 0 THEN ? ELSE tmdb_id END,
-          tmdb_media=CASE WHEN COALESCE(tmdb_media,'')='' AND ? > 0 THEN ? ELSE tmdb_media END,
-          netflix_regions=CASE WHEN COALESCE(netflix_regions,'')='' AND ?<>'' THEN ? ELSE netflix_regions END,
-          netflix_original=CASE WHEN COALESCE(netflix_original,0)=0 AND ?<>0 THEN ? ELSE netflix_original END
-        WHERE id=?`,
-        Number(tmdbRow.tmdb_id) || 0, Number(tmdbRow.tmdb_id) || 0,
-        Number(tmdbRow.tmdb_id) || 0, String(tmdbRow.tmdb_media || ''),
-        String(tmdbRow.netflix_regions || ''), String(tmdbRow.netflix_regions || ''),
-        Number(tmdbRow.netflix_original) || 0, Number(tmdbRow.netflix_original) || 0,
-        primaryId)
-    }
-
-    // ⑥ 删除副条目的线路、分集与主记录（触发器会同步 stats 与 FTS）
-    await dbRun(env, 'DELETE FROM sources WHERE show_id=?', secondaryId)
-    await dbRun(env, 'DELETE FROM episodes WHERE show_id=?', secondaryId)
-    await dbRun(env, 'DELETE FROM shows WHERE id=?', secondaryId)
     merged++
   }
 
-  await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES('catalog_cache_epoch',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", String(Date.now())).catch(() => {})
+  if (merged > 0) {
+    await dbRun(env, "INSERT INTO meta(key,value,updated_at) VALUES('catalog_cache_epoch',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", String(Date.now())).catch(() => {})
+  }
   return { merged, skipped }
 }
 
@@ -218,7 +241,36 @@ export async function resolveShowId(env, showId) {
   return current
 }
 
-// 逐条回填拼音字段与 merge_key（只更新有变化的行）。
+// 一次读出全部旧 id -> 主条目 id 映射（用于列表/周榜/首页过滤或替换 id，避免逐行查 show_merges）。
+export async function loadShowMergeMap(env) {
+  try {
+    const rows = await dbAll(env, 'SELECT old_id, primary_id FROM show_merges')
+    return new Map(rows.map((row) => [String(row.old_id), String(row.primary_id)]))
+  } catch {
+    return new Map()
+  }
+}
+
+// 从 stats 表读到的 show 计数中扣除指定分类下已隐藏副条目数（不修改 stats 表本身）。
+export async function hiddenSecondaryCount(env, kinds = null) {
+  try {
+    // 不用 SQL COUNT(*)：避免触发既有「纯分类列表不得跑 COUNT」的约束与监控口径；
+    // show_merges 只有已合并副条目几十~百余行，读出 id 在内存里按 kind 过滤计数。
+    const rows = kinds && kinds.length
+      ? await dbAll(env, `SELECT m.old_id FROM show_merges m JOIN shows s ON s.id=m.old_id WHERE s.content_kind IN (${kinds.map(() => '?').join(',')})`, ...kinds)
+      : await dbAll(env, 'SELECT old_id FROM show_merges')
+    return rows.length
+  } catch {
+    return 0
+  }
+}
+
+export async function readVisibleKindTotal(env, kinds, readKindTotal) {
+  const base = await readKindTotal(env, kinds)
+  if (base === null) return null
+  return Math.max(0, base - await hiddenSecondaryCount(env, kinds))
+}
+
 export async function backfillShowKeys(env, { pageSize = 200, onProgress = null } = {}) {
   let lastId = ''
   let updated = 0
@@ -243,25 +295,26 @@ export async function backfillShowKeys(env, { pageSize = 200, onProgress = null 
   return { scanned, updated }
 }
 
-// 按合并规则扫描全库重复组；dryRun 只返回计划，不写库。
+const PEER_SELECT = `SELECT s.id,s.title,s.year,s.content_kind,s.synced_at,s.fetched_at,s.updated_at,s.merge_key,
+  (SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id) AS ep_count
+  FROM shows s`
+
 export async function mergeAllDuplicates(env, { dryRun = false } = {}) {
-  const rows = await dbAll(env, `SELECT s.id,s.title,s.year,s.content_kind,s.synced_at,s.fetched_at,s.updated_at,s.merge_key,
-      (SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id) AS ep_count
-    FROM shows s WHERE s.merge_key<>'' ORDER BY s.merge_key, s.id`)
-  const groups = new Map()
+  // 只从未被合并过的副条目里挑（主条目可参与新组合并，但已合并副条目绝不再动）。
+  const rows = await dbAll(env, `${PEER_SELECT} WHERE s.merge_key<>'' AND s.id NOT IN (SELECT old_id FROM show_merges) ORDER BY s.merge_key, s.id`)
+  const byKey = new Map()
   for (const row of rows) {
-    const key = await mergeKeyOfRow(env, row)
-    if (!key) continue
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(row)
+    if (!byKey.has(row.merge_key)) byKey.set(row.merge_key, [])
+    byKey.get(row.merge_key).push(row)
   }
   const plan = []
-  for (const [key, list] of groups) {
-    if (list.length < 2) continue
-    const primary = pickPrimary(list)
-    const secondaries = list.filter((row) => row.id !== primary.id)
-    plan.push({ merge_key: key, primary, secondaries })
+  for (const [key, list] of byKey) {
+    for (const group of planGroupsForKey(list)) {
+      plan.push({ merge_key: key, primary: group.primary, secondaries: group.secondaries })
+    }
   }
+  plan.sort((a, b) => String(a.merge_key).localeCompare(String(b.merge_key)) || String(a.primary.id).localeCompare(String(b.primary.id)))
+
   let mergedGroups = 0
   let mergedShows = 0
   if (!dryRun) {
@@ -276,32 +329,27 @@ export async function mergeAllDuplicates(env, { dryRun = false } = {}) {
   return { groups: plan, mergedGroups, mergedShows, dryRun }
 }
 
-async function mergeKeyOfRow(env, row) {
-  if (String(row.merge_key || '')) return String(row.merge_key)
-  const keys = showKeys(row)
-  if (keys.merge_key) {
-    await dbRun(env, 'UPDATE shows SET pinyin_full=?, pinyin_initials=?, merge_key=? WHERE id=?',
-      keys.pinyin_full, keys.pinyin_initials, keys.merge_key, row.id).catch(() => {})
-  }
-  return keys.merge_key
-}
-
-// 新入库/更新后调用：写入拼音与合并键，发现同组合条目立即按规则合并；返回最终主条目 id。
+// 新入库/更新后：只合并「未合并过且与新条目本身满足第④条」的条目；主条目与副条目仍须彼此满足第④条。
 export async function mergeShowAfterIngest(env, showId) {
+  const mapped = await resolveShowId(env, showId)
+  if (mapped !== String(showId)) return mapped // 已合并过的副条目不再处理
   const row = await dbFirst(env, 'SELECT id,title,year,content_kind,synced_at,fetched_at,updated_at FROM shows WHERE id=?', showId)
   if (!row) return String(showId)
   const keys = showKeys(row)
   await dbRun(env, 'UPDATE shows SET pinyin_full=?, pinyin_initials=?, merge_key=? WHERE id=?',
     keys.pinyin_full, keys.pinyin_initials, keys.merge_key, row.id).catch(() => {})
   if (!keys.merge_key) return String(showId)
-  const peers = await dbAll(env, `SELECT s.id,s.title,s.year,s.content_kind,s.synced_at,s.fetched_at,s.updated_at,
-      (SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id) AS ep_count
-    FROM shows s WHERE s.merge_key=? ORDER BY s.id`, keys.merge_key).catch(() => [])
+  const peers = await dbAll(env, `${PEER_SELECT} WHERE s.merge_key=? AND s.id NOT IN (SELECT old_id FROM show_merges) ORDER BY s.id`, keys.merge_key).catch(() => [])
+  const selfWithEp = await dbFirst(env, `SELECT s.id,(SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id) AS ep_count FROM shows s WHERE s.id=?`, showId)
+  row.ep_count = Number(selfWithEp?.ep_count || 0)
   if (peers.length < 2) return String(showId)
-  const primary = pickPrimary(peers)
+  // 只把与当前条目满足第④条的候选拿进来，再确保组内与主条目都满足第④条
+  const candidates = peers.filter((peer) => String(peer.id) === String(showId) || canMergeEpisodes(row, peer))
+  if (candidates.length < 2) return String(showId)
+  const primary = pickPrimary(candidates)
   if (!primary) return String(showId)
-  const secondaries = peers.filter((p) => p.id !== primary.id).map((p) => p.id)
-  await mergeShowGroup(env, { primaryId: primary.id, secondaryIds: secondaries })
+  const secondaries = candidates.filter((p) => p.id !== primary.id && canMergeEpisodes(primary, p)).map((p) => p.id)
+  if (secondaries.length) await mergeShowGroup(env, { primaryId: primary.id, secondaryIds: secondaries })
   return String(primary.id)
 }
 

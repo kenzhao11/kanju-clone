@@ -64,7 +64,10 @@ export function searchFilter(q, columns, { pinyin = false } = {}) {
   const norm = normalizeQueryText(keyword)
   const directSql = `REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ?`
   const directArgs = [`%${norm}%`]
-  if (!pinyin) return { sql: baseSql, args: baseArgs, usedFts, directSql, directArgs }
+  // 三组排序：① 片名包含 ② 首字母或全拼完全等于 ③ 其它命中（一部命中多组归最前组）
+  const groupRankSql = `CASE WHEN ${directSql} THEN 0 WHEN (pinyin_initials = ? OR pinyin_full = ?) THEN 1 ELSE 2 END`
+  const groupRankArgs = [...directArgs, norm, norm]
+  if (!pinyin) return { sql: baseSql, args: baseArgs, usedFts, directSql, directArgs, groupRankSql, groupRankArgs }
   const pinyinSql = /^[a-z0-9]+$/.test(norm) ? '(pinyin_initials LIKE ? OR pinyin_full LIKE ?)' : ''
   const pinyinArgs = pinyinSql ? [`%${norm}%`, `${norm}%`] : []
   const parts = [`(${baseSql})`, directSql, ...(pinyinSql ? [pinyinSql] : [])]
@@ -74,6 +77,8 @@ export function searchFilter(q, columns, { pinyin = false } = {}) {
     usedFts,
     directSql,
     directArgs,
+    groupRankSql,
+    groupRankArgs,
   }
 }
 

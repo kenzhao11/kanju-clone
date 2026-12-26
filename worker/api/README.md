@@ -141,3 +141,10 @@ wrangler secret put TVBOX_KEY
 - 全拼搜索：`src/pinyin.js` 提供全拼与首字母；`/tv` 的 `wd` 与 `/api/list` 的 `q` 支持片名包含（忽略大小写空格）、首字母包含、全拼前缀，排序片名直中在前、其余保持原排序；`/tv` 搜索 `total/pagecount` 精确计入拼音命中。
 - 播放地址后缀：详情里默认线路按 `play_format_cache`（`/tv/<key>/play` 实际探测后落库）→ 原站默认对照表 → 已落盘 sources 推断真实格式，MP4 用 `.mp4`、HLS 保持 `.m3u8`；推断不出时保持 `.m3u8`。播放端点同时接受 `.m3u8`/`.mp4`，旧地址继续 302 到同一视频。
 - 评分：上游 kanju32 接口（catalog/browse/detail/resolve）没有 `vod_score`/`vod_douban_score` 或任何评分字段，未做采集与补历史；详情预留 `vod_score` 字段固定返回空字符串，不编造、不抓第三方。
+
+### 3b 规则调整（覆盖上面第三轮的合并/搜索口径）
+
+- 合并第四条件：分集数（`episodes` 表实际行数）相同，或其中一条为 0 集；主条目在一方为 0 集时取有集者，否则取入库更早者，再同取 id 升序。一次性判定：已写入 `show_merges` 的组合不再拆开，已合并副条目后续同步跳过、不参与再分组。
+- 副条目隐藏不删除：副条目在 `shows`、`episodes`、`sources`、`progress`、`user_progress`、`danmaku`、健康度等表的原行全部保留；进度（`progress`/`user_progress` 保留更新时间较新者）与弹幕「复制」到主条目。列表、搜索、`ac=detail`（无 ids）、`netflix/top10`、`/api/list`、`/api/home-feed`、`/api/home-calendar`、`/api/stats`（`shows` 计数与 `kind:*` 分类计数在读时扣除副条目，不改 `stats` 表存储值）与 `hot_rank` 展示均排除副条目；旧 id 请求详情/播放/线路/进度/弹幕仍映射主条目。只回滚 Worker 代码后旧代码忽略 `show_merges`，副条目原样回到列表，`stats` 与全表数一致，无需数据修复。
+- 搜索三组排序：①片名包含（忽略大小写空格）②首字母或全拼完全等于查询词 ③其它命中；多组命中归最前组，组内保持 `heat_value DESC, updated_ts DESC`；命中条件与分页字段含义不变。
+- 上线备份与回滚建议改用 Time Travel：迁移前 `wrangler d1 time-travel info kanju-db` 记录书签；出问题 `wrangler d1 time-travel restore kanju-db --bookmark <BOOKMARK>`（免费版保留 7 天，官方文档说明恢复不额外计行数/费用）。

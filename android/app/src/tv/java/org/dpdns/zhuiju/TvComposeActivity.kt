@@ -98,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -277,6 +278,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var catalogLoadingMore by remember { mutableStateOf(false) }
     var catalogPendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     var lastPlayerControlKey by remember { mutableStateOf<String?>(null) }
+    var carouselAreaFocused by remember { mutableStateOf(false) }
+    var carouselKeyTick by remember { mutableIntStateOf(0) }
+    var favoriteIds by remember { mutableStateOf(data.favorites().map { it.showId }.toSet()) }
+    var relatedShows by remember { mutableStateOf(emptyList<TvShow>()) }
 
     val playback = remember(data) {
         val host = object : PlaybackHost {
@@ -306,7 +311,12 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val playbackUi = playback.uiState
 
     fun reportProgress() = playback.reportProgress()
-    fun exitPlayback() { playback.exitPlayback(); lastPlayerControlKey = null; page = "详情" }
+    fun exitPlayback() {
+        playback.exitPlayback()
+        lastPlayerControlKey = null
+        selected?.let { s -> detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == s.id }, null) }
+        page = "详情"
+    }
 
     fun refreshHistory() {
         val history = data.history()
@@ -357,14 +367,16 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     }
                     firstDeferred.await() to shelfDeferred.map { it.await() }.toMap()
                 }
-                shows = first.shows
-                recentShows = first.shows
+                val firstDedup = first.shows.distinctBy { it.id }
+                val shelvesDedup = loaded.mapValues { (_, list) -> list.distinctBy { it.id } }
+                shows = firstDedup
+                recentShows = firstDedup
                 if (first.categories.isNotEmpty()) categories = first.categories
-                status = if (first.shows.isEmpty()) "未获取到内容，请检查接口地址与密钥" else ""
-                categoryShelves = loaded
+                status = if (firstDedup.isEmpty()) "未获取到内容，请检查接口地址与密钥" else ""
+                categoryShelves = shelvesDedup
                 val hero = (loaded[1].orEmpty() + loaded[2].orEmpty()).distinctBy { it.id }
                     .sortedByDescending { if (it.backdrop.isNotBlank()) 1 else 0 }
-                    .take(10).ifEmpty { first.shows.take(10) }
+                    .take(10).ifEmpty { firstDedup.take(10) }
                 featuredShows = hero
                 featuredIndex = 0
                 featured = hero.firstOrNull()
@@ -392,7 +404,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 val previous = shows
                 val previousIds = previous.map { it.id }.toHashSet()
                 val freshItems = result.shows.filter { it.id !in previousIds }
-                shows = if (nextPage) previous + freshItems else result.shows
+                shows = if (nextPage) previous + freshItems else result.shows.distinctBy { it.id }
                 pageNumber = targetPage
                 pageCount = result.pageCount
                 catalogHasMore = when {
@@ -451,11 +463,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 shows = if (nextPage) previous + freshItems else result.shows
                 pageNumber = targetPage
                 pageCount = result.pageCount
+                val serverCount = result.serverShowsCount
                 searchHasMore = when {
-                    result.shows.isEmpty() -> false
-                    nextPage && freshItems.isEmpty() -> false
-                    result.pageCount > 0 -> targetPage < result.pageCount
-                    else -> result.shows.size >= (result.limit.takeIf { it > 0 } ?: 20)
+                    result.pageCount > 0 -> targetPage < result.pageCount && serverCount > 0
+                    else -> serverCount > 0 && serverCount >= (result.limit.takeIf { it > 0 } ?: 20)
                 }
                 status = if (shows.isEmpty()) "未找到相关影视" else ""
                 if (!nextPage) {
@@ -474,9 +485,15 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     }
 
     fun openShowInternal(show: TvShow) {
-        detailReturnPage = if (page in listOf("首页", "片库", "搜索", "Netflix 周榜", "观看记录")) page else "首页"
+        detailReturnPage = when {
+            page == "详情" -> detailReturnPage
+            page in listOf("首页", "片库", "搜索", "Netflix 周榜", "观看记录", "我的收藏") -> page
+            else -> "首页"
+        }
         selected = show
         detail = null
+        relatedShows = emptyList()
+        favoriteIds = data.favorites().map { it.showId }.toSet()
         detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
         page = "详情"
         selectedLine = ""
@@ -509,8 +526,20 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     }
                     fetched.getOrNull()
                 } else null
-                val resolved = TvAccountRules.resolveProgress(localRecord, remoteRecord)
+                // 远端请求耗时期间本地进度可能已更新，重新读取最新本地记录再合并。
+                val latestLocal = data.history().firstOrNull { it.showId == show.id }
+                val resolved = TvAccountRules.resolveProgress(latestLocal, remoteRecord)
                 if (selected?.id == show.id) detailProgress = resolved
+                val detailTypeId = loaded.show.raw.optInt("type_id", 0)
+                val related = if (detailTypeId > 0) {
+                    try {
+                        withContext(Dispatchers.IO) { data.list(detailTypeId, 1, "") }.shows
+                            .filter { it.id != loaded.show.id }
+                            .distinctBy { it.id }
+                            .take(12)
+                    } catch (_: Exception) { emptyList() }
+                } else emptyList()
+                if (selected?.id == show.id && page == "详情") relatedShows = related
                 val defaultLine = loaded.lines.firstOrNull { it.name == "默认" } ?: loaded.lines.firstOrNull()
                 val historyIdx = localRecord?.episodeIndex
                 val currentEp = defaultLine?.episodes?.firstOrNull { it.index == historyIdx } ?: defaultLine?.episodes?.firstOrNull()
@@ -655,10 +684,41 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
             if (accountUser == null) runCatching { accountUsernameFocus.requestFocus() }
         }
     }
+    // 轮播计时：启动自动聚焦不算按键照常 6s；焦点在轮播区域内每按一次键暂停并重计 10s，
+    // 连续 10s 无按键恢复后再从 0 计 6s 切下一张；焦点离开轮播区域立即恢复 6s 计时。
     LaunchedEffect(page, featuredShows) {
         if (page != "首页" || featuredShows.size <= 1) return@LaunchedEffect
+        var pausedByKey = false
+        var lastKeyTick = carouselKeyTick
         while (true) {
-            delay(6_000L)
+            if (pausedByKey) {
+                if (!carouselAreaFocused) {
+                    pausedByKey = false
+                    continue
+                }
+                val resumed = withTimeoutOrNull(10_000L) {
+                    snapshotFlow { carouselKeyTick to carouselAreaFocused }.first { (tick, focused) -> !focused || tick != lastKeyTick }
+                }
+                if (resumed == null) {
+                    pausedByKey = false
+                    continue
+                }
+                if (resumed.second) {
+                    // 用户又按键了：保持暂停并重新计 10s。
+                    lastKeyTick = resumed.first
+                    continue
+                }
+                pausedByKey = false
+                continue
+            }
+            val pressed = withTimeoutOrNull(6_000L) {
+                snapshotFlow { carouselKeyTick to carouselAreaFocused }.first { (tick, focused) -> focused && tick != lastKeyTick }
+            }
+            if (pressed != null) {
+                lastKeyTick = pressed.first
+                pausedByKey = true
+                continue
+            }
             if (page == "首页" && featuredShows.isNotEmpty()) {
                 val next = (featuredIndex + 1) % featuredShows.size
                 featuredIndex = next
@@ -921,6 +981,12 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     records = data.history(),
                     onContinue = { record -> openShow(record.asShow()) },
                 )
+                page == "我的收藏" -> TvFavoritesPage(
+                    records = data.favorites(),
+                    onOpen = { fav ->
+                        openShow(TvShow(fav.showId, fav.title, fav.poster, "", "", "", "", org.json.JSONObject()))
+                    },
+                )
                 page == "详情" -> DetailPage(
                     state = DetailUiState(
                         show = selected,
@@ -932,6 +998,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         lineDialogOpen = lineDialogOpen,
                         historyRecord = selected?.let { s -> data.history().firstOrNull { it.showId == s.id } },
                         resolvedProgress = detailProgress,
+                        isFavorite = selected?.let { s -> favoriteIds.contains(s.id) } ?: false,
+                        relatedShows = relatedShows,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -943,7 +1011,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             DetailAction.ContinueWatching -> {
                                 val s = selected
                                 val historyRecord = s?.let { st -> data.history().firstOrNull { it.showId == st.id } }
-                                val resolved = detailProgress
+                                // 退出播放器后本地可能刚保存了新进度，优先采用最新本地进度而非旧快照。
+                                val resolved = if (historyRecord != null && (detailProgress == null || historyRecord.updatedAt >= detailProgress!!.updatedAtMs)) {
+                                    TvAccountRules.resolveProgress(historyRecord, null)
+                                } else detailProgress
                                 val lineByLocalRule = detail?.lines?.firstOrNull { it.name == historyRecord?.line }
                                     ?: detail?.lines?.firstOrNull { it.name == selectedLine }
                                     ?: detail?.lines?.firstOrNull()
@@ -970,9 +1041,18 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             is DetailAction.SelectEpisode -> startEpisode(action.episode, selectedLine)
                             DetailAction.OpenSynopsis -> synopsisOpen = true
                             DetailAction.OpenLineDialog -> openLineDialog()
+                            DetailAction.ToggleFavorite -> {
+                                val target = detail?.show ?: selected
+                                if (target != null) {
+                                    data.toggleFavorite(target.id, target.title, target.poster)
+                                    favoriteIds = data.favorites().map { it.showId }.toSet()
+                                }
+                            }
+                            is DetailAction.OpenRelated -> openShow(action.show)
                         }
                     },
                     detailStartFocus = detailStartFocus,
+                    relatedFocusRequester = { id -> focus.requesterFor("detail-related-focus-$id") },
                 )
                 page == "Netflix 周榜" -> TvNetflixPage(
                     state = TvNetflixPageState(
@@ -1091,6 +1171,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     { key -> focus.requesterFor(key) }, homeWatchFocus, libraryFocus, navHomeFocus, focus.revealRegistry,
                     ::openLibrary, ::switchFeatured, { carouselPaused = it }, compactUi,
                     openNetflix = { page = "Netflix 周榜"; netflixStatus = "" },
+                    onCarouselAreaFocusChanged = { carouselAreaFocused = it },
+                    onCarouselKeyPress = { carouselKeyTick += 1 },
                 ) { item ->
                     featured = item
                     val idx = featuredShows.indexOfFirst { it.id == item.id }
@@ -1132,6 +1214,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     "首页" -> loadHome()
                     "Netflix 周榜" -> page = label
                     "观看记录" -> page = label
+                    "我的收藏" -> { page = label; status = ""; favoriteIds = data.favorites().map { it.showId }.toSet() }
                     "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }

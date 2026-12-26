@@ -91,7 +91,7 @@ internal fun SearchPage(
             TextField(
                 value = state.query,
                 onValueChange = { onAction(SearchAction.UpdateQuery(it)) },
-                placeholder = { Text("输入片名或拼音首字母", color = TvHboTheme.TextTertiary) },
+                placeholder = { Text("输入片名、拼音全拼或首字母", color = TvHboTheme.TextTertiary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(inputFocus).background(TvHboTheme.SurfaceElevated, RoundedCornerShape(TvHboTheme.RadiusMd))
                     .onPreviewKeyEvent { e ->

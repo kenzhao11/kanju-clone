@@ -94,7 +94,7 @@ internal fun chooseFallbackLine(
     maxAttempts: Int = 5,
 ): String? = playbackFallbackCandidates(candidates, failed, maximum = (maxAttempts - failedCount).coerceAtLeast(0)).firstOrNull()
 
-internal fun exhaustedPlaybackStatus(): String = "本集线路都在失败"
+internal fun exhaustedPlaybackStatus(): String = "本集所有线路播放失败"
 
 private fun isOfficialLine(name: String): Boolean = name.contains("官方", ignoreCase = true)
 
@@ -118,9 +118,16 @@ internal fun firstFrameTimeoutAction(attemptSoftware: Boolean): FirstFrameTimeou
     if (!attemptSoftware) FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE else FirstFrameTimeoutAction.FAILOVER
 
 /** /tv/<key>/lines 的 playUrl 固定以 .m3u8 结尾，但部分官方线路实际返回 MP4；识别 HLS 解析失败以便同线路改用渐进式重试。 */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun isMalformedHlsError(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.any { cause ->
-        cause.message?.contains("EXTM3U", ignoreCase = true) == true ||
+        // Media3 对「URL 是 .m3u8 但实际返回 MP4」常抛 UnrecognizedInputFormatException（message 只有 "Unrecognized input format"）
+        // 或 HlsParserException（ParserException 子类）；类名/类型识别比只看 message 更可靠，触发同线路渐进式重试。
+        cause is androidx.media3.common.ParserException ||
+            cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException ||
+            cause.javaClass.simpleName.contains("UnrecognizedInputFormat") ||
+            cause.message?.contains("EXTM3U", ignoreCase = true) == true ||
+            cause.message?.contains("Unrecognized input format", ignoreCase = true) == true ||
             cause.message?.contains("UnrecognizedInputFormatException", ignoreCase = true) == true
     }
 

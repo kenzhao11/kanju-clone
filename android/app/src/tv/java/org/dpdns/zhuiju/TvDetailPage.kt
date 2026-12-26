@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +58,8 @@ internal data class DetailUiState(
     val lineDialogOpen: Boolean = false,
     val historyRecord: TvWatchRecord? = null,
     val resolvedProgress: TvResolvedProgress? = null,
+    val isFavorite: Boolean = false,
+    val relatedShows: List<TvShow> = emptyList(),
 )
 
 internal sealed interface DetailAction {
@@ -65,13 +69,17 @@ internal sealed interface DetailAction {
     data class SelectEpisode(val episode: TvEpisode) : DetailAction
     data object OpenSynopsis : DetailAction
     data object OpenLineDialog : DetailAction
+    data object ToggleFavorite : DetailAction
+    data class OpenRelated(val show: TvShow) : DetailAction
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailPage(
     state: DetailUiState,
     onAction: (DetailAction) -> Unit,
     detailStartFocus: FocusRequester,
+    relatedFocusRequester: (String) -> FocusRequester = { FocusRequester() },
 ) {
     val s = state.show ?: return
     val context = LocalContext.current
@@ -108,9 +116,12 @@ internal fun DetailPage(
             Box(Modifier.padding(top = TvHboTheme.SpaceSm).widthIn(max = 780.dp).focusable().clickable { onAction(DetailAction.OpenSynopsis) }.testTag("detail-synopsis")) {
                 Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+            FlowRow(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
                 HboFocusButton("开始播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
                     onAction(DetailAction.StartPrimary)
+                }
+                HboFocusButton(if (state.isFavorite) "已收藏" else "收藏", Modifier.testTag("detail-favorite"), HboButtonStyle.Secondary) {
+                    onAction(DetailAction.ToggleFavorite)
                 }
                 val historyRecord = state.historyRecord
                 val continueLabel = TvAccountRules.continueLabel(state.detail, state.resolvedProgress) ?: "继续观看"
@@ -156,6 +167,22 @@ internal fun DetailPage(
                         HboFocusButton(ep.label, Modifier.widthIn(min = 96.dp).testTag("detail-ep-${ep.index}").semantics { this.selected = ep.index == activeIdx }, HboButtonStyle.Category, selected = ep.index == activeIdx, compact = true, textStyle = TvHboTheme.ButtonCompact) {
                             onAction(DetailAction.SelectEpisode(ep))
                         }
+                    }
+                }
+            }
+            if (state.relatedShows.isNotEmpty()) {
+                Text("相关推荐", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceXl).testTag("detail-related-title"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-related")) {
+                    items(state.relatedShows, key = { "rel-${it.id}" }) { item ->
+                        HboPosterCard(
+                            item,
+                            TvHboTheme.ShelfPosterWidth,
+                            "poster-related-${item.id}",
+                            onFocus = {},
+                            onClick = { onAction(DetailAction.OpenRelated(item)) },
+                            focusRequester = relatedFocusRequester(item.id),
+                            meta = item.remarks.ifBlank { item.year },
+                        )
                     }
                 }
             }

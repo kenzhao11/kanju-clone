@@ -62,7 +62,7 @@ import java.util.concurrent.CountDownLatch
 
 /** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
 internal class FakeTvData : TvDataSource {
-    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val calls: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
     val progressSaves: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
     val progressMap: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
     private val historyList: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
@@ -80,6 +80,9 @@ internal class FakeTvData : TvDataSource {
     @Volatile var catalogPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
     @Volatile var searchLimit: Int = 0
+    @Volatile var detailOverride: TvShow? = null
+    private val favoriteList: MutableList<TvFavorite> = Collections.synchronizedList(mutableListOf())
+    private val lastLineMap: MutableMap<String, String> = Collections.synchronizedMap(mutableMapOf())
     @Volatile var remoteLines: List<TvLineOption>? = null
     @Volatile var linesFailures: Int = 0
     @Volatile var linesGate: CountDownLatch? = null
@@ -142,7 +145,7 @@ internal class FakeTvData : TvDataSource {
     override fun detail(id: String): TvShowDetail {
         calls.add("detail id=$id")
         if (detailFailures > 0) { detailFailures -= 1; throw TvDataException("线路加载失败") }
-        val target = if (multiShow && id == "s2") show2() else show()
+        val target = detailOverride ?: (if (multiShow && id == "s2") show2() else show())
         return TvShowDetail(target, lines(target.id))
     }
 
@@ -172,6 +175,16 @@ internal class FakeTvData : TvDataSource {
 
     override fun speed(): Float = savedSpeed
     override fun saveSpeed(speed: Float) { savedSpeed = speed }
+    override fun lastLine(showId: String): String? = lastLineMap[showId]
+    override fun saveLastLine(showId: String, line: String) { lastLineMap[showId] = line }
+    override fun favorites(): List<TvFavorite> = favoriteList.sortedByDescending { it.savedAt }
+    override fun isFavorite(showId: String): Boolean = favoriteList.any { it.showId == showId }
+    override fun toggleFavorite(showId: String, title: String, poster: String): Boolean {
+        val exists = favoriteList.any { it.showId == showId }
+        if (exists) favoriteList.removeAll { it.showId == showId }
+        else favoriteList.add(0, TvFavorite(showId, title, poster, System.currentTimeMillis() + favoriteList.size))
+        return !exists
+    }
     override fun softwareDecoding(): Boolean = savedSoftwareDecoding
     override fun saveSoftwareDecoding(enabled: Boolean) { savedSoftwareDecoding = enabled }
 }
@@ -521,10 +534,10 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { players.size == 5 }
         rule.runOnIdle { players[4].failPlayback() }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(5, players.size)
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
-        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
         waitForFocusedTag("line-picker")
@@ -587,7 +600,7 @@ class TvComposeUiTest {
         rule.waitForIdle()
         assertTrue("retry stays on selected line: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
         assertEquals("retry must use progressive parser", listOf(false), players[1].preparedHls)
-        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isEmpty())
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -616,7 +629,7 @@ class TvComposeUiTest {
         assertTrue("then normal line: urls=${players[4].preparedUrls}", players[4].preparedUrls.single().contains("/0/res-a.m3u8"))
         rule.runOnIdle { players[4].failPlayback() }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("must stop after five lines total", 5, players.size)
         waitForFocusedTag("line-picker")
     }

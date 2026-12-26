@@ -129,7 +129,7 @@ internal fun HboFocusButton(
     }
 }
 
-internal enum class HboIconKind { SEARCH, HOME, TV, MOVIE, ANIME, VARIETY, SETTINGS, ACCOUNT, HISTORY }
+internal enum class HboIconKind { SEARCH, HOME, TV, MOVIE, ANIME, VARIETY, SETTINGS, ACCOUNT, HISTORY, FAVORITE }
 
 @Composable
 internal fun HboLineIcon(kind: HboIconKind, active: Boolean, modifier: Modifier = Modifier, tint: Color = TvHboTheme.TextPrimary) {
@@ -213,6 +213,17 @@ internal fun HboLineIcon(kind: HboIconKind, active: Boolean, modifier: Modifier 
                 drawLine(c, Offset(w * 0.5f, h * 0.28f), Offset(w * 0.5f, h * 0.52f), strokeWidth = stroke.width, cap = StrokeCap.Round)
                 drawLine(c, Offset(w * 0.5f, h * 0.52f), Offset(w * 0.68f, h * 0.62f), strokeWidth = stroke.width, cap = StrokeCap.Round)
             }
+            HboIconKind.FAVORITE -> {
+                val bookmark = Path().apply {
+                    moveTo(w * 0.26f, h * 0.16f)
+                    lineTo(w * 0.74f, h * 0.16f)
+                    lineTo(w * 0.74f, h * 0.84f)
+                    lineTo(w * 0.5f, h * 0.66f)
+                    lineTo(w * 0.26f, h * 0.84f)
+                    close()
+                }
+                if (active) drawPath(bookmark, c) else drawPath(bookmark, c, style = stroke)
+            }
         }
     }
 }
@@ -270,6 +281,7 @@ internal fun HboNavRail(
             HboNavEntry("设置", "设置", HboIconKind.SETTINGS),
             HboNavEntry("登录账号", "账号", HboIconKind.ACCOUNT),
             HboNavEntry("观看记录", "记录", HboIconKind.HISTORY),
+            HboNavEntry("我的收藏", "收藏", HboIconKind.FAVORITE),
         )
     }
     Column(

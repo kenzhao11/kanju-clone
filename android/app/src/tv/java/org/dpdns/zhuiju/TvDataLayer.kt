@@ -45,6 +45,14 @@ internal data class TvLineOption(
 
 internal data class TvShowDetail(val show: TvShow, val lines: List<TvLine>)
 
+/** 仅本机持久化的收藏记录（不存账号、不同步）。 */
+internal data class TvFavorite(
+    val showId: String,
+    val title: String,
+    val poster: String,
+    val savedAt: Long,
+)
+
 internal data class TvPage(
     val shows: List<TvShow>,
     val page: Int,
@@ -52,6 +60,8 @@ internal data class TvPage(
     val total: Int,
     val categories: List<TvCategory>,
     val limit: Int = 0,
+    /** 服务端原始返回条数（不含本地拼音补全），供「加载更多」显隐判断。 */
+    val serverShowsCount: Int = shows.size,
 )
 
 internal data class TvWatchRecord(
@@ -416,6 +426,11 @@ internal interface TvDataSource {
     /** 影片最后一次播放所用线路名，用于详情页线路标签同步。 */
     fun lastLine(showId: String): String? = null
     fun saveLastLine(showId: String, line: String) {}
+    /** 本机收藏（按收藏时间新的在前）。 */
+    fun favorites(): List<TvFavorite> = emptyList()
+    fun isFavorite(showId: String): Boolean = false
+    /** 切换收藏，返回切换后是否已收藏。 */
+    fun toggleFavorite(showId: String, title: String, poster: String): Boolean = false
     /** 软解开关（默认硬解 MediaCodec）。 */
     fun softwareDecoding(): Boolean = false
     fun saveSoftwareDecoding(enabled: Boolean) {}
@@ -467,11 +482,11 @@ internal class TvRepository(
                 (typeId == null || matchesType(show, typeId)) && TvSearch.matches(show.raw, q)
             }
         }
+        // 顺序契约：服务端结果在前（保持服务端顺序），本地匹配在后，按 id 去重。
         val combined = LinkedHashMap<String, TvShow>()
         remote.shows.forEach { if (!combined.containsKey(it.id)) combined[it.id] = it }
         if (page == 1) localMatches.forEach { if (!combined.containsKey(it.id)) combined[it.id] = it }
-        val sorted = combined.values.sortedWith(compareBy { searchRank(it, q) })
-        return remote.copy(shows = sorted)
+        return remote.copy(shows = combined.values.toList(), serverShowsCount = remote.shows.size)
     }
 
     private fun matchesType(show: TvShow, typeId: Int): Boolean {
@@ -483,17 +498,6 @@ internal class TvRepository(
             3 -> show.category == "动漫"
             4 -> show.category == "综艺"
             else -> true
-        }
-    }
-
-    private fun searchRank(show: TvShow, query: String): Int {
-        val q = query.trim().lowercase()
-        val title = show.title.trim().lowercase()
-        return when {
-            title == q -> 0
-            title.startsWith(q) -> 1
-            TvSearch.initials(show.title).lowercase().contains(q) -> 2
-            else -> 3
         }
     }
 
@@ -640,6 +644,43 @@ internal class TvRepository(
         prefs.edit().putString("lastLine:$showId", line).apply()
     }
 
+    override fun favorites(): List<TvFavorite> = synchronized(lock) { readFavorites() }
+
+    override fun isFavorite(showId: String): Boolean =
+        showId.isNotBlank() && readFavorites().any { it.showId == showId }
+
+    override fun toggleFavorite(showId: String, title: String, poster: String): Boolean = synchronized(lock) {
+        if (showId.isBlank()) return@synchronized false
+        val current = readFavorites()
+        val exists = current.any { it.showId == showId }
+        val updated = if (exists) current.filterNot { it.showId == showId }
+            else listOf(TvFavorite(showId, title, poster, System.currentTimeMillis())) + current
+        writeFavorites(updated)
+        !exists
+    }
+
+    private fun readFavorites(): List<TvFavorite> {
+        val raw = prefs.getString(KEY_FAVORITES, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        val out = ArrayList<TvFavorite>()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("showId").trim()
+            if (id.isEmpty() || !seen.add(id)) continue
+            out.add(TvFavorite(id, o.optString("title"), o.optString("poster"), o.optLong("savedAt", 0L)))
+        }
+        return out.sortedByDescending { it.savedAt }
+    }
+
+    private fun writeFavorites(list: List<TvFavorite>) {
+        val arr = JSONArray()
+        list.sortedByDescending { it.savedAt }.forEach { f ->
+            arr.put(JSONObject().put("showId", f.showId).put("title", f.title).put("poster", f.poster).put("savedAt", f.savedAt))
+        }
+        prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
+    }
+
     override fun softwareDecoding(): Boolean = prefs.getBoolean(KEY_SOFTWARE_DECODING, false)
 
     override fun saveSoftwareDecoding(enabled: Boolean) {
@@ -653,5 +694,6 @@ internal class TvRepository(
         const val KEY_HISTORY = "watchHistory"
         const val KEY_SPEED = "playbackSpeed"
         const val KEY_SOFTWARE_DECODING = "softwareDecoding"
+        const val KEY_FAVORITES = "tvFavorites"
     }
 }

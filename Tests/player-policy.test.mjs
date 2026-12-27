@@ -21,8 +21,16 @@ test('available 1080p is preferred over an unverified remembered 720p line', () 
     { provider: 'fullhd', label: '1080P', quality: 1080, status: 'unknown' },
     { provider: 'broken', label: '1080P', quality: 1080, status: 'dead' },
   ], { preferred: 'remembered' })
-  // 统一优先顺序（2026-12-27）：1080P 优先于记住的 720P；4K 线按新规则排最后（旧断言是 4K 在 720 前）。
+  // 统一优先顺序（2026-12-27）：1080P 优先于记住的 720P；4K/海外线按新规则排末位（旧断言是 4K 在 720 前）。
   assert.deepEqual(ranked.map((line) => line.provider), ['fullhd', 'remembered', 'uhd'])
+  assert.equal(ranked[ranked.length - 1].provider, 'uhd', '4K 线必须排末位')
+  // 海外线同样排末位（第 5 档），不会排到 1080P 或采集线前面。
+  const withOverseas = rankPlayableLines([
+    { provider: 'overseas', label: '海外C', quality: 0, status: 'unknown' },
+    { provider: 'collect', label: '1080P-采集', quality: 1080, status: 'unknown' },
+    { provider: 'off1080', label: '1080P-官方Z', quality: 1080, status: 'unknown' },
+  ])
+  assert.deepEqual(withOverseas.map((line) => line.provider), ['off1080', 'collect', 'overseas'])
 })
 
 test('failed candidates are skipped without cycling back', () => {

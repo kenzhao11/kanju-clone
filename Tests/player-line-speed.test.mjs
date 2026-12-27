@@ -144,3 +144,22 @@ test('prefetch 缓存键与 5 分钟有效期由 player.js 用 prefetchCache 实
   assert.match(player, /upgradeAttempted|autoUpgrade/, '每集最多尝试一轮自动升级')
   assert.match(player, /rankPlayableLines\(/, '自动换线仍用 rankPlayableLines')
 })
+
+test('自动升级候选必须先独立验证能起播，失败不打断当前播放（审核返工：升级失败会中断原线路）', () => {
+  const upgrade = player.slice(player.indexOf('async function maybeAutoUpgradeOfficial1080'), player.indexOf('function renderLineList()'))
+  // 1) 候选先用独立的 <video> 验证（probeUpgradeCandidate），验证通过才替换当前源。
+  assert.match(player, /function probeUpgradeCandidate\(/, '要有独立的候选验证函数')
+  const probeIdx = upgrade.indexOf('probeUpgradeCandidate(')
+  const attachIdx = upgrade.indexOf('attach(result.url')
+  assert.ok(probeIdx > 0, '升级流程要调用 probeUpgradeCandidate')
+  assert.ok(attachIdx > probeIdx, '必须先 probe 验证、通过后才 attach 替换当前源')
+  // 2) 验证不过就 continue，不能覆盖 currentProvider/currentLineKey/currentSource。
+  const probeBlock = upgrade.slice(probeIdx, probeIdx + 200)
+  assert.match(probeBlock, /if \(!probeOk\) continue/, '验证不过要跳过该候选，不动当前播放')
+  // 3) 替换后起播失败要恢复旧 source/provider/lineKey/quality。
+  assert.match(upgrade, /if \(!switched\) \{[\s\S]{0,400}currentProvider = before\.provider/, '替换后失败要恢复原线路')
+  assert.match(upgrade, /attach\(before\.source\.url/, '替换后失败要重新挂回旧源')
+  assert.match(upgrade, /restoreTime\(\)/, '恢复时要恢复进度与倍速')
+  // 4) 升级失败不弹提示。
+  assert.doesNotMatch(upgrade, /showToast\(|sayPlayStatus\([^)]*失败/, '升级失败不能弹提示')
+})

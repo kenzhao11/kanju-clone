@@ -1035,9 +1035,58 @@ function maybePrefetchNext(epIdx) {
 }
 
 // 自动升级到 1080P 官方线：没有手选线路、当前在第 4/5 档线、画面已经开始走时，
-// 后台按优先顺序 strict 最多试 2 条 1080P 官方线；拿到地址无缝换过去，保留进度和倍速。
-// 每集最多尝试一轮，失败不弹提示，继续播当前线。
+// 后台按优先顺序 strict 最多试 2 条 1080P 官方线；候选先用独立的 <video> 验证能真正起播，
+// 验证通过才替换当前播放源（保留进度和倍速）；任何候选失败都完全不碰当前播放，
+// 继续播当前线、不弹提示。每集最多尝试一轮。
 const upgradeAttempted = new Set()
+const UPGRADE_PROBE_MS = 8_000
+
+// 用独立 <video>（HLS 时用独立的 hls.js 实例）验证候选地址能否真正起播，
+// 不触碰正在播放的 video / hls。返回 true 表示已拿到可播数据。
+async function probeUpgradeCandidate(url, kind) {
+  const isHlsSource = kind === 'hls' || isHlsUrl(url)
+  const preferHlsJs = isHlsSource && shouldPreferHlsJs({
+    hasMediaSource: typeof window.MediaSource !== 'undefined',
+    hasManagedMediaSource: typeof window.ManagedMediaSource !== 'undefined',
+    userAgent: navigator.userAgent || '',
+  })
+  const tester = document.createElement('video')
+  tester.preload = 'auto'
+  tester.muted = true
+  tester.playsInline = true
+  let testerHls = null
+  let settled = false
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { testerHls?.destroy?.() } catch {}
+      tester.removeAttribute('src')
+      try { tester.load() } catch {}
+      resolve(ok)
+    }
+    const timer = setTimeout(() => finish(false), UPGRADE_PROBE_MS)
+    tester.addEventListener('loadeddata', () => finish(true), { once: true })
+    tester.addEventListener('canplay', () => finish(true), { once: true })
+    tester.addEventListener('error', () => finish(false), { once: true })
+    if (preferHlsJs) {
+      loadHls()
+        .then((Hls) => {
+          if (settled) return
+          if (!Hls?.isSupported()) throw new Error('HLS unsupported')
+          testerHls = new Hls({ ...hlsBufferConfig(rate) })
+          testerHls.on(Hls.Events.ERROR, (_e, data) => { if (data?.fatal) finish(false) })
+          testerHls.loadSource(url)
+          testerHls.attachMedia(tester)
+        })
+        .catch(() => finish(false))
+      return
+    }
+    tester.src = url
+    try { tester.load() } catch { finish(false) }
+  })
+}
 
 async function maybeAutoUpgradeOfficial1080(generation) {
   if (manualLineKey) return
@@ -1046,26 +1095,43 @@ async function maybeAutoUpgradeOfficial1080(generation) {
   const current = currentOption()
   if (!canAutoUpgradeToOfficial1080(current, { manualKey: manualLineKey })) return
   upgradeAttempted.add(epIdx)
-  // 清理：等本轮结束，不重试。
   const attempted = new Set()
   const candidates = autoUpgradeCandidates(lineOptions(epIdx), {
     currentProvider,
     currentLabel: current?.label || '',
-    manualKey: manualLineKey,
+    manualLineKey,
     attempted,
   })
   if (!candidates.length) return
   const controller = new AbortController()
+  const upgradeRequest = controller
   playRequest = controller
   const oldTime = video.currentTime || 0
   const wasPlaying = playbackWanted
+  const restoreTime = () => {
+    // 保留进度：新源加载后回到升级前的播放位置，并保持倍速。
+    if (Number.isFinite(oldTime) && oldTime > 0) {
+      try { video.currentTime = Math.min(oldTime, Math.max(0, (video.duration || oldTime + 1) - 1)) } catch {}
+    }
+    applyRate()
+  }
   for (const candidate of candidates) {
     if (generation !== playGeneration || !playbackWanted) return
-    const result = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true, quality: 1080, signal: controller.signal }).catch(() => null)
-    if (playRequest === controller) playRequest = null
+    const result = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true, quality: 1080, signal: upgradeRequest.signal }).catch(() => null)
+    if (playRequest === upgradeRequest) playRequest = null
     if (generation !== playGeneration || !playbackWanted) return
     if (!result?.url || result.error || result.provider !== candidate.provider) continue
-    // 无缝换过去：attach 后恢复进度与倍速，成功后更新当前线路记录。
+    // 先独立验证：候选真能起播才替换，验证不过就继续试下一条，当前播放一直不受影响。
+    const probeOk = await probeUpgradeCandidate(result.url, result.kind || '')
+    if (generation !== playGeneration || !playbackWanted) return
+    if (!probeOk) continue
+    // 验证通过：无缝换到 1080P 官方线，保留进度与倍速。
+    const before = {
+      provider: currentProvider,
+      lineKey: currentLineKey,
+      source: { ...currentSource },
+      quality: actualQuality,
+    }
     currentProvider = candidate.provider
     currentLineKey = lineKeyOf(candidate)
     currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
@@ -1073,26 +1139,34 @@ async function maybeAutoUpgradeOfficial1080(generation) {
     const switched = await new Promise((resolve) => {
       let settled = false
       const finish = (ok) => { if (!settled) { settled = true; clearTimeout(timer); resolve(ok) } }
-      const onMetadata = () => {
-        if (generation !== playGeneration) return finish(false)
-        video.currentTime = Math.min(oldTime, Math.max(0, (video.duration || oldTime + 1) - 1))
-        applyRate()
-        if (wasPlaying) startPlayback()
-        else finish(true)
-      }
       const onPlaying = () => finish(true)
       const onError = () => finish(false)
-      const timer = setTimeout(() => finish(false), 8_000)
+      const timer = setTimeout(() => finish(false), UPGRADE_PROBE_MS)
       video.addEventListener('playing', onPlaying, { once: true })
       video.addEventListener('error', onError, { once: true })
-      video.addEventListener('loadedmetadata', onMetadata, { once: true })
       attach(result.url, result.kind || '', onError, () => {
         if (generation !== playGeneration) return finish(false)
-        if (video.readyState >= 1) onMetadata()
+        restoreTime()
+        if (wasPlaying) startPlayback()
+        else finish(true)
       })
     })
     if (generation !== playGeneration) return
-    if (!switched) continue
+    if (!switched) {
+      // 替换后起播失败（例如地址刚过期）：把旧线路原样恢复，继续播当前线，不弹提示。
+      currentProvider = before.provider
+      currentLineKey = before.lineKey
+      currentSource = before.source
+      actualQuality = before.quality
+      if (before.source?.url) {
+        attach(before.source.url, before.source.kind || '', () => {}, () => {
+          if (generation !== playGeneration) return
+          restoreTime()
+          if (wasPlaying) startPlayback()
+        })
+      }
+      continue
+    }
     mediaStarted = true
     actualQuality = 1080
     rememberPlayedLine(candidate)

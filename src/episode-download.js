@@ -18,6 +18,13 @@ export function isDownloadableEpisode(ep) {
   return String(ep?.label || '').trim() !== '陪看'
 }
 
+/** 下载入口规划：只剩 1 个可下载条目（多为电影「正片」）时直接下这一个，
+ *  不弹选集面板；多个条目（含多版本电影）保持选集面板。 */
+export function planEpisodeDownload(episodes, predicate = isDownloadableEpisode) {
+  const list = (Array.isArray(episodes) ? episodes : []).filter(predicate)
+  return { mode: list.length === 1 ? 'direct' : 'panel', episodes: list }
+}
+
 export class EpisodeDownloadError extends Error {
   constructor(message, code) {
     super(message)

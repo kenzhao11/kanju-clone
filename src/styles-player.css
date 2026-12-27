@@ -66,6 +66,8 @@
 .pl-btns-m { margin-left: auto; }
 .pl-btns-l, .pl-btns-r { flex: none; }
 .plb { appearance: none; border: 0; background: transparent; color: #fff; height: 38px; min-width: 38px; padding: 0 5px; border-radius: 8px; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; position: relative; display: inline-grid; place-items: center; }
+.plb.plb-download { width: auto; min-width: 38px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.plb.plb-download span { white-space: nowrap; }
 .plb:hover { background: rgba(255,255,255,.16); }
 .plb.on { color: #16e09d; }
 .pl-vol { position: relative; display: flex; align-items: center; }

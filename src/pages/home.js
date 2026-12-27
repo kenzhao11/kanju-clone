@@ -58,7 +58,6 @@ const TV_AREA_STORAGE = 'kj-lib-tv-area'
 const SCROLL_PREFIX = 'kj-lib-scroll:'
 const CALENDAR_KIND = { tv: 'series', anime: 'anime', variety: 'variety', movie: 'movie' }
 const BROWSE_PAGE = 60
-let searchTimer = null
 let heroTimer = null
 
 const esc = (value) =>
@@ -310,7 +309,7 @@ function searchLayerHTML() {
       </div>
       <form class="search hbo-search" id="searchForm" autocomplete="off">
         <label class="sr-only" for="q">影视搜索输入</label>
-        <textarea id="q" rows="1" placeholder="搜索片名、演员或类型"></textarea>
+        <textarea id="q" rows="1" enterkeyhint="search" placeholder="搜索片名、演员或类型"></textarea>
         <div class="search-row">
           <span class="search-spacer"></span>
           <button class="send" type="submit" aria-label="搜索">${icon('search', 20)}</button>
@@ -699,14 +698,9 @@ function handleSearchClick(e) {
 function bindSearchInputs() {
   const form = document.getElementById('searchForm')
   const ta = document.getElementById('q')
-  ta.addEventListener('input', () => {
-    state.q = ta.value
-    state.cat = null
-    clearTimeout(searchTimer)
-    searchTimer = setTimeout(renderResultView, 260)
-  })
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       form.requestSubmit()
     }

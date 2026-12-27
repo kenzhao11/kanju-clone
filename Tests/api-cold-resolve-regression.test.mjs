@@ -2,23 +2,61 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import worker from '../worker/api/src/index.js'
 import { autoSwitchCandidates, sortSameLanguageOfficial1080First, rankPlayableLines } from '../src/player-policy.js'
+
+
+function parseServerTiming(header = '') {
+  const entries = []
+  let buf = ''
+  let inQuotes = false
+  for (let i = 0; i < header.length; i++) {
+    const ch = header[i]
+    if (ch === '"' && header[i - 1] !== '\\') inQuotes = !inQuotes
+    if (ch === ',' && !inQuotes) { entries.push(buf.trim()); buf = '' } else buf += ch
+  }
+  if (buf.trim()) entries.push(buf.trim())
+  return entries.filter(Boolean).map((entry) => {
+    const parts = entry.split(';')
+    const params = {}
+    for (const part of parts.slice(1)) {
+      const eq = part.indexOf('=')
+      if (eq < 0) continue
+      const key = part.slice(0, eq).trim()
+      let value = part.slice(eq + 1).trim()
+      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\')
+      params[key] = value
+    }
+    const desc = {}
+    for (const token of (params.desc || '').split(' ').filter(Boolean)) {
+      const eq = token.indexOf('=')
+      if (eq <= 0) continue
+      const rawVal = token.slice(eq + 1)
+      try { desc[token.slice(0, eq)] = decodeURIComponent(rawVal) } catch { desc[token.slice(0, eq)] = rawVal }
+    }
+    return { name: parts[0].trim(), dur: Number(params.dur), desc }
+  })
+}
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
 const segment = readFileSync(new URL('./fixtures/avc-1080.ts', import.meta.url))
 let fixtureId = 0
 
-function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, relay = false }) {
+function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, mediaDelayMs = {}, mediaFailures = {}, d1DelayMs = {}, relay = false }) {
   const showId = 'cold-regression-' + (++fixtureId)
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const metaDelay = Number(d1DelayMs.metaMs) || 0
+  const healthDelay = Number(d1DelayMs.healthMs) || 0
+  const healthMsActive = (sql) => healthDelay && sql.includes('FROM provider_health')
   const env = { KJ_SECRET: 'test-secret', DB: {
     prepare(sql) {
       return { bind(...args) {
         return {
-          first: async () => sqlite.prepare(sql).get(...args),
-          all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+          first: async () => { if (metaDelay && sql.includes('FROM meta')) await sleep(metaDelay); return sqlite.prepare(sql).get(...args) },
+          all: async () => { if (healthMsActive(sql)) await sleep(healthDelay); return { results: sqlite.prepare(sql).all(...args) } },
           run: async () => ({ meta: sqlite.prepare(sql).run(...args) }),
         }
       } }
@@ -44,6 +82,19 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, r
     }
     if (/^\/v1\/playback\/resolve\//.test(url.pathname)) return Response.json({ current_episode: { episode_number: 1 }, line_options: options })
     if (url.hostname === 'media.example') {
+      const mediaPart = (map) => Object.entries(map).find(([part]) => url.pathname.includes(part))?.[1]
+      const delay = Number(mediaPart(mediaDelayMs)) || 0
+      if (delay) await sleep(delay)
+      const failure = mediaPart(mediaFailures)
+      if (failure && url.pathname.endsWith('.m3u8')) {
+        const cors = failure === 'cors'
+        const response = new Response(cors ? '#EXTM3U\n#EXTINF:4,\nsegment.ts' : 'forbidden', {
+          status: cors ? 200 : Number(failure),
+          headers: cors ? { 'content-type': 'application/vnd.apple.mpegurl' } : { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' },
+        })
+        Object.defineProperty(response, 'url', { value: url.href })
+        return response
+      }
       if (url.pathname.endsWith('.m3u8')) {
         const response = new Response('#EXTM3U\n#EXTINF:4,\nsegment.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
         Object.defineProperty(response, 'url', { value: url.href })
@@ -62,7 +113,7 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, r
   sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run(showId, 0, 1, episodeToken)
   sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(showId, defaultLine.provider, defaultLine.label)
   t.after(() => sqlite.close())
-  return { resolveLog, request: (query = '') => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env) }
+  return { sqlite, showId, env, resolveLog, request: (query = '') => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env) }
 }
 
 test('英语默认桶软熔断的并行备选来自英语桶', async (t) => {
@@ -195,9 +246,16 @@ test('debug_timing 关闭时不新增响应头，有效时输出分段 Server-Ti
   for (const phase of ['cache', 'd1_episode', 'resolveEpisode', 'm3u8', 'segment', 'line_probe', 'total']) {
     assert.ok(timing.includes(phase + ';dur='), `缺少 ${phase} 计时：${timing}`)
   }
-  assert.match(timing, /resolveEpisode;dur=[^,]+;desc=d1Ms=\d+ retries=0 cache=false/)
-  assert.match(timing, /m3u8;dur=[^,]+;desc=relay=false/)
-  assert.match(timing, /softFuse;dur=0\.0;desc=triggered=false reason=not_reached/)
+  const parsed = parseServerTiming(timing)
+  const re = parsed.find((span) => span.name === 'resolveEpisode')
+  assert.ok(re && re.desc.retries === '0' && re.desc.cache === 'false' && /^\d+$/.test(re.desc.d1Ms || ''), timing)
+  const m3u8 = parsed.find((span) => span.name === 'm3u8')
+  assert.equal(m3u8?.desc.relay, 'false')
+  const fuse = parsed.find((span) => span.name === 'softFuse')
+  assert.equal(fuse?.dur, 0)
+  assert.equal(fuse?.desc.triggered, 'false')
+  assert.equal(fuse?.desc.reason, 'not_reached')
+  assert.match(timing, /;desc="/, '含空格的 desc 必须按 Server-Timing 规范加引号')
 })
 
 test('无 preferred 回退五层顺序：同桶标签官方先于跨桶 1080 官方，跨桶 1080 官方先于跨桶其他官方和非官方', async (t) => {
@@ -254,6 +312,179 @@ test('debug_timing=1 时 resolveTicket 输出真实 d1Ms 增量与 relayConfigur
   assert.equal(plain.headers.has('server-timing'), false)
   assert.equal(plainJson.line, debugJson.line)
   const header = debug.headers.get('server-timing') || ''
-  assert.match(header, /resolveTicket;dur=[^,]+;desc=[^\n]*d1Ms=\d+ retries=0 provider=off-en/)
-  assert.match(header, /relayConfigured=false/)
+  assert.match(header, /;desc="/)
+  const ticketSpan = parseServerTiming(header).find((span) => span.name === 'resolveTicket')
+  assert.ok(ticketSpan, header)
+  assert.equal(ticketSpan.desc.provider, 'off-en')
+  assert.equal(ticketSpan.desc.retries, '0')
+  assert.equal(ticketSpan.desc.relayConfigured, 'false')
+  assert.match(ticketSpan.desc.d1Ms || '', /^\d+$/)
+})
+
+test('五层首探成功：采集原站默认 ticket 不越过同桶 720 官方 ticket', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'collect-x', label: '采集专用线' },
+    options: [
+      { provider_id: 'collect-x', label: '采集专用线', url: 'resolve://t-collect' },
+      { provider_id: 'official-h', label: '高清-官方H', url: 'resolve://t-off720' },
+    ],
+  })
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'official-h', JSON.stringify(body))
+  assert.equal(f.resolveLog.includes('t-collect'), false, `采集默认线不该先被首探：${f.resolveLog.join(',')}`)
+})
+
+test('五层首探混合直链与 ticket：同桶首位 1080 官方直链不被后位 ticket 抢先（慢首条窗口内）', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-v', label: '1080P-官方V' },
+    mediaDelayMs: { 'direct-v.m3u8': 250 },
+    options: [
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'resolve://t-ticket-r' },
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'https://media.example/direct-v.m3u8' },
+    ],
+  })
+  const started = Date.now()
+  const response = await f.request()
+  const body = await response.json()
+  const elapsed = Date.now() - started
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'official-v', `首位 1080 官方直链应胜出而非后位 ticket：${JSON.stringify({ provider: body.provider })}`)
+  assert.ok(elapsed < 1500, `未超慢首条放行窗口应按序等首条完成：${elapsed}ms`)
+})
+
+test('缓存命中与 options 带 group/originDefault：provider 前缀识别 1080 官方且传给网页后口径不变', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'bytedance', label: '高清-官方B' },
+    options: [],
+  })
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run(f.showId, 0, 'bytedance', '高清-官方B', 'https://media.example/cached-b.m3u8', 'hls', 720, 'ok')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run(f.showId, 0, 'official-x', '1080P A', 'https://media.example/cached-x.m3u8', 'hls', 0, 'ok')
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.verifiedSourceCache, true, JSON.stringify(body))
+  assert.equal(body.provider, 'official-x', `1080P A + official-x 应按前缀识别为 1080 官方排第一：${body.provider}`)
+  const xOpt = body.options.find((o) => o.provider === 'official-x')
+  assert.equal(xOpt.group, 'official')
+  assert.equal(xOpt.quality, 1080)
+  assert.equal(body.options.find((o) => o.provider === 'bytedance')?.originDefault, true)
+  const ranked = rankPlayableLines(body.options)
+  const switched = sortSameLanguageOfficial1080First(ranked, '高清-官方B')
+  assert.equal(switched[0].provider, 'official-x', '网页拿到缓存 options 后同样把 official-x 认作同桶 1080 官方')
+})
+
+test('网页跨桶失败后按原站默认桶选线，补拉后重试保留五层标志且非手选自动换线开启五层', () => {
+  const playerSource = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
+  assert.ok(playerSource.includes('const defaultLabel = allOptions.find((o) => o.originDefault)?.label ||'), '应以原站默认桶为基准')
+  assert.ok(playerSource.includes('sortSameLanguageOfficial1080First(ordered, defaultLabel || failedLabel)'))
+  assert.ok(playerSource.includes('{ afterRefresh: true, preferSameLanguageOfficial1080 }'), '补拉后重试不得丢五层标志')
+  const options = [
+    { provider: 'official-en-e', label: '1080P-官方E · 英语', group: 'official', quality: 1080 },
+    { provider: 'off-yue-hd', label: '高清-官方H · 粤语', group: 'official', quality: 720 },
+    { provider: 'off-b', label: '高清-官方B · 粤语', group: 'official', quality: 720, originDefault: true },
+  ]
+  const ranked = rankPlayableLines(options)
+  const ordered = sortSameLanguageOfficial1080First(ranked, '高清-官方B · 粤语')
+  assert.deepEqual(ordered.map((o) => o.provider), ['off-yue-hd', 'off-b', 'official-en-e'], '原站默认粤语桶时同桶其他官方应先于跨桶英语 1080 官方')
+})
+
+test('计时 memory_cache 冷 miss 与热 hit 都输出，且 hit 的 memory_cache 不含 health D1 耗时、冷路径有独立 health d1', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-v', label: '1080P-官方V' },
+    options: [{ provider_id: 'official-v', label: '1080P-官方V', url: 'https://media.example/mc-v.m3u8' }],
+    d1DelayMs: { healthMs: 150 },
+  })
+  const r1 = await f.request('&debug_timing=1')
+  assert.equal(r1.status, 200)
+  const t1 = parseServerTiming(r1.headers.get('server-timing') || '')
+  const mc1 = t1.find((s) => s.name === 'memory_cache')
+  assert.ok(mc1, '冷 miss 也必须输出 memory_cache')
+  assert.equal(mc1.desc.hit, 'false')
+  assert.ok(t1.some((s) => s.name === 'd1' && s.desc.operation === 'health' && s.dur >= 120), '冷路径 health 应有独立 d1 operation')
+
+  const r2 = await f.request('&debug_timing=1')
+  const body2 = await r2.json()
+  assert.equal(body2.cached, true, JSON.stringify(body2))
+  const t2 = parseServerTiming(r2.headers.get('server-timing') || '')
+  const mc2 = t2.find((s) => s.name === 'memory_cache')
+  assert.ok(mc2, 'hit 也必须输出 memory_cache')
+  assert.equal(mc2.desc.hit, 'true')
+  assert.ok(mc2.dur < 80, `memory_cache 不应包含 health D1 的 150ms：${mc2.dur}`)
+  assert.ok(t2.some((s) => s.name === 'd1' && s.desc.operation === 'health' && s.dur >= 120))
+})
+
+test('计时 playlist HTTP 与 CORS 失败都记录 m3u8 失败原因，随后由可用线兜底', async (t) => {
+  for (const [key, mode, expectedReason] of [['bad-http.m3u8', 403, 'http_403'], ['bad-cors.m3u8', 'cors', 'playlist_cors_blocked']]) {
+    const f = fixture(t, {
+      defaultLine: { provider: 'official-bad', label: '1080P-官方B' },
+      mediaFailures: { [key]: mode },
+      options: [
+        { provider_id: 'official-bad', label: '1080P-官方B', url: `https://media.example/${key}` },
+        { provider_id: 'official-good', label: '1080P-官方G', url: `https://media.example/good-fallback-${mode}.m3u8` },
+      ],
+    })
+    const response = await f.request('&debug_timing=1')
+    assert.equal(response.status, 200)
+    const spans = parseServerTiming(response.headers.get('server-timing') || '')
+    assert.ok(spans.some((s) => s.name === 'm3u8' && s.desc.result === 'failed' && s.desc.reason === expectedReason), `缺少 ${expectedReason} 的 m3u8 失败计时`)
+  }
+})
+
+test('计时 line_probe 串集指纹拒绝记 failed/episode_collision 而非 ok', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-dup', label: '1080P-官方V' },
+    options: [
+      { provider_id: 'official-dup', label: '1080P-官方V', url: 'resolve://t-dup' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'resolve://t-good-r' },
+    ],
+  })
+  const fp = 'hls-bytes:' + createHash('sha256').update(segment.subarray(0, 65536)).digest('hex').slice(0, 16)
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,fingerprint,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run(f.showId, 1, 'official-dup', '1080P-官方V', 'https://media.example/other-ep.m3u8', 'hls', fp, 'ok')
+  const response = await f.request('&debug_timing=1')
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  const probes = parseServerTiming(response.headers.get('server-timing') || '').filter((s) => s.name === 'line_probe' && s.desc.provider === 'official-dup')
+  assert.ok(probes.length > 0, '应有该线的 line_probe 计时')
+  assert.ok(probes.every((s) => s.desc.result === 'failed' && s.desc.reason === 'episode_collision'), JSON.stringify(probes))
+})
+
+test('计时 502 也返回 Server-Timing 与 memory_cache，且并发 resolveTicket 的 d1Ms 只算各自 guest_pool 查询不串账', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'not-in-options', label: '1080P-官方X' },
+    options: [
+      { provider_id: 'pa', label: '1080P-官方A · 英语', url: 'resolve://t-a' },
+      { provider_id: 'pb', label: '1080P-官方B · 英语', url: 'resolve://t-b' },
+    ],
+    failures: ['t-a', 't-b'],
+    d1DelayMs: { metaMs: 350 },
+  })
+  // 第一次普通请求：预热模块级 resolveCache（纯数据），不带 debug_timing 且无 Server-Timing。
+  const warm = await f.request()
+  assert.equal(warm.status, 502)
+  assert.equal(warm.headers.has('server-timing'), false)
+  assert.deepEqual(Object.keys(await warm.json()).sort(), ['error', 'retryable'])
+
+  // 换新的 env 身份（WeakMap 游客池缓存未命中），resolveEpisode 走 resolveCache 命中不再提前暖游客池，
+  // 让提前返回块的 2 个 worker 在 resolveTicket 里真正并发执行各自 350ms 的 guest_pool D1 查询。
+  const env2 = { ...f.env }
+  const response = await worker.fetch(new Request(`https://worker.example/api/play?show=${f.showId}&ep=0&debug_timing=1`), env2)
+  assert.equal(response.status, 502, '全部线路失败应回 502')
+  const header = response.headers.get('server-timing') || ''
+  assert.ok(header, '502 也必须带 Server-Timing')
+  const spans = parseServerTiming(header)
+  assert.ok(spans.some((s) => s.name === 'memory_cache' && s.desc.hit === 'false'))
+  assert.ok(spans.some((s) => s.name === 'total'))
+  const tickets = spans.filter((s) => s.name === 'resolveTicket')
+  assert.ok(tickets.some((s) => s.desc.provider === 'pa') && tickets.some((s) => s.desc.provider === 'pb'), `两个并行 worker 的 resolveTicket 都应记录：${JSON.stringify(tickets.map((x) => x.desc.provider))}`)
+  for (const span of tickets) {
+    assert.ok(Number(span.desc.d1Ms) < 500, `并发下 d1Ms=${span.desc.d1Ms} 混入了别的线的 guest_pool 查询（单次 meta 延迟 350ms）：${JSON.stringify(tickets.map((s) => s.desc.d1Ms))}`)
+  }
+  for (const provider of ['pa', 'pb']) {
+    assert.ok(tickets.some((s) => s.desc.provider === provider && Number(s.desc.d1Ms) >= 300), `${provider} 应有自身包含 ~350ms meta D1 查询的 resolveTicket：${JSON.stringify(tickets.map((s) => [s.desc.provider, s.desc.d1Ms]))}`)
+  }
 })

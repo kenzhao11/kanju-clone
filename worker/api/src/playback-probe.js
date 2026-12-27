@@ -119,22 +119,24 @@ export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5
   fetchImpl = createCountedFetch(fetchImpl, budget)
   if (depth === 0) signal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
   const probeStarted = Date.now()
-  const playlistStarted = probeStarted
-  const fetchStarted = Date.now()
+  const playlistStarted = timing ? probeStarted : 0
+  const recordPlaylist = (ok, reason = '') => {
+    if (timing) timing({ phase: 'm3u8', ms: Date.now() - playlistStarted, relay: false, depth, result: ok ? 'ok' : 'failed', reason })
+  }
   let response
   let text
   try {
     response = await fetchImpl(mediaResource(url, url), { headers: { accept: '*/*', origin: PLAYER_ORIGIN }, redirect: 'follow', signal })
-    if (!response.ok) return { ok: false, kind: 'hls', status: response.status, error: `http_${response.status}` }
-    if (!corsAllowsPlayer(response)) return { ok: false, kind: 'hls', error: 'playlist_cors_blocked' }
+    if (!response.ok) { recordPlaylist(false, `http_${response.status}`); return { ok: false, kind: 'hls', status: response.status, error: `http_${response.status}` } }
+    if (!corsAllowsPlayer(response)) { recordPlaylist(false, 'playlist_cors_blocked'); return { ok: false, kind: 'hls', error: 'playlist_cors_blocked' } }
     if (response.body?.getReader) text = new TextDecoder().decode(await readBounded(response, 1024 * 1024, { requireComplete: true }))
     else text = await response.text()
   } catch (error) {
-    if (depth === 0) timing?.({ phase: 'm3u8', ms: Date.now() - fetchStarted, relay: false, result: 'failed' })
+    recordPlaylist(false, error?.message === 'probe_budget_exceeded' ? 'probe_budget_exceeded' : 'fetch_failed')
     return { ok: false, kind: 'hls', error: error?.message === 'probe_budget_exceeded' ? 'probe_budget_exceeded' : 'fetch_failed' }
   }
-  if (depth === 0) timing?.({ phase: 'm3u8', ms: Date.now() - fetchStarted, relay: false, result: response.ok ? 'ok' : 'failed' })
-  if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, kind: 'hls', error: 'not_m3u8' }
+  if (!text.trimStart().startsWith('#EXTM3U')) { recordPlaylist(false, 'not_m3u8'); return { ok: false, kind: 'hls', error: 'not_m3u8' } }
+  recordPlaylist(true)
   if (depth === 0 && Date.now() - probeStarted >= timeoutMs) return { ok: false, kind: 'hls', error: 'probe_timeout' }
 
   if (/#EXT-X-STREAM-INF/i.test(text)) {
@@ -206,12 +208,12 @@ export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5
     firstSegment = mediaResource(segments[0], base)
     segment = await fetchPart(fetchImpl, firstSegment, signal, byteRange(lastTag('#EXT-X-BYTERANGE:')), 8 * 1024 * 1024)
   } catch (error) {
-    timing?.({ phase: 'segment', ms: Date.now() - started, relay: false })
+    timing?.({ phase: 'segment', ms: Date.now() - started, relay: false, result: 'failed' })
     if (error?.message === 'probe_budget_exceeded') return { ok: false, kind: 'hls', error: 'probe_budget_exceeded' }
     const reason = /^(http_\d+|incomplete|cors_blocked)$/.test(error.message) ? error.message : 'unavailable'
     return { ok: false, kind: 'hls', error: `first_segment_${reason}` }
   }
-  timing?.({ phase: 'segment', ms: Date.now() - started, relay: false })
+  timing?.({ phase: 'segment', ms: Date.now() - started, relay: false, result: 'ok' })
   const firstSegmentMs = Date.now() - started
   if (!segment.byteLength) return { ok: false, kind: 'hls', error: 'first_segment_empty' }
   if (decryptionKey) {

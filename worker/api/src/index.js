@@ -515,7 +515,7 @@ async function dbRun(env, sql, ...args) {
 // （playback_token_insufficient/level_required）就标记耗尽并用新 anonymous_id 重建。
 // 模块级只按 env 缓存池子的「值」（WeakMap<env, entry[]>），不缓存任何 Promise。
 const guestPoolByEnv = new WeakMap()
-async function loadGuestPool(env, timing = null) {
+async function loadGuestPool(env, timing = null, io = null) {
   const cached = guestPoolByEnv.get(env)
   if (cached) return cached
   let d1Ms = 0
@@ -534,17 +534,15 @@ async function loadGuestPool(env, timing = null) {
     if (legacyCookie) pool = [{ anon: legacyAnon || '', cookie: legacyCookie, owner: '', createdAt: 0 }]
   }
   guestPoolByEnv.set(env, pool)
-  if (timing) {
-    timing.d1Ms = (timing.d1Ms || 0) + d1Ms
-    timing({ phase: 'd1', ms: d1Ms, operation: 'guest_pool' })
-  }
+  if (io) io.d1Ms = (io.d1Ms || 0) + d1Ms
+  if (timing) timing({ phase: 'd1', ms: d1Ms, operation: 'guest_pool' })
   return pool
 }
 async function saveGuestPool(env, pool) {
   guestPoolByEnv.set(env, pool)
   await dbRun(env, `INSERT INTO meta(key,value,updated_at) VALUES('${GUEST_POOL_META_KEY}',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, serializeGuestPool(pool)).catch(() => {})
 }
-async function createGuest(env, owner, budget, timing = null) {
+async function createGuest(env, owner, budget, timing = null, io = null) {
   // 每次新建都用全新 anonymous_id——旧代码复用 meta 里固定的 anon_id，force 刷新也是同一个额度。
   const anon = 'web_' + crypto.randomUUID()
   const res = await signedFetch(env, '/v1/users/anonymous', { method: 'POST', body: { anonymous_id: anon }, budget })
@@ -552,7 +550,7 @@ async function createGuest(env, owner, budget, timing = null) {
   const pick = res.cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith('ai_movie_session=') && c.length > 18)
   if (!pick) throw new Error('访客会话失败：没有 cookie')
   const entry = { anon, cookie: pick, owner: String(owner || ''), createdAt: Date.now() }
-  const pool = [...(await loadGuestPool(env, timing)), entry]
+  const pool = [...(await loadGuestPool(env, timing, io)), entry]
   await saveGuestPool(env, pool)
   return pick
 }
@@ -562,17 +560,17 @@ async function markGuestExhaustedByCookie(env, cookie) {
   if (!pool.some((e) => e.cookie === cookie && !e.exhausted)) return
   await saveGuestPool(env, markGuestExhausted(pool, cookie)).catch(() => {})
 }
-async function getGuest(env, force = false, _immediate = false, budget, owner = '', timing = null) {
+async function getGuest(env, force = false, _immediate = false, budget, owner = '', timing = null, io = null) {
   const started = timing ? Date.now() : 0
   if (!force) {
-    const pool = await loadGuestPool(env, timing)
+    const pool = await loadGuestPool(env, timing, io)
     const picked = pickUsableGuest(pool, owner)
     if (picked) {
       timing?.({ phase: 'guest', ms: Date.now() - started })
       return picked.cookie
     }
   }
-  try { return await createGuest(env, owner, budget, timing) }
+  try { return await createGuest(env, owner, budget, timing, io) }
   finally { timing?.({ phase: 'guest', ms: Date.now() - started }) }
 }
 
@@ -581,8 +579,8 @@ let rateLimitedSeq = 0
 const resolveCache = new Map()
 async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
   const started = timing ? Date.now() : 0
-  const d1Start = timing ? (timing.d1Ms || 0) : 0
-  const d1Ms = () => (timing ? (timing.d1Ms || 0) - d1Start : 0)
+  const io = timing ? { d1Ms: 0 } : null
+  const d1Ms = () => (io ? io.d1Ms : 0)
   const hit = resolveCache.get(ep.token)
   if (hit && Date.now() - hit.at < 60_000) {
     timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: 0, cache: true })
@@ -590,13 +588,13 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
   }
   await throttle()
   let attempts = 1
-  let cookie = await getGuest(env, false, false, budget, owner, timing).catch(() => '')
+  let cookie = await getGuest(env, false, false, budget, owner, timing, io).catch(() => '')
   let r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
   const exhausted = isGuestExhaustedText(r.text) || r.status === 402
   const sessionRequired = r.status === 401 && /playback_user_session_required/.test(r.text)
   if (exhausted || sessionRequired) {
     if (exhausted) await markGuestExhaustedByCookie(env, cookie)
-    cookie = await getGuest(env, true, true, budget, owner, timing).catch(() => '')
+    cookie = await getGuest(env, true, true, budget, owner, timing, io).catch(() => '')
     attempts++
     r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
     if (isGuestExhaustedText(r.text) || r.status === 402) await markGuestExhaustedByCookie(env, cookie)
@@ -623,12 +621,12 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
 const RESOLVE_RETRY_STATUS = new Set([403, 429, 500, 502, 503, 504])
 async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '', timing = null, line = null) {
   const started = timing ? Date.now() : 0
-  const d1Start = timing ? (timing.d1Ms || 0) : 0
+  const io = timing ? { d1Ms: 0 } : null
   let attempts = 0
   try {
     await throttle()
     if (signal?.aborted) throw new Error('probe_aborted')
-    let cookie = await getGuest(env, false, false, budget, owner, timing).catch(() => '')
+    let cookie = await getGuest(env, false, false, budget, owner, timing, io).catch(() => '')
     let last
     for (let attempt = 0; attempt <= retries; attempt++) {
       attempts++
@@ -644,11 +642,11 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
       const guestExhausted = isGuestExhaustedText(r.text) || r.status === 402
       if (attempt < retries && guestExhausted) {
         await markGuestExhaustedByCookie(env, cookie)
-        cookie = await getGuest(env, true, true, budget, owner, timing).catch(() => cookie)
+        cookie = await getGuest(env, true, true, budget, owner, timing, io).catch(() => cookie)
         continue
       }
       if (attempt === 0 && sessionExpired) {
-        cookie = await getGuest(env, true, true, budget, owner, timing).catch(() => '')
+        cookie = await getGuest(env, true, true, budget, owner, timing, io).catch(() => '')
         continue
       }
       if (attempt < retries && (RESOLVE_RETRY_STATUS.has(r.status) || sessionExpired)) {
@@ -665,7 +663,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
     err.retryAfterMs = last.retryAfterMs || 0
     throw err
   } finally {
-    timing?.({ phase: 'resolveTicket', ms: Date.now() - started, d1Ms: timing ? (timing.d1Ms || 0) - d1Start : 0, retries: Math.max(0, attempts - 1), provider: line?.provider || '', label: line?.label || '', relayConfigured: !!(env.CN_RELAY_URL && env.CN_RELAY_KEY) })
+    timing?.({ phase: 'resolveTicket', ms: Date.now() - started, d1Ms: io ? io.d1Ms : 0, retries: Math.max(0, attempts - 1), provider: line?.provider || '', label: line?.label || '', relayConfigured: !!(env.CN_RELAY_URL && env.CN_RELAY_KEY) })
   }
 }
 
@@ -897,13 +895,14 @@ function lineStartLangBucket(label = '') {
 }
 
 const isOfficialLineLabel = (line) => line?.group === 'official' || isOfficial(line?.provider) || /官方/.test(String(line?.label || ''))
-// 非手选、无 preferred 的五层顺序；同层内由调用方保持原数组相对顺序（稳定排序）。
+const isOfficial1080Line = (line) => qualityRank(line?.label || '') === 1080 && isOfficialLineLabel(line)
+// 非手选、无 preferred 的五层顺序；同层内沿用历史成功率 tie-break。
 function startFiveTierRank(line, bucket) {
   const sameBucket = lineStartLangBucket(line?.label || '') === bucket
   const premium = isPremiumOrOverseas(line)
-  if (sameBucket && isOfficial1080(line) && !premium) return 0
+  if (sameBucket && isOfficial1080Line(line) && !premium) return 0
   if (sameBucket && isOfficialLineLabel(line) && !premium) return 1
-  if (!sameBucket && isOfficialLineLabel(line) && !premium) return isOfficial1080(line) ? 2 : 3
+  if (!sameBucket && isOfficialLineLabel(line) && !premium) return isOfficial1080Line(line) ? 2 : 3
   if (sameBucket && !premium) return 4
   return 5
 }
@@ -931,6 +930,7 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
     label: row.label || row.provider,
     url: row.url,
     kind: row.kind || (/\.m3u8(\?|$)/i.test(row.url) ? 'hls' : 'mp4'),
+    group: isOfficialLineLabel({ provider: row.provider, label: row.label }) ? 'official' : 'normal',
     segments: row.segments ?? null,
     duration: row.duration ?? null,
     // 只在这一集没有实测清晰度时按线路标签兜底（例如 1080P-官方V），不覆盖实测值。
@@ -995,7 +995,8 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
       provider: item.provider,
       label: item.label,
       key: lineKey(item.provider, item.label),
-      group: '',
+      group: item.group || (isOfficialLineLabel(item) ? 'official' : 'normal'),
+      originDefault: !!item.originDefault,
       mode: 'direct',
       status: 'ok',
       quality: item.quality,
@@ -1192,6 +1193,18 @@ async function recordPlayFormat(env, showId, idx, requestedLine, out) {
 }
 
 // 旧 id 播放：先按传入 id 走原路径（不增加命中路径的 D1 查询），失败/无结果时再查合并映射重试。
+function formatServerTiming(spans) {
+  return spans.map((span) => {
+    const detail = Object.entries(span)
+      .filter(([key]) => key !== 'phase' && key !== 'ms')
+      .map(([key, value]) => key + '=' + encodeURIComponent(String(value)))
+      .join(' ')
+    const duration = Number(span.ms) || 0
+    const quoted = detail.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')
+    return span.phase + ';dur=' + duration.toFixed(1) + (quoted ? ';desc="' + quoted + '"' : '')
+  }).join(', ')
+}
+
 async function playUrlWithMapping(env, rawShowId, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine, timing = null) {
   try {
     const out = await playUrl(env, rawShowId, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine, timing)
@@ -1214,15 +1227,16 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const key = `${showId}#${idx}#${requestedLine}#${requestedQuality}#${preferred}`
   const useFastRequestedLine = fastRequestedLine && !!requestedLine
   const hit = playCache.get(key)
+  const memoryCacheEligible = ((!requestedLine && !strictLine) || useFastRequestedLine) && !!hit && Date.now() - hit.at < 90_000
+  if (timing) timing({ phase: 'memory_cache', ms: Date.now() - memoryCacheStartedAt, hit: memoryCacheEligible })
   // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
   // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
-  if (((!requestedLine && !strictLine) || useFastRequestedLine) && hit && Date.now() - hit.at < 90_000) {
+  if (memoryCacheEligible) {
     const healthStartedAt = timing ? Date.now() : 0
     const health = await healthMap(env, showId)
     if (timing) timing({ phase: 'd1', ms: Date.now() - healthStartedAt, operation: 'health' })
     // 内存快取也要守住串集与会员：线路刚被判为这两种状态时不能再返回它。
     if (!['dup', 'member'].includes(String(health.get(hit.value.provider)?.verdict || ''))) {
-      timing?.({ phase: 'memory_cache', ms: Date.now() - memoryCacheStartedAt })
       return { ...hit.value, cached: true }
     }
     playCache.delete(key)
@@ -1309,9 +1323,14 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
 
   // 探测前的四项读取互不依赖，并行取（串行各等一次 D1 往返，staging 实测占冷启动约 1s）。
   const d1StartedAt = timing ? Date.now() : 0
+  const healthStartedAt = timing ? Date.now() : 0
+  const healthRead = (async () => {
+    try { return await healthMap(env, showId) }
+    finally { if (timing) timing({ phase: 'd1', ms: Date.now() - healthStartedAt, operation: 'health' }) }
+  })()
   const [firstEp, health, successfulProviders, originDefault] = await Promise.all([
     dbFirst(env, 'SELECT idx, number, token FROM episodes WHERE show_id=? ORDER BY idx LIMIT 1', showId).catch(() => null),
-    healthMap(env, showId),
+    healthRead,
     dbAll(env, `SELECT p.provider,p.successes,p.failures,p.successes+p.failures total,MAX(s.quality) quality
        FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
        WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => []).then((rows) => new Map(rows.map((row) => [row.provider, row]))),
@@ -1339,7 +1358,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const startLangOf = lineStartLangBucket
   const startOd = lines.find((l) => l.originDefault) || null
   const inStartLang = (l) => startLangOf(l.label) === startLangOf(startOd?.label || '')
-  const isStartOfficial1080 = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
+  const isStartOfficial1080 = (l) => isOfficial1080Line(l) && !isPremiumOrOverseas(l)
   const startOff1080InLang = startOd ? lines.filter((l) => inStartLang(l) && isStartOfficial1080(l)) : []
   const startRank = (l) => (startOd ? startFiveTierRank(l, startLangOf(startOd.label)) : 0)
   if (!requestedLine && !preferred) {
@@ -1394,8 +1413,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     }
     if (!url) { recordLineProbe('failed', 'no_url'); return { line, ok: false, url: '', kind: '', error: 'no_url' } }
     const info = await inspectSource(url, signal, budget, timing, line)
-    recordLineProbe(info.ok ? 'ok' : 'failed', info.error || '')
     if (!info.ok) {
+      recordLineProbe('failed', info.error || '')
       // 线路已经解析出真实地址，但 Worker 自己的出口拿不到媒体。
       // 这是探测器的网络限制，不等于浏览器也拿不到；留给选线阶段做未验证兜底。
       const soft = isSoftProbeFailure(info.error)
@@ -1412,16 +1431,19 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const collision = fingerprint && rows.find((row) => Number(row.ep_idx) !== Number(idx)
       && comparableFingerprint(row.kind, row.fingerprint) === fingerprint)
     if (collision) {
+      recordLineProbe('failed', 'episode_collision')
       await setHealth(env, showId, line.provider, 'dup', `fingerprint-v2:第${Number(collision.ep_idx) + 1}集与第${Number(idx) + 1}集同内容`)
       return { ...info, line, url, ok: false, error: 'episode_collision' }
     }
     if (fingerprint && firstEp && Number(idx) !== Number(firstEp.idx)) {
       const baseline = await dbFirst(env, 'SELECT fingerprint FROM provider_baseline WHERE show_id=? AND provider=?', showId, line.provider).catch(() => null)
       if (baseline?.fingerprint && comparableFingerprint(info.kind, baseline.fingerprint) === fingerprint) {
+        recordLineProbe('failed', 'same_as_first_episode')
         await setHealth(env, showId, line.provider, 'dup', 'fingerprint-v2:所有集指向第1集')
         return { ...info, line, url, ok: false, error: 'same_as_first_episode' }
       }
     }
+    recordLineProbe('ok')
     return { line, url, ...info, ok: true, fromCache }
   }
   // 先回答、后校验（无手选线路、无上次成功线路偏好时）：
@@ -1457,7 +1479,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       provider: l.provider,
       label: l.label,
       key: lineKey(l.provider, l.label),
-      group: l.group,
+      group: l.group || (isOfficialLineLabel(l) ? 'official' : 'normal'),
+      originDefault: !!l.originDefault,
       mode: l.ticket ? 'ticket' : 'direct',
       status: l.provider === line.provider && String(l.label) === String(line.label) ? (extra.chosenStatus || 'ok') : (extra.probedItems?.find((it) => it.line.provider === l.provider && String(it.line.label) === String(l.label)) ? probeStatus(extra.probedItems.find((it) => it.line.provider === l.provider && String(it.line.label) === String(l.label))) : (extra.optionStatuses?.[`${l.provider}|${l.label}`] || 'unknown')),
       quality: qualityRank(l.label) || Number(l.stats?.quality) || 0,
@@ -1491,10 +1514,12 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // preferred 只单独有界探测这一条，成功立刻返回；失败就落到下面的提前返回块接着试别的线，
   // 不再走 probeCandidates 全量探测（实测带 preferred 全量要 18 秒）。
   let tryPreferredSecond = false
+  // 非手选、无 preferred 首探跟五层排序一致：取五层后的队首健康线。
+  // 队首是 ticket 才走单条有界首探；队首是直链时交给下方并行块按五层顺序探测（前缀保护 + 慢首条放行），
+  // 不再跳过直链挑后面的 ticket，也不让采集默认 ticket 越过同桶官方线。
+  const topHealthyStartLine = startOd ? (lines.find((l) => health.get(l.provider)?.verdict !== 'dup') || null) : null
   const defaultFastLine = startOd
-    ? (startOff1080InLang.length
-      ? (startOff1080InLang.find((l) => l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
-      : (startOd.ticket && health.get(startOd.provider)?.verdict !== 'dup' ? startOd : null))
+    ? (topHealthyStartLine?.ticket ? topHealthyStartLine : null)
     : (lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
   if (!requestedLine && !strictLine && (preferred || defaultFastLine)) {
     const preferredLine = preferred
@@ -1630,7 +1655,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // preferred 请求与其它请求继续沿用此前的排序。
     // 非手选、无 preferred 时用五层 startRank；preferred 或没有原站默认记录时保持历史排序。
     const earlyTier = (l) => {
-      if (!preferred && startOd) return startRank(l) * 10 + (l.ticket ? 1 : 0)
+      if (!preferred && startOd) return startRank(l)
       if (l.originDefault) return 0
       return linePriorityRank(l) * 2 + (l.ticket ? 1 : 0)
     }
@@ -2738,6 +2763,7 @@ export default {
             label: l.label,
             key: lineKey(l.provider, l.label),
             group: l.group,
+            originDefault: !!l.originDefault,
             mode: l.ticket ? 'ticket' : 'direct',
             status: health.get(l.provider)?.verdict || 'unknown',
             quality: Number(successfulProviders.get(l.provider)?.quality) || qualityRank(l.label) || 0,
@@ -2776,22 +2802,25 @@ export default {
         const preferred = u.searchParams.get('preferred') || ''
         const quality = Number(u.searchParams.get('quality')) || 0
         const debugTiming = u.searchParams.get('debug_timing') === '1'
-        const timingSpans = []
+        const timingSpans = debugTiming ? [] : null
         const timing = debugTiming ? Object.assign((span) => timingSpans.push(span), { startedAt: Date.now() }) : null
-        // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
-        const user = await authenticate(request, env)
-        const out = await playUrlWithMapping(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx, false, timing)
-        const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
-        const response = json({ object: 'play', ...out, attemptId })
-        if (!timing) return response
-        if (!timingSpans.some((span) => span.phase === 'softFuse')) timing({ phase: 'softFuse', triggered: false, reason: 'not_reached' })
-        timing({ phase: 'total', ms: Date.now() - timing.startedAt })
-        response.headers.set('server-timing', timingSpans.map((span) => {
-          const detail = Object.entries(span).filter(([key]) => key !== 'phase' && key !== 'ms').map(([key, value]) => key + '=' + encodeURIComponent(String(value)).replace(/[;,\s]/g, '_')).join(' ')
-          const duration = Number(span.ms) || 0
-          return span.phase + ';dur=' + duration.toFixed(1) + (detail ? ';desc=' + detail : '')
-        }).join(', '))
-        return response
+        const withTiming = (response) => {
+          if (!timing) return response
+          if (!timingSpans.some((span) => span.phase === 'softFuse')) timing({ phase: 'softFuse', triggered: false, reason: 'not_reached' })
+          timing({ phase: 'total', ms: Date.now() - timing.startedAt })
+          response.headers.set('server-timing', formatServerTiming(timingSpans))
+          return response
+        }
+        try {
+          // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
+          const user = await authenticate(request, env)
+          const out = await playUrlWithMapping(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx, false, timing)
+          const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
+          return withTiming(json({ object: 'play', ...out, attemptId }))
+        } catch (e) {
+          // 与外层 catch 相同的 502 结构化响应，同时保留已采集的分段计时。
+          return withTiming(json({ error: String(e?.message || e), retryable: true }, 502))
+        }
       }
 
       if (u.pathname === '/api/progress') {

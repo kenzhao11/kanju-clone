@@ -2041,7 +2041,7 @@ function scheduleStallCheck(generation) {
   stallTimer = setTimeout(() => {
     const suspended = generation !== playGeneration || pending || video.paused || document.visibilityState === 'hidden' || video.seeking || dragging || document.pictureInPictureElement
     stallState = sampleStall(stallState, { now: Date.now(), position: video.currentTime || 0, suspended })
-    if (stallState?.expired) void switchToNextLine(generation)
+    if (stallState?.expired) void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
     else if (!suspended) scheduleStallCheck(generation)
   }, 1_000)
 }
@@ -2091,7 +2091,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
         // 缓冲卡死时 paused=false 但进度不动，不能被当成已恢复（2026-11-22 审核 P1-2）。
         const resumed = playbackResumed({ paused: video.paused, ended: video.ended, advancing: playbackAdvancing() })
         if (shouldRetrySwitchAfterRefresh({ wanted: playbackWanted, switching: switchingAutomatically, playing: resumed })) {
-          void switchToNextLine(generation, { afterRefresh: true })
+          void switchToNextLine(generation, { afterRefresh: true, preferSameLanguageOfficial1080 })
         }
       })
       return true
@@ -2114,8 +2114,10 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
     const requestedProviders = new Set(candidates.map((option) => option.provider))
     let ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: 1080 })
     if (preferSameLanguageOfficial1080 && !manualLineKey) {
-      const failedLabel = lineOptions(epIdx).find((o) => lineKeyOf(o) === currentLineKey)?.label || ''
-      ordered = sortSameLanguageOfficial1080First(ordered, failedLabel)
+      const allOptions = lineOptions(epIdx)
+      const defaultLabel = allOptions.find((o) => o.originDefault)?.label || ''
+      const failedLabel = allOptions.find((o) => lineKeyOf(o) === currentLineKey)?.label || ''
+      ordered = sortSameLanguageOfficial1080First(ordered, defaultLabel || failedLabel)
     }
     for (const candidate of ordered.slice(0, MAX_AUTO_ALTERNATIVES)) {
       if (generation !== playGeneration || !playbackWanted) return
@@ -2379,7 +2381,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   const startFailureTimer = setTimeout(() => {
     activeFailureTimer = null
     markPlaybackFailure()
-    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
+    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
   }, 12_000)
   activeFailureTimer = startFailureTimer
   // 预取地址起播 6 秒还没出画面：丢掉缓存，走正常流程重新解析。
@@ -2452,7 +2454,7 @@ function startPlayback() {
         playbackAttemptResultSent = true
         void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
       }
-      void switchToNextLine(generation)
+      void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
     }
     sayPlayStatus('播放器没有开始播放（' + (error?.name || 'Error') + '），请点一下画面重试或选择其他线路。')
   })

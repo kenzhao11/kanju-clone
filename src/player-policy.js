@@ -184,16 +184,17 @@ export function prefetchEntryMatches(entry, quality, preferred = '') {
   return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
 }
 
-// A2.3 自动换线时按官方优先、同语言桶次序稳定排序。
+// 非手选自动换线按官方优先五层顺序（currentLabel 传原站默认线 label，缺省回退失败线桶）；同层稳定。
 export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
   const bucket = lineLanguageBucket(currentLabel)
   const rank = (option) => {
     const sameBucket = lineLanguageBucket(option?.label || '') === bucket
     const premium = isPremiumOrOverseas(option)
-    const official = option?.group === 'official' || /官方/.test(String(option?.label || ''))
-    if (sameBucket && isOfficial1080(option) && !premium) return 0
+    const official = option?.group === 'official' || /^(official|bytevod|bytedance)/i.test(String(option?.provider || '')) || /官方/.test(String(option?.label || ''))
+    const official1080 = qualityRank(option?.label || '') === 1080 && official
+    if (sameBucket && official1080 && !premium) return 0
     if (sameBucket && official && !premium) return 1
-    if (!sameBucket && official && !premium) return isOfficial1080(option) ? 2 : 3
+    if (!sameBucket && official && !premium) return official1080 ? 2 : 3
     if (sameBucket && !premium) return 4
     return 5
   }

@@ -11,4 +11,4 @@
 | 减少冷集同一请求内的 guest pool 重复读取 | 每次额外 D1 往返估算省 10–300ms | session expired、guest token exhausted 时不能复用失效 cookie | 可在 index.js 实现，仍保留 resolveTicket 既有重试 |
 | 调整 resolveEpisode 上游 resolve 请求的并行准备阶段 | 若 guest 身份和本地 D1 可独立先取，估算省 10–300ms | 不能并发发同一 episode resolve 或改变匿名额度/签名契约 | 不动 secrets 或 relay 文件，可在 index.js 调整调用顺序 |
 
-计时建议先按阶段总和拆分 p50/p90。若 resolveTicket 居首，优先评估 guest/relay 往返路径；若 m3u8 或 segment 居首，再评估地址先返与后台探测；若 D1 居首，再看查询并行度和重复查询。实施前再用冷集样本验证，避免把上游 429、页面下载或浏览器首帧时间误算成 Worker 可节省时间。
+计时分析按关键路径而不是把各字段 dur 相加：`line_probe` 已包含其内部的 `resolveTicket`、`m3u8`、`segment`，嵌套子段与父段绝不能重复累加；并行 worker 或软熔断备选之间时间重叠，也不能直接相加，应看同一请求时间轴上最靠后完成的非重叠关键路径段，以及父段扣除子段后的自身开销（如 line_probe 内串集指纹 D1 核对）。p50/p90 也按关键路径各段占 `total` 的占比与 `total` 本身来拆分。若关键路径花在 resolveTicket 的 guest/relay 往返，优先评估 guest/relay 路径；若花在 m3u8/segment（扣除嵌套后属子段路径），再评估地址先返与后台探测；若 D1（d1_episode/d1_metadata/d1）占关键路径比重大，再看查询并行度和重复查询。实施前再用冷集样本验证，避免把上游 429、页面下载或浏览器首帧时间误算成 Worker 可节省时间。

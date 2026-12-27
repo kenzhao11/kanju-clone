@@ -17,11 +17,12 @@ public class PhoneDownloadIntegrationTest {
     private Class<?> resolver;
     private Object queue;
     @Before public void setup() throws Exception {
+        HlsDownloadEngine.setRemuxFactoryForTests(new PhoneTestRemuxFactory());
         RuntimeEnvironment.getApplication().deleteDatabase("phone-downloads.db");
         resolver=Class.forName("org.dpdns.zhuiju.PhoneDownloadResolver");
         queue=Class.forName("org.dpdns.zhuiju.PhoneDownloadQueue").getConstructor(Context.class).newInstance(RuntimeEnvironment.getApplication());
     }
-    @After public void close() throws Exception { PhoneDownloadWorker.setTestSymlinkChecker(null);if(queue!=null)queue.getClass().getMethod("close").invoke(queue); }
+    @After public void close() throws Exception { HlsDownloadEngine.setRemuxFactoryForTests(null);PhoneDownloadWorker.setTestSymlinkChecker(null);if(queue!=null)queue.getClass().getMethod("close").invoke(queue); }
     private Object resolve(String show,String ep,String json) throws Exception {
         return resolver.getMethod("validateResolution",String.class,String.class,String.class).invoke(null,show,ep,json);
     }
@@ -177,7 +178,8 @@ public class PhoneDownloadIntegrationTest {
     @Test public void startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker() throws Exception {
         JSONObject req=new JSONObject().put("showId","service-show").put("epKey","9").put("title","Service HLS").put("epLabel","第9集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);
         JSONObject queued=(JSONObject)queue.getClass().getMethod("enqueue",JSONObject.class).invoke(queue,req);
-        HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return "#EXTM3U\n#EXTINF:0.060,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(url.getPath().endsWith("segment.ts"))return new byte[]{1,2,3};throw new IllegalArgumentException(url.toString());});
+        java.nio.file.Path cursor=java.nio.file.Paths.get(System.getProperty("user.dir")).toAbsolutePath(),fixture=null;while(cursor!=null){java.nio.file.Path candidate=cursor.resolve("Tests/fixtures/avc-baseline-320x180-mono.ts");if(java.nio.file.Files.isRegularFile(candidate)){fixture=candidate;break;}cursor=cursor.getParent();}assertNotNull("valid AVC TS fixture missing",fixture);final byte[] media=java.nio.file.Files.readAllBytes(fixture);
+        HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return "#EXTM3U\n#EXTINF:0.060,\nsegment.ts\n#EXT-X-ENDLIST\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);if(url.getPath().endsWith("segment.ts"))return media;throw new IllegalArgumentException(url.toString());});
         java.util.concurrent.CountDownLatch terminal=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> completed=new java.util.concurrent.atomic.AtomicReference<>();
         android.content.BroadcastReceiver receiver=new android.content.BroadcastReceiver(){@Override public void onReceive(Context context,android.content.Intent intent){if(!"done".equals(intent.getStringExtra("event")))return;try{JSONObject payload=new JSONObject(intent.getStringExtra("task"));if(queued.getString("id").equals(payload.optString("id"))){completed.set(payload);terminal.countDown();}}catch(Exception ignored){}}};
         RuntimeEnvironment.getApplication().registerReceiver(receiver,new android.content.IntentFilter("org.dpdns.zhuiju.DOWNLOAD_EVENT"));

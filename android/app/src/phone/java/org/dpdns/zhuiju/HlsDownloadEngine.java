@@ -152,46 +152,148 @@ public final class HlsDownloadEngine {
         return error;
     }
     private static void copyInto(File source,java.io.OutputStream out)throws Exception{try(InputStream in=new FileInputStream(source)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
-    private static void remuxPassthrough(File source, File target) throws Exception {
-        MediaExtractor extractor = new MediaExtractor();
-        MediaMuxer muxer = null;
-        try {
+    interface RemuxReader {
+        int trackCount();
+        MediaFormat trackFormat(int index);
+        void selectTrack(int index);
+        int sampleTrackIndex();
+        int readSample(java.nio.ByteBuffer buffer) throws Exception;
+        long sampleTimeUs();
+        int sampleFlags();
+        boolean advance();
+        void release();
+    }
+    interface RemuxWriter {
+        int addTrack(MediaFormat format) throws Exception;
+        void start() throws Exception;
+        void writeSample(int track, java.nio.ByteBuffer buffer, android.media.MediaCodec.BufferInfo info) throws Exception;
+        void stop();
+        void release();
+    }
+    interface RemuxFactory {
+        RemuxReader reader(File source) throws Exception;
+        RemuxWriter writer(File target) throws Exception;
+    }
+    private static final RemuxFactory ANDROID_REMUX_FACTORY = new RemuxFactory() {
+        @Override public RemuxReader reader(File source) throws Exception {
+            MediaExtractor extractor = new MediaExtractor();
             extractor.setDataSource(source.getAbsolutePath());
-            muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int[] outputTracks = new int[extractor.getTrackCount()]; int count = 0;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat format = extractor.getTrackFormat(i);
-                String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) { outputTracks[i] = muxer.addTrack(format); count++; }
-            }
-            if (count == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
-            muxer.start();
-            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
-            int bufferCapacity = 1024 * 1024;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) {
-                    extractor.selectTrack(i);
-                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-                        int maxInput = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
-                        if (maxInput > bufferCapacity) bufferCapacity = maxInput;
-                    }
+            return new RemuxReader() {
+                @Override public int trackCount() { return extractor.getTrackCount(); }
+                @Override public MediaFormat trackFormat(int index) { return extractor.getTrackFormat(index); }
+                @Override public void selectTrack(int index) { extractor.selectTrack(index); }
+                @Override public int sampleTrackIndex() { return extractor.getSampleTrackIndex(); }
+                @Override public int readSample(java.nio.ByteBuffer buffer) { return extractor.readSampleData(buffer, 0); }
+                @Override public long sampleTimeUs() { return extractor.getSampleTime(); }
+                @Override public int sampleFlags() { return extractor.getSampleFlags(); }
+                @Override public boolean advance() { return extractor.advance(); }
+                @Override public void release() { extractor.release(); }
+            };
+        }
+        @Override public RemuxWriter writer(File target) throws Exception {
+            MediaMuxer muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            return new RemuxWriter() {
+                @Override public int addTrack(MediaFormat format) { return muxer.addTrack(format); }
+                @Override public void start() { muxer.start(); }
+                @Override public void writeSample(int track, java.nio.ByteBuffer buffer, android.media.MediaCodec.BufferInfo info) {
+                    muxer.writeSampleData(track, buffer, info);
                 }
+                @Override public void stop() { try { muxer.stop(); } catch (RuntimeException ignored) { } }
+                @Override public void release() { muxer.release(); }
+            };
+        }
+    };
+    private static volatile RemuxFactory remuxFactory = ANDROID_REMUX_FACTORY;
+    static void setRemuxFactoryForTests(RemuxFactory factory) { remuxFactory = factory == null ? ANDROID_REMUX_FACTORY : factory; }
+    private static boolean mediaTrack(MediaFormat format) {
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        return mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"));
+    }
+    static int remuxBufferCapacityForTest(int[] maxInputSizes) {
+        int capacity = 1024 * 1024;
+        for (int size : maxInputSizes) if (size > capacity) capacity = size;
+        return capacity;
+    }
+    static void remuxPassthrough(File source, File target) throws Exception { remuxPassthrough(source, target, remuxFactory); }
+    static void remuxAndReplace(File staging, File replacement, File target, RemuxFactory factory) throws Exception {
+        remuxPassthrough(staging, replacement, factory);
+        if (!replacement.isFile() || replacement.length() <= 0) throw new IllegalStateException("HLS 转封装输出为空");
+        replaceCompletedFile(replacement, target);
+    }
+    private static final long MAX_TIMESTAMP_GAP_US = 2_000_000L;
+    private static final long DEFAULT_VIDEO_SAMPLE_DURATION_US = 40_000L;
+    private static final long DEFAULT_AUDIO_SAMPLE_DURATION_US = 23_000L;
+    static long normalizeSampleTimeUs(long inputTimeUs, long lastInputTimeUs, long lastOutputTimeUs, long sampleDurationUs) {
+        if (lastInputTimeUs < 0 || lastOutputTimeUs < 0) return Math.max(0, inputTimeUs);
+        long inputDelta = inputTimeUs - lastInputTimeUs;
+        if (inputDelta < 0) return lastOutputTimeUs + sampleDurationUs;
+        if (inputDelta > MAX_TIMESTAMP_GAP_US) return lastOutputTimeUs + sampleDurationUs;
+        return Math.max(lastOutputTimeUs + 1, lastOutputTimeUs + inputDelta);
+    }
+    private static long sampleDurationUs(MediaFormat format) {
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        if (mime != null && mime.startsWith("video/") && format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            int frameRate = Math.max(1, format.getInteger(MediaFormat.KEY_FRAME_RATE));
+            return 1_000_000L / frameRate;
+        }
+        return mime != null && mime.startsWith("audio/") ? DEFAULT_AUDIO_SAMPLE_DURATION_US : DEFAULT_VIDEO_SAMPLE_DURATION_US;
+    }
+    static void remuxPassthrough(File source, File target, RemuxFactory factory) throws Exception {
+        RemuxReader reader = null;
+        RemuxWriter writer = null;
+        boolean writerStarted = false;
+        try {
+            reader = factory.reader(source);
+            writer = factory.writer(target);
+            int trackCount = reader.trackCount();
+            int[] outputTracks = new int[trackCount];
+            java.util.Arrays.fill(outputTracks, -1);
+            int[] maxSizes = new int[trackCount];
+            long[] sampleDurations = new long[trackCount];
+            long[] lastInputTimes = new long[trackCount];
+            long[] lastOutputTimes = new long[trackCount];
+            java.util.Arrays.fill(lastInputTimes, -1);
+            java.util.Arrays.fill(lastOutputTimes, -1);
+            int mediaTrackCount = 0;
+            for (int index = 0; index < trackCount; index++) {
+                MediaFormat format = reader.trackFormat(index);
+                if (!mediaTrack(format)) continue;
+                outputTracks[index] = writer.addTrack(format);
+                sampleDurations[index] = sampleDurationUs(format);
+                mediaTrackCount++;
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSizes[index] = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
             }
-            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(bufferCapacity);
+            if (mediaTrackCount == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
+            writer.start();
+            writerStarted = true;
+            for (int index = 0; index < trackCount; index++) if (outputTracks[index] >= 0) reader.selectTrack(index);
+
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(remuxBufferCapacityForTest(maxSizes));
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
             while (true) {
-                int track = extractor.getSampleTrackIndex();
-                if (track < 0) break;
+                int sourceTrack = reader.sampleTrackIndex();
+                if (sourceTrack < 0) break;
                 buffer.clear();
-                int size = extractor.readSampleData(buffer, 0);
+                int size = reader.readSample(buffer);
                 if (size < 0) break;
-                info.offset = 0; info.size = size; info.presentationTimeUs = Math.max(0, extractor.getSampleTime());
-                info.flags = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
-                        ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                muxer.writeSampleData(outputTracks[track], buffer, info);
-                extractor.advance();
+                long inputTime = Math.max(0, reader.sampleTimeUs());
+                long outputTime = normalizeSampleTimeUs(inputTime, lastInputTimes[sourceTrack], lastOutputTimes[sourceTrack], sampleDurations[sourceTrack]);
+                lastInputTimes[sourceTrack] = inputTime;
+                lastOutputTimes[sourceTrack] = outputTime;
+                info.offset = 0;
+                info.size = size;
+                info.presentationTimeUs = outputTime;
+                info.flags = (reader.sampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                writer.writeSample(outputTracks[sourceTrack], buffer, info);
+                if (!reader.advance()) break;
             }
-        } finally { try { if (muxer != null) muxer.stop(); } catch (RuntimeException ignored) {} if (muxer != null) muxer.release(); extractor.release(); }
+        } finally {
+            if (writer != null) {
+                if (writerStarted) writer.stop();
+                writer.release();
+            }
+            if (reader != null) reader.release();
+        }
     }
     private static void replaceCompletedFile(File replacement, File target) throws Exception {
         File backup = new File(target.getParentFile(), target.getName()+".old");

@@ -25,8 +25,9 @@ public final class PhoneDownloadService extends Service {
         if(worker!=null&&intent!=null&&ACTION_CONTROL.equals(intent.getAction())) worker.control(intent.getStringExtra("id"),intent.getStringExtra("command"));
         if(worker!=null&&intent!=null&&ACTION_DELETE.equals(intent.getAction())) {
             String id=intent.getStringExtra("id"),path=intent.getStringExtra("path");
-            org.json.JSONObject before=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row!=null&&id.equals(row.optString("id"))){before=row;break;}}
-            boolean deleted=worker.delete(id,path);
+            String showId=intent.getStringExtra("showId"),epKey=intent.getStringExtra("epKey");
+            org.json.JSONObject before=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row==null)continue;boolean sameId=id!=null&&id.equals(row.optString("id"));boolean sameEpisode=showId!=null&&showId.equals(row.optString("showId"))&&epKey!=null&&epKey.equals(row.optString("epKey"));if(sameId||sameEpisode){before=row;break;}}
+            boolean deleted=worker.delete(id,path,showId,epKey);
             if(deleted&&before!=null)PhoneDownloadCoverCache.cleanupIfUnused(this,before.optString("showId"),queue.snapshot());
             org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}
             Intent result=new Intent("org.dpdns.zhuiju.DOWNLOAD_EVENT").setPackage(getPackageName()).putExtra("event","deleteResult").putExtra("task",payload.toString());sendBroadcast(result);

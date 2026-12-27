@@ -124,3 +124,10 @@ test('下载选集 6 宫格 CSS 约束长集名单元格不撑破不溢出相邻
   assert.ok(/\.ios-page \.ip-cell\{[^}]*min-width:0[^}]*overflow:hidden/.test(source) || /\.ios-page \.ip-cell\{[^}]*overflow:hidden[^}]*min-width:0/.test(source), '格子必须 min-width:0 且 overflow:hidden');
   assert.match(source, /\.ios-page \.ip-cell > span:first-child\{[^}]*overflow:hidden[^}]*text-overflow:ellipsis/, '长集名 span 需省略显示');
 });
+
+test('长集名切换三列并最多两行，短集名保持六列', () => {
+  assert.match(source, /ip-grid-long/, '长集名需要三列布局标记');
+  assert.match(source, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, '长集名三列');
+  assert.match(source, /-webkit-line-clamp:2/, '长集名最多两行');
+  assert.match(source, /grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/, '短集名六列');
+});

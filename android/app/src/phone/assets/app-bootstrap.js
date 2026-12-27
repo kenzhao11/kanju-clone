@@ -358,10 +358,12 @@
       '.ios-page .ip-row .ip-value{color:rgba(232,241,245,.7);font-weight:600}',
       '.ios-page #iosDlQuality{border:0;background:transparent;color:rgba(232,241,245,.7);font-size:13px;font-weight:600;min-height:36px}',
       '.ios-page #iosDlGrid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:10px}',
+      '.ios-page #iosDlGrid6.ip-grid-long{grid-template-columns:repeat(3,minmax(0,1fr))}',
       '.ios-page .ip-cell{appearance:none;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:rgba(255,255,255,.06);color:#e8f1f5;font-size:12px;font-weight:700;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px}',
       '.ios-page .ip-cell .ip-cell-state{font-size:9px;font-weight:600;color:rgba(232,241,245,.62)}',
       '.ios-page .ip-cell{min-width:0;overflow:hidden}',
       '.ios-page .ip-cell > span:first-child{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.ios-page #iosDlGrid6.ip-grid-long .ip-cell > span:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow:hidden;line-height:1.2;max-height:2.4em}',
       '.ios-page .ip-cell progress{display:block;width:100%;height:4px;accent-color:#16e09d}',
       '.ios-page .ip-cell progress[hidden]{display:none}',
       '.ios-page .ip-cell progress:not([hidden]){display:block}',
@@ -2490,6 +2492,16 @@
     var grid = document.getElementById('iosDlGrid6');
     if (!grid) return;
     var nodes = epNodes();
+    var hasLongLabel = false;
+    for (var styleIndex = 0; styleIndex < nodes.length; styleIndex++) {
+      var styleKey = epKeyOf(nodes[styleIndex]);
+      var styleLabel = epLabelOf(nodes[styleIndex]) || ('第' + styleKey + '集');
+      if (!/^第\d+集$/.test(styleLabel)) { hasLongLabel = true; break; }
+    }
+    if (grid.classList) {
+      if (hasLongLabel) grid.classList.add('ip-grid-long');
+      else grid.classList.remove('ip-grid-long');
+    }
     var showId = dlShowId();
     var count = document.getElementById('iosDlCount');
     if (count) count.textContent = '共 ' + nodes.length + ' 集 · 点一下立即加入下载';

@@ -49,7 +49,7 @@ test('A1 详情页预取：参数共用 computePlayParams、走 resolvePrefetchP
 })
 
 test('A1 守卫：预取同步标记放行，其余 /api/play 仍挂起且不自动播放保护仍在，暴露 __hboWhenPlayAllowed', () => {
-  assert.ok(html.includes('window.__hboDetailPrefetchCount'), '守卫应识别预取计数标记')
+  assert.ok(html.includes('window.__hboDetailPrefetchActive'), '守卫应识别预取标记')
   assert.match(html, /window\.__hboWhenPlayAllowed\s*=/)
   assert.ok(html.includes('event.target.pause()'), '不自动播放的 play 事件 pause 保护必须保留')
   assert.ok(html.includes('pendingPlayFetches'), '原有挂起队列保留')
@@ -110,9 +110,8 @@ async function loadRealRuntimeAndPrefetch(mockFetchImpl) {
     const rUrl = 'data:text/javascript;base64,' + Buffer.from(rCode).toString('base64')
     const rMod = await import(rUrl)
     await rMod.proxyReady
-    globalThis.__testResolvePlay = rMod.resolvePlay
     let pCode = readFileSync(new URL('../src/prefetch-play.js', import.meta.url), 'utf8')
-      .replace("import { resolvePlay } from './runtime.js'", 'const resolvePlay = globalThis.__testResolvePlay')
+      .replace("import { PROXY, proxyReady } from './runtime.js'", `const { PROXY, proxyReady } = await import(${JSON.stringify(rUrl)})`)
     const pUrl = 'data:text/javascript;base64,' + Buffer.from(pCode).toString('base64')
     const pMod = await import(pUrl)
     return { rMod, pMod, restoreFetch: () => { globalThis.fetch = prevFetch } }
@@ -323,6 +322,63 @@ test('守卫与重试同时生效（真实守卫 vm + 真实 runtime.resolvePlay
     delete globalThis.__hboReleasePlay
     delete globalThis.__hboWhenPlayAllowed
     delete globalThis.__hboDetailPrefetchCount
+    delete globalThis.__hboDetailPrefetchActive
+  }
+})
+
+test('守卫重叠窗口：预取在途（含 502 重试间隙）时独立的普通请求仍挂起，只放行预取自身请求（审核返工）', async () => {
+  const htmlText = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
+  const guardScript = [...htmlText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('__hboDetailGuard'))
+  const net = []
+  let preCall = 0
+  const backendMock = async (url) => {
+    const u = String(url)
+    const epMatch = u.match(/[?&]ep=(\d+)/)
+    const ep = epMatch ? epMatch[1] : '?'
+    net.push({ url: u, ep, t: performance.now() })
+    if (ep === '77') {
+      preCall++
+      if (preCall === 1) {
+        await new Promise((r) => setTimeout(r, 150))
+        return new Response(JSON.stringify({ error: 'bad gateway', retryable: true }), { status: 502, headers: { 'content-type': 'application/json' } })
+      }
+      await new Promise((r) => setTimeout(r, 150))
+      return Response.json({ url: 'https://media.example/pre77.m3u8', provider: 'off-a', line: '1080P-官方A' })
+    }
+    return Response.json({ url: 'https://media.example/normal.mp4', provider: 'off-b', line: '1080P-官方B' })
+  }
+  const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(async () => Response.json({ ok: true }))
+  const cleanFetch = globalThis.fetch
+  globalThis.fetch = backendMock
+  vm.runInNewContext(guardScript, { window: globalThis, document: { addEventListener() {} }, location: { search: '' }, URLSearchParams, DOMException, AbortSignal, setTimeout, clearTimeout, console })
+  // globalThis.fetch 保持为守卫包装后的 fetch
+  try {
+    const prePromise = pMod.resolvePrefetchPlay('show-overlap', 77, { quality: 1080, preferred: '' })
+    await new Promise((r) => setTimeout(r, 60))
+    const normalP1 = rMod.resolvePlay('show-overlap', 3, '', { quality: 1080, preferred: '' })
+    await new Promise((r) => setTimeout(r, 120))
+    const normalP2 = rMod.resolvePlay('show-overlap', 77, '', { quality: 1080, preferred: 'other' })
+
+    await prePromise
+    await new Promise((r) => setTimeout(r, 40))
+    const normalEp3Sent = net.filter((x) => x.ep === '3').length
+    const normalEp77Other = net.filter((x) => x.ep === '77' && x.url.includes('preferred=other')).length
+    const preEp77Sent = net.filter((x) => x.ep === '77' && !x.url.includes('preferred=other')).length
+    assert.equal(preEp77Sent, 2, `预取自身 2 次（含重试）应发出，实际 ${preEp77Sent}`)
+    assert.equal(normalEp3Sent, 0, `预取在途重叠窗口内的普通请求(ep=3)不得发出，实际发出 ${normalEp3Sent} 次`)
+    assert.equal(normalEp77Other, 0, `预取在途重叠窗口内的其它普通请求(ep=77)不得搭车发出，实际发出 ${normalEp77Other} 次`)
+    assert.equal(globalThis.__hboDetailGuard.allow, false, '守卫仍保持未放行不自动播放')
+
+    globalThis.__hboDetailGuard.allow = true
+    globalThis.__hboReleasePlay()
+    await Promise.all([normalP1, normalP2])
+  } finally {
+    globalThis.fetch = cleanFetch
+    restoreFetch()
+    globalThis.fetch = cleanFetch
+    delete globalThis.__hboDetailGuard
+    delete globalThis.__hboReleasePlay
+    delete globalThis.__hboWhenPlayAllowed
     delete globalThis.__hboDetailPrefetchActive
   }
 })

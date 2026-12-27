@@ -915,8 +915,17 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
     const sameBucket = candidates.filter((l) => lineStartLangBucket(l.label) === odBucket)
     const isOff = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
     const sameOff = sameBucket.filter(isOff)
-    if (sameOff.length) chosen = sameOff[0]
-    else if (sameBucket.length) chosen = selectPlayable(sameBucket, { preferred: '', targetQuality: target })
+    if (sameOff.length) {
+      // 同桶多条 1080P 官方缓存时按历史成功率（compareLinePriority 同档口径）排序，而不是按 checked_at 先后。
+      const statRows = await env.DB.prepare('SELECT provider, successes, failures FROM provider_playback_stats WHERE show_id=?').bind(showId).all()
+        .then((r) => r?.results || []).catch(() => [])
+      const stats = new Map(statRows.map((s) => [String(s.provider), { successes: Number(s.successes) || 0, failures: Number(s.failures) || 0, total: (Number(s.successes) || 0) + (Number(s.failures) || 0) }]))
+      const byPriority = [...sameOff].sort((a, b) => compareLinePriority(a, b, stats))
+      // 原站默认本身就是 1080P 官方时保留默认优先，不被其它缓存更新时间新的同档线抢占。
+      chosen = isOff(startOdCache) && byPriority.includes(startOdCache) ? startOdCache : byPriority[0]
+    } else if (sameBucket.length) {
+      chosen = startOdCache
+    }
   }
   if (!chosen) chosen = selectPlayable(candidates, { preferred, targetQuality: target })
   if (!chosen) return null

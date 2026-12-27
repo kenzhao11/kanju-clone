@@ -200,3 +200,33 @@ test('D8: 落盘缓存中同桶 1080P 官方实测 quality=816、外语线实测
   assert.equal(j.error, undefined, JSON.stringify(j))
   assert.equal(j.provider, 'official-v', `同桶 1080P 官方（实测 816）应优先于外语实测 1080：${JSON.stringify({ line: j.line, provider: j.provider })}`)
 })
+
+test('D9a: 原站默认本身是 1080P 官方时，缓存里其它 checked_at 更新的同语言 1080P 官方不能抢占它（审核返工）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'official-v', label: '1080P-官方V' },
+    lineOptions: [],
+  })
+  f.seed('d-cache-od1080')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-3 minutes'))").run('d-cache-od1080', 0, 'official-v', '1080P-官方V', 'https://media.example/odv.m3u8', 'hls', 1080)
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-1 minutes'))").run('d-cache-od1080', 0, 'official-r', '1080P-官方R', 'https://media.example/odr.m3u8', 'hls', 1080)
+  const j = await (await f.request('/api/play?show=d-cache-od1080&ep=0')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.provider, 'official-v', `原站默认 1080 官方应保留优先，不被更新时间新的同档线抢占：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+})
+
+test('D9b: 原站默认 720 时，多条同桶 1080P 官方缓存按历史成功率选，而不是按 checked_at 最新选（审核返工）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [],
+  })
+  f.seed('d-cache-rate')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now'))").run('d-cache-rate', 0, 'bytedance', '高清-官方B', 'https://media.example/rb.m3u8', 'hls', 720)
+  // official-r 成功率 95% 但 checked_at 更旧；official-v 成功率 25% 但 checked_at 更新
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-3 minutes'))").run('d-cache-rate', 0, 'official-r', '1080P-官方R', 'https://media.example/rr.m3u8', 'hls', 1080)
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-1 minutes'))").run('d-cache-rate', 0, 'official-v', '1080P-官方V', 'https://media.example/rv.m3u8', 'hls', 1080)
+  f.sqlite.prepare("INSERT INTO provider_playback_stats(show_id,provider,successes,failures) VALUES(?,?,?,?)").run('d-cache-rate', 'official-r', 19, 1)
+  f.sqlite.prepare("INSERT INTO provider_playback_stats(show_id,provider,successes,failures) VALUES(?,?,?,?)").run('d-cache-rate', 'official-v', 5, 15)
+  const j = await (await f.request('/api/play?show=d-cache-rate&ep=0')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.provider, 'official-r', `应按历史成功率选 official-r 而不是 checked_at 最新的 official-v：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+})

@@ -302,7 +302,7 @@ test('快取只有 720P、请求 1080P 时不能降级：上游可能还有更�
 })
 
 test('原站默认线路不在快取里时回完整解析，不改默认线路', async (t) => {
-  const { seed, request, sqlite } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
+  const { seed, request, sqlite, fetchLog } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
   seed('verified-default-missing')
   insertSource(sqlite, 'verified-default-missing', 0, 'sd', { quality: 1080 })
   sqlite.prepare("INSERT INTO origin_defaults(show_id,provider,label) VALUES('verified-default-missing','hd','')").run()

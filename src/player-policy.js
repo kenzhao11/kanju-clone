@@ -184,15 +184,22 @@ export function prefetchEntryMatches(entry, quality, preferred = '') {
   return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
 }
 
-// A2.3 首地址明确 media error 换线时：同语言桶的 1080P 官方线排最前，其余保持 rankPlayableLines 原相对顺序（稳定排序）。
+// A2.3 自动换线时按官方优先、同语言桶次序稳定排序。
 export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
   const bucket = lineLanguageBucket(currentLabel)
-  const isTarget = (o) => lineLanguageBucket(o?.label || '') === bucket && isOfficial1080(o) && !isPremiumOrOverseas(o)
+  const rank = (option) => {
+    const sameBucket = lineLanguageBucket(option?.label || '') === bucket
+    if (sameBucket && isOfficial1080(option) && !isPremiumOrOverseas(option)) return 0
+    if (sameBucket && option?.group === 'official' && !isPremiumOrOverseas(option)) return 1
+    if (option?.group === 'official' && !isPremiumOrOverseas(option)) return isOfficial1080(option) ? 2 : 3
+    if (sameBucket && !isPremiumOrOverseas(option)) return 4
+    return 5
+  }
   return [...(rankedList || [])]
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
-      const ta = isTarget(a.item) ? 0 : 1
-      const tb = isTarget(b.item) ? 0 : 1
+      const ta = rank(a.item)
+      const tb = rank(b.item)
       return ta !== tb ? ta - tb : a.index - b.index
     })
     .map((x) => x.item)

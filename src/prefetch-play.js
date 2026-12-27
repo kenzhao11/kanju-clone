@@ -1,5 +1,11 @@
 import { PROXY, proxyReady } from './runtime.js'
 
+// 【同步修改提醒】本文件的请求拼装、超时、错误分类与 retryable 重试/返回规则是对 src/runtime.js
+// 里 resolvePlay(showId, idx, '', { quality, preferred, strict: false }) 的等价实现（runtime.js 受 SHA256
+// 测试锁定，且其 fetch 前的守卫放行窗口要求逐次同步调用，故此处不直接改 runtime.js）。
+// 后续凡调整其中任何一边的参数顺序、headers、超时、错误分类正则、detail/retryable 字段或重试返回规则，
+// 都必须同步检查另一边，并保证 Tests/player-start-tuning.test.mjs 的「完全等价」系列测试全部通过。
+
 // 详情预取与 resolvePlay(showId, idx, '', { quality, preferred, strict: false }) 完全等价：
 // URL 参数与顺序、headers、45s 超时、错误分类与 detail/retryable 字段、retryable 重试一次后的返回值选择均一致。
 // 守卫在 fetch 同步调用瞬间就决定是否挂起：每次 fetch 都单独包在同步标记 __hboDetailPrefetchActive

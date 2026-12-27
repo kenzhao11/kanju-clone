@@ -419,3 +419,71 @@ test('预取与 resolvePlay 失败分支完全等价：首502可重试+第2次�
     }
   }
 })
+
+test('预取与 resolvePlay 完全等价矩阵：200成功/各登录类关键词/重试成功/连续两次502/首请求网络异常/非JSON（Ken 放行条件）', async (t) => {
+  const scenarios = [
+    {
+      name: '200 成功',
+      handler: async (n) => Response.json({ url: `https://media.example/ok-${n}.m3u8`, provider: 'off-a', line: '1080P-官方A' }),
+      expectRequests: 1,
+    },
+    ...['login_required', '会员专享', '请先登录', '观看等级不足'].map((word) => ({
+      name: `error 含「${word}」`,
+      handler: async () => new Response(JSON.stringify({ error: `err_${word}` }), { status: 403 }),
+      expectError: 'login_required',
+      expectRequests: 1,
+    })),
+    {
+      name: 'retryable 502 后重试成功',
+      handler: async (n) => (n === 1
+        ? new Response(JSON.stringify({ error: 'retry_me', retryable: true }), { status: 502 })
+        : Response.json({ url: 'https://media.example/retry-ok.m3u8', provider: 'off-a' })),
+      expectRequests: 2,
+    },
+    {
+      name: '502 连续两次（均 retryable）',
+      handler: async () => new Response(JSON.stringify({ error: 'upstream_twice', retryable: true }), { status: 502 }),
+      expectRequests: 2,
+    },
+    {
+      name: '第一次就网络异常（fetch reject）',
+      handler: async () => { throw new Error('socket closed immediately') },
+      expectRequests: 1,
+      expectNull: true,
+    },
+    {
+      name: '200 非 JSON 响应体',
+      handler: async () => new Response('<html>bad gateway page</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      expectRequests: 1,
+      expectError: 'unavailable',
+    },
+  ]
+
+  for (const sc of scenarios) {
+    let phase = 'formal'
+    const counts = { formal: 0, pre: 0 }
+    const urls = { formal: [], pre: [] }
+    const mockFetch = async (input) => {
+      const u = String(input)
+      if (u.includes('/api/health')) return Response.json({ ok: true })
+      counts[phase]++
+      urls[phase].push(u)
+      return sc.handler(counts[phase])
+    }
+    const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(mockFetch)
+    try {
+      phase = 'formal'
+      const formal = await rMod.resolvePlay('show-matrix', 2, '', { quality: 1080, preferred: '' })
+      phase = 'pre'
+      const pre = await pMod.resolvePrefetchPlay('show-matrix', 2, { quality: 1080, preferred: '' })
+      assert.deepEqual(pre, formal, `${sc.name}：返回值必须 deepEqual，正播=${JSON.stringify(formal)} 预取=${JSON.stringify(pre)}`)
+      assert.equal(counts.pre, counts.formal, `${sc.name}：请求次数必须一致`)
+      assert.equal(counts.pre, sc.expectRequests, `${sc.name}：请求次数应为 ${sc.expectRequests}`)
+      assert.deepEqual(urls.pre, urls.formal, `${sc.name}：请求 URL 必须一致`)
+      if (sc.expectNull) assert.equal(pre, null)
+      if (sc.expectError) assert.equal(pre?.error, sc.expectError, `${sc.name}：错误分类 ${JSON.stringify(pre)}`)
+    } finally {
+      restoreFetch()
+    }
+  }
+})

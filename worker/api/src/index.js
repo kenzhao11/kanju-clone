@@ -581,6 +581,11 @@ async function resolveEpisode(env, ep, budget, owner = '') {
     throw err
   }
   const value = JSON.parse(r.text)
+  // 纯数据缓存（TTL 60s，key=ep.token，不存 Promise）：容量封顶 200 条，先进先出淘汰最旧条目防无限增长。
+  if (resolveCache.size >= 200) {
+    const oldestKey = resolveCache.keys().next().value
+    if (oldestKey !== undefined) resolveCache.delete(oldestKey)
+  }
   resolveCache.set(ep.token, { at: Date.now(), value })
   return value
 }

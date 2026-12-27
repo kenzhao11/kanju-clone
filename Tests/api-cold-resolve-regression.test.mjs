@@ -343,7 +343,7 @@ test('五层首探成功：采集原站默认 ticket 不越过同桶 720 官方 
   assert.equal(f.resolveLog.includes('t-collect'), false, `采集默认线不该先被首探：${f.resolveLog.join(',')}`)
 })
 
-test('五层首探混合直链与 ticket：同桶首位 1080 官方直链不被后位 ticket 抢先（慢首条窗口内）', async (t) => {
+test('五层同层竞速混合直链与 ticket：同桶 1080 官方谁先成功就用谁', async (t) => {
   const f = fixture(t, {
     defaultLine: { provider: 'official-v', label: '1080P-官方V' },
     mediaDelayMs: { 'direct-v.m3u8': 250 },
@@ -357,8 +357,8 @@ test('五层首探混合直链与 ticket：同桶首位 1080 官方直链不被�
   const body = await response.json()
   const elapsed = Date.now() - started
   assert.equal(response.status, 200, JSON.stringify(body))
-  assert.equal(body.provider, 'official-v', `首位 1080 官方直链应胜出而非后位 ticket：${JSON.stringify({ provider: body.provider })}`)
-  assert.ok(elapsed < 1500, `未超慢首条放行窗口应按序等首条完成：${elapsed}ms`)
+  assert.equal(body.provider, 'official-r', `同层较快成功的官方 ticket 应胜出：${JSON.stringify({ provider: body.provider })}`)
+  assert.ok(elapsed < 1500, `同层竞速应及时返回成功线路：${elapsed}ms`)
 })
 
 test('缓存命中与 options 带 group/originDefault：provider 前缀识别 1080 官方且传给网页后口径不变', async (t) => {

@@ -7,6 +7,9 @@ import {
   sortSameLanguageOfficial1080First,
   rankPlayableLines,
   prefetchEntryMatches,
+  shouldPrefetchNext,
+  nextEpisodeAfter,
+  lineKeyOfOption,
 } from '../src/player-policy.js'
 import vm from 'node:vm'
 
@@ -46,7 +49,7 @@ test('A1 详情页预取：参数共用 computePlayParams、走 resolvePrefetchP
 })
 
 test('A1 守卫：预取同步标记放行，其余 /api/play 仍挂起且不自动播放保护仍在，暴露 __hboWhenPlayAllowed', () => {
-  assert.ok(html.includes('window.__hboDetailPrefetchActive'), '守卫应识别预取同步标记')
+  assert.ok(html.includes('window.__hboDetailPrefetchCount'), '守卫应识别预取计数标记')
   assert.match(html, /window\.__hboWhenPlayAllowed\s*=/)
   assert.ok(html.includes('event.target.pause()'), '不自动播放的 play 事件 pause 保护必须保留')
   assert.ok(html.includes('pendingPlayFetches'), '原有挂起队列保留')
@@ -219,5 +222,107 @@ test('守卫端到端（真实内联脚本 vm 执行）：普通 resolvePlay 被
     delete globalThis.__hboDetailGuard
     delete globalThis.__hboReleasePlay
     delete globalThis.__hboWhenPlayAllowed
+  }
+})
+
+
+test('B 预取完成写回带 params：预取成功完成后，参数相同点击不再发请求（审核返工 1，执行真实源码片段）', async () => {
+  // 提取 player.js 里真实的 computePlayParams、maybePrefetchNext 源码片段与 play() 的预取消费片段在沙箱执行
+  const computeSrc = player.slice(player.indexOf('function computePlayParams('), player.indexOf('function maybePrefetchNext('))
+  const nextSrc = player.slice(player.indexOf('function maybePrefetchNext('), player.indexOf('// A1 详情页预取：'))
+  const playPrefStart = player.indexOf('  const rawPrefetched =')
+  const playPrefEnd = player.indexOf('  if (!fresh) {', playPrefStart)
+  assert.ok(playPrefStart > 0 && playPrefEnd > playPrefStart, '应定位到 play() 预取消费代码段')
+  const playPrefSrc = player.slice(playPrefStart, playPrefEnd)
+
+  const cache = new Map()
+  const calls = []
+  let nextRes = { url: 'https://media.example/next1.m3u8', provider: 'off-a', line: '1080P-官方A', quality: 1080 }
+  const sandbox = {
+    prefetchCache: cache, PREFETCH_TTL_MS: 300_000, PREFETCH_WAIT_MS: 6000, PREFETCH_INFLIGHT_WAIT_MS: 4500,
+    show: { id: 'b-show', cat: 'series' }, eps: [{ idx: 0, number: 1 }, { idx: 1, number: 2 }, { idx: 2, number: 3 }],
+    video: { duration: 1200, currentTime: 780 }, lastSuccessfulProvider: 'off-a', actualQuality: 1080, proxyReady: Promise.resolve(),
+    localStorage: { getItem: () => '' }, console, Promise, Number, String, Date, setTimeout,
+    shouldPrefetchNext, nextEpisodeAfter, prefetchEntryMatches,
+    resolvePrefetchPlay: (sid, epIdx, params) => { calls.push({ epIdx, params }); return Promise.resolve(nextRes) },
+    resolvePlay: (sid, epIdx, line, opts) => { calls.push({ normalPlay: true, epIdx, line, opts }); return Promise.resolve(nextRes) },
+    cachedPrefetch: (idx) => {
+      const hit = cache.get(Number(idx))
+      if (!hit || Date.now() - hit.at > 300_000) { if (hit) cache.delete(Number(idx)); return null }
+      return hit
+    },
+  }
+  sandbox.computePlayParams = new Function('sandbox', `with (sandbox) { return ${computeSrc}; }`)(sandbox)
+  sandbox.maybePrefetchNext = new Function('sandbox', 'computePlayParams', `with (sandbox) { return ${nextSrc}; }`)(sandbox, sandbox.computePlayParams)
+
+  // 触发预取下一集（idx=1）并等预取完成写回
+  sandbox.maybePrefetchNext(0)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(calls.length, 1, '预取应发出 1 次请求')
+  const stored = cache.get(1)
+  assert.ok(stored && stored.result?.url, '预取成品应已写回缓存')
+
+  // 用 play() 的真实消费片段执行：playQuality=1080、preferred='off-a'
+  const fnBody = playPrefSrc
+  const consumerFull = new Function('prefetchCache', 'prefetchEntryMatches', 'PREFETCH_INFLIGHT_WAIT_MS', 'cachedPrefetch', 'resolvePlay',
+    `const ep = { idx: 1 }; const requestedLine = ''; const fromEpisode = 0; const playQuality = 1080; const preferred = 'off-a'; let fresh = null; let usedPrefetch = false; const requestSignal = null; const generation = 1; const playGeneration = 1;
+     return (async () => {
+       ${fnBody}
+       return { fresh, usedPrefetch }
+     })()`)
+  let resolveCallsAfter = 0
+  const res = await consumerFull(cache, prefetchEntryMatches, 4500, sandbox.cachedPrefetch, (...a) => { resolveCallsAfter++; return Promise.resolve(nextRes) })
+  assert.equal(res.fresh?.url, nextRes.url, '预取已完成且参数相同时应直接使用缓存成品')
+  assert.equal(res.usedPrefetch, true)
+  assert.equal(resolveCallsAfter, 0, '命中已完成预取时点击下一集不应再调 resolvePlay 重发解析')
+})
+
+
+test('守卫与重试同时生效（真实守卫 vm + 真实 runtime.resolvePlay）：未点击时预取首次 502 的第二次请求也实际发出且不自动播放（审核返工 2）', async (t) => {
+  const htmlText = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
+  const guardScript = [...htmlText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('__hboDetailGuard'))
+
+  const net = []
+  let apiCall = 0
+  const backendMock = async (url) => {
+    net.push(String(url))
+    apiCall++
+    if (apiCall === 1) return new Response(JSON.stringify({ error: 'bad gateway', retryable: true }), { status: 502, headers: { 'content-type': 'application/json' } })
+    return Response.json({ url: 'https://media.example/retry-ok.m3u8', provider: 'off-a', line: '1080P-官方A' })
+  }
+
+  // 先加载真实 runtime 与 prefetch 模块（内部 health 探测由它自带的 mock 完成）
+  const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(async () => Response.json({ ok: true }))
+  const savedPrevFetch = globalThis.fetch
+
+  // 在干净的守卫沙箱里运行真实内联脚本（window 指向 globalThis），让守卫包装 backendMock
+  globalThis.fetch = backendMock
+  const sandbox = { window: globalThis, document: { addEventListener() {} }, location: { search: '' }, URLSearchParams, DOMException, AbortSignal, setTimeout, clearTimeout, console }
+  try {
+    vm.runInNewContext(guardScript, sandbox)
+  } finally {
+    // vm 内 window===globalThis，守卫已把 globalThis.fetch 包成守卫 fetch；保留它作为全局 fetch
+  }
+  assert.equal(globalThis.__hboDetailGuard.enabled, true)
+
+  try {
+    const pre = await pMod.resolvePrefetchPlay('show-g-retry', 5, { quality: 1080, preferred: '' })
+    assert.equal(net.length, 2, `未点击时预取首次 502 后第二次请求必须实际发出（不被守卫挂起），实际 net.length=${net.length}`)
+    assert.equal(globalThis.__hboDetailGuard.allow, false, '重试发出后守卫仍不得自动播放')
+    assert.ok(pre?.url, `预取应最终拿到结果：${JSON.stringify(pre)}`)
+
+    // 预取彻底结束后计数/标记应归零：再发一个普通 resolvePlay 仍被守卫挂起
+    const nBefore = net.length
+    rMod.resolvePlay('show-g-retry', 6, '', { quality: 1080, preferred: '' })
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(net.length, nBefore, '预取结束后普通播放请求仍应被守卫挂起，不得搭车放行')
+  } finally {
+    globalThis.fetch = savedPrevFetch
+    restoreFetch()
+    delete globalThis.__hboDetailGuard
+    delete globalThis.__hboReleasePlay
+    delete globalThis.__hboWhenPlayAllowed
+    delete globalThis.__hboDetailPrefetchCount
+    delete globalThis.__hboDetailPrefetchActive
   }
 })

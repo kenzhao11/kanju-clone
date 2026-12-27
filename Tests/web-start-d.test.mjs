@@ -182,3 +182,21 @@ test('D7: 冷路径原站默认是 720 直链、同桶无 1080P 官方时，不�
   assert.equal(j.error, undefined, JSON.stringify(j))
   assert.equal(j.line, '高清-官方B', `720 直链原站默认在桶内无 1080P 官方时应回退它，不落外语线：${JSON.stringify({ line: j.line, provider: j.provider })}`)
 })
+
+
+test('D8: 落盘缓存中同桶 1080P 官方实测 quality=816、外语线实测 1080 时，仍选同语言桶 1080P 官方（审核返工 3）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [],
+  })
+  f.seed('d-cache-lang-q')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('d-cache-lang-q', 0, 'bytedance', '高清-官方B', 'https://media.example/d8-b.m3u8', 'hls', 720, 'ok')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('d-cache-lang-q', 0, 'official-v', '1080P-官方V', 'https://media.example/d8-v.m3u8', 'hls', 816, 'ok')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('d-cache-lang-q', 0, 'official-r', '1080P-官方R · 英语', 'https://media.example/d8-en.m3u8', 'hls', 1080, 'ok')
+  const j = await (await f.request('/api/play?show=d-cache-lang-q&ep=0')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.provider, 'official-v', `同桶 1080P 官方（实测 816）应优先于外语实测 1080：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+})

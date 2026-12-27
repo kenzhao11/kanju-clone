@@ -905,23 +905,20 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   const bestKnown = candidates.reduce((best, line) => Math.max(best, Number(line.quality) || 0), 0)
   const defaultDecides = !preferred && candidates.some((line) => line.originDefault)
   if (!defaultDecides && target > 0 && bestKnown < target) return null
-  // 非手选、无 preferred 起播：若已验证缓存里与原站默认同一语言桶且已有 1080P 官方线，优先排最前并屏蔽非 1080 默认线的置顶，
-  // 避免缓存里 720 默认与 1080 官方同时存在仍落 720；缓存里只有默认线本身时保持原有契约（D-b 边界不动）。
-  if (!preferred) {
-    const od = candidates.find((l) => l.originDefault)
-    if (od) {
-      const odBucket = lineStartLangBucket(od.label)
-      const sameBucket = candidates.filter((l) => lineStartLangBucket(l.label) === odBucket)
-      const isOff = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
-      if (sameBucket.length && sameBucket.some(isOff)) {
-        const rest = candidates.filter((l) => !sameBucket.includes(l))
-        for (const l of candidates) if (!isOff(l)) l.originDefault = false
-        const ordered = [...sameBucket].sort((a, b) => (isOff(b) ? 1 : 0) - (isOff(a) ? 1 : 0))
-        candidates.splice(0, candidates.length, ...ordered, ...rest)
-      }
-    }
+  // 非手选、无 preferred 起播的缓存选线（D-a 一致）：
+  // 缓存里有与原站默认同语言桶的候选时只在同桶内选（不跨外语桶）；同桶有标签 1080P 官方时优先它（不被实测 816 等清晰度重排挤掉）。
+  // 缓存里无同桶候选时保持原 selectPlayable 行为（D-b 边界不动，也不破坏旧测试契约）。
+  let chosen = null
+  const startOdCache = !preferred ? candidates.find((l) => l.originDefault) : null
+  if (startOdCache) {
+    const odBucket = lineStartLangBucket(startOdCache.label)
+    const sameBucket = candidates.filter((l) => lineStartLangBucket(l.label) === odBucket)
+    const isOff = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
+    const sameOff = sameBucket.filter(isOff)
+    if (sameOff.length) chosen = sameOff[0]
+    else if (sameBucket.length) chosen = selectPlayable(sameBucket, { preferred: '', targetQuality: target })
   }
-  const chosen = selectPlayable(candidates, { preferred, targetQuality: target })
+  if (!chosen) chosen = selectPlayable(candidates, { preferred, targetQuality: target })
   if (!chosen) return null
   // 选中的线路排到换源列表最前，前端按顺序换源时先试它。
   const ordered = [chosen, ...candidates.filter((item) => item !== chosen)]

@@ -54,7 +54,7 @@
         if (typeof nativeFetch === 'function') {
           window.fetch = function (input, init) {
             var url = typeof input === 'string' ? input : (input && input.url) || ''
-            if (guard.enabled && !guard.allow && isPlayApi(url) && !window.__hboDetailPrefetchActive) {
+            if (guard.enabled && !guard.allow && isPlayApi(url) && !((window.__hboDetailPrefetchCount || 0) > 0)) {
               return new Promise(function (resolve, reject) {
                 var signal = init && init.signal
                 if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }

@@ -1054,7 +1054,7 @@ function maybePrefetchNext(epIdx) {
     .then((result) => {
       const ok = !!(result?.url && !result.error)
       if (prefetchCache.get(nextIdx) === entry) {
-        if (ok) prefetchCache.set(nextIdx, { at: Date.now(), pending: false, result, promise: Promise.resolve(result) })
+        if (ok) prefetchCache.set(nextIdx, { at: Date.now(), pending: false, params, result, promise: Promise.resolve(result) })
         else prefetchCache.delete(nextIdx)
       }
       return ok ? result : null

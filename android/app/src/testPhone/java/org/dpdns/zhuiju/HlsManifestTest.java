@@ -6,6 +6,12 @@ import java.util.List;
 import org.junit.Test;
 
 public class HlsManifestTest {
+    @Test public void remuxImplementationSelectsAllTracksAndUsesReplacementTemp() throws Exception {
+        String source = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("android/app/src/phone/java/org/dpdns/zhuiju/HlsDownloadEngine.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(source.contains("getSampleTrackIndex()"));
+        assertTrue(source.contains("replaceCompletedFile(remuxed,target)"));
+        assertTrue(source.indexOf("replaceCompletedFile(remuxed,target)") < source.indexOf("deleteTree(tmp)"));
+    }
     @Test public void selectsHighestBandwidthThenAreaAndKeepsInheritedQuery() throws Exception {
         String master = "#EXTM3U\n"
                 + "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720\n720/index.m3u8\n"

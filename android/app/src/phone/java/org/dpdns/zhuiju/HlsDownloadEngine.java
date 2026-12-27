@@ -131,7 +131,10 @@ public final class HlsDownloadEngine {
             }
             requireValid(valid);
             if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换旧的下载文件");
-            remuxPassthrough(staging, target);
+            File remuxed=new File(root,".remux-"+task.getString("id")+".tmp");
+            remuxPassthrough(staging, remuxed);
+            if(!remuxed.isFile()||remuxed.length()<=0)throw new IllegalStateException("HLS 转封装输出为空");
+            replaceCompletedFile(remuxed,target);
             if(staging.exists()&&!staging.delete())throw new IllegalStateException("无法清理转封装临时文件");
             deleteTree(tmp);
             if(bundle.exists())deleteTree(bundle);
@@ -156,11 +159,11 @@ public final class HlsDownloadEngine {
         try {
             extractor.setDataSource(source.getAbsolutePath());
             muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int[] tracks = new int[extractor.getTrackCount()]; int[] outputTracks = new int[extractor.getTrackCount()]; int count = 0;
+            int[] outputTracks = new int[extractor.getTrackCount()]; int count = 0;
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat format = extractor.getTrackFormat(i);
                 String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) { tracks[count] = i; outputTracks[i] = muxer.addTrack(format); count++; }
+                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) { outputTracks[i] = muxer.addTrack(format); count++; }
             }
             if (count == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
             muxer.start();
@@ -168,12 +171,31 @@ public final class HlsDownloadEngine {
             java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(1024 * 1024);
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime == null || !(mime.startsWith("audio/") || mime.startsWith("video/"))) continue;
-                extractor.selectTrack(i); int outTrack = outputTracks[i];
-                while (true) { int size = extractor.readSampleData(buffer, 0); if (size < 0) break; info.offset = 0; info.size = size; info.presentationTimeUs = extractor.getSampleTime(); info.flags = extractor.getSampleFlags(); muxer.writeSampleData(outTrack, buffer, info); extractor.advance(); }
-                extractor.unselectTrack(i);
+                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) extractor.selectTrack(i);
+            }
+            while (true) {
+                int track = extractor.getSampleTrackIndex();
+                if (track < 0) break;
+                int size = extractor.readSampleData(buffer, 0);
+                if (size < 0) break;
+                info.offset = 0; info.size = size; info.presentationTimeUs = Math.max(0, extractor.getSampleTime()); info.flags = extractor.getSampleFlags();
+                muxer.writeSampleData(outputTracks[track], buffer, info);
+                extractor.advance();
             }
         } finally { try { if (muxer != null) muxer.stop(); } catch (RuntimeException ignored) {} if (muxer != null) muxer.release(); extractor.release(); }
+    }
+    private static void replaceCompletedFile(File replacement, File target) throws Exception {
+        File backup = new File(target.getParentFile(), target.getName()+".old");
+        if (backup.exists()&&!backup.delete()) throw new IllegalStateException("无法清理旧备份文件");
+        boolean movedOld = target.exists() && target.renameTo(backup);
+        try {
+            if (!replacement.renameTo(target)) throw new IllegalStateException("无法提交转封装文件");
+            if (backup.exists()&&!backup.delete()) throw new IllegalStateException("无法清理旧下载文件");
+        } catch (Exception failure) {
+            if (target.exists()) target.delete();
+            if (movedOld && backup.exists()) backup.renameTo(target);
+            throw failure;
+        }
     }
     private static String safeTargetName(JSONObject task){
         String name="";

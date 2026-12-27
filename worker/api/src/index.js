@@ -1421,7 +1421,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     const preferredLine = preferred
       ? lines.find((l) => lineKey(l.provider, l.label) === String(preferred) || l.provider === String(preferred))
       : null
-    const defLine = preferred ? preferredLine : defaultFastLine
+    let defLine = preferred ? preferredLine : defaultFastLine
+    const primaryDefLine = defLine
     tryPreferredSecond = !!preferred
     // 明确要求更高清晰度（quality=1080 而 preferred 线只有 720）时，不能为了快把用户降到低清晰度：
     // 先交给下面的已验证直链快取/完整选线按清晰度挑（审核 P1-1 语义不变）。
@@ -1432,7 +1433,62 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       attemptedFastLines.add(defLine)
       // 默认线探测上限 3.4s，并给后续接力线预留至少 0.9s：整体快取路径此前已耗时时按剩余预算收缩。
       const defBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
-      const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
+      // A2.2 单条快路径软熔断：首选超过 4s 未返回时，若首选未失败/未出现 rate_limited，
+      // 并行启动 1 条备选（以首选线语言桶为准：同语言桶、优先 1080P 官方、排除 4K/海外）。
+      // 首选不取消，谁先成功用谁；同时最多 2 条探测在跑。已启动过备选则不再叠旧的「第二条」串行探测。
+      const SOFT_FUSE_AFTER_MS = 4000
+      let primaryDone = false
+      let altStarted = false
+      let softFuseUsed = false
+      let fuseRateLimited = false
+      const primaryP = probeOneBounded(primaryDefLine, defBoundMs).then((v) => v, () => null)
+      const defOutcome = await new Promise((resolve) => {
+        let finished = false
+        let primaryResult = null
+        let altResult = null
+        let altDone = false
+        const finish = (value) => {
+          if (finished) return
+          finished = true
+          clearTimeout(fuseTimer)
+          resolve(value)
+        }
+        const checkBothFailed = () => {
+          if (primaryDone && (!altStarted || altDone)) finish({ item: primaryResult, winnerLine: primaryDefLine, altItem: altResult })
+        }
+        const onItem = (which, line, item) => {
+          if (finished) return
+          if (item?.error === 'rate_limited') fuseRateLimited = true
+          if (item?.ok && (item.mediaUrl || item.url)) {
+            finish({ item, winnerLine: line, altItem: which === 'alt' ? item : null })
+            return
+          }
+          if (which === 'primary') { primaryDone = true; primaryResult = item } else { altDone = true; altResult = item }
+          checkBothFailed()
+        }
+        const fuseTimer = setTimeout(() => {
+          if (finished || primaryDone || fuseRateLimited) return
+          // 备选：与首选同一语言桶（无后缀同属默认语言桶），优先 1080P 官方，排除 4K/海外与 dup/member。
+          const prefBucket = startLangOf(primaryDefLine.label)
+          const altLine = lines
+            .filter((l) => l !== primaryDefLine && !attemptedFastLines.has(l) && startLangOf(l.label) === prefBucket
+              && !isPremiumOrOverseas(l) && !['dup', 'member'].includes(String(health.get(l.provider)?.verdict || '')))
+            .sort((a, b) => {
+              const oa = isOfficial1080(a) ? 0 : 1
+              const ob = isOfficial1080(b) ? 0 : 1
+              return oa !== ob ? oa - ob : compareLinePriority(a, b, successfulProviders)
+            })[0]
+          if (!altLine) return
+          altStarted = true
+          softFuseUsed = true
+          attemptedFastLines.add(altLine)
+          const altBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
+          probeOneBounded(altLine, altBoundMs).then((item) => onItem('alt', altLine, item), () => onItem('alt', altLine, null))
+        }, SOFT_FUSE_AFTER_MS)
+        primaryP.then((item) => onItem('primary', primaryDefLine, item), () => onItem('primary', primaryDefLine, null))
+      })
+      defLine = defOutcome.winnerLine
+      const defItem = defOutcome.item
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
       if (defItem?.ok && defUrl) {
@@ -1456,7 +1512,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       // preferred 失败后不再走这里的「第二条」，直接落到提前返回块按优先顺序接着试。
-      const second = tryPreferredSecond ? null : candidates.find((l) => l !== defLine)
+      const second = (tryPreferredSecond || softFuseUsed) ? null : candidates.find((l) => l !== primaryDefLine)
       if (second && fastElapsed() < fastBudgets.secondGateMs) {
         attemptedFastLines.add(second)
         const item = await probeOneBounded(second, Math.max(600, Math.min(fastBudgets.secondMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.secondReserveMs))).catch(() => null)

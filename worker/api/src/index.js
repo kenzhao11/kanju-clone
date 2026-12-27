@@ -7,7 +7,7 @@ import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
 import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
-import { orderLines, qualityRank, compareLinePriority, linePriorityRank } from './line-order.js'
+import { orderLines, qualityRank, compareLinePriority, linePriorityRank, isOfficial1080, isPremiumOrOverseas } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
 import { lineKey, matchesLineKey, parseLineKey } from './line-key.js'
@@ -560,6 +560,8 @@ async function getGuest(env, force = false, _immediate = false, budget, owner = 
   return createGuest(env, owner, budget)
 }
 
+// 仅记录数字：resolveTicket 观测到的限流次数（供软熔断在 4s 门控时识别「429 已返回、内部重试在途」，不存 Promise）。
+let rateLimitedSeq = 0
 const resolveCache = new Map()
 async function resolveEpisode(env, ep, budget, owner = '') {
   const hit = resolveCache.get(ep.token)
@@ -581,6 +583,11 @@ async function resolveEpisode(env, ep, budget, owner = '') {
     throw err
   }
   const value = JSON.parse(r.text)
+  // 纯数据缓存（TTL 60s，key=ep.token，不存 Promise）：容量封顶 200 条，先进先出淘汰最旧条目防无限增长。
+  if (resolveCache.size >= 200) {
+    const oldestKey = resolveCache.keys().next().value
+    if (oldestKey !== undefined) resolveCache.delete(oldestKey)
+  }
   resolveCache.set(ep.token, { at: Date.now(), value })
   return value
 }
@@ -598,6 +605,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
     const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY)).resolveTicketTimeoutMs, signal, budget })
     if (r.status >= 200 && r.status < 300) return JSON.parse(r.text)?.line?.url || ''
     const code = (() => { try { return JSON.parse(r.text)?.code || '' } catch { return '' } })()
+    if (r.status === 429 || code === 'rate_limited') rateLimitedSeq++
     // Retry-After（秒）：交给调用方决定是否值得等；>2 秒就换下一条线，不干等。
     const retryAfterHeader = Number(r.headers?.get?.('retry-after'))
     last = { status: r.status, body: r.text, code, retryAfterMs: Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader * 1000 : 0 }
@@ -850,12 +858,20 @@ async function localSkipSettings(env, showId, idx) {
   }
 }
 
+// 语言桶（D-a 与服务端选线共用）：label 末尾「 · 后缀」为语言桶，无后缀归默认语言桶 ''。
+function lineStartLangBucket(label = '') {
+  const text = String(label || '')
+  const at = text.lastIndexOf(' · ')
+  return at >= 0 ? text.slice(at + 3).trim() : ''
+}
+
 async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
   if (!showId) return null
   // 有界读取：这一集最多 40 条记录、一次查完；命中路径总共不超过 4 次 D1 查询、0 次上游请求。
-  const rows = await dbAll(env, `SELECT provider,label,url,kind,segments,duration,quality,status,checked_at FROM sources
-    WHERE show_id=? AND ep_idx=? AND url IS NOT NULL AND url<>''
-    ORDER BY checked_at DESC LIMIT 40`, showId, Number(idx)).catch(() => [])
+  // LEFT JOIN 历史成功率（主键 show_id+provider 一对一，不放大行数），一次查询同时带回排序依据。
+  const rows = await dbAll(env, `SELECT sources.provider AS provider,sources.label AS label,sources.url AS url,sources.kind AS kind,sources.segments AS segments,sources.duration AS duration,sources.quality AS quality,sources.status AS status,sources.checked_at AS checked_at,st.successes AS stat_successes,st.failures AS stat_failures FROM sources LEFT JOIN provider_playback_stats st ON st.show_id = sources.show_id AND st.provider = sources.provider
+    WHERE sources.show_id=? AND sources.ep_idx=? AND sources.url IS NOT NULL AND sources.url<>''
+    ORDER BY sources.checked_at DESC LIMIT 40`, showId, Number(idx)).catch(() => [])
   const fresh = rows.filter(freshVerifiedRow)
   if (!fresh.length) return null
   const health = await healthMap(env, showId)
@@ -890,7 +906,27 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   const bestKnown = candidates.reduce((best, line) => Math.max(best, Number(line.quality) || 0), 0)
   const defaultDecides = !preferred && candidates.some((line) => line.originDefault)
   if (!defaultDecides && target > 0 && bestKnown < target) return null
-  const chosen = selectPlayable(candidates, { preferred, targetQuality: target })
+  // 非手选、无 preferred 起播的缓存选线（D-a 一致）：
+  // 缓存里有与原站默认同语言桶的候选时只在同桶内选（不跨外语桶）；同桶有标签 1080P 官方时优先它（不被实测 816 等清晰度重排挤掉）。
+  // 缓存里无同桶候选时保持原 selectPlayable 行为（D-b 边界不动，也不破坏旧测试契约）。
+  let chosen = null
+  const startOdCache = !preferred ? candidates.find((l) => l.originDefault) : null
+  if (startOdCache) {
+    const odBucket = lineStartLangBucket(startOdCache.label)
+    const sameBucket = candidates.filter((l) => lineStartLangBucket(l.label) === odBucket)
+    const isOff = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
+    const sameOff = sameBucket.filter(isOff)
+    if (sameOff.length) {
+      // 同桶多条 1080P 官方缓存时按历史成功率排序，成功率已随上面 sources 一次查询 JOIN 带回（不增加 D1 查询次数）。
+      const stats = new Map(rows.map((r) => [String(r.provider), { successes: Number(r.stat_successes) || 0, failures: Number(r.stat_failures) || 0, total: (Number(r.stat_successes) || 0) + (Number(r.stat_failures) || 0) }]))
+      const byPriority = [...sameOff].sort((a, b) => compareLinePriority(a, b, stats))
+      // 原站默认本身就是 1080P 官方时保留默认优先，不被其它缓存更新时间新的同档线抢占。
+      chosen = isOff(startOdCache) && byPriority.includes(startOdCache) ? startOdCache : byPriority[0]
+    } else if (sameBucket.length) {
+      chosen = startOdCache
+    }
+  }
+  if (!chosen) chosen = selectPlayable(candidates, { preferred, targetQuality: target })
   if (!chosen) return null
   // 选中的线路排到换源列表最前，前端按顺序换源时先试它。
   const ordered = [chosen, ...candidates.filter((item) => item !== chosen)]
@@ -1251,7 +1287,24 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     stats: successfulProviders.get(line.provider),
   })), successfulProviders).filter((line) => health.get(line.provider)?.verdict !== 'dup')
   const requestedHit = requestedLine ? lines.find((line) => matchesLineKey(line, requestedLine)) : null
-  if (!requestedLine) {
+  // D-a：语言桶 = label 末尾「 · 后缀」，无后缀归默认语言桶 ''。
+  // 仅用于非手选、没带 preferred 的起播（有 preferred、手选、自动换线/升级均不走这里）。
+  const startLangOf = lineStartLangBucket
+  const startOd = lines.find((l) => l.originDefault) || null
+  const inStartLang = (l) => startLangOf(l.label) === startLangOf(startOd?.label || '')
+  const isStartOfficial1080 = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
+  const startOff1080InLang = startOd ? lines.filter((l) => inStartLang(l) && isStartOfficial1080(l)) : []
+  const startRank = (l) => {
+    if (!startOd) return 0
+    if (inStartLang(l) && isStartOfficial1080(l)) return 0
+    if (inStartLang(l) && l === startOd) return 1
+    if (inStartLang(l)) return 2
+    return 3
+  }
+  if (!requestedLine && !preferred) {
+    // D 排序：同语言桶 1080P 官方 > 同语言桶原站默认 > 同语言桶其它 > 桶外；无原站默认记录保持 orderLines 原顺序。
+    if (startOd) lines.sort((a, b) => (startRank(a) - startRank(b)) || compareLinePriority(a, b, successfulProviders))
+  } else if (!requestedLine) {
     const at = lines.findIndex((line) => line.originDefault)
     if (at > 0) lines.unshift(lines.splice(at, 1)[0])
   }
@@ -1391,11 +1444,17 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // preferred 只单独有界探测这一条，成功立刻返回；失败就落到下面的提前返回块接着试别的线，
   // 不再走 probeCandidates 全量探测（实测带 preferred 全量要 18 秒）。
   let tryPreferredSecond = false
-  if (!requestedLine && !strictLine && (preferred || lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup'))) {
+  const defaultFastLine = startOd
+    ? (startOff1080InLang.length
+      ? (startOff1080InLang.find((l) => l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
+      : (startOd.ticket && health.get(startOd.provider)?.verdict !== 'dup' ? startOd : null))
+    : (lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
+  if (!requestedLine && !strictLine && (preferred || defaultFastLine)) {
     const preferredLine = preferred
       ? lines.find((l) => lineKey(l.provider, l.label) === String(preferred) || l.provider === String(preferred))
       : null
-    const defLine = preferred ? preferredLine : lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
+    let defLine = preferred ? preferredLine : defaultFastLine
+    const primaryDefLine = defLine
     tryPreferredSecond = !!preferred
     // 明确要求更高清晰度（quality=1080 而 preferred 线只有 720）时，不能为了快把用户降到低清晰度：
     // 先交给下面的已验证直链快取/完整选线按清晰度挑（审核 P1-1 语义不变）。
@@ -1406,7 +1465,63 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       attemptedFastLines.add(defLine)
       // 默认线探测上限 3.4s，并给后续接力线预留至少 0.9s：整体快取路径此前已耗时时按剩余预算收缩。
       const defBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
-      const defItem = await probeOneBounded(defLine, defBoundMs).catch(() => null)
+      // A2.2 单条快路径软熔断：首选超过 4s 未返回时，若首选未失败/未出现 rate_limited，
+      // 并行启动 1 条备选（以首选线语言桶为准：同语言桶、优先 1080P 官方、排除 4K/海外）。
+      // 首选不取消，谁先成功用谁；同时最多 2 条探测在跑。已启动过备选则不再叠旧的「第二条」串行探测。
+      const SOFT_FUSE_AFTER_MS = 4000
+      let primaryDone = false
+      let altStarted = false
+      let softFuseUsed = false
+      let fuseRateLimited = false
+      const rateSeqAtStart = rateLimitedSeq
+      const primaryP = probeOneBounded(primaryDefLine, defBoundMs).then((v) => v, () => null)
+      const defOutcome = await new Promise((resolve) => {
+        let finished = false
+        let primaryResult = null
+        let altResult = null
+        let altDone = false
+        const finish = (value) => {
+          if (finished) return
+          finished = true
+          clearTimeout(fuseTimer)
+          resolve(value)
+        }
+        const checkBothFailed = () => {
+          if (primaryDone && (!altStarted || altDone)) finish({ item: primaryResult, winnerLine: primaryDefLine, altItem: altResult })
+        }
+        const onItem = (which, line, item) => {
+          if (finished) return
+          if (item?.error === 'rate_limited') fuseRateLimited = true
+          if (item?.ok && (item.mediaUrl || item.url)) {
+            finish({ item, winnerLine: line, altItem: which === 'alt' ? item : null })
+            return
+          }
+          if (which === 'primary') { primaryDone = true; primaryResult = item } else { altDone = true; altResult = item }
+          checkBothFailed()
+        }
+        const fuseTimer = setTimeout(() => {
+          if (finished || primaryDone || fuseRateLimited || rateLimitedSeq !== rateSeqAtStart) return
+          // 备选：与首选同一语言桶（无后缀同属默认语言桶），优先 1080P 官方，排除 4K/海外与 dup/member。
+          const prefBucket = startLangOf(primaryDefLine.label)
+          const altLine = lines
+            .filter((l) => l !== primaryDefLine && !attemptedFastLines.has(l) && startLangOf(l.label) === prefBucket
+              && !isPremiumOrOverseas(l) && !['dup', 'member'].includes(String(health.get(l.provider)?.verdict || '')))
+            .sort((a, b) => {
+              const oa = isOfficial1080(a) ? 0 : 1
+              const ob = isOfficial1080(b) ? 0 : 1
+              return oa !== ob ? oa - ob : compareLinePriority(a, b, successfulProviders)
+            })[0]
+          if (!altLine) return
+          altStarted = true
+          softFuseUsed = true
+          attemptedFastLines.add(altLine)
+          const altBoundMs = Math.max(800, Math.min(fastBudgets.defaultMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.defaultReserveMs))
+          probeOneBounded(altLine, altBoundMs).then((item) => onItem('alt', altLine, item), () => onItem('alt', altLine, null))
+        }, SOFT_FUSE_AFTER_MS)
+        primaryP.then((item) => onItem('primary', primaryDefLine, item), () => onItem('primary', primaryDefLine, null))
+      })
+      defLine = defOutcome.winnerLine
+      const defItem = defOutcome.item
       const defUrl = defItem?.mediaUrl || defItem?.url || ''
       // 默认线探测成功：立即返回（只探了这一条）。
       if (defItem?.ok && defUrl) {
@@ -1430,7 +1545,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
       // preferred 失败后不再走这里的「第二条」，直接落到提前返回块按优先顺序接着试。
-      const second = tryPreferredSecond ? null : candidates.find((l) => l !== defLine)
+      const second = (tryPreferredSecond || softFuseUsed) ? null : candidates.find((l) => l !== primaryDefLine)
       if (second && fastElapsed() < fastBudgets.secondGateMs) {
         attemptedFastLines.add(second)
         const item = await probeOneBounded(second, Math.max(600, Math.min(fastBudgets.secondMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.secondReserveMs))).catch(() => null)
@@ -1459,6 +1574,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // 有原站默认线路时它排最前（慢首条失败时其余候选仍与它并行探测，WEB-REG 回归）；
     // 其余候选里直链（非 ticket）更快给出可播地址，排在 ticket 线前面（同档内）。
     const earlyTier = (l) => {
+      if (!preferred && startOd) return startRank(l) * 10 + (linePriorityRank(l) * 2 + (l.ticket ? 1 : 0))
       if (l.originDefault) return 0
       // 同档内直链（非 ticket）排前：不用等上游 resolveTicket，更快出结果。
       return linePriorityRank(l) * 2 + (l.ticket ? 1 : 0)
@@ -1514,6 +1630,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     let prefixTimer = null
     const acceptable = (item) => {
       if (!item?.ok) return false
+      // D-a 第 3 步：同语言桶没有 1080P 官方线回退原站默认线时，不能被前端 quality=1080 门槛拦掉。
+      if (!preferred && startOd && !startOff1080InLang.length && item.line === startOd) return true
       const q = Number(item.height || item.variantHeight) || 0
       return requestedQuality <= 0 || q >= requestedQuality
     }

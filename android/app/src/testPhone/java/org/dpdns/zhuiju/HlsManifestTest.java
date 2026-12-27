@@ -47,7 +47,7 @@ public class HlsManifestTest {
                 "#EXTM3U\n#EXT-X-MAP:URI=\"init-a.mp4\"\n#EXTINF:1,\na.m4s\n#EXT-X-MAP:URI=\"init-b.mp4\"\n#EXTINF:1,\nb.m4s\n#EXT-X-ENDLIST\n",
                 "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n"
         };
-        try { HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"), unsupported.get(unsupported.size() - 1)); fail("invalid init-map transition must remain rejected"); } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("不支持")); }
+        try { HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"), unsupported[0]); fail("invalid init-map transition must remain rejected"); } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("不支持")); }
         assertEquals(2, HlsDownloadEngine.parseMediaPlaylist(new URL("https://cdn.example/v.m3u8"), "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1,\nb.ts\n").size());
     }
 

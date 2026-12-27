@@ -120,3 +120,7 @@ test('mergeSnapshotTasks 保留未进原生快照的新鲜 pending，剔除超 5
   assert.ok(!ids.includes('p-done'), '同集已 done 的 optimistic 行被原生快照取代');
 });
 
+test('下载选集 6 宫格 CSS 约束长集名单元格不撑破不溢出相邻格', () => {
+  assert.ok(/\.ios-page \.ip-cell\{[^}]*min-width:0[^}]*overflow:hidden/.test(source) || /\.ios-page \.ip-cell\{[^}]*overflow:hidden[^}]*min-width:0/.test(source), '格子必须 min-width:0 且 overflow:hidden');
+  assert.match(source, /\.ios-page \.ip-cell > span:first-child\{[^}]*overflow:hidden[^}]*text-overflow:ellipsis/, '长集名 span 需省略显示');
+});

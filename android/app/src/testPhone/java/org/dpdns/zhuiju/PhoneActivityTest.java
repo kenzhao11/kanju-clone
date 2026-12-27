@@ -328,7 +328,7 @@ public class PhoneActivityTest {
         int exit = process.waitFor();
         String output = new String(java.nio.file.Files.readAllBytes(report.toPath()), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(output, 0, exit);
-        assertTrue(output, output.contains("tests 3") && output.contains("pass 3"));
+        assertTrue(output, output.contains("tests 4") && output.contains("pass 4"));
     }
 
     @Test public void destroyClosesFullscreenAndRestoresCallback() {

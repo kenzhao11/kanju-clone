@@ -7,7 +7,7 @@ import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
 import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
-import { orderLines, qualityRank, compareLinePriority, linePriorityRank } from './line-order.js'
+import { orderLines, qualityRank, compareLinePriority, linePriorityRank, isOfficial1080, isPremiumOrOverseas } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
 import { lineKey, matchesLineKey, parseLineKey } from './line-key.js'
@@ -1251,7 +1251,28 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     stats: successfulProviders.get(line.provider),
   })), successfulProviders).filter((line) => health.get(line.provider)?.verdict !== 'dup')
   const requestedHit = requestedLine ? lines.find((line) => matchesLineKey(line, requestedLine)) : null
-  if (!requestedLine) {
+  // D-a：语言桶 = label 末尾「 · 后缀」，无后缀归默认语言桶 ''。
+  // 仅用于非手选、没带 preferred 的起播（有 preferred、手选、自动换线/升级均不走这里）。
+  const startLangOf = (label) => {
+    const text = String(label || '')
+    const at = text.lastIndexOf(' · ')
+    return at >= 0 ? text.slice(at + 3).trim() : ''
+  }
+  const startOd = lines.find((l) => l.originDefault) || null
+  const inStartLang = (l) => startLangOf(l.label) === startLangOf(startOd?.label || '')
+  const isStartOfficial1080 = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
+  const startOff1080InLang = startOd ? lines.filter((l) => inStartLang(l) && isStartOfficial1080(l)) : []
+  const startRank = (l) => {
+    if (!startOd) return 0
+    if (inStartLang(l) && isStartOfficial1080(l)) return 0
+    if (inStartLang(l) && l === startOd) return 1
+    if (inStartLang(l)) return 2
+    return 3
+  }
+  if (!requestedLine && !preferred) {
+    // D 排序：同语言桶 1080P 官方 > 同语言桶原站默认 > 同语言桶其它 > 桶外；无原站默认记录保持 orderLines 原顺序。
+    if (startOd) lines.sort((a, b) => (startRank(a) - startRank(b)) || compareLinePriority(a, b, successfulProviders))
+  } else if (!requestedLine) {
     const at = lines.findIndex((line) => line.originDefault)
     if (at > 0) lines.unshift(lines.splice(at, 1)[0])
   }
@@ -1391,11 +1412,16 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // preferred 只单独有界探测这一条，成功立刻返回；失败就落到下面的提前返回块接着试别的线，
   // 不再走 probeCandidates 全量探测（实测带 preferred 全量要 18 秒）。
   let tryPreferredSecond = false
-  if (!requestedLine && !strictLine && (preferred || lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup'))) {
+  const defaultFastLine = startOd
+    ? (startOff1080InLang.length
+      ? (startOff1080InLang.find((l) => l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
+      : (startOd.ticket && health.get(startOd.provider)?.verdict !== 'dup' ? startOd : null))
+    : (lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup') || null)
+  if (!requestedLine && !strictLine && (preferred || defaultFastLine)) {
     const preferredLine = preferred
       ? lines.find((l) => lineKey(l.provider, l.label) === String(preferred) || l.provider === String(preferred))
       : null
-    const defLine = preferred ? preferredLine : lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
+    const defLine = preferred ? preferredLine : defaultFastLine
     tryPreferredSecond = !!preferred
     // 明确要求更高清晰度（quality=1080 而 preferred 线只有 720）时，不能为了快把用户降到低清晰度：
     // 先交给下面的已验证直链快取/完整选线按清晰度挑（审核 P1-1 语义不变）。
@@ -1459,6 +1485,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // 有原站默认线路时它排最前（慢首条失败时其余候选仍与它并行探测，WEB-REG 回归）；
     // 其余候选里直链（非 ticket）更快给出可播地址，排在 ticket 线前面（同档内）。
     const earlyTier = (l) => {
+      if (!preferred && startOd) return startRank(l) * 10 + (linePriorityRank(l) * 2 + (l.ticket ? 1 : 0))
       if (l.originDefault) return 0
       // 同档内直链（非 ticket）排前：不用等上游 resolveTicket，更快出结果。
       return linePriorityRank(l) * 2 + (l.ticket ? 1 : 0)

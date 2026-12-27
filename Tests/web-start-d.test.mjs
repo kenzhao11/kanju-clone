@@ -1,0 +1,151 @@
+// D-a 复现测试：非手选、没带 preferred 的起播，线路和语言按原站默认语言桶 + 1080P 官方优先。
+// 规则：
+// 1. 语言桶跟原站默认线一致（label 末尾「 · 后缀」为语言桶，无后缀归默认语言桶 ''）。
+// 2. 同桶有 1080P 官方线优先它；原站默认非 1080P 官方（如 720 官方B）时快路径不先探它。
+// 3. 同桶没有 1080P 官方线就用原站默认线，且不被前端 quality=1080 拦掉。
+// 4. 无原站默认记录沿用现有优先顺序；preferred、手选 strict、自动换线/升级规则不变。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import worker from '../worker/api/src/index.js'
+
+const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
+const seg1080 = readFileSync(new URL('./fixtures/avc-1080.ts', import.meta.url))
+
+function fixture(t, { lineOptions, originDefault = null, heights = {} } = {}) {
+  const fetchLog = []
+  const resolveLog = []
+  const sqlite = new DatabaseSync(':memory:')
+  sqlite.exec(schema)
+  const env = { KJ_SECRET: 'test-secret', DB: {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => sqlite.prepare(sql).get(...args),
+          all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+          run: async () => ({ meta: sqlite.prepare(sql).run(...args) }),
+        }
+      } }
+    },
+    async batch(stmts) { for (const s of stmts) sqlite.prepare(s._sql).run(...s._args); return stmts.map(() => ({ results: [] })) },
+  } }
+  t.after(() => sqlite.close())
+  // 用支持 options 参数的 mock 覆盖上面简单 mock（分离写更清晰）
+  t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
+    const url = new URL(input)
+    fetchLog.push(url.pathname)
+    if (url.pathname === '/v1/users/anonymous') {
+      return new Response('{}', { status: 201, headers: { 'set-cookie': 'anonymous_id=anon-d; Path=/' } })
+    }
+    if (url.pathname === '/v1/playback/resolve-line') {
+      const ticket = JSON.parse(options.body || '{}').ticket || ''
+      resolveLog.push(ticket)
+      const slow = { 't-b-slow': 1800 }[ticket] || 0
+      if (slow) await new Promise((r) => setTimeout(r, slow))
+      return Response.json({ line: { url: `https://media.example/${ticket}.m3u8` } })
+    }
+    if (url.pathname.match(/^\/v1\/playback\/resolve\//)) {
+      return Response.json({ current_episode: { episode_number: 1 }, line_options: lineOptions })
+    }
+    if (url.hostname === 'media.example') {
+      const name = url.pathname.split('/').pop()
+      if (name.endsWith('.m3u8')) {
+        const r = new Response('#EXTM3U\n#EXTINF:4,\nseg.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
+        Object.defineProperty(r, 'url', { value: url.href })
+        return r
+      }
+      if (name.endsWith('.ts')) {
+        const r = new Response(seg1080, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
+        Object.defineProperty(r, 'url', { value: url.href })
+        return r
+      }
+    }
+    return new Response('{}', { status: 404 })
+  })
+  const request = (path) => worker.fetch(new Request(`https://worker.example${path}`), env)
+  const seed = (id) => {
+    sqlite.prepare('INSERT INTO shows(id,title) VALUES(?,?)').run(id, id)
+    sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run(id, 0, 1, `${id}-1`)
+    if (originDefault) sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(id, originDefault.provider, originDefault.label)
+  }
+  return { request, seed, sqlite, fetchLog, resolveLog }
+}
+
+test('D1: 原站默认 720 官方B 时，同默认语言桶有 1080P 官方线则落 1080P 官方线，不先探 720 默认', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [
+      { provider_id: 'bytedance', label: '高清-官方B', url: 'resolve://t-b' },
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'resolve://t-v' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'resolve://t-r' },
+    ],
+  })
+  f.seed('d-rule-1')
+  const j = await (await f.request('/api/play?show=d-rule-1&ep=0&quality=1080')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.line, '1080P-官方V', `应落同语言 1080P 官方线：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+  assert.equal(f.resolveLog.includes('t-b'), false, `不该先探 720 原站默认线 t-b：${f.resolveLog.join(',')}`)
+})
+
+test('D2: 原站默认是 720 粤语时，优先落粤语桶的 1080P 官方线，不落默认桶、英语桶也不留 720 默认', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B · 粤语' },
+    lineOptions: [
+      { provider_id: 'bytedance', label: '高清-官方B · 粤语', url: 'resolve://t-b-yue' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'resolve://t-r' },
+      { provider_id: 'official-v', label: '1080P-官方V · 英语', url: 'resolve://t-en' },
+      { provider_id: 'bytevod-lv2', label: '1080P-官方Z · 粤语', url: 'resolve://t-yue' },
+    ],
+  })
+  f.seed('d-rule-2')
+  const j = await (await f.request('/api/play?show=d-rule-2&ep=0&quality=1080')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.line, '1080P-官方Z · 粤语', `应落粤语桶 1080P 官方线：${j.line}`)
+  assert.equal(f.resolveLog.includes('t-b-yue'), false, `不该先探非 1080 的粤语默认线：${f.resolveLog.join(',')}`)
+})
+
+test('D3: 同语言桶没有 1080P 官方线时回退原站默认线（即使外语 1080 直链更快、前端带 quality=1080）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [
+      { provider_id: 'official-r', label: '1080P-官方R · 英语', url: 'https://media.example/en.m3u8' },
+      { provider_id: 'hongniu', label: '红牛资源', url: 'https://media.example/hn.m3u8' },
+      { provider_id: 'bytedance', label: '高清-官方B', url: 'resolve://t-b-slow' },
+    ],
+  })
+  f.seed('d-rule-3')
+  const j = await (await f.request('/api/play?show=d-rule-3&ep=0&quality=1080')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.line, '高清-官方B', `同语言桶无 1080P 官方应回退原站默认线，不能落到英语直链：${JSON.stringify({ line: j.line })}`)
+})
+
+test('D4: 无原站默认记录时沿用现有优先顺序（1080P 官方优先于 4K 海外与采集）', async (t) => {
+  const f = fixture(t, {
+    lineOptions: [
+      { provider_id: 'mdzy', label: '魔都1080P资源', url: 'https://media.example/mdzy.m3u8' },
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'resolve://t-v' },
+      { provider_id: 'bytevod-cloudflare', label: '海外-官方C', url: 'resolve://t-c' },
+    ],
+  })
+  f.seed('d-rule-4')
+  const j = await (await f.request('/api/play?show=d-rule-4&ep=0')).json()
+  assert.equal(j.line, '1080P-官方V', JSON.stringify({ line: j.line }))
+})
+
+test('D5: 带 preferred 时不按 D 覆盖 preferred 快路径；手选 strict 线路完全不变', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [
+      { provider_id: 'bytedance', label: '高清-官方B', url: 'resolve://t-b' },
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'resolve://t-v' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'resolve://t-r' },
+    ],
+  })
+  f.seed('d-rule-5')
+  const p = await (await f.request('/api/play?show=d-rule-5&ep=0&preferred=official-r')).json()
+  assert.equal(p.line, '1080P-官方R', `preferred 应走自己的快路径：${p.line}`)
+
+  const m = await (await f.request('/api/play?show=d-rule-5&ep=0&line=bytedance%7C%E9%AB%98%E6%B8%85-%E5%AE%98%E6%96%B9B&strict=1')).json()
+  assert.equal(m.line, '高清-官方B', `手选 strict 不变：${m.line}`)
+})

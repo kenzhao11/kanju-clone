@@ -4,7 +4,7 @@ import { probeTierGroups, probeTieredCandidates } from '../worker/api/src/probe-
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-test('three lines in one tier overlap when two earlier probes time out', async () => {
+test('same-tier second wave starts without waiting for both first probes', async () => {
   const started = Date.now()
   const calls = []
   const result = await probeTieredCandidates([
@@ -15,11 +15,53 @@ test('three lines in one tier overlap when two earlier probes time out', async (
     calls.push(line.provider)
     await wait(line.provider === 'fast-c' ? 12 : 90)
     return { line, ok: line.provider === 'fast-c' }
-  }, { concurrency: 3 })
+  }, { concurrency: 2, tierOf: () => 1, acceptable: (item) => item.ok })
 
   assert.deepEqual(calls, ['slow-a', 'slow-b', 'fast-c'])
   assert.equal(result.winner.line.provider, 'fast-c')
-  assert.ok(Date.now() - started < 65, `same-tier probes took ${Date.now() - started}ms`)
+  assert.ok(Date.now() - started < 150, `same-tier probes took ${Date.now() - started}ms`)
+})
+
+test('recently failed line stays in the last wave when every other line fails', async () => {
+  const calls = []
+  const result = await probeTieredCandidates([
+    { provider: 'fast-bad', tier: 1 },
+    { provider: 'recent-bad', tier: 1 },
+    { provider: 'another-bad', tier: 1 },
+  ], async (line) => {
+    calls.push(line.provider)
+    return { line, ok: false, error: 'unavailable' }
+  }, { concurrency: 2, recentFailures: new Set(['recent-bad']) })
+
+  assert.deepEqual(calls, ['fast-bad', 'another-bad', 'recent-bad'])
+  assert.equal(result.winner, null)
+  assert.equal(result.attempted, 3)
+})
+
+test('rate limited probe drains active work before trying remaining tiers serially', async () => {
+  const calls = []
+  let active = 0
+  let limited = false
+  const result = await probeTieredCandidates([
+    { provider: 'limited', tier: 1 },
+    { provider: 'already-started', tier: 1 },
+    { provider: 'must-wait', tier: 1 },
+    { provider: 'lower-a', tier: 4 },
+    { provider: 'lower-b', tier: 4 },
+  ], async (line) => {
+    if (limited) assert.equal(active, 0)
+    active++
+    calls.push(line.provider)
+    await wait(line.provider === 'already-started' ? 15 : 1)
+    active--
+    if (line.provider === 'limited') limited = true
+    return { line, ok: false, error: line.provider === 'limited' ? 'rate_limited' : 'failed' }
+  }, { concurrency: 2 })
+
+  assert.deepEqual(calls.slice(0, 2).sort(), ['already-started', 'limited'])
+  assert.deepEqual(calls.slice(2), ['must-wait', 'lower-a', 'lower-b'])
+  assert.equal(result.attempted, 5)
+  assert.equal(result.results.length, 5)
 })
 
 test('a successful higher tier returns before any lower tier starts', async () => {
@@ -31,10 +73,29 @@ test('a successful higher tier returns before any lower tier starts', async () =
     calls.push(line.provider)
     await wait(line.provider === 'official' ? 15 : 1)
     return { line, ok: true }
-  }, { concurrency: 3 })
+  }, { concurrency: 2 })
 
   assert.equal(result.winner.line.provider, 'official')
   assert.deepEqual(calls, ['official'])
+})
+
+test('a quick lower tier cannot start until both slow higher-tier probes finish', async () => {
+  const started = Date.now()
+  const calls = []
+  const result = await probeTieredCandidates([
+    { provider: 'official-a', tier: 1 },
+    { provider: 'official-b', tier: 1 },
+    { provider: 'collect', tier: 4 },
+  ], async (line) => {
+    calls.push(line.provider)
+    await wait(line.provider === 'collect' ? 1 : 80)
+    return { line, ok: true }
+  }, { concurrency: 2 })
+
+  assert.equal(result.winner.line.provider, 'official-a')
+  assert.ok(Date.now() - started >= 70)
+  assert.deepEqual(calls.slice(0, 2).sort(), ['official-a', 'official-b'])
+  assert.equal(calls.includes('collect'), false)
 })
 
 test('total probe attempts never exceed the existing budget', async () => {
@@ -43,6 +104,7 @@ test('total probe attempts never exceed the existing budget', async () => {
   let calls = 0
   const result = await probeTieredCandidates(lines, async (line) => {
     calls++
+    budget.spend()
     return { line, ok: false, error: 'failed' }
   }, { concurrency: 3, budget })
 

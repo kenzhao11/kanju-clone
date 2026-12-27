@@ -361,6 +361,43 @@ test('五层同层竞速混合直链与 ticket：同桶 1080 官方谁先成功�
   assert.ok(elapsed < 1500, `同层竞速应及时返回成功线路：${elapsed}ms`)
 })
 
+test('慢速高层 1080P 官方成功后仍胜过快速低层采集线', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'collect-default', label: '采集资源' },
+    mediaDelayMs: { 'official-slow.m3u8': 500 },
+    options: [
+      { provider_id: 'official-slow', label: '1080P-官方O', url: 'https://media.example/official-slow.m3u8' },
+      { provider_id: 'collect-default', label: '采集资源', url: 'https://media.example/collect-fast.m3u8' },
+    ],
+  })
+  const started = Date.now()
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'official-slow', JSON.stringify(body))
+  assert.ok(Date.now() - started >= 450, '必须等高层 1080P 官方探测完成')
+})
+
+test('同层前两条失败后第三条成功不累加等待', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'same-a', label: '普通采集A' },
+    mediaDelayMs: { 'same-a.m3u8': 900, 'same-b.m3u8': 900 },
+    mediaFailures: { 'same-a.m3u8': 404, 'same-b.m3u8': 404 },
+    options: [
+      { provider_id: 'same-a', label: '普通采集A', url: 'https://media.example/same-a.m3u8' },
+      { provider_id: 'same-b', label: '普通采集B', url: 'https://media.example/same-b.m3u8' },
+      { provider_id: 'same-c', label: '普通采集C', url: 'https://media.example/same-c.m3u8' },
+    ],
+  })
+  const started = Date.now()
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'same-c', JSON.stringify(body))
+  assert.ok(Date.now() - started < 1300, `第三条同层成功不应累加前两条 900ms 超时：${Date.now() - started}ms`)
+  assert.ok(Date.now() - started < 1300, '第三条应在本层同档超时累加前完成')
+})
+
 test('缓存命中与 options 带 group/originDefault：provider 前缀识别 1080 官方且传给网页后口径不变', async (t) => {
   const f = fixture(t, {
     defaultLine: { provider: 'bytedance', label: '高清-官方B' },

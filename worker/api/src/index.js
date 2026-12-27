@@ -6,6 +6,7 @@ import { syncHomeFeed, syncHotRanks } from './feed-sync.js'
 import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
+import { probeTieredCandidates } from './probe-tier-scheduler.js'
 import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
 import { orderLines, qualityRank, compareLinePriority, linePriorityRank, isOfficial1080, isPremiumOrOverseas } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
@@ -785,7 +786,7 @@ async function inspectSource(url, signal, budget, timing = null, line = null) {
 const playCache = new Map()
 
 async function healthMap(env, showId) {
-  const rows = await dbAll(env, 'SELECT provider, verdict, detail FROM provider_health WHERE show_id=?', showId).catch(() => [])
+  const rows = await dbAll(env, 'SELECT provider, verdict, detail, checked_at FROM provider_health WHERE show_id=?', showId).catch(() => [])
   // 访客额度耗尽误标的 member 记录视为无效（effectiveHealthVerdict），不删数据。
   return new Map(rows.map((r) => [r.provider, { ...r, verdict: effectiveHealthVerdict(r) }]))
 }
@@ -1373,9 +1374,13 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const isStartOfficial1080 = (l) => isOfficial1080Line(l) && !isPremiumOrOverseas(l)
   const startOff1080InLang = startOd ? lines.filter((l) => inStartLang(l) && isStartOfficial1080(l)) : []
   const startRank = (l) => (startOd ? startFiveTierRank(l, startLangOf(startOd.label)) : 0)
+  const recentCutoff = Date.now() - 60_000
+  const recentFailures = new Set([...health.values()]
+    .filter((row) => ['dead', 'failed', 'dup'].includes(row.verdict) && parseSqliteTimestamp(row.checked_at) >= recentCutoff)
+    .map((row) => row.provider))
   if (!requestedLine && !preferred) {
     // 同语言桶 1080P 官方 > 同桶其他官方 > 桶外官方（1080 优先）> 同桶非官方 > 其余；同层沿用历史成功率排序。
-    if (startOd) lines.sort((a, b) => (startRank(a) - startRank(b)) || compareLinePriority(a, b, successfulProviders))
+    if (startOd) lines.sort((a, b) => (startRank(a) - startRank(b)) || (Number(recentFailures.has(a.provider)) - Number(recentFailures.has(b.provider))) || compareLinePriority(a, b, successfulProviders))
   } else if (!requestedLine) {
     const at = lines.findIndex((line) => line.originDefault)
     if (at > 0) lines.unshift(lines.splice(at, 1)[0])
@@ -1686,7 +1691,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const ta = earlyTier(a)
       const tb = earlyTier(b)
       if (ta !== tb) return ta - tb
-      return compareLinePriority(a, b, successfulProviders)
+      return (Number(recentFailures.has(a.provider)) - Number(recentFailures.has(b.provider))) || compareLinePriority(a, b, successfulProviders)
     })
     const queueFirstLine = earlyCandidates[0] || null
     const seqProbed = []
@@ -1721,16 +1726,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       playCache.set(key, { at: Date.now(), value })
       return value
     }
-    let cursor = 0
     let stopping = false
-    let earlyWinner = null
-    let resolveEarly
-    const earlyPromise = new Promise((resolve) => { resolveEarly = resolve })
-    // 按排序下标记录完成结果：靠前的线先探完才算数，避免后面的直链抢在官方 ticket 前竞速胜出；
-    // 靠前线迟迟不完成超过 1.5 秒时放行后面的达标线（慢首条不绑架整单）。
+    // 同层先成功者先返回，仍在层与层之间等待当前层结束后再启动低优先级线路。
     const seqResults = new Array(earlyCandidates.length)
-    const seqStartedAt = new Array(earlyCandidates.length).fill(0)
-    let prefixTimer = null
     const acceptable = (item) => {
       if (!item?.ok) return false
       // 非手选、无 preferred 且有原站默认桶：官方层（五层 rank<4）按层级优先，不被网页默认 quality=1080
@@ -1740,32 +1738,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const q = Number(item.height || item.variantHeight) || 0
       return requestedQuality <= 0 || q >= requestedQuality
     }
-    const checkEarly = (force = false) => {
-      if (earlyWinner) return
-      for (let i = 0; i < earlyCandidates.length; i++) {
-        const item = seqResults[i]
-        if (!item) {
-          // force（前面的线等了 1.5 秒还没结果）：跳过它继续看后面有没有已达标的线，
-          // 不能在这里读 item.ok 抛错（会让提前返回失效，白等慢首条超时）。
-          if (force) continue
-          if (seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
-          if (seqStartedAt[i] && !prefixTimer) {
-            prefixTimer = setTimeout(() => checkEarly(true), 1600)
-          }
-          return
-        }
-        if (item.ok && !fallbackOk) fallbackOk = item
-        if (acceptable(item)) {
-          earlyWinner = item
-          stopping = true
-          if (prefixTimer) clearTimeout(prefixTimer)
-          resolveEarly(item)
-          return
-        }
-      }
-    }
-    // 排在前面的线（靠前的 worker 槽）优先：队首线超时上限按剩余总预算收缩，
-    // 但绝不低于 800ms，保证达标线在 deadline 前有机会返回。
+    // 沿用每条候选原有的超时上限；同层复用 2 个 worker，不放宽单线或总预算。
     const probeWithTimeout = async (line, startedIdx = 0) => {
       // 只有 2 个 worker，且下标靠前的线最重要：worker 取到下标 0（队首）时给它完整上限，
       // 其余位置的线（下标 > 0）最多等前面窗口的 25%，用完就把槽位让给下一个候选
@@ -1783,42 +1756,38 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         ])
       } finally { clearTimeout(timer) }
     }
-    // 本次请求里一旦出现 rate_limited（原站 429 或子请求预算用尽）：不再启动新的并行 worker，
-    // 剩下的线按顺序一条一条试，避免继续把原站打到 429。
+    // 限流或超长 Retry-After 后，调度器不再并发启动后续线路。
     let rateLimitedSeen = false
     const WAIT_RETRY_AFTER_MAX_MS = 2000
-    const workerLoop = async () => {
-      while (cursor < earlyCandidates.length && !stopping && !rateLimitedSeen) {
-        if (!budget.canSpend(1)) break
-        const myIndex = cursor++
-        const line = earlyCandidates[myIndex]
-        seqStartedAt[myIndex] = Date.now()
-        const item = await probeWithTimeout(line, line === queueFirstLine ? 0 : 1)
-        if (!item) continue
-        seqResults[myIndex] = item
-        seqProbed.push(item)
-        if (item.error === 'rate_limited' || item.error === 'probe_budget_exceeded') rateLimitedSeen = true
-        if (!item.ok) {
-          await saveSeqFailure(item)
-          // 限流/显式 Retry-After：>2 秒就换下一条线，不干等（resolveTicket 内部重试保持不变，不再加一层）。
-          if ((item.error === 'rate_limited' || Number(item.retryAfterMs) > 0) && Number(item.retryAfterMs) > WAIT_RETRY_AFTER_MAX_MS) rateLimitedSeen = true
-          if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
-        } else if (item.ok && !fallbackOk) {
-          fallbackOk = item
-        }
-        checkEarly()
-      }
-    }
-    const workers = Promise.all(Array.from({ length: Math.min(earlyCandidates.length, 2) }, () => workerLoop()))
+    const workers = probeTieredCandidates(earlyCandidates, async (line) => {
+      const myIndex = earlyCandidates.indexOf(line)
+      const item = await probeWithTimeout(line, line === queueFirstLine ? 0 : 1)
+      if (!item) return item
+      seqResults[myIndex] = item
+      seqProbed.push(item)
+      if (item.error === 'rate_limited' || item.error === 'probe_budget_exceeded' || Number(item.retryAfterMs) > WAIT_RETRY_AFTER_MAX_MS) rateLimitedSeen = true
+      if (!item.ok) {
+        await saveSeqFailure(item)
+        if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
+      } else if (!fallbackOk) fallbackOk = item
+      return item
+    }, {
+      concurrency: Math.min(earlyCandidates.length, 2),
+      budget,
+      tierOf: earlyTier,
+      recentFailures,
+      acceptable,
+      shouldStop: () => stopping,
+      isSerial: () => rateLimitedSeen,
+    })
     // 总 deadline 按全局快速路径预算剩余时间计算（不再从本块起算固定 5 秒，避免默认线超时再叠 5 秒全量）：
     // 此前没有达标线就停启动新探测并收尾，不再落回全量重探
     // （全量重探会把慢线超时再吃一遍，实测出现过 20 秒最慢；无可用线时回可重试错误，
     // 前端自动重试一次、或下次请求吃已落盘的单线结果，远好于让用户等 20 秒）。
     const earlyDeadlineMs = Math.max(400, FAST_PLAY_TOTAL_MS - fastElapsed())
     const deadline = new Promise((resolve) => setTimeout(() => resolve('deadline'), earlyDeadlineMs))
-    const raceResult = await Promise.race([earlyPromise.then(() => earlyWinner), workers.then(() => null), deadline])
-    const winner = raceResult === 'deadline' ? null : raceResult
-    if (prefixTimer) clearTimeout(prefixTimer)
+    const workerOutcome = await Promise.race([workers, deadline])
+    const winner = workerOutcome === 'deadline' ? null : workerOutcome.winner
     stopping = true
     if (winner || fallbackOk || tentativeFallback) {
       // 在途探测后台收尾；未启动的线不再探，避免达标后继续烧子请求/CPU。
@@ -1826,7 +1795,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       else workers.catch(() => {})
       return returnSeq(winner || fallbackOk || tentativeFallback)
     }
-    if (raceResult === 'deadline') {
+    if (workerOutcome === 'deadline') {
       if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
       else workers.catch(() => {})
       const err = new Error('线路探测超时，请稍后重试')

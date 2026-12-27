@@ -28,9 +28,20 @@
         var live = params.get('v') === 'live'
         var guard = window.__hboDetailGuard = { enabled: !live, allow: false }
         var pendingPlayFetches = []
+        var allowWaiters = []
+        function flushAllowWaiters() {
+          if (!guard.allow) return
+          var list = allowWaiters.splice(0)
+          for (var i = 0; i < list.length; i++) list[i]()
+        }
+        window.__hboWhenPlayAllowed = function () {
+          if (!guard.enabled || guard.allow) return Promise.resolve()
+          return new Promise(function (resolve) { allowWaiters.push(resolve) })
+        }
         function releasePlayFetches() {
           var list = pendingPlayFetches.splice(0)
           for (var i = 0; i < list.length; i++) list[i]()
+          flushAllowWaiters()
         }
         window.__hboReleasePlay = releasePlayFetches
         function isPlayApi(url) {
@@ -39,11 +50,17 @@
           var rest = url.slice(idx + '/api/play'.length)
           return rest === '' || rest.charAt(0) === '?'
         }
+        function isDetailPrefetch(url) {
+          var i = url.indexOf('?')
+          if (i < 0) return false
+          var params = new URLSearchParams(url.slice(i + 1))
+          return params.get('prefetch') === 'detail'
+        }
         var nativeFetch = window.fetch
         if (typeof nativeFetch === 'function') {
           window.fetch = function (input, init) {
             var url = typeof input === 'string' ? input : (input && input.url) || ''
-            if (guard.enabled && !guard.allow && isPlayApi(url)) {
+            if (guard.enabled && !guard.allow && isPlayApi(url) && !isDetailPrefetch(url)) {
               return new Promise(function (resolve, reject) {
                 var signal = init && init.signal
                 if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }

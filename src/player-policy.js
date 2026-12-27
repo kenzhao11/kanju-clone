@@ -171,6 +171,27 @@ export function rankPlayableLines(options, { preferred = '', failed = new Set(),
     })
 }
 
+// 语言桶：label 末尾「 · 后缀」为语言桶（如 粤语 / 英语），无后缀归默认语言桶 ''（与服务端 D-a 规则一致）。
+export function lineLanguageBucket(label = '') {
+  const text = String(label || '')
+  const at = text.lastIndexOf(' · ')
+  return at >= 0 ? text.slice(at + 3).trim() : ''
+}
+
+// A2.3 首地址明确 media error 换线时：同语言桶的 1080P 官方线排最前，其余保持 rankPlayableLines 原相对顺序（稳定排序）。
+export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
+  const bucket = lineLanguageBucket(currentLabel)
+  const isTarget = (o) => lineLanguageBucket(o?.label || '') === bucket && isOfficial1080(o) && !isPremiumOrOverseas(o)
+  return [...(rankedList || [])]
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const ta = isTarget(a.item) ? 0 : 1
+      const tb = isTarget(b.item) ? 0 : 1
+      return ta !== tb ? ta - tb : a.index - b.index
+    })
+    .map((x) => x.item)
+}
+
 export function shouldHandlePlaybackShortcut({ defaultPrevented, onControl }) {
   return !defaultPrevented && !onControl
 }

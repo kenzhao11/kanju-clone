@@ -210,6 +210,23 @@ test('/api/lines 返回的 1080P 线 quality = 1080（不再全是 0）', async 
   assert.equal(other.quality, 720, JSON.stringify(j.options))
 })
 
+test('/api/lines 的 quality 与 /api/play options 同序：标签 1080P 优先于历史实测 quality（历史 800 也返回 1080）', async (t) => {
+  const f = fixture(t, {
+    lineOptions: [
+      { provider_id: 'bytevod-lv3', label: '1080P-官方Z', url: 'resolve://t-lv3' },
+    ],
+  })
+  f.seed('lines-quality-history')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('lines-quality-history', 0, 'bytevod-lv3', '1080P-官方Z', 'https://media.example/hist.mp4', 'mp4', 800, 'ok')
+  f.sqlite.prepare("INSERT INTO provider_playback_stats(show_id,provider,successes,failures) VALUES(?,?,?,?)")
+    .run('lines-quality-history', 'bytevod-lv3', 5, 1)
+  const j = await (await f.request('/api/lines?show=lines-quality-history&ep=0')).json()
+  const lv3 = j.options.find((o) => o.provider === 'bytevod-lv3')
+  assert.ok(lv3, JSON.stringify(j.options))
+  assert.equal(lv3.quality, 1080, `标签 1080P 应优先于历史 quality=800：${JSON.stringify(lv3)}`)
+})
+
 test('/api/play 的 options 里 1080P 官方线的 quality 也是 1080（与 /api/lines 一致）', async (t) => {
   const f = fixture(t, {
     lineOptions: [

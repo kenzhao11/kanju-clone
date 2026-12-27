@@ -2567,7 +2567,7 @@ export default {
             group: l.group,
             mode: l.ticket ? 'ticket' : 'direct',
             status: health.get(l.provider)?.verdict || 'unknown',
-            quality: Number(successfulProviders.get(l.provider)?.quality) || qualityRank(l.label) || 0,
+            quality: qualityRank(l.label) || Number(successfulProviders.get(l.provider)?.quality) || 0,
             successRate: successfulProviders.has(l.provider) && Number(successfulProviders.get(l.provider).total) > 0 ? Number(successfulProviders.get(l.provider).successes || 0) / Number(successfulProviders.get(l.provider).total) : null,
           })),
         })

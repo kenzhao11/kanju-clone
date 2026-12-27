@@ -120,8 +120,31 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, m
   sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run(showId, 0, 1, episodeToken)
   sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(showId, defaultLine.provider, defaultLine.label)
   t.after(() => sqlite.close())
-  return { sqlite, showId, env, resolveLog, request: (query = '') => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env) }
+  return { sqlite, showId, env, resolveLog, request: (query = '', ctx) => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env, ctx) }
 }
+
+test('同层竞速返回后 waitUntil 覆盖另一条在途探测的失败落盘', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-fast', label: '1080P-官方F' },
+    options: [
+      { provider_id: 'official-fast', label: '1080P-官方F', url: 'https://media.example/winner-fast.m3u8' },
+      { provider_id: 'official-slow', label: '1080P-官方S', url: 'https://media.example/late-failure.m3u8' },
+    ],
+    mediaDelayMs: { 'late-failure.m3u8': 500 },
+    mediaFailures: { 'late-failure.m3u8': 403 },
+  })
+  const background = []
+  const completed = new Set()
+  const response = await f.request('', { waitUntil(task) { background.push(task); task.then(() => { completed.add(task) }) } })
+  const body = await response.json()
+  assert.equal(body.provider, 'official-fast')
+  assert.ok(background.length >= 1)
+  assert.ok(background.some((task) => !completed.has(task)), '返回获胜线路时慢探测仍在途')
+  await Promise.all(background)
+  const failure = f.sqlite.prepare('SELECT status FROM sources WHERE show_id=? AND provider=?').get(f.showId, 'official-slow')
+  assert.ok(failure, 'waitUntil 完成前必须完成慢探测失败落盘')
+  assert.notEqual(failure.status, 'ok')
+})
 
 test('英语默认桶软熔断的并行备选来自英语桶', async (t) => {
   const f = fixture(t, {
@@ -343,7 +366,7 @@ test('五层首探成功：采集原站默认 ticket 不越过同桶 720 官方 
   assert.equal(f.resolveLog.includes('t-collect'), false, `采集默认线不该先被首探：${f.resolveLog.join(',')}`)
 })
 
-test('五层首探混合直链与 ticket：同桶首位 1080 官方直链不被后位 ticket 抢先（慢首条窗口内）', async (t) => {
+test('五层同层竞速混合直链与 ticket：同桶 1080 官方谁先成功就用谁', async (t) => {
   const f = fixture(t, {
     defaultLine: { provider: 'official-v', label: '1080P-官方V' },
     mediaDelayMs: { 'direct-v.m3u8': 250 },
@@ -357,8 +380,45 @@ test('五层首探混合直链与 ticket：同桶首位 1080 官方直链不被�
   const body = await response.json()
   const elapsed = Date.now() - started
   assert.equal(response.status, 200, JSON.stringify(body))
-  assert.equal(body.provider, 'official-v', `首位 1080 官方直链应胜出而非后位 ticket：${JSON.stringify({ provider: body.provider })}`)
-  assert.ok(elapsed < 1500, `未超慢首条放行窗口应按序等首条完成：${elapsed}ms`)
+  assert.equal(body.provider, 'official-r', `同层较快成功的官方 ticket 应胜出：${JSON.stringify({ provider: body.provider })}`)
+  assert.ok(elapsed < 1500, `同层竞速应及时返回成功线路：${elapsed}ms`)
+})
+
+test('慢速高层 1080P 官方成功后仍胜过快速低层采集线', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'collect-default', label: '采集资源' },
+    mediaDelayMs: { 'official-slow.m3u8': 500 },
+    options: [
+      { provider_id: 'official-slow', label: '1080P-官方O', url: 'https://media.example/official-slow.m3u8' },
+      { provider_id: 'collect-default', label: '采集资源', url: 'https://media.example/collect-fast.m3u8' },
+    ],
+  })
+  const started = Date.now()
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'official-slow', JSON.stringify(body))
+  assert.ok(Date.now() - started >= 450, '必须等高层 1080P 官方探测完成')
+})
+
+test('同层前两条失败后第三条成功不累加等待', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'same-a', label: '普通采集A' },
+    mediaDelayMs: { 'same-a.m3u8': 900, 'same-b.m3u8': 900 },
+    mediaFailures: { 'same-a.m3u8': 404, 'same-b.m3u8': 404 },
+    options: [
+      { provider_id: 'same-a', label: '普通采集A', url: 'https://media.example/same-a.m3u8' },
+      { provider_id: 'same-b', label: '普通采集B', url: 'https://media.example/same-b.m3u8' },
+      { provider_id: 'same-c', label: '普通采集C', url: 'https://media.example/same-c.m3u8' },
+    ],
+  })
+  const started = Date.now()
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'same-c', JSON.stringify(body))
+  assert.ok(Date.now() - started < 1300, `第三条同层成功不应累加前两条 900ms 超时：${Date.now() - started}ms`)
+  assert.ok(Date.now() - started < 1300, '第三条应在本层同档超时累加前完成')
 })
 
 test('缓存命中与 options 带 group/originDefault：provider 前缀识别 1080 官方且传给网页后口径不变', async (t) => {

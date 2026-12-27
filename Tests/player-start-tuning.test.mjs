@@ -6,7 +6,9 @@ import {
   lineLanguageBucket,
   sortSameLanguageOfficial1080First,
   rankPlayableLines,
+  prefetchEntryMatches,
 } from '../src/player-policy.js'
+import vm from 'node:vm'
 
 const player = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
 const html = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
@@ -32,21 +34,19 @@ test('A2.3 换线排序：优先同语言桶的 1080P 官方线，其余保持 r
   assert.deepEqual(out.map((o) => o.provider), ['off-v', 'off-r', 'off-en', 'hn'])
 })
 
-test('A1 详情页预取：参数共用 computePlayParams、URL 带 prefetch=detail 放行标记、缓存 5 分钟、点播放等预取或复用且失败回正常解析', () => {
+test('A1 详情页预取：参数共用 computePlayParams、走 resolvePrefetchPlay、缓存 5 分钟、点播放等预取或复用且失败回正常解析', () => {
   assert.match(player, /function computePlayParams\(/)
-  assert.match(player, /const detailPrefetch[\s\S]*5 \* 60_000|DETAIL_PREFETCH_TTL_MS\s*=\s*5 \* 60_000/)
-  assert.match(player, /prefetchTag:\s*'detail'/)
-  assert.match(player, /function prefetchPlayJson\(/)
-  assert.match(player, /params\.set\('prefetch'/)
+  assert.match(player, /DETAIL_PREFETCH_TTL_MS\s*=\s*5 \* 60_000/)
+  assert.match(player, /resolvePrefetchPlay\(show\.id, ep\.idx/)
+  assert.ok(!player.includes('function prefetchPlayJson('), '不再自拼预取 URL，统一走 resolvePrefetchPlay')
   // play() 内：A1 分支在 attach( 调用之前先等守卫放行
   const playFn = player.slice(player.indexOf('async function play('), player.indexOf('function startPlayback('))
   assert.ok(playFn.includes('__hboWhenPlayAllowed'), 'play() 应在 attach 前等待守卫放行 Promise')
   assert.ok(playFn.indexOf('__hboWhenPlayAllowed') < playFn.indexOf('attach(url'), '__hboWhenPlayAllowed 必须先于 attach(url')
 })
 
-test('A1 守卫：带 prefetch=detail 的请求不被挂起，其余 /api/play 仍挂起且不自动播放保护仍在，暴露 __hboWhenPlayAllowed', () => {
-  assert.ok(html.includes('isDetailPrefetch'), '守卫应有 isDetailPrefetch 放行函数')
-  assert.match(html, /prefetch'\)\s*===\s*'detail'|prefetch"\)\s*===\s*"detail"/)
+test('A1 守卫：预取同步标记放行，其余 /api/play 仍挂起且不自动播放保护仍在，暴露 __hboWhenPlayAllowed', () => {
+  assert.ok(html.includes('window.__hboDetailPrefetchActive'), '守卫应识别预取同步标记')
   assert.match(html, /window\.__hboWhenPlayAllowed\s*=/)
   assert.ok(html.includes('event.target.pause()'), '不自动播放的 play 事件 pause 保护必须保留')
   assert.ok(html.includes('pendingPlayFetches'), '原有挂起队列保留')
@@ -61,6 +61,7 @@ test('B 下一集预取：在途 Promise 最多等 4.5s、超时/错误立刻正
 
   const playFn = player.slice(player.indexOf('async function play('), player.indexOf('function startPlayback('))
   assert.ok(playFn.includes('PREFETCH_INFLIGHT_WAIT_MS'), 'play() 应在途预取最多等 PREFETCH_INFLIGHT_WAIT_MS')
+  assert.ok(playFn.includes('prefetchEntryMatches(rawPrefetched'), 'play() 复用成品或在途前必须核对预取参数')
 
   const lm = player.slice(player.indexOf("video.addEventListener('loadedmetadata', () => {"), player.indexOf("video.addEventListener('loadedmetadata', () => {") + 200)
   assert.ok(lm.includes('maybePrefetchNext(currentEpIdx())'), 'loadedmetadata 后应补触发 maybePrefetchNext')
@@ -75,4 +76,148 @@ test('A2.3 media error：非手选不等 12s 也不被 pending 拦截，立即�
   assert.ok(nonManualIdx >= 0, 'media error 应区分非手选与手选（手选规则不变）')
   assert.match(player, /preferSameLanguageOfficial1080[\s\S]{0,400}sortSameLanguageOfficial1080First|sortSameLanguageOfficial1080First/)
   assert.match(player, /clearActiveFailureTimer\(\)/)
+})
+
+
+test('B 预取参数核对纯函数：quality 或 preferred 任一不一致都不复用', () => {
+  const entry = { params: { quality: 1080, preferred: 'bytevod-lv3' } }
+  assert.equal(prefetchEntryMatches(entry, 1080, 'bytevod-lv3'), true)
+  assert.equal(prefetchEntryMatches(entry, 720, 'bytevod-lv3'), false)
+  assert.equal(prefetchEntryMatches(entry, 1080, 'official-v'), false)
+  assert.equal(prefetchEntryMatches(entry, 1080, ''), false)
+  assert.equal(prefetchEntryMatches({ params: { quality: 1080 } }, 1080, ''), true)
+  assert.equal(prefetchEntryMatches(null, 1080, ''), false)
+})
+
+// 用 data: URL 加载真实 src/runtime.js（不改源文件，仅测试内去掉 CSS/compat import 与 Vite 环境宏）与真实 src/prefetch-play.js。
+async function loadRealRuntimeAndPrefetch(mockFetchImpl) {
+  globalThis.window = globalThis
+  globalThis.localStorage = {
+    _m: new Map(),
+    getItem(k) { return this._m.has(k) ? this._m.get(k) : null },
+    setItem(k, v) { this._m.set(k, String(v)) },
+    removeItem(k) { this._m.delete(k) },
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = mockFetchImpl
+  try {
+    let rCode = readFileSync(new URL('../src/runtime.js', import.meta.url), 'utf8')
+      .replace("import './compat.js'", '')
+      .replace('import.meta.env.VITE_PROXY_BASE', 'undefined')
+    const rUrl = 'data:text/javascript;base64,' + Buffer.from(rCode).toString('base64')
+    const rMod = await import(rUrl)
+    await rMod.proxyReady
+    globalThis.__testResolvePlay = rMod.resolvePlay
+    let pCode = readFileSync(new URL('../src/prefetch-play.js', import.meta.url), 'utf8')
+      .replace("import { resolvePlay } from './runtime.js'", 'const resolvePlay = globalThis.__testResolvePlay')
+    const pUrl = 'data:text/javascript;base64,' + Buffer.from(pCode).toString('base64')
+    const pMod = await import(pUrl)
+    return { rMod, pMod, restoreFetch: () => { globalThis.fetch = prevFetch } }
+  } catch (e) {
+    globalThis.fetch = prevFetch
+    throw e
+  }
+}
+
+test('预取与正式请求完全等价：路径、查询参数（含顺序）、登录头一致，502 retryable 自动重试一致（Ken 补充 1）', async (t) => {
+  const playCalls = []
+  const mockFetch = async (input, options = {}) => {
+    const url = String(input)
+    if (url.includes('/api/health')) return Response.json({ ok: true })
+    if (url.includes('/api/play')) {
+      playCalls.push({ url, method: options.method || 'GET', headers: options.headers || {} })
+      const n = playCalls.length
+      if (n % 2 === 1) return new Response(JSON.stringify({ error: 'cn_relay_failed 502', retryable: true }), { status: 502, headers: { 'content-type': 'application/json' } })
+      return Response.json({ url: 'https://media.example/equiv.m3u8', kind: 'hls', provider: 'off-a', line: '1080P-官方A', quality: 1080 })
+    }
+    return new Response('{}', { status: 404 })
+  }
+  const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(mockFetch)
+  t.after(restoreFetch)
+  localStorage.setItem('kj-auth-token', 'jwt-equiv-token-123')
+
+  playCalls.length = 0
+  const formal = await rMod.resolvePlay('show-equiv-1', 7, '', { quality: 1080, preferred: 'off-a' })
+  const formalCalls = playCalls.splice(0)
+
+  const pre = await pMod.resolvePrefetchPlay('show-equiv-1', 7, { quality: 1080, preferred: 'off-a' })
+  const prefCalls = playCalls.splice(0)
+
+  assert.equal(formalCalls.length, 2, `resolvePlay 遇到 502 retryable 应自动重试第 2 次，实际 ${formalCalls.length}`)
+  assert.equal(prefCalls.length, formalCalls.length, `预取自动重试次数必须与正式请求一致，实际 ${prefCalls.length}`)
+  assert.deepEqual(prefCalls.map((c) => c.url), formalCalls.map((c) => c.url), '预取 URL（含查询参数与顺序）必须与正式请求一字不差')
+  for (let i = 0; i < formalCalls.length; i++) {
+    assert.equal(prefCalls[i].method, formalCalls[i].method)
+    assert.deepEqual(prefCalls[i].headers, formalCalls[i].headers, '登录头必须一致')
+  }
+  assert.deepEqual(pre, formal, '返回值结构一致')
+  assert.equal(localStorage.getItem('kj-auth-token'), 'jwt-equiv-token-123')
+})
+
+test('守卫端到端（真实内联脚本 vm 执行）：普通 resolvePlay 被挂起不发网络请求，resolvePrefetchPlay 立即放行且 URL 一致（Ken 补充 1）', async (t) => {
+  const htmlText = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
+  const scripts = [...htmlText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+  const guardScript = scripts.find((s) => s.includes('__hboDetailGuard'))
+  assert.ok(guardScript, '应找到守卫内联脚本')
+
+  const makeSandboxRun = async () => {
+    const netRequests = []
+    const rawFetch = async (url) => {
+      netRequests.push(String(url))
+      return Response.json({ url: 'https://media.example/g.m3u8', provider: 'off-a', line: '1080P-官方A' })
+    }
+    const prevFetch = globalThis.fetch
+    globalThis.fetch = rawFetch
+    const docStub = { addEventListener() {} }
+    const sandbox = {
+      window: globalThis, document: docStub, location: { search: '' }, localStorage: globalThis.localStorage,
+      URLSearchParams, DOMException, AbortSignal, setTimeout, clearTimeout, console,
+    }
+    let guardedFetch
+    try {
+      vm.runInNewContext(guardScript, sandbox)
+      guardedFetch = globalThis.fetch
+    } finally {
+      globalThis.fetch = prevFetch
+    }
+    return { winObj: globalThis, netRequests, guardedFetch, prevFetch }
+  }
+
+  // 用真实 runtime 的 resolvePlay 打向「同源」相对 URL 不方便（需绝对 URL），直接对比 URL 末尾 path+query 部分即可：
+  const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(async () => Response.json({ ok: true }))
+  t.after(restoreFetch)
+
+  // 场景 A：守卫未放行时，普通 resolvePlay 被挂起不发网络请求
+  const gA = await makeSandboxRun()
+  globalThis.fetch = gA.guardedFetch
+  try {
+    const normalP = rMod.resolvePlay('show-g-1', 3, '', { quality: 1080, preferred: '' })
+    await new Promise((r) => setTimeout(r, 60))
+    assert.equal(gA.netRequests.length, 0, `普通 resolvePlay 在守卫未放行时不应发出网络请求，实际 ${gA.netRequests.length}`)
+    gA.winObj.__hboDetailGuard.allow = true
+    gA.winObj.__hboReleasePlay()
+    await normalP
+    assert.equal(gA.netRequests.length, 1, '放行后挂起的正播请求应被释放发出')
+  } finally {
+    globalThis.fetch = gA.prevFetch
+    delete globalThis.__hboDetailGuard
+    delete globalThis.__hboReleasePlay
+    delete globalThis.__hboWhenPlayAllowed
+  }
+
+  // 场景 B：守卫未放行时，resolvePrefetchPlay 立即发出 1 条网络请求且 allow 仍为 false（不自动播放）
+  const gB = await makeSandboxRun()
+  globalThis.fetch = gB.guardedFetch
+  try {
+    const preResult = await pMod.resolvePrefetchPlay('show-g-1', 3, { quality: 1080, preferred: '' })
+    assert.equal(gB.netRequests.length, 1, '预取请求应立即放行发出')
+    assert.ok(gB.netRequests[0].includes('/api/play?') && gB.netRequests[0].includes('quality=1080'), '预取 URL 与正播同格式')
+    assert.equal(gB.winObj.__hboDetailGuard.allow, false, '预取不得打开守卫的播放放行标记')
+    assert.ok(preResult?.url)
+  } finally {
+    globalThis.fetch = gB.prevFetch
+    delete globalThis.__hboDetailGuard
+    delete globalThis.__hboReleasePlay
+    delete globalThis.__hboWhenPlayAllowed
+  }
 })

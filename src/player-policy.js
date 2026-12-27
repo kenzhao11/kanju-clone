@@ -178,6 +178,12 @@ export function lineLanguageBucket(label = '') {
   return at >= 0 ? text.slice(at + 3).trim() : ''
 }
 
+// B 预取复用前核对参数：quality 与 preferred 必须与本次正播请求一致，否则不复用旧预取（成品或在途都不用）。
+export function prefetchEntryMatches(entry, quality, preferred = '') {
+  if (!entry || !entry.params) return false
+  return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
+}
+
 // A2.3 首地址明确 media error 换线时：同语言桶的 1080P 官方线排最前，其余保持 rankPlayableLines 原相对顺序（稳定排序）。
 export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
   const bucket = lineLanguageBucket(currentLabel)

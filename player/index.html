@@ -50,17 +50,11 @@
           var rest = url.slice(idx + '/api/play'.length)
           return rest === '' || rest.charAt(0) === '?'
         }
-        function isDetailPrefetch(url) {
-          var i = url.indexOf('?')
-          if (i < 0) return false
-          var params = new URLSearchParams(url.slice(i + 1))
-          return params.get('prefetch') === 'detail'
-        }
         var nativeFetch = window.fetch
         if (typeof nativeFetch === 'function') {
           window.fetch = function (input, init) {
             var url = typeof input === 'string' ? input : (input && input.url) || ''
-            if (guard.enabled && !guard.allow && isPlayApi(url) && !isDetailPrefetch(url)) {
+            if (guard.enabled && !guard.allow && isPlayApi(url) && !window.__hboDetailPrefetchActive) {
               return new Promise(function (resolve, reject) {
                 var signal = init && init.signal
                 if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }

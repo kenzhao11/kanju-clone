@@ -15,7 +15,8 @@ import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap, shouldPrefetchNext, prefetchPreferredProvider, shouldRememberLine, canAutoUpgradeToOfficial1080, autoUpgradeCandidates } from '../player-policy.js'
-import { sortSameLanguageOfficial1080First } from '../player-policy.js'
+import { sortSameLanguageOfficial1080First, prefetchEntryMatches } from '../player-policy.js'
+import { resolvePrefetchPlay } from '../prefetch-play.js'
 import {
   FILL_MODES,
   SPEED_OPTIONS,
@@ -1025,26 +1026,6 @@ function cachedPrefetch(epIdx) {
   return hit
 }
 
-// A1 详情预取专用的取源请求（不改红线文件 runtime.js）：参数顺序与 resolvePlay 一致，
-// quality / preferred 值与点播放正播完全一致，保证命中同一个服务端 playCache key；
-// 额外带 prefetch=detail 供详情守卫放行这一条预取（守卫不自动播放语义不变）。
-async function prefetchPlayJson(showId, idx, { quality = 0, preferred = '', prefetchTag = '' } = {}) {
-  await proxyReady
-  if (!PROXY) return null
-  const params = new URLSearchParams({ show: showId, ep: String(idx) })
-  if (Number(quality) > 0) params.set('quality', String(Number(quality)))
-  if (preferred) params.set('preferred', preferred)
-  if (prefetchTag) params.set('prefetch', String(prefetchTag))
-  const token = localStorage.getItem('kj-auth-token') || ''
-  const headers = token ? { authorization: `Bearer ${token}` } : undefined
-  try {
-    const r = await fetch(`${PROXY}/api/play?${params}`, { headers, signal: AbortSignal.timeout(45_000) })
-    const j = await r.json().catch(() => null)
-    if (!r.ok || !j || j.error) return { error: j?.error || `http_${r.status}` }
-    return j
-  } catch { return null }
-}
-
 // 预取与正播共用同一组参数计算（quality、preferred），保证参数完全一致、吃到同一个服务端 playCache key。
 function computePlayParams({ requestedLine = '', fromEpisode = null, sameEpisode = false, preferred = '' } = {}) {
   let pref = requestedLine ? '' : (preferred || lastSuccessfulProvider || '')
@@ -1061,10 +1042,15 @@ function maybePrefetchNext(epIdx) {
   if (!next) return
   if (!shouldPrefetchNext({ duration: video.duration, currentTime: video.currentTime, hasNext: true, isMovie: show?.cat === 'movie' })) return
   const nextIdx = Number(next.idx)
-  if (prefetchCache.has(nextIdx)) return
   const params = computePlayParams({ requestedLine: '', fromEpisode: Number(epIdx), sameEpisode: false })
-  const entry = { at: Date.now(), pending: true, result: null, promise: null }
-  entry.promise = resolvePlay(show.id, nextIdx, '', { quality: params.quality, preferred: params.preferred, strict: false })
+  const existing = prefetchCache.get(nextIdx)
+  if (existing) {
+    // 参数一致才复用/去重；当前集升级或线路变化导致 preferred/quality 变了时作废旧预取重发
+    if (prefetchEntryMatches(existing, params.quality, params.preferred)) return
+    prefetchCache.delete(nextIdx)
+  }
+  const entry = { at: Date.now(), pending: true, params, result: null, promise: null }
+  entry.promise = proxyReady.then(() => resolvePrefetchPlay(show.id, nextIdx, { quality: params.quality, preferred: params.preferred }))
     .then((result) => {
       const ok = !!(result?.url && !result.error)
       if (prefetchCache.get(nextIdx) === entry) {
@@ -1090,7 +1076,7 @@ function maybePrefetchDetailStart(epIdx) {
   const params = computePlayParams({ requestedLine: '', fromEpisode: null, sameEpisode: false })
   const entry = { epIdx: Number(ep.idx), at: Date.now(), result: null, params, promise: null }
   detailPrefetchEntry = entry
-  entry.promise = prefetchPlayJson(show.id, ep.idx, { quality: params.quality, preferred: params.preferred, prefetchTag: 'detail' })
+  entry.promise = proxyReady.then(() => resolvePrefetchPlay(show.id, ep.idx, { quality: params.quality, preferred: params.preferred }))
     .then((result) => {
       const ok = !!(result?.url && !result.error)
       if (detailPrefetchEntry === entry) {
@@ -2293,7 +2279,10 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     }
   }
   // B 下一集预取：已完成直接用；在途最多等 4.5s（从点击算起），超时或错误立刻走正常解析。
-  const prefetched = !fresh && fromEpisode != null && !requestedLine ? cachedPrefetch(ep.idx) : null
+  const rawPrefetched = !fresh && fromEpisode != null && !requestedLine ? cachedPrefetch(ep.idx) : null
+  // 审核返工：复用成品或等待在途前先核对 quality/preferred；参数不一致的预取丢弃，直接走本次正常解析。
+  const prefetched = rawPrefetched && prefetchEntryMatches(rawPrefetched, playQuality, preferred) ? rawPrefetched : null
+  if (rawPrefetched && !prefetched) prefetchCache.delete(Number(ep.idx))
   if (!fresh && prefetched?.result && !prefetched.pending) {
     fresh = prefetched.result
     usedPrefetch = true

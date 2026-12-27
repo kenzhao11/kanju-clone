@@ -6,6 +6,7 @@
 - 回归：bootstrap-sync.test.mjs 增加 keepalive 唯一性及 iOS 正本隔离断言；node --test android/app/src/testPhone/js/bootstrap-sync.test.mjs 3/3 通过，node scripts/sync-android-bootstrap.mjs --check 通过，memcap.py 2048 MB 执行。
 - iOS 对照：build36 下载库与 DLNA 在线投屏由 PhoneActivity.java、PhoneCastActivity.java、PhoneCastService.java 实现；AirPlay 仅适用于 iOS。build37 离线投屏由 PhoneOfflinePlayerActivity.java 的 offline-cast 按钮与 PhoneCastActivity.java 本地文件分支实现；build38 锁屏保活由 PhoneCastService.java WakeLock/WifiLock 与 PhoneOfflinePlayerActivity.java syncKeepScreenOn() 实现。12-23/24 播放页下载复用 bootstrap resolveEpisodeUrl() /api/play，按页面来源执行；1080P 官方优先仅见于下载 PhoneDownloadLinePolicy.java，普通播放排序属于 fix/official-v-play 排除范围。
 - 版本：Phone versionName 0.1.33、versionCode 45（44 留给 perf/instant-play-s1）。不合 main、不部署、不跑云端 CI；真机验收由 Hark 在 S20 执行。
+- 本机验证：JDK 17（仅本次命令设置 JAVA_HOME）下 Phone JVM **253/253**（失败/错误/跳过 0）；`lintPhoneDebug` 通过（38 warnings、0 errors）。lint 发现 `PhoneDownloadLinePolicy` 使用 API 24 的 `List.sort`，改为 API 23 可用的 `Collections.sort` 并保留稳定排序。`assemblePhoneDebug` 成功；APK 内版本核验为 0.1.33/code45。
 
 ## TV 下一集导航修复合入 main（2026-12-23，合并提交待推送）
 - **审核**：审核开发复审通过；确认自动完播末集保留完成记录且不跳集，并确认首集“上一集”、末集“下一集”按钮不重播。

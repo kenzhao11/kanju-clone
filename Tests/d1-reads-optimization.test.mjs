@@ -216,10 +216,12 @@ test('搜索：>=3字走 FTS 与 LIKE 结果/顺序一致，2字与单字回退 
   seedShow(sqlite, 'd3', { title: '张艺谋电影合集', description: '满江红导演', heat_value: 70 })
   for (let i = 0; i < 8; i++) seedShow(sqlite, `q${i}`, { title: `肖战作品第${i}部`, heat_value: 60 - i })
 
+  // 排序口径随 3b 全拼搜索三组排序需求更新：①片名包含（忽略空格/大小写）②首字母或全拼完全等于 ③其它命中，
+  // 组内保持原热度排序；列表同样排除 show_merges 中的隐藏副条目。本夹具未写拼音列，②组为空。
   const cases = ['折月亮', '肖战', '肖', '张艺谋', '满江红']
   for (const q of cases) {
-    const likeIds = sqlite.prepare("SELECT id FROM shows WHERE (title LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?) ORDER BY heat_value DESC, updated_ts DESC, id ASC")
-      .all(...Array(4).fill(`%${q}%`)).map((r) => r.id)
+    const likeIds = sqlite.prepare("SELECT id FROM shows WHERE (title LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?) AND id NOT IN (SELECT old_id FROM show_merges) ORDER BY CASE WHEN REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ? THEN 0 WHEN (pinyin_initials = ? OR pinyin_full = ?) THEN 1 ELSE 2 END, heat_value DESC, updated_ts DESC, id ASC")
+      .all(...Array(4).fill(`%${q}%`), `%${q}%`, q, q).map((r) => r.id)
     sqlLog.length = 0
     const res = await (await request(`/api/list?q=${encodeURIComponent(q)}&limit=3&page=1`)).json()
     assert.equal(res.total, null, '搜索不返回总数')
@@ -227,8 +229,8 @@ test('搜索：>=3字走 FTS 与 LIKE 结果/顺序一致，2字与单字回退 
     assert.equal(res.hasMore, likeIds.length > 3, `关键词 ${q} hasMore 准确`)
     assert.equal(sqlLog.filter((s) => /COUNT\(/i.test(s)).length, 0, '搜索不得执行 COUNT(*)')
 
-    const mLikeIds = sqlite.prepare("SELECT id FROM shows WHERE (title LIKE ? OR aliases LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?) ORDER BY heat_value DESC, updated_ts DESC")
-      .all(...Array(5).fill(`%${q}%`)).map((r) => r.id)
+    const mLikeIds = sqlite.prepare("SELECT id FROM shows WHERE (title LIKE ? OR aliases LIKE ? OR genres LIKE ? OR actors LIKE ? OR description LIKE ?) AND id NOT IN (SELECT old_id FROM show_merges) ORDER BY CASE WHEN REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ? THEN 0 WHEN (pinyin_initials = ? OR pinyin_full = ?) THEN 1 ELSE 2 END, heat_value DESC, updated_ts DESC")
+      .all(...Array(5).fill(`%${q}%`), `%${q}%`, q, q).map((r) => r.id)
     const mRes = await (await request(`/tv/tv-secret/api.php/provide/vod?wd=${encodeURIComponent(q)}`)).json()
     assert.deepEqual(mRes.list.map((x) => x.vod_id), mLikeIds.slice(0, 60))
     if (mLikeIds.length <= 60) assert.equal(mRes.total, mLikeIds.length)

@@ -229,8 +229,9 @@ test('ac=detail returns D1 metadata and 默认 + source lines without resolving 
   assert.equal(groups.length, 3)
   const defaultEpisodes = groups[0].split('#')
   assert.equal(defaultEpisodes.length, 2)
-  assert.equal(defaultEpisodes[0], '第1集$https://zhuiju.dpdns.org/tv/tv-secret/play/show-1/0/default.m3u8')
-  assert.equal(defaultEpisodes[1], '第2集$https://zhuiju.dpdns.org/tv/tv-secret/play/show-1/1/default.m3u8')
+  // 0.1.16 服务端修复：默认线路按真实格式返回后缀（该集已落盘的默认线路是 1080P mp4）。
+  assert.equal(defaultEpisodes[0], '第1集$https://zhuiju.dpdns.org/tv/tv-secret/play/show-1/0/default.mp4')
+  assert.equal(defaultEpisodes[1], '第2集$https://zhuiju.dpdns.org/tv/tv-secret/play/show-1/1/default.mp4')
 
   const encodedLine = encodeURIComponent('bytevod-lv3|1080P-官方S')
   const sourceEpisodes = groups[1].split('#')

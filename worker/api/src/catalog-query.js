@@ -29,9 +29,16 @@ export function heatRowCompare(a, b) {
   return ia < ib ? -1 : ia > ib ? 1 : 0
 }
 
+// 输入规范化：全半角统一、转小写、去掉所有空白（全拼/首字母搜索忽略大小写与空格）。
+export function normalizeQueryText(q) {
+  return String(q || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+}
+
 // trigram 分词要求至少有连续 >=3 个字母/数字字符才能走 FTS 索引；
 // 不满足（单字、两字中文名等）回退 LIKE。FTS 只用来筛候选超集，最终仍套原 LIKE 条件保证结果完全一致。
-export function searchFilter(q, columns) {
+// pinyin=true 时额外支持：片名包含（忽略空格/大小写）、首字母包含、全拼前缀。
+// directSql 供调用方做「片名直中在前、拼音/其他命中在后」的排序前缀。
+export function searchFilter(q, columns, { pinyin = false } = {}) {
   const keyword = String(q || '').trim()
   if (!keyword) return null
   const like = `%${keyword}%`
@@ -43,14 +50,59 @@ export function searchFilter(q, columns) {
     const len = [...run].length
     if (len >= 3 && len > [...token].length) token = run
   }
-  if (!token) return { sql: likeSql, args, usedFts: false }
-  if ([...token].length > 60) token = [...token].slice(0, 60).join('')
-  const phrase = '"' + token.replace(/"/g, '""') + '"'
-  // 注意：外层查询 FROM shows（不加别名），shows.rowid 指向 shows 主表行
+  let baseSql = likeSql
+  let baseArgs = args
+  let usedFts = false
+  if (token) {
+    if ([...token].length > 60) token = [...token].slice(0, 60).join('')
+    const phrase = '"' + token.replace(/"/g, '""') + '"'
+    // 注意：外层查询 FROM shows（不加别名），shows.rowid 指向 shows 主表行
+    baseSql = `shows.rowid IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?) AND ${likeSql}`
+    baseArgs = [phrase, ...args]
+    usedFts = true
+  }
+  const norm = normalizeQueryText(keyword)
+  const directSql = `REPLACE(REPLACE(REPLACE(title,' ',''),char(12288),''),char(9),'') LIKE ?`
+  const directArgs = [`%${norm}%`]
+  // 三组排序：① 片名包含 ② 首字母或全拼完全等于 ③ 其它命中（一部命中多组归最前组）
+  const groupRankSql = `CASE WHEN ${directSql} THEN 0 WHEN (pinyin_initials = ? OR pinyin_full = ?) THEN 1 ELSE 2 END`
+  const groupRankArgs = [...directArgs, norm, norm]
+  if (!pinyin) return { sql: baseSql, args: baseArgs, usedFts, directSql, directArgs, groupRankSql, groupRankArgs }
+  const pinyinSql = /^[a-z0-9]+$/.test(norm) ? '(pinyin_initials LIKE ? OR pinyin_full LIKE ?)' : ''
+  const pinyinArgs = pinyinSql ? [`%${norm}%`, `${norm}%`] : []
+  const directPartSql = `(${directSql}${pinyinSql ? ` OR ${pinyinSql}` : ''})`
+  const directPartArgs = [...directArgs, ...pinyinArgs]
+  // 3c 省读取：baseSql（演员/类型/简介/原标题 LIKE 或 FTS）保持原样直接匹配；
+  // directSql / pinyinSql 分支外面套一层 shows_aux（外部内容 FTS5 trigram）候选超集预筛。
+  // title_compact 是去掉空白的小写片名（严格超集于 directSql），pinyin_* 精确包含于自身，
+  // 因此 (directSql OR pinyinSql) AND rowid IN (aux MATCH token) 与原 (directSql OR pinyinSql) 逻辑恒等，
+  // 同时让 SQLite 只按候选 rowid 回表，不再因 OR 退化成全表扫 shows。
+  const auxRuns = norm.match(/[\p{L}\p{N}]+/gu) || []
+  let auxToken = ''
+  for (const run of auxRuns) {
+    if ([...run].length > [...auxToken].length) auxToken = run
+  }
+  if ([...auxToken].length >= 3) {
+    if ([...auxToken].length > 60) auxToken = [...auxToken].slice(0, 60).join('')
+    const auxPhrase = '"' + auxToken.replace(/"/g, '""') + '"'
+    return {
+      sql: `((${baseSql}) OR (${directPartSql} AND shows.rowid IN (SELECT rowid FROM shows_aux WHERE shows_aux MATCH ?)))`,
+      args: [...baseArgs, ...directPartArgs, auxPhrase],
+      usedFts,
+      directSql,
+      directArgs,
+      groupRankSql,
+      groupRankArgs,
+    }
+  }
   return {
-    sql: `shows.rowid IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?) AND ${likeSql}`,
-    args: [phrase, ...args],
-    usedFts: true,
+    sql: `((${baseSql}) OR ${directPartSql})`,
+    args: [...baseArgs, ...directPartArgs],
+    usedFts,
+    directSql,
+    directArgs,
+    groupRankSql,
+    groupRankArgs,
   }
 }
 

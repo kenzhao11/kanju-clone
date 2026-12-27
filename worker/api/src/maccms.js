@@ -2,42 +2,9 @@
 import { orderLines, qualityRank } from './line-order.js'
 import { netflixFromRow } from './netflix.js'
 
-export const MACCMS_TYPES = [
-  { type_id: 1, type_name: '电视剧', kinds: ['series', 'short_drama'] },
-  { type_id: 2, type_name: '电影', kinds: ['movie'] },
-  { type_id: 3, type_name: '动漫', kinds: ['anime', 'animation'] },
-  { type_id: 4, type_name: '综艺', kinds: ['variety', 'documentary', 'sports'] },
-]
+import { MACCMS_TYPES, kindsForType, maccmsTypes, typeIdForKind, typeNameForKind } from './content-kind.js'
 
-const KIND_TO_TYPE = new Map()
-for (const type of MACCMS_TYPES) for (const kind of type.kinds) KIND_TO_TYPE.set(kind, type)
-
-const TYPE_ALIASES = new Map([
-  ['tv', 1], ['电视剧', 1], ['剧集', 1],
-  ['movie', 2], ['电影', 2],
-  ['anime', 3], ['动漫', 3], ['动画', 3],
-  ['variety', 4], ['综艺', 4], ['纪录片', 4],
-])
-
-export function maccmsTypes() {
-  return MACCMS_TYPES.map(({ type_id, type_name }) => ({ type_id, type_name }))
-}
-
-export function kindsForType(value) {
-  const text = String(value ?? '').trim()
-  if (!text) return null
-  const id = TYPE_ALIASES.get(text.toLowerCase()) ?? Number(text)
-  const hit = MACCMS_TYPES.find((type) => type.type_id === Number(id))
-  return hit ? [...hit.kinds] : null
-}
-
-export function typeIdForKind(kind) {
-  return KIND_TO_TYPE.get(String(kind ?? '').trim())?.type_id ?? 0
-}
-
-export function typeNameForKind(kind) {
-  return KIND_TO_TYPE.get(String(kind ?? '').trim())?.type_name ?? '其他'
-}
+export { MACCMS_TYPES, kindsForType, maccmsTypes, typeIdForKind, typeNameForKind }
 
 // /tv/<key>/api.php/provide/vod
 // /tv/<key>/tvbox.json
@@ -187,7 +154,7 @@ export function maccmsList({ rows = [], total = 0, page = 1, limit = 60 } = {}) 
 }
 
 // sources 只包含 status='ok' 且 url/label 非空的记录；health 里 dup/member 已在调用方过滤。
-export function detailRow(show, episodes = [], sources = [], origin = '', key = '', stats = new Map()) {
+export function detailRow(show, episodes = [], sources = [], origin = '', key = '', stats = new Map(), opts = {}) {
   const epByIdx = new Map(episodes.map((ep) => [Number(ep.idx), ep]))
   const groups = new Map()
   for (const row of sources) {
@@ -219,7 +186,8 @@ export function detailRow(show, episodes = [], sources = [], origin = '', key = 
 
   const playGroups = []
   if (episodes.length) {
-    playGroups.push({ label: '默认', line: 'default', episodes: episodes.map((ep) => ({ idx: Number(ep.idx), ext: 'm3u8' })) })
+    const defaultExt = opts.defaultExtByEp instanceof Map ? opts.defaultExtByEp : null
+    playGroups.push({ label: '默认', line: 'default', episodes: episodes.map((ep) => ({ idx: Number(ep.idx), ext: defaultExt?.get(Number(ep.idx)) === 'mp4' ? 'mp4' : 'm3u8' })) })
   }
   for (const group of orderLines([...groups.values()], stats)) {
     const entries = [...group.rows.keys()]
@@ -236,6 +204,7 @@ export function detailRow(show, episodes = [], sources = [], origin = '', key = 
 
   return {
     ...listRow(show),
+    vod_score: '',
     vod_play_from: playFrom,
     vod_play_url: playUrl,
   }

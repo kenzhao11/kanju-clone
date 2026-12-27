@@ -10,7 +10,7 @@ import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
 import { orderLines, qualityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
-import { lineKey, matchesLineKey } from './line-key.js'
+import { lineKey, matchesLineKey, parseLineKey } from './line-key.js'
 import { createThrottle } from './throttle.js'
 import { GUEST_POOL_META_KEY, parseGuestPool, serializeGuestPool, pickUsableGuest, markGuestExhausted, isGuestExhaustedText, effectiveHealthVerdict } from './guest-pool.js'
 import { isUsableCachedUrl, parseSqliteTimestamp } from './signed-url.js'
@@ -19,6 +19,8 @@ import { syncEpisodes } from './episodes.js'
 import { mergeEpisodes, officialEpisodeCount } from './episode-merge.js'
 import { cleanLabel, detailRow, kindsForType, maccmsEmptyList, maccmsEmptyTvbox, maccmsList, maccmsTvbox, parseTvPath, playUrlFor, secretEqual } from './maccms.js'
 import { searchFilter, readKindTotal, queryHeatRows } from './catalog-query.js'
+import { kindsForCat, typeIdForKind } from './content-kind.js'
+import { resolveShowId, findMergedLine, mergeShowAfterIngest, NOT_HIDDEN_SHOW_SQL, readVisibleKindTotal, hiddenSecondaryCount, loadShowMergeMap } from './show-merge.js'
 // 契约与本地 server/proxy.mjs 一致：/api/health /api/list /api/show /api/lines /api/play /api/audit /api/progress
 const SITE = 'https://kanju32.com'
 const BUILD = 'dianyingtiantang-v2026.11.12.3-worker-flag-fix-46f791897b69-web'
@@ -98,6 +100,7 @@ async function maccmsVod(env, u, request, tv, ctx) {
   if (t) cacheUrl.searchParams.set('t', t)
   cacheUrl.searchParams.set('pg', String(page))
   cacheUrl.searchParams.set('cv', await getCatalogCacheEpoch(env))
+  cacheUrl.searchParams.set('v', 'r3b')
   const cacheKey = new Request(cacheUrl.toString(), { headers: { accept: 'application/json' } })
   if (!wd && cache) {
     const hit = await cache.match(cacheKey).catch(() => null)
@@ -107,30 +110,37 @@ async function maccmsVod(env, u, request, tv, ctx) {
   let total = 0
   let rows = []
   if (wd) {
-    // 搜索不跑 COUNT(*)：多取 1 条判断是否还有下一页；FTS5 trigram（<3字回退 LIKE）+ 原 LIKE 过滤。
-    const sf = searchFilter(wd, ['title', 'aliases', 'genres', 'actors', 'description'])
+    // 搜索：原 LIKE 条件（FTS5 trigram 预筛）+ 片名包含（忽略空格/大小写）+ 首字母包含/全拼前缀。
+    // 排序：片名直中在前、拼音/其他命中在后，组内保持原热度排序；total 用窗口计数保证精确。
+    const sf = searchFilter(wd, ['title', 'aliases', 'genres', 'actors', 'description'], { pinyin: true })
     const conds = []
     const args = []
     if (kinds) { conds.push(`content_kind IN (${kinds.map(() => '?').join(',')})`); args.push(...kinds) }
+    conds.push(NOT_HIDDEN_SHOW_SQL)
     conds.push(sf.sql)
     args.push(...sf.args)
     const fetched = await dbAll(
       env,
-      `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
+      `SELECT ${select}, COUNT(*) OVER() AS __total FROM shows WHERE ${conds.join(' AND ')}
+       ORDER BY ${sf.groupRankSql}, heat_value DESC, updated_ts DESC LIMIT ? OFFSET ?`,
       ...args,
-      limit + 1,
+      ...sf.groupRankArgs,
+      limit,
       offset
     ).catch(() => [])
-    const hasMore = fetched.length > limit
-    rows = fetched.slice(0, limit)
-    total = hasMore ? page * limit + 1 : offset + rows.length
+    rows = fetched.slice(0, limit).map((row) => {
+      const { __total, ...rest } = row
+      return rest
+    })
+    if (fetched.length) total = Number(fetched[0].__total) || rows.length
+    else total = Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows WHERE ${conds.join(' AND ')}`, ...args).catch(() => null))?.n || 0)
   } else {
     // 非搜索总数读 stats 表（stats 不可用时才回退 COUNT(*)）。
-    const kindFilter = kinds ? ` WHERE content_kind IN (${kinds.map(() => '?').join(',')})` : ''
+    const kindFilter = kinds ? ` WHERE content_kind IN (${kinds.map(() => '?').join(',')}) AND ${NOT_HIDDEN_SHOW_SQL}` : ` WHERE ${NOT_HIDDEN_SHOW_SQL}`
     const kindArgs = kinds || []
-    total = (await readKindTotal(env, kinds))
+    total = (await readVisibleKindTotal(env, kinds, readKindTotal))
       ?? Number((await dbFirst(env, `SELECT COUNT(*) n FROM shows${kindFilter}`, ...kindArgs).catch(() => null))?.n || 0)
-    rows = await queryHeatRows(env, { select, kinds, offset, limit })
+    rows = await queryHeatRows(env, { select, kinds, extraWhere: NOT_HIDDEN_SHOW_SQL, offset, limit })
   }
   const body = maccmsList({ rows, total, page, limit })
   if (!wd && cache) {
@@ -142,10 +152,62 @@ async function maccmsVod(env, u, request, tv, ctx) {
   return body
 }
 
+function sourceKindOf(row) {
+  if (String(row?.kind || '').toLowerCase() === 'mp4') return 'mp4'
+  let path = ''
+  try { path = new URL(String(row?.url || '')).pathname } catch { path = String(row?.url || '') }
+  return /\.mp4$/i.test(path) ? 'mp4' : 'hls'
+}
+
+// 默认线路的返回后缀：优先用 playUrl 实际探测后落库的 play_format_cache；
+// 其次按原站默认对照表命中的线路；再次按现有选线规则从已落盘 sources 推断；
+// 推断不出来（没有可用记录/探测失败）保持原来的 .m3u8，不做任何上游探测。
+function buildDefaultExtMap(episodes, usableRows, stats, originDefault, formatRows = []) {
+  const map = new Map()
+  for (const row of formatRows) {
+    if (row.line_key === 'default' && (row.ext === 'mp4' || row.ext === 'm3u8')) map.set(Number(row.ep_idx), row.ext)
+  }
+  const rowsByEp = new Map()
+  for (const row of usableRows) {
+    if (String(row.status || 'ok') !== 'ok' || !String(row.url || '')) continue
+    const idx = Number(row.ep_idx)
+    if (!rowsByEp.has(idx)) rowsByEp.set(idx, [])
+    rowsByEp.get(idx).push(row)
+  }
+  for (const ep of episodes) {
+    const idx = Number(ep.idx)
+    if (map.has(idx)) continue
+    const rows = rowsByEp.get(idx) || []
+    if (!rows.length) continue
+    const od = rows.find((row) => originDefault?.provider && row.provider === originDefault.provider && String(row.label ?? '') === String(originDefault.label ?? ''))
+    if (od) { map.set(idx, sourceKindOf(od)); continue }
+    // 与 playFromVerifiedSources 的选线口径一致：已验证记录按 checked_at 倒序，质量优先用实测值，否则按标签推断。
+    const ordered = [...rows].sort((a, b) => String(b.checked_at || '').localeCompare(String(a.checked_at || '')))
+    const candidates = ordered.map((row) => ({
+      provider: row.provider,
+      label: row.label || row.provider,
+      url: row.url,
+      kind: sourceKindOf(row),
+      quality: Number(row.quality) || qualityRank(row.label),
+      ok: true,
+      originDefault: false,
+      stats: stats.get(String(row.provider)),
+    }))
+    const chosen = selectPlayable(candidates, {})
+    if (chosen) map.set(idx, chosen.kind === 'mp4' ? 'mp4' : 'm3u8')
+  }
+  return map
+}
+
 async function maccmsDetail(env, u, request, tv, ctx) {
-  const ids = [...new Set(String(u.searchParams.get('ids') || '').split(',').map((id) => id.trim()).filter(Boolean))].slice(0, 20)
-  if (!ids.length) return { code: 1, msg: '数据详情', page: 1, pagecount: 0, limit: 20, total: 0, list: [] }
+  const rawIds = [...new Set(String(u.searchParams.get('ids') || '').split(',').map((id) => id.trim()).filter(Boolean))].slice(0, 20)
+  if (!rawIds.length) return { code: 1, msg: '数据详情', page: 1, pagecount: 0, limit: 20, total: 0, list: [] }
   const origin = maccmsOrigin(request)
+  const ids = []
+  for (const rawId of rawIds) {
+    const mapped = await resolveShowId(env, rawId)
+    if (!ids.includes(mapped)) ids.push(mapped)
+  }
   const rows = await dbAll(
     env,
     `SELECT id,title,year,content_kind,poster,backdrop,remarks,area,language,actors,directors,description,genres,episode_count,updated_at,synced_at,fetched_at,netflix_regions,netflix_original
@@ -157,18 +219,22 @@ async function maccmsDetail(env, u, request, tv, ctx) {
   for (const id of ids) {
     const show = byId.get(id)
     if (!show) continue
-    const [episodes, sources, health, statsRows] = await Promise.all([
+    const [episodes, sources, mergedSources, health, statsRows, formatRows, originDefault] = await Promise.all([
       dbAll(env, 'SELECT idx,number,title FROM episodes WHERE show_id=? ORDER BY idx', id).catch(() => []),
       // 只取已落盘且状态正常的线路。需要 Referer/请求头的线路在探测时已失败，不会以 ok 落盘；
       // 这里不逐集解析，也不补全缺失的集。
-      dbAll(env, "SELECT provider,label,ep_idx,kind,url,status,quality FROM sources WHERE show_id=? AND status='ok' AND url IS NOT NULL AND url<>'' AND TRIM(COALESCE(label,''))<>'' ORDER BY ep_idx", id).catch(() => []),
+      dbAll(env, "SELECT provider,label,ep_idx,kind,url,status,quality,checked_at FROM sources WHERE show_id=? AND status='ok' AND url IS NOT NULL AND url<>'' AND TRIM(COALESCE(label,''))<>'' ORDER BY ep_idx", id).catch(() => []),
+      dbAll(env, "SELECT provider,label,ep_idx,kind,url,status,quality,checked_at FROM merged_sources WHERE show_id=? AND status='ok' AND url IS NOT NULL AND url<>'' AND TRIM(COALESCE(label,''))<>'' ORDER BY ep_idx", id).catch(() => []),
       dbAll(env, 'SELECT provider,verdict FROM provider_health WHERE show_id=?', id).catch(() => []),
       dbAll(env, 'SELECT provider,successes,failures,successes+failures total FROM provider_playback_stats WHERE show_id=?', id).catch(() => []),
+      dbAll(env, 'SELECT ep_idx,line_key,ext FROM play_format_cache WHERE show_id=?', id).catch(() => []),
+      loadOriginDefault(env, id),
     ])
     const blocked = new Set(health.filter((row) => ['dup', 'member'].includes(String(row.verdict || ''))).map((row) => String(row.provider)))
-    const usable = sources.filter((row) => !blocked.has(String(row.provider)))
+    const usable = [...sources, ...mergedSources].filter((row) => !blocked.has(String(row.provider)))
     const stats = new Map(statsRows.map((row) => [String(row.provider), row]))
-    list.push(detailRow(show, episodes, usable, origin, tv.key, stats))
+    const defaultExtByEp = buildDefaultExtMap(episodes, usable, stats, originDefault, formatRows)
+    list.push(detailRow(show, episodes, usable, origin, tv.key, stats, { defaultExtByEp }))
     // 集数表超过 6 小时才在后台刷新；不挡本次返回。
     if (ctx?.waitUntil) scheduleEpisodeRefreshIfStale(env, id, ctx, show)
   }
@@ -203,6 +269,23 @@ async function episodeLineData(env, request, showId, idx, owner = '') {
       FROM provider_playback_stats p LEFT JOIN sources s ON s.show_id=p.show_id AND s.provider=p.provider
       WHERE p.show_id=? GROUP BY p.provider`, showId).catch(() => [])).map((row) => [row.provider, row]))
     lines = orderLines(await applyOriginDefault(env, showId, lineOptions(rv)), successfulProviders)
+    // 合并进来的副条目线路追加在主条目线路后面（仅该集有落盘直链的线路）。
+    const mergedRows = await dbAll(env, "SELECT provider,label,url,kind,quality FROM merged_sources WHERE show_id=? AND ep_idx=? AND status='ok' AND url IS NOT NULL AND url<>'' AND TRIM(COALESCE(label,''))<>'' ORDER BY provider, label", showId, Number(idx)).catch(() => [])
+    for (const row of mergedRows) {
+      const key = lineKey(row.provider, row.label)
+      if (lines.some((l) => lineKey(l.provider, l.label) === key)) continue
+      lines.push({
+        provider: row.provider,
+        label: row.label,
+        url: row.url,
+        kind: row.kind || (/\.mp4(\?|$)/i.test(row.url) ? 'mp4' : 'hls'),
+        group: 'normal',
+        priority: 100,
+        originDefault: false,
+        quality: Number(row.quality) || qualityRank(row.label),
+        stats: successfulProviders.get(row.provider),
+      })
+    }
   }
   return { ep, rv, note, lines, health, successfulProviders }
 }
@@ -238,7 +321,8 @@ async function handleTvRequest(request, env, ctx, u, tv) {
   if (tv.kind === 'lines') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405)
     if (!keyOk) return json({ error: 'unauthorized' }, 401)
-    const showId = String(u.searchParams.get('show') || '').trim()
+    const rawShowId = String(u.searchParams.get('show') || '').trim()
+    const showId = await resolveShowId(env, rawShowId)
     const rawEp = Number(u.searchParams.get('ep') || 0)
     const idx = Number.isInteger(rawEp) && rawEp >= 0 ? rawEp : 0
     if (!showId || !Number.isInteger(rawEp) || rawEp < 0) return json({ error: 'bad lines query' }, 400)
@@ -248,10 +332,13 @@ async function handleTvRequest(request, env, ctx, u, tv) {
       const episodeNumber = data.rv?.current_episode?.episode_number ?? data.ep?.number ?? idx + 1
       if (data.note) return json({ object: 'lines', showId, idx, episodeNumber, options: [], note: data.note })
       const origin = maccmsOrigin(request)
+      const formatRows = await dbAll(env, 'SELECT line_key,ext FROM play_format_cache WHERE show_id=? AND ep_idx=?', showId, idx).catch(() => [])
+      const formatMap = new Map(formatRows.map((row) => [String(row.line_key), String(row.ext)]))
       const options = data.lines.map((l) => {
         const rawLabel = String(l.label ?? '')
         const lineKeyValue = lineKey(l.provider, rawLabel)
         const media = directMediaFields(l.url)
+        const ext = media.mp4 || l.kind === 'mp4' || formatMap.get(lineKeyValue) === 'mp4' ? 'mp4' : 'm3u8'
         return {
           provider: l.provider,
           label: cleanLabel(rawLabel),
@@ -259,7 +346,7 @@ async function handleTvRequest(request, env, ctx, u, tv) {
           group: l.group,
           originDefault: !!l.originDefault,
           ...media,
-          playUrl: playUrlFor(origin, tv.key, showId, idx, lineKeyValue, media.mp4 ? 'mp4' : 'm3u8'),
+          playUrl: playUrlFor(origin, tv.key, showId, idx, lineKeyValue, ext),
         }
       })
       return json({ object: 'lines', showId, idx, episodeNumber, options })
@@ -275,8 +362,9 @@ async function handleTvRequest(request, env, ctx, u, tv) {
       const isDefault = tv.line === 'default'
       const line = isDefault ? '' : tv.line
       // 用户指定了具体线路时必须严格匹配该 lineKey，失败就报错；只有「默认」允许按网站规则自动选线/回退。
-      const out = await playUrl(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx, !isDefault)
+      const out = await playUrlWithMapping(env, tv.show, tv.ep, line, 0, '', !isDefault, '', ctx, !isDefault)
       if (!out?.url) return json({ error: 'play unavailable' }, 502)
+      await recordPlayFormat(env, out.showId || tv.show, tv.ep, line, out)
       if (!/^https:\/\//i.test(out.url)) return json({ error: 'play unavailable', reason: 'insecure_upstream' }, 502)
       return new Response(null, { status: 302, headers: { ...CORS, location: out.url, 'cache-control': 'no-store' } })
     } catch { return json({ error: 'play unavailable' }, 502) }
@@ -901,6 +989,114 @@ async function invalidateExpiredSources(env, showId, idx) {
   }
 }
 
+async function savePlayFormat(env, showId, idx, lineKeyValue, kind) {
+  const ext = kind === 'mp4' ? 'mp4' : kind === 'hls' ? 'm3u8' : ''
+  if (!ext || !showId) return
+  await dbRun(env,
+    `INSERT INTO play_format_cache(show_id,ep_idx,line_key,ext,updated_at) VALUES(?,?,?,?,datetime('now'))
+     ON CONFLICT(show_id,ep_idx,line_key) DO UPDATE SET ext=excluded.ext, updated_at=excluded.updated_at`,
+    String(showId), Number(idx), String(lineKeyValue || 'default'), ext).catch(() => {})
+}
+
+// 合并进来的副条目线路：先用 merged_sources 里未过期的已验证直链；
+// 过期时回原条目（origin_show_id）重新解析同一条线路并探测，结果写回 merged_sources。
+async function playMergedLine(env, showId, idx, requestedLine, budget, guestOwner) {
+  const { provider, label } = parseLineKey(requestedLine)
+  if (!provider) return null
+  const row = await findMergedLine(env, showId, idx, provider, label)
+  if (!row) return null
+  const finish = async (url, kind, verified, sourceFromCache) => {
+    const { skip, episodeNumber } = await localSkipSettings(env, showId, idx)
+    const quality = Number(row.quality) || qualityRank(row.label) || 0
+    return {
+      showId,
+      idx: Number(idx),
+      url,
+      kind: kind === 'mp4' ? 'mp4' : 'hls',
+      episodeNumber,
+      line: row.label,
+      provider: row.provider,
+      segments: row.segments ?? null,
+      duration: row.duration ?? null,
+      width: 0,
+      quality,
+      qualitySource: 'sources',
+      firstSegmentMs: null,
+      fingerprint: null,
+      verified: !!verified,
+      probeDegraded: false,
+      originDefaultStatus: 'unknown',
+      sourceFromCache: !!sourceFromCache,
+      verifiedSourceCache: !!sourceFromCache,
+      optionsPartial: true,
+      skip,
+      options: [{
+        provider: row.provider,
+        label: row.label,
+        key: `${row.provider}|${row.label}`,
+        group: '',
+        mode: 'direct',
+        status: 'ok',
+        quality,
+        successRate: null,
+        selected: true,
+      }],
+      candidateProviders: [row.provider],
+      tried: [],
+    }
+  }
+  if (row.url && String(row.status || 'ok') === 'ok' && freshVerifiedRow(row)) {
+    return finish(row.url, row.kind || (/\.mp4(\?|$)/i.test(row.url) ? 'mp4' : 'hls'), true, true)
+  }
+  if (!row.origin_show_id) return null
+  try {
+    const page = await fetchJson(env, `/v1/catalog/${row.origin_show_id}/episodes?limit=48&offset=0`)
+    const item = (page.episodes || [])[Number(idx)]
+    if (!item?.token) return null
+    const rv = await resolveEpisode(env, { token: item.token, number: item.number ?? Number(idx) + 1 }, budget, guestOwner)
+    const options = lineOptions(rv)
+    const line = options.find((l) => l.provider === row.provider && String(l.label ?? '') === String(row.origin_label ?? ''))
+      || options.find((l) => l.provider === row.provider && String(l.label ?? '') === String(label))
+    if (!line) return null
+    let url = line.url || ''
+    if (!url && line.ticket) url = await resolveTicket(env, line.ticket, undefined, 1, budget, guestOwner)
+    if (!url) return null
+    const info = await inspectSource(url, undefined, budget).catch(() => null)
+    const kind = info?.ok ? info.kind : (row.kind || (/\.mp4(\?|$)/i.test(url) ? 'mp4' : 'hls'))
+    await dbRun(env,
+      `UPDATE merged_sources SET url=?, kind=?, checked_at=datetime('now') WHERE show_id=? AND ep_idx=? AND provider=? AND label=?`,
+      url, kind, showId, Number(idx), row.provider, row.label).catch(() => {})
+    return finish(url, kind, !!info?.ok, false)
+  } catch {
+    return null
+  }
+}
+
+async function recordPlayFormat(env, showId, idx, requestedLine, out) {
+  if (!out?.url) return
+  const kind = out.kind || (/\.mp4(\?|$)/i.test(out.url) ? 'mp4' : 'hls')
+  if (!requestedLine) await savePlayFormat(env, showId, idx, 'default', kind)
+  else {
+    await savePlayFormat(env, showId, idx, requestedLine, kind)
+    if (out.provider) await savePlayFormat(env, showId, idx, `${out.provider}|${out.line ?? ''}`, kind)
+  }
+}
+
+// 旧 id 播放：先按传入 id 走原路径（不增加命中路径的 D1 查询），失败/无结果时再查合并映射重试。
+async function playUrlWithMapping(env, rawShowId, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine) {
+  try {
+    const out = await playUrl(env, rawShowId, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine)
+    if (out?.url) return out
+  } catch (e) {
+    const mapped = await resolveShowId(env, rawShowId)
+    if (mapped !== rawShowId) return await playUrl(env, mapped, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine)
+    throw e
+  }
+  const mapped = await resolveShowId(env, rawShowId)
+  if (mapped !== rawShowId) return await playUrl(env, mapped, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine)
+  return null
+}
+
 async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, preferred = '', strictLine = false, guestOwner = '', ctx = null, fastRequestedLine = false) {
   const playStartedAt = Date.now()
   const budget = createProbeBudget()
@@ -915,6 +1111,15 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     // 内存快取也要守住串集与会员：线路刚被判为这两种状态时不能再返回它。
     if (!['dup', 'member'].includes(String(health.get(hit.value.provider)?.verdict || ''))) return { ...hit.value, cached: true }
     playCache.delete(key)
+  }
+
+  // 合并进来的副条目线路：命中 merged_sources 时直接按该线路解析/复用，不走主条目选线。
+  if (requestedLine) {
+    const mergedOut = await playMergedLine(env, showId, idx, requestedLine, budget, guestOwner).catch(() => null)
+    if (mergedOut) {
+      playCache.set(key, { at: Date.now(), value: mergedOut })
+      return mergedOut
+    }
   }
 
   // strict=1：前端播放失败回源时先把已按真实过期时间判失效的缓存行清掉。
@@ -943,6 +1148,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
 
   let ep = await dbFirst(env, 'SELECT * FROM episodes WHERE show_id=? AND idx=?', showId, Number(idx)).catch(() => null)
   if (!ep) {
+    // 旧 id（已合并进主条目）：先按 show_merges 映射到主条目再解析，不去上游拉副条目的分集。
+    const mapped = await resolveShowId(env, showId)
+    if (mapped !== showId) return await playUrl(env, mapped, idx, requestedLine, targetQuality, preferred, strictLine, guestOwner, ctx, fastRequestedLine)
     const page = await fetchJson(env, `/v1/catalog/${showId}/episodes?limit=48&offset=0`)
     const item = (page.episodes || [])[Number(idx)]
     if (item?.token) ep = { token: item.token, number: item.number ?? Number(idx) + 1 }
@@ -1678,6 +1886,20 @@ async function saveUserProgress(env, userId, item) {
   )
 }
 
+function filterCalendarDays(days, mergeMap) {
+  if (!Array.isArray(days)) return []
+  return days.map((day) => {
+    if (!day || typeof day !== 'object') return day
+    const copy = { ...day }
+    for (const key of ['items', 'cards', 'shows', 'list']) {
+      if (Array.isArray(day[key])) {
+        copy[key] = day[key].filter((it) => it && !mergeMap.has(String(it.id || '')) && !mergeMap.has(String(it.showId || it.show_id || '')))
+      }
+    }
+    return copy
+  })
+}
+
 async function netflixTop10Payload(env, origin = '') {
   const absPoster = (raw) => (raw && String(raw).startsWith('/') && origin ? String(origin).replace(/\/+$/, '') + raw : (raw || ''))
   const meta = await dbFirst(env, 'SELECT week_start,week_end,label,fetched_at,entry_count FROM netflix_top10_meta ORDER BY week_start DESC LIMIT 1').catch(() => null)
@@ -1687,7 +1909,9 @@ async function netflixTop10Payload(env, origin = '') {
     return { object: 'netflix-top10', available: false, period: null, updatedAt: 0, regions: regionsMeta, lists: emptyLists() }
   }
   const rows = await dbAll(env, 'SELECT * FROM netflix_top10_entries WHERE week_start=? ORDER BY region,media_type,rank', meta.week_start).catch(() => [])
-  const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => String(r.show_id)))]
+  const mergeMap = await loadShowMergeMap(env)
+  const resolveMappedId = (id) => mergeMap.get(String(id)) || String(id)
+  const showIds = [...new Set(rows.filter((r) => r.in_library && r.show_id).map((r) => resolveMappedId(r.show_id)))]
   const byId = new Map()
   const epStats = new Map()
   for (let i = 0; i < showIds.length; i += 80) {
@@ -1710,7 +1934,7 @@ async function netflixTop10Payload(env, origin = '') {
   const lists = emptyLists()
   for (const row of rows) {
     if (!lists[row.region] || !lists[row.region][row.media_type]) continue
-    const show = row.in_library ? byId.get(String(row.show_id || '')) : null
+    const show = row.in_library ? byId.get(resolveMappedId(row.show_id || '')) : null
     const st = show ? epStats.get(String(show.id)) : null
     const playableCount = !show ? 0
       : st ? Number(st.playable_eps || 0)
@@ -1889,7 +2113,7 @@ export default {
         if (!user) return json({ error: '请先登录' }, 401)
         if (request.method === 'GET') {
           const items = await listUserProgress(env, user.id, {
-            showId: u.searchParams.get('show') || '',
+            showId: await resolveShowId(env, u.searchParams.get('show') || ''),
             limit: Number(u.searchParams.get('limit') || 100),
           })
           return json({ object: 'user-progress', items })
@@ -1898,12 +2122,14 @@ export default {
           const body = await request.json().catch(() => ({}))
           const item = parseProgress(body, u.searchParams.get('show') || '')
           if (!item) return json({ error: '进度参数不正确' }, 400)
+          item.showId = await resolveShowId(env, item.showId)
           await saveUserProgress(env, user.id, item)
           return json({ ok: true })
         }
         if (request.method === 'DELETE') {
-          const showId = String(u.searchParams.get('show') || '').trim()
-          if (!showId) return json({ error: '缺少 show' }, 400)
+          const rawShowId = String(u.searchParams.get('show') || '').trim()
+          if (!rawShowId) return json({ error: '缺少 show' }, 400)
+          const showId = await resolveShowId(env, rawShowId)
           await dbRun(env, 'DELETE FROM user_progress WHERE user_id=? AND show_id=?', user.id, showId)
           return json({ ok: true })
         }
@@ -1911,21 +2137,22 @@ export default {
       }
 
       if (u.pathname === '/api/home-calendar') {
-        const cacheKey = new Request(new URL('/api/home-calendar?week=current', request.url))
-        const cache = caches.default
-        const cached = await cache.match(cacheKey)
+        const cacheKey = new Request(new URL('/api/home-calendar?v=r3b&week=current', request.url))
+        const cache = defaultCache()
+        const cached = cache ? await cache.match(cacheKey) : null
         if (cached) return cached
         const upstream = await fetchJson(env, '/v1/watch-calendar?view=weekly&week=current&sort=heat&kind=all&limit=4')
-        const response = new Response(JSON.stringify({ object: 'home-calendar', days: upstream.days || [] }), {
+        const mergeMap = await loadShowMergeMap(env)
+        const response = new Response(JSON.stringify({ object: 'home-calendar', days: filterCalendarDays(upstream.days || [], mergeMap) }), {
           headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=900' },
         })
-        await cache.put(cacheKey, response.clone())
+        if (cache) await cache.put(cacheKey, response.clone())
         return response
       }
 
       if (u.pathname === '/api/home-feed') {
         const cv = await getCatalogCacheEpoch(env)
-        const cacheKey = new Request(new URL(`/api/home-feed?v=8&cv=${encodeURIComponent(cv)}`, request.url))
+        const cacheKey = new Request(new URL(`/api/home-feed?v=r3b8&cv=${encodeURIComponent(cv)}`, request.url))
         const cache = defaultCache()
         const cached = cache ? await cache.match(cacheKey).catch(() => null) : null
         if (cached) return cached
@@ -1947,6 +2174,7 @@ export default {
           heatValue: row.heat_value,
           updatedAt: textOf(row.updated_at),
         })
+        const mergeMap = await loadShowMergeMap(env)
         const [feedRows, calendar] = await Promise.all([
           dbAll(env, 'SELECT row_id,title,subtitle,position,items FROM feed_rows ORDER BY position').catch(() => []),
           fetchJson(env, '/v1/watch-calendar?view=weekly&week=current&sort=heat&kind=all&limit=4').catch(() => ({ days: [] })),
@@ -1955,7 +2183,10 @@ export default {
         const order = []
         if (feedRows.length) {
           // 栏目顺序、标题、条目全部来自原站 feed，逐条一致；高清图字段以 shows 表为准补入。
-          const feedItems = feedRows.map((r) => ({ ...r, items: parseJSON(r.items, []) }))
+          const feedItems = feedRows.map((r) => ({
+            ...r,
+            items: parseJSON(r.items, []).filter((it) => it && !mergeMap.has(String(it.id || '')) && !mergeMap.has(String(it.show_id || ''))),
+          }))
           const feedIds = [...new Set(feedItems.flatMap((r) => r.items.map((it) => it && it.id).filter(Boolean)))]
           const hdById = new Map()
           for (let i = 0; i < feedIds.length; i += 80) {
@@ -1976,16 +2207,18 @@ export default {
           }
         } else {
           // 还没跑过栏目同步：先用分类热度拼一版，等首次同步后自动切换
+          const hideWhere = `WHERE ${NOT_HIDDEN_SHOW_SQL}`
+          const hideAnd = `AND ${NOT_HIDDEN_SHOW_SQL}`
           const legacy = [
-            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
-            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
-            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
-            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
-            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
-            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' AND genres LIKE ? ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
-            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows ${hideWhere} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['kr', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, ['韩国']],
+            ['jp', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['日本']],
+            ['us', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['美国']],
+            ['cn', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('series','short_drama') AND area=? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['中国大陆']],
+            ['movie-high', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ${hideAnd} ORDER BY playback_count DESC, heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['movie-hot', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
+            ['theater', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind='movie' AND genres LIKE ? ${hideAnd} ORDER BY updated_ts DESC, heat_value DESC LIMIT 12`, ['%院线%']],
+            ['anime-series', `SELECT id,title,year,content_kind AS kind,area,language,genres,poster,poster_hd,backdrop_hd,remarks,episode_count,available_episode_count,heat_value,updated_at,netflix_regions,netflix_original FROM shows WHERE content_kind IN ('anime','animation') AND COALESCE(episode_count,0)>=12 ${hideAnd} ORDER BY heat_value DESC, updated_ts DESC LIMIT 12`, []],
           ]
           const titles = { hot: '大家都在看', kr: '韩剧在追', jp: '日剧上新', us: '美剧续看', cn: '国产新剧', 'movie-high': '高分电影', 'movie-hot': '电影热播', theater: '院线热映', 'anime-series': '动画连载' }
           const results = await env.DB.batch(legacy.map(([, sql, args]) => env.DB.prepare(sql).bind(...args)))
@@ -1999,7 +2232,7 @@ export default {
           const variety = await dbAll(
             env,
             `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
-             FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' ORDER BY r.rank LIMIT 12`
+             FROM hot_rank r JOIN shows s ON s.id=r.show_id WHERE r.kind='variety' AND s.id NOT IN (SELECT old_id FROM show_merges) ORDER BY r.rank LIMIT 12`
           ).catch(() => [])
           if (variety.length) {
             rows['variety-hot'] = variety.map(itemOfRow)
@@ -2009,7 +2242,7 @@ export default {
             else order.push(entry)
           }
         }
-        const body = { object: 'home-feed', rows, order, calendar: calendar.days || [] }
+        const body = { object: 'home-feed', rows, order, calendar: filterCalendarDays(calendar.days || [], mergeMap) }
         const response = json(body, 200, 'public, max-age=300')
         if (cache) await cache.put(cacheKey, response.clone()).catch(() => {})
         return response
@@ -2025,7 +2258,7 @@ export default {
         const map = new Map(rows.map((r) => [r.key, r]))
         const val = (k) => Number(map.get(k)?.value || 0)
         const updatedAt = map.get('shows')?.updated_at || ''
-        return json({ object: 'stats', shows: val('shows'), episodes: val('episodes'), sources: val('sources'), origin_defaults: val('origin_defaults'), updatedAt }, 200, 'public, max-age=300')
+        return json({ object: 'stats', shows: Math.max(0, val('shows') - await hiddenSecondaryCount(env)), episodes: val('episodes'), sources: val('sources'), origin_defaults: val('origin_defaults'), updatedAt }, 200, 'public, max-age=300')
       }
 
       if (u.pathname === '/api/list') {
@@ -2038,11 +2271,10 @@ export default {
         const sort = u.searchParams.get('sort') || 'heat'
         const limit = Math.min(60, Number(u.searchParams.get('limit') || 24))
         const page = Math.max(1, Number(u.searchParams.get('page') || 1))
-        const kinds = { tv: ['series', 'short_drama'], movie: ['movie'], anime: ['anime', 'animation'], variety: ['variety', 'documentary'] }
-        const kindList = kinds[cat] || null
+        const kindList = cat ? kindsForCat(cat) : null
         const kindWhere = kindList ? `content_kind IN (${kindList.map(() => '?').join(',')})` : ''
-        // 非 kind 的附加过滤条件
-        const where = []
+        // 非 kind 的附加过滤条件（隐藏已合并副条目）
+        const where = [NOT_HIDDEN_SHOW_SQL]
         const args = []
         if (area) {
           where.push('area LIKE ?')
@@ -2070,7 +2302,7 @@ export default {
         // 首页与分类列表对所有人一致：Cache API 缓存 5 分钟；搜索不进共享缓存。
         const cache = defaultCache()
         const cv = q ? '' : await getCatalogCacheEpoch(env)
-        const cacheKey = q ? null : new Request(new URL(`/api/list?v=5&cv=${encodeURIComponent(cv)}&` + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
+        const cacheKey = q ? null : new Request(new URL(`/api/list?v=r3b6&cv=${encodeURIComponent(cv)}&` + u.searchParams.toString(), request.url), { headers: { accept: 'application/json' } })
         if (cache && cacheKey) {
           const cached = await cache.match(cacheKey).catch(() => null)
           if (cached) return new Response(cached.body, { status: cached.status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' } })
@@ -2086,7 +2318,8 @@ export default {
 
         if (q) {
           // 搜索不返回总数：多取 1 条给 hasMore，前端据此判断是否还有下一页。
-          const sf = searchFilter(q, ['title', 'genres', 'actors', 'description'])
+          // 支持全拼/首字母（片名直中在前、拼音/其他命中在后，组内保持原排序）。
+          const sf = searchFilter(q, ['title', 'genres', 'actors', 'description'], { pinyin: true })
           const conds = []
           const qArgs = []
           if (kindWhere) { conds.push(kindWhere); qArgs.push(...kindList) }
@@ -2096,8 +2329,9 @@ export default {
           qArgs.push(...sf.args)
           const fetched = await dbAll(
             env,
-            `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+            `SELECT ${select} FROM shows WHERE ${conds.join(' AND ')} ORDER BY ${sf.groupRankSql}, ${orderBy} LIMIT ? OFFSET ?`,
             ...qArgs,
+            ...sf.groupRankArgs,
             limit + 1,
             offset
           ).catch(() => [])
@@ -2106,7 +2340,7 @@ export default {
           total = null
         } else {
           const simpleKindOnly = !area && !areaGroup && !genre && !minEpisodes
-          if (simpleKindOnly) total = (await readKindTotal(env, kindList)) ?? -1
+          if (simpleKindOnly) total = (await readVisibleKindTotal(env, kindList, readKindTotal)) ?? -1
           if (total < 0 || total === null || (!simpleKindOnly)) {
             const conds = []
             const cArgs = []
@@ -2119,11 +2353,10 @@ export default {
           }
           if (useHotRank) {
             // 分类热榜：按原站 heat_desc 分类名次排序，之后按热度补足，整条排序对所有页同一口径。
-            const kindClause = kindList ? `WHERE s.content_kind IN (${kindList.map(() => '?').join(',')})` : ''
             rows = await dbAll(
               env,
               `SELECT s.id,s.title,s.year,s.content_kind AS kind,s.area,s.language,s.genres,s.poster,s.poster_hd,s.backdrop_hd,s.remarks,s.episode_count,s.available_episode_count,s.heat_value,s.updated_at,s.netflix_regions,s.netflix_original
-               FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? ${kindClause}
+               FROM shows s LEFT JOIN hot_rank r ON r.show_id=s.id AND r.kind=? WHERE ${[kindWhere ? kindWhere.replace(/content_kind/g, 's.content_kind') : '', 's.id NOT IN (SELECT old_id FROM show_merges)'].filter(Boolean).join(' AND ')}
                ORDER BY CASE WHEN r.rank IS NOT NULL THEN 0 ELSE 1 END, r.rank ASC, s.heat_value DESC, s.updated_ts DESC, s.id ASC LIMIT ? OFFSET ?`,
               hotKind,
               ...(kindList || []),
@@ -2157,7 +2390,7 @@ export default {
       }
 
       if (u.pathname === '/api/show') {
-        const id = u.searchParams.get('id')
+        const id = await resolveShowId(env, u.searchParams.get('id'))
         const s = await dbFirst(env, 'SELECT * FROM shows WHERE id=?', id).catch(() => null)
         const eps = s ? await dbAll(env, 'SELECT idx,number,title,token,quality,line_label,provider,stream_kind FROM episodes WHERE show_id=? ORDER BY idx', id).catch(() => []) : []
         const health = s ? await dbAll(env, 'SELECT provider, verdict, detail FROM provider_health WHERE show_id=?', id).catch(() => []) : []
@@ -2189,6 +2422,7 @@ export default {
             poster_hd: s?.poster_hd || '',
             backdrop_hd: s?.backdrop_hd || '',
             netflix: netflixFromRow(s),
+            vod_score: '',
             synopsis: c.description || s?.description || '',
             remarks: c.remarks || s?.remarks || '',
             episodeCount: episodes.length,
@@ -2224,6 +2458,7 @@ export default {
           poster_hd: s.poster_hd || '',
           backdrop_hd: s.backdrop_hd || '',
           netflix: netflixFromRow(s),
+          vod_score: '',
           synopsis: s.description,
           remarks: s.remarks,
           episodeCount: episodes.length,
@@ -2238,7 +2473,7 @@ export default {
       }
 
       if (u.pathname === '/api/lines') {
-        const showId = u.searchParams.get('show')
+        const showId = await resolveShowId(env, u.searchParams.get('show'))
         const idx = Number(u.searchParams.get('ep') || 0)
         const linesUser = await authenticate(request, env)
         const data = await episodeLineData(env, request, showId, idx, linesUser ? `user:${linesUser.id}` : '')
@@ -2295,7 +2530,7 @@ export default {
         const quality = Number(u.searchParams.get('quality')) || 0
         // 登录用户各自绑一个上游访客（owner=user:<id>），匿名共用访客池。
         const user = await authenticate(request, env)
-        const out = await playUrl(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
+        const out = await playUrlWithMapping(env, showId, idx, line, quality, preferred, strictLine, user ? `user:${user.id}` : '', ctx)
         const attemptId = user ? await issuePlaybackAttempt(env.KJ_SECRET, user.id, out) : null
         return json({ object: 'play', ...out, attemptId })
       }
@@ -2307,11 +2542,12 @@ export default {
             const body = await request.json().catch(() => ({}))
             const item = parseProgress(body)
             if (!item) return json({ error: '进度参数不正确' }, 400)
+            item.showId = await resolveShowId(env, item.showId)
             await saveUserProgress(env, user.id, item)
             return json({ ok: true })
           }
           const items = await listUserProgress(env, user.id, {
-            showId: u.searchParams.get('show') || '',
+            showId: await resolveShowId(env, u.searchParams.get('show') || ''),
             limit: Number(u.searchParams.get('limit') || 30),
           })
           return json({ object: 'progress', items })
@@ -2321,9 +2557,10 @@ export default {
 
       // 弹幕：按 剧 + 集 存取
       if (u.pathname === '/api/danmaku') {
-        const showId = u.searchParams.get('show')
+        const rawShowId = u.searchParams.get('show')
+        if (!rawShowId) return json({ error: '缺少 show' }, 400)
+        const showId = await resolveShowId(env, rawShowId)
         const idx = Number(u.searchParams.get('ep') || 0)
-        if (!showId) return json({ error: '缺少 show' }, 400)
         if (request.method === 'POST') {
           const b = await request.json().catch(() => ({}))
           const text = String(b.text || '').trim().slice(0, 60)

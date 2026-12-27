@@ -25,8 +25,12 @@ if not match:
 TV_KEY = match.group(1)
 
 
+# Cloudflare 边缘规则拦截 Python 默认 UA（Python-urllib/* 返回 403），烟测改用与 scripts/smoke_http.py 一致的固定 UA。
+SMOKE_USER_AGENT = 'ApuVideo-DeployGuard/1.0'
+
 def request(path, headers=None, method='GET', data=None):
-    req = Request(BASE + path, headers=headers or {}, method=method, data=data)
+    merged = {'User-Agent': SMOKE_USER_AGENT, **(headers or {})}
+    req = Request(BASE + path, headers=merged, method=method, data=data)
     try:
         with urlopen(req, timeout=20) as response:
             return response.status, response.read()

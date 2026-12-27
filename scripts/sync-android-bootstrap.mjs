@@ -55,7 +55,7 @@ const PATCHES = [
   },
   {
     "name": "startbatch-android-path",
-    "find": "  function startBatch(nodes) {\n    if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }\n    var meta = showMeta();\n    var id = String(meta.id || meta.title || '');\n    var line = currentLine();\n    var total = epNodes().length || Number(meta.total) || 0;\n    rememberBatchShow({ id: id, title: meta.title, cover: meta.cover, total: total });",
+    "find": "  function startBatch(nodes) {\n    if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }\n    syncNowPlaying();\n    var meta = showMeta();\n    var id = String(meta.id || meta.title || '');\n    var line = currentLine();\n    var total = epNodes().length || Number(meta.total) || 0;\n    rememberBatchShow({ id: id, title: meta.title, cover: meta.cover, total: total });",
     "replace": "  function startBatch(nodes) {\n    if (androidHost && !androidSupportsNativeAction('downloadBatch')) { nativeDownloadUnavailable(); return Promise.resolve(0); }\n    if (!nodes || !nodes.length) { announce('先选几集再下载'); return Promise.resolve(0); }\n    var meta = showMeta();\n    var id = String(meta.id || meta.title || '');\n    var line = currentLine();\n    var total = epNodes().length || Number(meta.total) || 0;\n    if (androidHost) {\n      // Native resolver is the single authority. Web preflight failures must persist as failed tasks too.\n      var requests = [];\n      for (var a = 0; a < nodes.length; a++) {\n        var nativeKey = epKeyOf(nodes[a]);\n        if (!nativeKey) continue;\n        clearDeletedEpisode(id, nativeKey);\n        requests.push({epKey:nativeKey,epLabel:epLabelOf(nodes[a]) || ('第' + nativeKey + '集'),line:line});\n      }\n      if (!requests.length) return Promise.resolve(0);\n            for (var o = 0; o < requests.length; o++) { var pendingTask = null; for (var w = 0; w < queueTasks.length; w++) { if (String(queueTasks[w].showId || '') === String(id) && String(queueTasks[w].epKey) === String(requests[o].epKey)) { pendingTask = queueTasks[w]; break; } } if (!pendingTask) { pendingTask = {id: 'dl-' + (id || 'ep') + '-' + requests[o].epKey + '-pending-' + o, showId: id, epKey: requests[o].epKey}; queueTasks.push(pendingTask); } pendingTask.pending = true; pendingTask.pendingAt = Date.now(); pendingTask.status = 'queued'; pendingTask.epLabel = requests[o].epLabel; pendingTask.title = String(meta.title || ''); pendingTask.name = safeName(String(meta.title || '未命名') + ' ' + requests[o].epLabel) + '.mp4'; pendingTask.received = 0; pendingTask.total = 0; pendingTask.path = ''; pendingTask.size = 0; pendingTask.reason = ''; } saveQueue(); renderDownloadLibrary(); syncDownloadPage();\n      postNative({action:'downloadBatch',show:{id:id,title:meta.title || '',cover:meta.cover || '',total:total},items:requests});\n      announce('正在向本站核验所选剧集…');\n      return Promise.resolve(requests.length);\n    }\n    rememberBatchShow({ id: id, title: meta.title, cover: meta.cover, total: total });"
   },
   {
@@ -75,7 +75,7 @@ const PATCHES = [
   },
   {
     "name": "snapshot-record-downloaded",
-    "find": "    queueTasks = mergeSnapshotTasks(tasks);\n    saveQueue();",
+    "find": "    queueTasks = tasks.filter(function (task) {\n      return task && !isDeletedEpisode(task.showId, task.epKey);\n    });\n    saveQueue();",
     "replace": "    queueTasks = mergeSnapshotTasks(tasks);\n    if (androidHost) {\n      for (var i = 0; i < queueTasks.length; i++) {\n        var task = queueTasks[i];\n        if (task.status === 'done' && task.path) recordDownloaded({\n          id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0\n        }, {\n          id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,\n          epKey: task.epKey, epLabel: task.epLabel\n        });\n      }\n    }\n    saveQueue();"
   },
   {
@@ -115,7 +115,7 @@ const PATCHES = [
   },
   {
     "name": "reg046-mirroring-keepalive",
-    "find": "    if (video && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();\n  });\n\n  function prepareLayout() {",
+    "find": "  function prepareLayout() {",
     "replace": "    // REG-046：Android 系统镜像投屏中（原生置 window.__zhuijuMirroring=true）熄屏/切后台不自动暂停，\n    // 否则手机一锁屏镜像就断；不投屏保持原行为。iOS 无此标记，行为不变。\n    if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen && video.webkitPresentationMode !== 'picture-in-picture') video.pause();\n  });\n  /* REG-046：Android 在线播放保活——把主视频播放状态报给原生，原生据此加/去屏幕常亮与投屏 WakeLock。\n     只在 Android 宿主（__zhuijuAndroidHost）发；iOS 不发新动作，行为不变。 */\n  function reportPlaybackActive() {\n    if (window.__zhuijuAndroidHost !== true) return;\n    var main = document.getElementById('video');\n    postNative({ action: 'playbackActive', playing: !!(main && !main.paused && !main.ended) });\n  }\n  document.addEventListener('play', reportPlaybackActive, true);\n  document.addEventListener('pause', reportPlaybackActive, true);\n  document.addEventListener('ended', reportPlaybackActive, true);\n\n  function prepareLayout() {"
   },
   {

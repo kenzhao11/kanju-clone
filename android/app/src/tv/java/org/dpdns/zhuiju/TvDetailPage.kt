@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +58,8 @@ internal data class DetailUiState(
     val lineDialogOpen: Boolean = false,
     val historyRecord: TvWatchRecord? = null,
     val resolvedProgress: TvResolvedProgress? = null,
+    val isFavorite: Boolean = false,
+    val relatedShows: List<TvShow> = emptyList(),
 )
 
 internal sealed interface DetailAction {
@@ -65,13 +69,17 @@ internal sealed interface DetailAction {
     data class SelectEpisode(val episode: TvEpisode) : DetailAction
     data object OpenSynopsis : DetailAction
     data object OpenLineDialog : DetailAction
+    data object ToggleFavorite : DetailAction
+    data class OpenRelated(val show: TvShow) : DetailAction
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailPage(
     state: DetailUiState,
     onAction: (DetailAction) -> Unit,
     detailStartFocus: FocusRequester,
+    relatedFocusRequester: (String) -> FocusRequester = { FocusRequester() },
 ) {
     val s = state.show ?: return
     val context = LocalContext.current
@@ -86,8 +94,13 @@ internal fun DetailPage(
         if (wideImage.isBlank() && poster.isNotBlank()) AsyncImage(model = tvPosterRequest(context, poster), contentDescription = null, contentScale = ContentScale.Fit,
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = TvHboTheme.SpaceXxl).width(180.dp).height(260.dp).clip(RoundedCornerShape(TvHboTheme.RadiusLg)).border(TvHboTheme.BorderThin, TvHboTheme.Outline, RoundedCornerShape(TvHboTheme.RadiusLg)))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = TvHboTheme.ScreenPaddingHorizontal, end = TvHboTheme.ScreenPaddingHorizontal, top = TvHboTheme.SpaceXxl, bottom = TvHboTheme.SpaceXl)) {
-            Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(s.title, color = TvHboTheme.TextPrimary, style = TvHboTheme.DetailTitle, maxLines = TV_DETAIL_TITLE_MAX_LINES, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 880.dp).testTag("detail-title"))
+            val scoreText = tvScoreText(s.raw)
+            if (scoreText.isNotEmpty()) {
+                Text(scoreText, color = TvHboTheme.TextPrimary, style = TvHboTheme.Meta,
+                    modifier = Modifier.padding(top = TvHboTheme.SpaceXs).testTag("detail-score"))
+            }
             Row(Modifier.padding(top = TvHboTheme.SpaceSm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
                 if (s.remarks.isNotBlank()) HboBadge(s.remarks)
                 Text(listOf(s.year, s.category, s.raw.optString("vod_area").trim()).filter { it.isNotBlank() }.joinToString(" · "), color = TvHboTheme.TextSecondary, style = TvHboTheme.Meta)
@@ -108,9 +121,12 @@ internal fun DetailPage(
             Box(Modifier.padding(top = TvHboTheme.SpaceSm).widthIn(max = 780.dp).focusable().clickable { onAction(DetailAction.OpenSynopsis) }.testTag("detail-synopsis")) {
                 Text("${s.synopsis.ifBlank { "暂无剧情简介" }}${if (s.synopsis.isNotBlank()) "  更多" else ""}", color = TvHboTheme.TextSecondary, style = TvHboTheme.Synopsis, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
+            FlowRow(Modifier.padding(top = TvHboTheme.SpaceMd), horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm), verticalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm)) {
                 HboFocusButton("开始播放", Modifier.focusRequester(detailStartFocus).testTag("detail-start"), HboButtonStyle.Primary) {
                     onAction(DetailAction.StartPrimary)
+                }
+                HboFocusButton(if (state.isFavorite) "已收藏" else "收藏", Modifier.testTag("detail-favorite"), HboButtonStyle.Secondary) {
+                    onAction(DetailAction.ToggleFavorite)
                 }
                 val historyRecord = state.historyRecord
                 val continueLabel = TvAccountRules.continueLabel(state.detail, state.resolvedProgress) ?: "继续观看"
@@ -125,7 +141,7 @@ internal fun DetailPage(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceXs), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-lines")
                     .then(if (state.lineDialogOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
                     items(lines) { line ->
-                        HboFocusButton(line.name, Modifier.widthIn(min = 96.dp), HboButtonStyle.Category, selected = line.name == state.selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
+                        HboFocusButton(line.name, Modifier.widthIn(min = 96.dp).testTag("detail-line-${line.name}").semantics { this.selected = line.name == state.selectedLine }, HboButtonStyle.Category, selected = line.name == state.selectedLine, compact = true, textStyle = TvHboTheme.ButtonCompact) {
                             onAction(DetailAction.SelectLine(line.name))
                         }
                     }
@@ -159,6 +175,40 @@ internal fun DetailPage(
                     }
                 }
             }
+            if (state.relatedShows.isNotEmpty()) {
+                Text("相关推荐", color = TvHboTheme.TextPrimary, style = TvHboTheme.SectionTitle, modifier = Modifier.padding(top = TvHboTheme.SpaceXl).testTag("detail-related-title"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(TvHboTheme.SpaceSm), modifier = Modifier.padding(top = TvHboTheme.SpaceSm).testTag("detail-related")) {
+                    items(state.relatedShows, key = { "rel-${it.id}" }) { item ->
+                        HboPosterCard(
+                            item,
+                            TvHboTheme.ShelfPosterWidth,
+                            "poster-related-${item.id}",
+                            onFocus = {},
+                            onClick = { onAction(DetailAction.OpenRelated(item)) },
+                            focusRequester = relatedFocusRequester(item.id),
+                            meta = item.remarks.ifBlank { item.year },
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+/**
+ * 详情页标题下方评分：仅当 vod_score 能解析为 > 0 的有限数字时返回「评分 x.x」，
+ * 字段缺失、空串、0、负数或非数字（服务端未上线/上线前后）一律返回空串不显示该行。
+ */
+internal fun tvScoreText(raw: org.json.JSONObject): String {
+    if (!raw.has("vod_score") || raw.isNull("vod_score")) return ""
+    val value = raw.opt("vod_score")
+    val text = when (value) {
+        is String -> value.trim()
+        is Number -> value.toString()
+        else -> return ""
+    }
+    if (text.isEmpty()) return ""
+    val number = text.toDoubleOrNull() ?: return ""
+    if (!number.isFinite() || number <= 0.0) return ""
+    return "评分 $text"
 }

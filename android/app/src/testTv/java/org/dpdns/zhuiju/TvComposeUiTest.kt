@@ -62,7 +62,7 @@ import java.util.concurrent.CountDownLatch
 
 /** 离线假数据层：验证页面只通过 TvDataSource 取苹果CMS数据，并记录本地续播/倍速写入。 */
 internal class FakeTvData : TvDataSource {
-    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val calls: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
     val progressSaves: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
     val progressMap: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
     private val historyList: MutableList<TvWatchRecord> = Collections.synchronizedList(mutableListOf())
@@ -77,7 +77,12 @@ internal class FakeTvData : TvDataSource {
     @Volatile var customLines: List<TvLine>? = null
     @Volatile var searchResults: List<TvShow>? = null
     @Volatile var searchPages: Map<Int, List<TvShow>>? = null
+    @Volatile var catalogPages: Map<Int, List<TvShow>>? = null
     @Volatile var searchPageCount: Int = 1
+    @Volatile var searchLimit: Int = 0
+    @Volatile var detailOverride: TvShow? = null
+    private val favoriteList: MutableList<TvFavorite> = Collections.synchronizedList(mutableListOf())
+    private val lastLineMap: MutableMap<String, String> = Collections.synchronizedMap(mutableMapOf())
     @Volatile var remoteLines: List<TvLineOption>? = null
     @Volatile var linesFailures: Int = 0
     @Volatile var linesGate: CountDownLatch? = null
@@ -116,11 +121,12 @@ internal class FakeTvData : TvDataSource {
     override fun list(typeId: Int?, page: Int, query: String): TvPage {
         calls.add("list t=${typeId ?: "all"} pg=$page wd=$query")
         val listed = if (query.isNotBlank()) searchPages?.get(page) ?: searchResults ?: listOf(show())
-            else (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
+            else catalogPages?.get(page) ?: (if (typeId != null) shelfOverride[typeId] else null) ?: allShows()
         return TvPage(
             shows = listed, page = page,
             pageCount = if (query.isNotBlank()) searchPageCount else 2, total = listed.size,
             categories = listOf(TvCategory(1, "电视剧"), TvCategory(2, "电影"), TvCategory(3, "动漫"), TvCategory(4, "综艺")),
+            limit = if (query.isNotBlank()) searchLimit else 0,
         )
     }
 
@@ -139,7 +145,7 @@ internal class FakeTvData : TvDataSource {
     override fun detail(id: String): TvShowDetail {
         calls.add("detail id=$id")
         if (detailFailures > 0) { detailFailures -= 1; throw TvDataException("线路加载失败") }
-        val target = if (multiShow && id == "s2") show2() else show()
+        val target = detailOverride ?: (if (multiShow && id == "s2") show2() else show())
         return TvShowDetail(target, lines(target.id))
     }
 
@@ -169,6 +175,16 @@ internal class FakeTvData : TvDataSource {
 
     override fun speed(): Float = savedSpeed
     override fun saveSpeed(speed: Float) { savedSpeed = speed }
+    override fun lastLine(showId: String): String? = lastLineMap[showId]
+    override fun saveLastLine(showId: String, line: String) { lastLineMap[showId] = line }
+    override fun favorites(): List<TvFavorite> = favoriteList.sortedByDescending { it.savedAt }
+    override fun isFavorite(showId: String): Boolean = favoriteList.any { it.showId == showId }
+    override fun toggleFavorite(showId: String, title: String, poster: String): Boolean {
+        val exists = favoriteList.any { it.showId == showId }
+        if (exists) favoriteList.removeAll { it.showId == showId }
+        else favoriteList.add(0, TvFavorite(showId, title, poster, System.currentTimeMillis() + favoriteList.size))
+        return !exists
+    }
     override fun softwareDecoding(): Boolean = savedSoftwareDecoding
     override fun saveSoftwareDecoding(enabled: Boolean) { savedSoftwareDecoding = enabled }
 }
@@ -518,10 +534,10 @@ class TvComposeUiTest {
         rule.waitUntil(5_000) { players.size == 5 }
         rule.runOnIdle { players[4].failPlayback() }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(5, players.size)
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
-        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
         waitForFocusedTag("line-picker")
@@ -584,7 +600,7 @@ class TvComposeUiTest {
         rule.waitForIdle()
         assertTrue("retry stays on selected line: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
         assertEquals("retry must use progressive parser", listOf(false), players[1].preparedHls)
-        assertTrue(rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isEmpty())
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
@@ -613,7 +629,7 @@ class TvComposeUiTest {
         assertTrue("then normal line: urls=${players[4].preparedUrls}", players[4].preparedUrls.single().contains("/0/res-a.m3u8"))
         rule.runOnIdle { players[4].failPlayback() }
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集线路都在失败").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("must stop after five lines total", 5, players.size)
         waitForFocusedTag("line-picker")
     }
@@ -814,35 +830,37 @@ class TvComposeUiTest {
 
     @Test fun controlBarLeftRightMovesFocusButProgressStillSeeks() {
         startPlayback()
-        rule.runOnIdle { player.signalReady() }
+        rule.runOnIdle { player.signalReady(); player.positionMs = 100_000L }
         rule.waitForIdle()
         rule.onNodeWithText("暂停").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(0, player.seekBacks)
+        assertEquals(100_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertEquals(0, player.seekForwards)
+        assertEquals(100_000L, player.positionMs)
         rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertEquals(1, player.seekForwards)
+        assertEquals(110_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(1, player.seekBacks)
+        assertEquals(100_000L, player.positionMs)
     }
 
-    @Test fun pausedPlaybackIgnoresDpadSeekKeysEvenWithProgressFocused() {
+    // 任务 2 新契约：焦点在进度条上时左/右键各跳 10 秒（含暂停状态）。
+    @Test fun pausedPlaybackSeeksWhenProgressFocused() {
         startPlayback()
-        rule.runOnIdle { player.signalReady() }
+        rule.runOnIdle { player.signalReady(); player.positionMs = 50_000L }
         rule.waitForIdle()
         rule.onNodeWithText("暂停").performClick()
         rule.waitForIdle()
         assertFalse(player.isPlaying)
+        rule.runOnIdle { player.positionMs = 50_000L }
         rule.onNodeWithTag("player-progress").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(60_000L, player.positionMs)
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertEquals(0, player.seekForwards)
-        assertEquals(0, player.seekBacks)
+        assertEquals(50_000L, player.positionMs)
     }
 
     @Test fun tappingPlayerProgressSeeksToTappedPosition() {
@@ -1395,7 +1413,8 @@ class TvComposeUiTest {
         assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路B decode=hardware reason=user result=error"))
     }
 
-    @Test fun carouselPausesWhenWatchOrLibraryFocusedAndResumesAfterLeave() {
+    // 任务 11 新契约：轮播数据加载完成即开始按 6s 间隔计时，初始「立即观看」焦点不再卡住轮播。
+    @Test fun carouselStartsRotatingAfterLoadWithoutLeavingInitialWatchFocus() {
         val a = TvShow("h1", "嫁金钗", "", "2026", "", "电视剧", "", org.json.JSONObject())
         val b = TvShow("h2", "新聊斋", "", "2026", "", "电视剧", "", org.json.JSONObject())
         val c = TvShow("h3", "两京十五日", "", "2026", "", "电视剧", "", org.json.JSONObject())
@@ -1403,24 +1422,13 @@ class TvComposeUiTest {
         openHome()
         rule.onNodeWithText("立即观看").assertIsFocused()
         rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
-        rule.mainClock.advanceTimeBy(6_300L)
-        rule.waitForIdle()
-        rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
-        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
+        rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home-hero") and hasText("新聊斋", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("热门片库").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
-        rule.waitForIdle()
-        rule.onNodeWithTag("home-hero").assert(hasText("新聊斋", substring = true))
-        rule.onNodeWithTag("nav-搜索").performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(6_300L)
+        rule.onNodeWithText("立即观看").assertIsFocused()
+        rule.mainClock.advanceTimeBy(6_100L)
         rule.waitForIdle()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home-hero") and hasText("两京十五日", substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -1435,7 +1443,7 @@ class TvComposeUiTest {
         openHome()
         rule.onNodeWithTag("home-hero").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(5_700L)
+        rule.mainClock.advanceTimeBy(1_000L)
         rule.waitForIdle()
         rule.onNodeWithTag("home-hero").assert(hasText("嫁金钗", substring = true))
         pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)

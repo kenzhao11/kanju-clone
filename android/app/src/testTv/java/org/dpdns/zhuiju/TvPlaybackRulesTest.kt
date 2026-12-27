@@ -85,7 +85,7 @@ class TvPlaybackRulesTest {
         assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源B"),
             playbackFallbackCandidates(lines, setOf("资源A"), 4))
         assertTrue(playbackFallbackCandidates(lines, lines.toSet(), 5).isEmpty())
-        assertEquals("本集线路都在失败", exhaustedPlaybackStatus())
+        assertEquals("本集所有线路播放失败", exhaustedPlaybackStatus())
     }
 
     @Test fun attemptIdentityAndLogAreStableAndLoggedOnce() {

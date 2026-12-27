@@ -197,7 +197,7 @@ class TvHboStyleUiTest {
         rule.runOnIdle { player.failPlayback() }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
-        val message = "本集线路都在失败"
+        val message = "本集所有线路播放失败"
         assertEquals(1, rule.onAllNodes(hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(1, rule.onAllNodes(hasTestTag("playback-error-text"), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(1, rule.onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().size)

@@ -3,6 +3,8 @@ package org.dpdns.zhuiju
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,7 +21,8 @@ import org.robolectric.annotation.Config
 class TvNetflixUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun regionAndTypeTabsSwitchAndUnavailableNeverOpensOtherShow() {
+    // 任务 8 新契约：无片源条目不显示，只显示有片源条目。
+    @Test fun regionAndTypeTabsSwitchAndUnavailableCardsAreHidden() {
         val actions = mutableListOf<NetflixPageAction>()
         rule.setContent {
             TvNetflixPage(
@@ -45,10 +48,30 @@ class TvNetflixUiTest {
         rule.onNodeWithTag("nf-open-1").performClick()
         assertTrue(actions.last() is NetflixPageAction.OpenShow)
 
-        rule.onNodeWithTag("nf-unavailable-2").performClick()
-        assertEquals(NetflixPageAction.Unavailable(2), actions.last())
+        assertTrue(rule.onAllNodesWithTag("nf-card-2").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("nf-unavailable-2").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("暂无片源").fetchSemanticsNodes().isEmpty())
         assertTrue(actions.none { it is NetflixPageAction.OpenShow && it.show.id != "lib-a" })
-        rule.onNodeWithText("暂无片源").assertExists()
         rule.onNodeWithText("上架信息来自 JustWatch").assertDoesNotExist()
+    }
+
+    @Test fun allUnavailableItemsHideWholeGridRow() {
+        rule.setContent {
+            TvNetflixPage(
+                state = TvNetflixPageState(
+                    region = "US",
+                    type = "movie",
+                    items = listOf(
+                        TvNetflixItem(1, false, "", "外部片A", "", emptyList(), false),
+                        TvNetflixItem(2, false, "", "外部片B", "", emptyList(), false),
+                    ),
+                ),
+                onAction = {},
+            )
+        }
+        assertTrue(rule.onAllNodesWithTag("nf-grid").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("nf-card-1").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("nf-card-2").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("暂无片源").fetchSemanticsNodes().isEmpty())
     }
 }

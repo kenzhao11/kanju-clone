@@ -7,6 +7,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** 海报片名最多 1 行、详情标题最多 2 行（超出省略号）。 */
+internal const val TV_POSTER_TITLE_MAX_LINES = 1
+internal const val TV_DETAIL_TITLE_MAX_LINES = 2
+
 /** HBO Max 风格视觉常量；仅界面外观，不承载业务逻辑。 */
 internal object TvHboTheme {
     val Background = Color(0xFF08080C)

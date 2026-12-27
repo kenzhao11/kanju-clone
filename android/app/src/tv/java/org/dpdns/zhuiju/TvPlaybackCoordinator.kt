@@ -422,6 +422,8 @@ internal class PlaybackCoordinator(
     fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) {
         val show = host.currentShow()
         if (show != null && lineName.isNotBlank()) {
+            data.saveLastLine(show.id, lineName)
+            host.onSelectedLineChanged(lineName)
             val manualSelection = manualLineSelectionKey == tempSoftwareKey(lineName, episode.index)
             update { it.copy(failureReturnToLinePicker = false) }
             if (!autoFailover) {
@@ -444,6 +446,8 @@ internal class PlaybackCoordinator(
             detachPlayer(release = true)
             host.onPlaybackScreen()
             generation += 1
+            val initialSeekTargetMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, lineName, episode.index))
+            var initialSeekPending = initialSeekTargetMs > 0L
             update {
                 it.copy(
                     phase = PlaybackPhase.LOADING,
@@ -457,7 +461,7 @@ internal class PlaybackCoordinator(
                     isPlaying = false,
                     playerGeneration = generation,
                     firstFrameRendered = false,
-                    positionMs = resumeAtMs ?: 0L,
+                    positionMs = initialSeekTargetMs,
                     durationMs = 0L,
                     error = "",
                     temporarySoftwareDecoding = tempSoftwareFor == tempSoftwareKey(lineName, episode.index),
@@ -477,8 +481,7 @@ internal class PlaybackCoordinator(
                 val p = newTvPlayer(context, decode.software)
                 p.prepare(url, TvMaccmsParser.isHls(url) && url !in progressiveRetryUrls)
                 p.setSpeed(speedProvider())
-                val savedMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, lineName, episode.index))
-                if (savedMs > 0L) p.seekTo(savedMs)
+                if (initialSeekTargetMs > 0L) p.seekTo(initialSeekTargetMs)
                 p.setPlayWhenReady(true)
                 player = p
                 update { it.copy(hasPlayer = true, isPlaying = p.isPlaying, phase = PlaybackPhase.LOADING) }
@@ -513,11 +516,19 @@ internal class PlaybackCoordinator(
                             progressSnapshot()?.let { data.saveProgress(it) }
                         } else {
                             accountSyncJob?.cancel(); accountSyncJob = null
+                            reportProgress()
                         }
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
                         if (player !== p) return
+                        if (state == Player.STATE_READY && initialSeekPending) {
+                            initialSeekPending = false
+                            // 兜底起播 seek 被播放器/HLS 窗口丢弃或截断的情况，保证与保存位置相差不超过 2 秒。
+                            if (kotlin.math.abs(p.currentPosition - initialSeekTargetMs) > 2_000L) {
+                                p.seekTo(initialSeekTargetMs)
+                            }
+                        }
                         updatePositionFrom(p)
                         update { it.copy(isPlaying = p.isPlaying) }
                         if (state == Player.STATE_ENDED) {
@@ -537,8 +548,9 @@ internal class PlaybackCoordinator(
                                 data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
                                     p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis(), completed = true))
                                 data.clearProgress(show.id, lineName, episode.index)
-                                update { it.copy(phase = PlaybackPhase.ENDED) }
+                                host.onControlsShown()
                                 setError("已播放完最后一集")
+                                update { it.copy(phase = PlaybackPhase.ENDED) }
                             }
                         }
                     }
@@ -664,13 +676,14 @@ internal class PlaybackCoordinator(
 
     fun seekBack() {
         val p = player ?: return
-        p.seekBack()
+        p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L))
         updatePositionFrom(p)
     }
 
     fun seekForward() {
         val p = player ?: return
-        p.seekForward()
+        val target = p.currentPosition + 10_000L
+        p.seekTo(if (p.duration > 0L) target.coerceAtMost(p.duration) else target)
         updatePositionFrom(p)
     }
 

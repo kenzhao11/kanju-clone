@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
@@ -97,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -167,7 +169,11 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val preferences = remember { context.getSharedPreferences("TvComposeActivity", android.content.Context.MODE_PRIVATE) }
-    val accountService = remember(account, preferences) { account ?: TvAccountManager(preferences) }
+    val accountService = remember(account, preferences) {
+        account ?: TvAccountManager(preferences) { TvApiClient(tvApiBaseFromAddress(data.address()), data.apiKey()) }
+    }
+    val softwareKeyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.ime.getBottom(outerDensity) > 0
 
     var accountUser by remember { mutableStateOf(accountService.currentUser()) }
     var accountUsername by remember { mutableStateOf("") }
@@ -266,13 +272,26 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var keyField by remember { mutableStateOf(data.apiKeyField()) }
     var pageNumber by remember { mutableIntStateOf(1) }
     var pageCount by remember { mutableIntStateOf(0) }
+    var searchHasMore by remember { mutableStateOf(false) }
+    var searchLoadingMore by remember { mutableStateOf(false) }
+    var catalogHasMore by remember { mutableStateOf(true) }
+    var catalogLoadingMore by remember { mutableStateOf(false) }
+    var catalogPendingFocusIndex by remember { mutableStateOf<Int?>(null) }
+    var lastPlayerControlKey by remember { mutableStateOf<String?>(null) }
+    var carouselAreaFocused by remember { mutableStateOf(false) }
+    var carouselKeyTick by remember { mutableIntStateOf(0) }
+    var favoriteIds by remember { mutableStateOf(data.favorites().map { it.showId }.toSet()) }
+    var relatedShows by remember { mutableStateOf(emptyList<TvShow>()) }
 
     val playback = remember(data) {
         val host = object : PlaybackHost {
             override fun currentShow(): TvShow? = selected
             override fun currentDetail(): TvShowDetail? = detail
             override fun isPlaybackPage(): Boolean = page == "播放"
-            override fun onPlaybackScreen() { page = "播放"; controlsVisible = true; fullScreen = true }
+            override fun onPlaybackScreen() {
+                if (page != "播放") lastPlayerControlKey = null
+                page = "播放"; controlsVisible = true; fullScreen = true
+            }
             override fun onControlsShown() { controlsVisible = true }
             override fun onSelectedLineChanged(lineName: String) { selectedLine = lineName }
             override fun onStatusChanged(message: String) { status = message }
@@ -292,7 +311,12 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     val playbackUi = playback.uiState
 
     fun reportProgress() = playback.reportProgress()
-    fun exitPlayback() { playback.exitPlayback(); page = "详情" }
+    fun exitPlayback() {
+        playback.exitPlayback()
+        lastPlayerControlKey = null
+        selected?.let { s -> detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == s.id }, null) }
+        page = "详情"
+    }
 
     fun refreshHistory() {
         val history = data.history()
@@ -343,14 +367,16 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     }
                     firstDeferred.await() to shelfDeferred.map { it.await() }.toMap()
                 }
-                shows = first.shows
-                recentShows = first.shows
+                val firstDedup = first.shows.distinctBy { it.id }
+                val shelvesDedup = loaded.mapValues { (_, list) -> list.distinctBy { it.id } }
+                shows = firstDedup
+                recentShows = firstDedup
                 if (first.categories.isNotEmpty()) categories = first.categories
-                status = if (first.shows.isEmpty()) "未获取到内容，请检查接口地址与密钥" else ""
-                categoryShelves = loaded
+                status = if (firstDedup.isEmpty()) "未获取到内容，请检查接口地址与密钥" else ""
+                categoryShelves = shelvesDedup
                 val hero = (loaded[1].orEmpty() + loaded[2].orEmpty()).distinctBy { it.id }
                     .sortedByDescending { if (it.backdrop.isNotBlank()) 1 else 0 }
-                    .take(10).ifEmpty { first.shows.take(10) }
+                    .take(10).ifEmpty { firstDedup.take(10) }
                 featuredShows = hero
                 featuredIndex = 0
                 featured = hero.firstOrNull()
@@ -362,27 +388,41 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
 
     fun loadShelf(typeId: Int?, q: String = "", nextPage: Boolean = false) {
         activeType = typeId
-        if (nextPage) {
-            if (pageCount > 0 && pageNumber >= pageCount) { status = "已加载全部"; return }
-            pageNumber += 1
+        if (nextPage && (!catalogHasMore || catalogLoadingMore)) return
+        val targetPage = if (nextPage) pageNumber + 1 else 1
+        if (!nextPage) {
+            catalogPendingFocusIndex = null
+            catalogHasMore = true
         } else {
-            pageNumber = 1
+            catalogLoadingMore = true
         }
-        val targetPage = pageNumber
         status = "正在加载…"
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { if (q.isNotBlank()) data.search(q, targetPage) else data.list(typeId, targetPage, q) }
                 if (result.categories.isNotEmpty()) categories = result.categories
+                val previous = shows
+                val previousIds = previous.map { it.id }.toHashSet()
+                val freshItems = result.shows.filter { it.id !in previousIds }
+                shows = if (nextPage) previous + freshItems else result.shows.distinctBy { it.id }
+                pageNumber = targetPage
                 pageCount = result.pageCount
-                shows = if (nextPage) shows + result.shows else result.shows
+                catalogHasMore = when {
+                    !nextPage && result.shows.isEmpty() -> false
+                    nextPage && freshItems.isEmpty() -> catalogHasMore
+                    result.pageCount > 0 -> targetPage < result.pageCount
+                    else -> result.shows.size >= (result.limit.takeIf { it > 0 } ?: 20)
+                }
                 status = when {
                     shows.isEmpty() && q.isNotBlank() -> "未找到相关影视"
                     shows.isEmpty() -> "暂无内容"
                     else -> ""
                 }
+                if (nextPage && freshItems.isNotEmpty()) catalogPendingFocusIndex = previous.size
             } catch (e: Exception) {
                 status = "加载失败：${e.message ?: "网络连接异常"}，请重试或检查网络设置"
+            } finally {
+                catalogLoadingMore = false
             }
         }
     }
@@ -397,17 +437,16 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     }
 
     fun runSearch(nextPage: Boolean = false, autoFocusResult: Boolean = true) {
-        if (nextPage) {
-            if (pageCount > 0 && pageNumber >= pageCount) { status = "已加载全部"; return }
-            pageNumber += 1
-        } else {
-            pageNumber = 1
+        if (nextPage && (!searchHasMore || searchLoadingMore)) return
+        val targetPage = if (nextPage) pageNumber + 1 else 1
+        if (!nextPage) {
             searchFocusPending = false
             searchPendingFocusIndex = null
             searchFocusInResults = false
             searchFocusedColumn = -1
+        } else {
+            searchLoadingMore = true
         }
-        val targetPage = pageNumber
         val q = query.trim()
         val typeId = searchCategory
         val requestId = ++searchRequestSeq
@@ -417,28 +456,44 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 val result = withContext(Dispatchers.IO) { data.search(q, targetPage, typeId) }
                 if (requestId != searchRequestSeq || page != "搜索") return@launch
                 if (result.categories.isNotEmpty()) categories = result.categories
+                val previous = shows
+                val previousSize = previous.size
+                val previousIds = previous.map { it.id }.toHashSet()
+                val freshItems = result.shows.filter { it.id !in previousIds }
+                shows = if (nextPage) previous + freshItems else result.shows
+                pageNumber = targetPage
                 pageCount = result.pageCount
-                val previousSize = shows.size
-                val appended = nextPage && result.shows.isNotEmpty()
-                shows = if (nextPage) shows + result.shows else result.shows
+                val serverCount = result.serverShowsCount
+                searchHasMore = when {
+                    result.pageCount > 0 -> targetPage < result.pageCount && serverCount > 0
+                    else -> serverCount > 0 && serverCount >= (result.limit.takeIf { it > 0 } ?: 20)
+                }
                 status = if (shows.isEmpty()) "未找到相关影视" else ""
                 if (!nextPage) {
                     if (autoFocusResult && shows.isNotEmpty()) searchFocusPending = true
                     if (shows.isEmpty()) searchFocusInResults = false
-                } else if (appended) {
+                } else if (freshItems.isNotEmpty()) {
                     searchPendingFocusIndex = previousSize
                 }
             } catch (e: Exception) {
                 if (requestId != searchRequestSeq || page != "搜索") return@launch
                 status = "加载失败：${e.message ?: "网络连接异常"}，请重试或检查网络设置"
+            } finally {
+                if (requestId == searchRequestSeq) searchLoadingMore = false
             }
         }
     }
 
     fun openShowInternal(show: TvShow) {
-        detailReturnPage = if (page == "首页" || page == "片库" || page == "搜索" || page == "Netflix 周榜") page else "首页"
+        detailReturnPage = when {
+            page == "详情" -> detailReturnPage
+            page in listOf("首页", "片库", "搜索", "Netflix 周榜", "观看记录", "我的收藏") -> page
+            else -> "首页"
+        }
         selected = show
         detail = null
+        relatedShows = emptyList()
+        favoriteIds = data.favorites().map { it.showId }.toSet()
         detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
         page = "详情"
         selectedLine = ""
@@ -450,11 +505,14 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         scope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { data.detail(show.id) }
+                if (page != "详情" || selected?.id != show.id) return@launch
                 detail = loaded
                 selected = loaded.show
-                selectedLine = loaded.lines.firstOrNull()?.name.orEmpty()
-                status = if (loaded.lines.isEmpty()) "暂无可播放线路" else ""
                 val localRecord = data.history().firstOrNull { it.showId == show.id }
+                val lastPlayedLine = data.lastLine(show.id) ?: localRecord?.line
+                selectedLine = loaded.lines.firstOrNull { it.name == lastPlayedLine }?.name
+                    ?: (loaded.lines.firstOrNull { it.name == "默认" } ?: loaded.lines.firstOrNull())?.name.orEmpty()
+                status = if (loaded.lines.isEmpty()) "暂无可播放线路" else ""
                 val remoteRecord = if (accountService.isLoggedIn()) {
                     val fetched = withContext(Dispatchers.IO) {
                         runCatching { accountService.fetchProgress(show.id) }
@@ -468,8 +526,20 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     }
                     fetched.getOrNull()
                 } else null
-                val resolved = TvAccountRules.resolveProgress(localRecord, remoteRecord)
+                // 远端请求耗时期间本地进度可能已更新，重新读取最新本地记录再合并。
+                val latestLocal = data.history().firstOrNull { it.showId == show.id }
+                val resolved = TvAccountRules.resolveProgress(latestLocal, remoteRecord)
                 if (selected?.id == show.id) detailProgress = resolved
+                val detailTypeId = loaded.show.raw.optInt("type_id", 0)
+                val related = if (detailTypeId > 0) {
+                    try {
+                        withContext(Dispatchers.IO) { data.list(detailTypeId, 1, "") }.shows
+                            .filter { it.id != loaded.show.id }
+                            .distinctBy { it.id }
+                            .take(12)
+                    } catch (_: Exception) { emptyList() }
+                } else emptyList()
+                if (selected?.id == show.id && page == "详情") relatedShows = related
                 val defaultLine = loaded.lines.firstOrNull { it.name == "默认" } ?: loaded.lines.firstOrNull()
                 val historyIdx = localRecord?.episodeIndex
                 val currentEp = defaultLine?.episodes?.firstOrNull { it.index == historyIdx } ?: defaultLine?.episodes?.firstOrNull()
@@ -614,10 +684,41 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
             if (accountUser == null) runCatching { accountUsernameFocus.requestFocus() }
         }
     }
-    LaunchedEffect(page, featuredShows, carouselPaused) {
-        if (page != "首页" || carouselPaused || featuredShows.size <= 1) return@LaunchedEffect
+    // 轮播计时：启动自动聚焦不算按键照常 6s；焦点在轮播区域内每按一次键暂停并重计 10s，
+    // 连续 10s 无按键恢复后再从 0 计 6s 切下一张；焦点离开轮播区域立即恢复 6s 计时。
+    LaunchedEffect(page, featuredShows) {
+        if (page != "首页" || featuredShows.size <= 1) return@LaunchedEffect
+        var pausedByKey = false
+        var lastKeyTick = carouselKeyTick
         while (true) {
-            delay(6_000L)
+            if (pausedByKey) {
+                if (!carouselAreaFocused) {
+                    pausedByKey = false
+                    continue
+                }
+                val resumed = withTimeoutOrNull(10_000L) {
+                    snapshotFlow { carouselKeyTick to carouselAreaFocused }.first { (tick, focused) -> !focused || tick != lastKeyTick }
+                }
+                if (resumed == null) {
+                    pausedByKey = false
+                    continue
+                }
+                if (resumed.second) {
+                    // 用户又按键了：保持暂停并重新计 10s。
+                    lastKeyTick = resumed.first
+                    continue
+                }
+                pausedByKey = false
+                continue
+            }
+            val pressed = withTimeoutOrNull(6_000L) {
+                snapshotFlow { carouselKeyTick to carouselAreaFocused }.first { (tick, focused) -> focused && tick != lastKeyTick }
+            }
+            if (pressed != null) {
+                lastKeyTick = pressed.first
+                pausedByKey = true
+                continue
+            }
             if (page == "首页" && featuredShows.isNotEmpty()) {
                 val next = (featuredIndex + 1) % featuredShows.size
                 featuredIndex = next
@@ -651,7 +752,15 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 delay(60)
                 retryFocus.requestFocusWithRetry()
             }
-            controlsVisible -> playPauseFocus.requestFocusWithRetry()
+            controlsVisible -> {
+                val targetReq = when (lastPlayerControlKey) {
+                    null, "play-pause" -> playPauseFocus
+                    "lines" -> linePickerFocus
+                    "menu" -> playbackMenuFocus
+                    else -> focus.requesterFor("player-control-$lastPlayerControlKey")
+                }
+                if (!targetReq.requestFocusWithRetry(attempts = 12)) playPauseFocus.requestFocusWithRetry()
+            }
             st.hasPlayer -> playerScreenFocus.requestFocusWithRetry()
         }
     }
@@ -773,28 +882,43 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) false
                 else {
                     if (page == "播放" && controlsVisible) controlInteractionTick += 1
-                    if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BACK) { navigateBack(); true }
-                    else if (page == "首页" && homeConfirmAfterBack && key in setOf(
-                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
-                        )) {
-                        homeConfirmAfterBack = false
-                        val show = featured ?: featuredShows.firstOrNull()
-                        if (show != null) { openShowWithFocus(show, "home-hero-watch"); true } else false
-                    }
-                    else if (page == "播放" && !controlsVisible && key in setOf(
-                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
-                        )) { controlsVisible = true; fullScreen = true; true }
-                    else when (tvKeyAction(key, playbackUi.isPlaying, expanded, controlsVisible, progressFocused, onPlaybackScreen = page == "播放")) {
-                        TvKeyAction.OPEN_PLAYBACK_MENU -> { showPlaybackMenu = true; playbackMenuReturnPending = false; true }
-                        TvKeyAction.SEEK_BACK -> { playback.seekBack(); true }
-                        TvKeyAction.SEEK_FORWARD -> { playback.seekForward(); true }
-                        TvKeyAction.TOGGLE_PLAY_PAUSE -> {
-                            playback.togglePlayPause()
-                            controlsVisible = true
-                            true
+                    when {
+                        key == KeyEvent.KEYCODE_BACK && page == "搜索" && searchInputFocused && imeVisible -> {
+                            softwareKeyboard?.hide(); true
                         }
-                        TvKeyAction.NONE -> false
+                        key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BACK -> { navigateBack(); true }
+                        page == "播放" && !controlsVisible -> when (key) {
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { playback.togglePlayPause(); controlsVisible = true; fullScreen = true; true }
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                playback.seekBack(); playback.reportProgress(); controlsVisible = true; fullScreen = true; true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                playback.seekForward(); playback.reportProgress(); controlsVisible = true; fullScreen = true; true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
+                                controlsVisible = true; fullScreen = true; true
+                            }
+                            else -> false
+                        }
+                        page == "首页" && homeConfirmAfterBack && key in setOf(
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
+                        ) -> {
+                            homeConfirmAfterBack = false
+                            val show = featured ?: featuredShows.firstOrNull()
+                            if (show != null) { openShowWithFocus(show, "home-hero-watch"); true } else false
+                        }
+                        else -> when (tvKeyAction(key, playbackUi.isPlaying, expanded, controlsVisible, progressFocused, onPlaybackScreen = page == "播放")) {
+                            TvKeyAction.OPEN_PLAYBACK_MENU -> { showPlaybackMenu = true; playbackMenuReturnPending = false; true }
+                            TvKeyAction.SEEK_BACK -> { playback.seekBack(); playback.reportProgress(); true }
+                            TvKeyAction.SEEK_FORWARD -> { playback.seekForward(); playback.reportProgress(); true }
+                            TvKeyAction.TOGGLE_PLAY_PAUSE -> {
+                                playback.togglePlayPause()
+                                controlsVisible = true
+                                true
+                            }
+                            TvKeyAction.NONE -> false
+                        }
                     }
                 }
             }) {
@@ -843,22 +967,24 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     playbackMenuFocus = playbackMenuFocus,
                     retryFocus = retryFocus,
                     playerViewFactory = { p -> playback.createPlayerView(p) },
+                    controlFocusRequester = { key ->
+                        when (key) {
+                            "play-pause" -> playPauseFocus
+                            "lines" -> linePickerFocus
+                            "menu" -> playbackMenuFocus
+                            else -> focus.requesterFor("player-control-$key")
+                        }
+                    },
+                    onControlFocused = { key -> lastPlayerControlKey = key; controlInteractionTick += 1 },
                 )
                 page == "观看记录" -> TvWatchHistoryPage(
                     records = data.history(),
-                    onContinue = { record ->
-                        selected = record.asShow()
-                        selectedLine = record.line
-                        detailReturnPage = "观看记录"
-                        page = "详情"
-                        scope.launch {
-                            try {
-                                val loaded = withContext(Dispatchers.IO) { data.detail(record.showId) }
-                                detail = loaded
-                                detailProgress = TvAccountRules.resolveProgress(record, null)
-                                selectedLine = loaded.lines.firstOrNull { it.name == record.line }?.name ?: loaded.lines.firstOrNull()?.name.orEmpty()
-                            } catch (e: Exception) { status = "加载影视详情失败：${e.message ?: "未知错误"}" }
-                        }
+                    onContinue = { record -> openShow(record.asShow()) },
+                )
+                page == "我的收藏" -> TvFavoritesPage(
+                    records = data.favorites(),
+                    onOpen = { fav ->
+                        openShow(TvShow(fav.showId, fav.title, fav.poster, "", "", "", "", org.json.JSONObject()))
                     },
                 )
                 page == "详情" -> DetailPage(
@@ -872,6 +998,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         lineDialogOpen = lineDialogOpen,
                         historyRecord = selected?.let { s -> data.history().firstOrNull { it.showId == s.id } },
                         resolvedProgress = detailProgress,
+                        isFavorite = selected?.let { s -> favoriteIds.contains(s.id) } ?: false,
+                        relatedShows = relatedShows,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -883,7 +1011,10 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             DetailAction.ContinueWatching -> {
                                 val s = selected
                                 val historyRecord = s?.let { st -> data.history().firstOrNull { it.showId == st.id } }
-                                val resolved = detailProgress
+                                // 退出播放器后本地可能刚保存了新进度，优先采用最新本地进度而非旧快照。
+                                val resolved = if (historyRecord != null && (detailProgress == null || historyRecord.updatedAt >= detailProgress!!.updatedAtMs)) {
+                                    TvAccountRules.resolveProgress(historyRecord, null)
+                                } else detailProgress
                                 val lineByLocalRule = detail?.lines?.firstOrNull { it.name == historyRecord?.line }
                                     ?: detail?.lines?.firstOrNull { it.name == selectedLine }
                                     ?: detail?.lines?.firstOrNull()
@@ -910,9 +1041,18 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             is DetailAction.SelectEpisode -> startEpisode(action.episode, selectedLine)
                             DetailAction.OpenSynopsis -> synopsisOpen = true
                             DetailAction.OpenLineDialog -> openLineDialog()
+                            DetailAction.ToggleFavorite -> {
+                                val target = detail?.show ?: selected
+                                if (target != null) {
+                                    data.toggleFavorite(target.id, target.title, target.poster)
+                                    favoriteIds = data.favorites().map { it.showId }.toSet()
+                                }
+                            }
+                            is DetailAction.OpenRelated -> openShow(action.show)
                         }
                     },
                     detailStartFocus = detailStartFocus,
+                    relatedFocusRequester = { id -> focus.requesterFor("detail-related-focus-$id") },
                 )
                 page == "Netflix 周榜" -> TvNetflixPage(
                     state = TvNetflixPageState(
@@ -944,6 +1084,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         pendingFocusIndex = searchPendingFocusIndex,
                         enterY = searchEnterY,
                         enterSeq = searchEnterSeq,
+                        hasMore = searchHasMore,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -987,6 +1128,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                         shows = shows,
                         status = status,
                         focusFirstPending = shelfFocusPending,
+                        hasMore = catalogHasMore,
+                        pendingFocusIndex = catalogPendingFocusIndex,
                     ),
                     onAction = { action ->
                         when (action) {
@@ -994,6 +1137,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             is CatalogAction.OpenShow -> openShowWithFocus(action.show, action.focusKey)
                             CatalogAction.LoadMore -> loadShelf(activeType, "", true)
                             CatalogAction.FirstFocused -> shelfFocusPending = false
+                            CatalogAction.PendingIndexFocused -> catalogPendingFocusIndex = null
                         }
                     },
                     focusRequesterFor = { key -> focus.requesterFor(key) },
@@ -1027,6 +1171,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     { key -> focus.requesterFor(key) }, homeWatchFocus, libraryFocus, navHomeFocus, focus.revealRegistry,
                     ::openLibrary, ::switchFeatured, { carouselPaused = it }, compactUi,
                     openNetflix = { page = "Netflix 周榜"; netflixStatus = "" },
+                    onCarouselAreaFocusChanged = { carouselAreaFocused = it },
+                    onCarouselKeyPress = { carouselKeyTick += 1 },
                 ) { item ->
                     featured = item
                     val idx = featuredShows.indexOfFirst { it.id == item.id }
@@ -1068,6 +1214,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                     "首页" -> loadHome()
                     "Netflix 周榜" -> page = label
                     "观看记录" -> page = label
+                    "我的收藏" -> { page = label; status = ""; favoriteIds = data.favorites().map { it.showId }.toSet() }
                     "登录账号" -> { page = label; accountUser = accountService.currentUser(); accountError = "" }
                     "电视剧", "电影", "动漫", "综艺" -> { page = "片库"; loadShelf(CATEGORY_LABELS.first { it.first == label }.second) }
                     else -> { page = label; addressField = data.address(); keyField = data.apiKeyField(); settingsError = ""; settingsOpen = true }
@@ -1081,7 +1228,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     DialogHost(
         state = DialogHostState(
             synopsisOpen = synopsisOpen && selected != null,
-            synopsis = selected?.synopsis?.ifBlank { "暂无剧情简介" } ?: "",
+            synopsis = (detail?.show?.synopsis?.takeIf { it.isNotBlank() } ?: selected?.synopsis)?.ifBlank { "暂无剧情简介" } ?: "暂无剧情简介",
             playbackMenuOpen = showPlaybackMenu,
             softwareDecoding = playbackUi.softwareDecoding,
             lineDialogOpen = lineDialogOpen,

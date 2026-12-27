@@ -50,6 +50,12 @@ internal class PlaybackAttempt(
 
 private const val KEYCODE_DPAD_LEFT = 21
 private const val KEYCODE_DPAD_RIGHT = 22
+private const val KEYCODE_BACK = 4
+private const val KEYCODE_DPAD_UP = 19
+private const val KEYCODE_DPAD_DOWN = 20
+private const val KEYCODE_DPAD_CENTER = 23
+private const val KEYCODE_ENTER = 66
+private const val KEYCODE_NUMPAD_ENTER = 160
 private const val KEYCODE_MENU = 82
 private const val KEYCODE_MEDIA_PLAY_PAUSE = 85
 private const val KEYCODE_PROG_RED = 183
@@ -88,7 +94,7 @@ internal fun chooseFallbackLine(
     maxAttempts: Int = 5,
 ): String? = playbackFallbackCandidates(candidates, failed, maximum = (maxAttempts - failedCount).coerceAtLeast(0)).firstOrNull()
 
-internal fun exhaustedPlaybackStatus(): String = "本集线路都在失败"
+internal fun exhaustedPlaybackStatus(): String = "本集所有线路播放失败"
 
 private fun isOfficialLine(name: String): Boolean = name.contains("官方", ignoreCase = true)
 
@@ -112,17 +118,35 @@ internal fun firstFrameTimeoutAction(attemptSoftware: Boolean): FirstFrameTimeou
     if (!attemptSoftware) FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE else FirstFrameTimeoutAction.FAILOVER
 
 /** /tv/<key>/lines 的 playUrl 固定以 .m3u8 结尾，但部分官方线路实际返回 MP4；识别 HLS 解析失败以便同线路改用渐进式重试。 */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun isMalformedHlsError(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.any { cause ->
-        cause.message?.contains("EXTM3U", ignoreCase = true) == true ||
+        // Media3 对「URL 是 .m3u8 但实际返回 MP4」常抛 UnrecognizedInputFormatException（message 只有 "Unrecognized input format"）
+        // 或 HlsParserException（ParserException 子类）；类名/类型识别比只看 message 更可靠，触发同线路渐进式重试。
+        cause is androidx.media3.common.ParserException ||
+            cause is androidx.media3.exoplayer.source.UnrecognizedInputFormatException ||
+            cause.javaClass.simpleName.contains("UnrecognizedInputFormat") ||
+            cause.message?.contains("EXTM3U", ignoreCase = true) == true ||
+            cause.message?.contains("Unrecognized input format", ignoreCase = true) == true ||
             cause.message?.contains("UnrecognizedInputFormatException", ignoreCase = true) == true
     }
 
 /** 未播放时不要把左键全局吞掉做侧栏展开；侧栏由焦点进出控制展开，左键交回 Compose 焦点系统。 */
 internal fun tvKeyAction(keyCode: Int, playing: Boolean, expanded: Boolean, controlsVisible: Boolean = false, progressFocused: Boolean = false, onPlaybackScreen: Boolean = false): TvKeyAction = when (keyCode) {
     KEYCODE_MENU, KEYCODE_PROG_RED -> if (playing || onPlaybackScreen) TvKeyAction.OPEN_PLAYBACK_MENU else TvKeyAction.NONE
-    KEYCODE_DPAD_LEFT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
-    KEYCODE_DPAD_RIGHT -> if (playing && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
+    KEYCODE_DPAD_LEFT -> if ((if (onPlaybackScreen) true else playing) && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_BACK else TvKeyAction.NONE
+    KEYCODE_DPAD_RIGHT -> if ((if (onPlaybackScreen) true else playing) && (!controlsVisible || progressFocused)) TvKeyAction.SEEK_FORWARD else TvKeyAction.NONE
     KEYCODE_MEDIA_PLAY_PAUSE -> TvKeyAction.TOGGLE_PLAY_PAUSE
     else -> TvKeyAction.NONE
+}
+
+internal enum class TvTextFieldKeyAction { MOVE_UP, MOVE_DOWN, SHOW_KEYBOARD, HIDE_KEYBOARD, NONE }
+
+/** TV 输入框按键规则：未弹键盘时上/下移动焦点、确认弹键盘；键盘弹出时返回只收键盘。 */
+internal fun tvTextFieldKeyAction(keyCode: Int, imeVisible: Boolean): TvTextFieldKeyAction = when (keyCode) {
+    KEYCODE_BACK -> if (imeVisible) TvTextFieldKeyAction.HIDE_KEYBOARD else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_UP -> if (!imeVisible) TvTextFieldKeyAction.MOVE_UP else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_DOWN -> if (!imeVisible) TvTextFieldKeyAction.MOVE_DOWN else TvTextFieldKeyAction.NONE
+    KEYCODE_DPAD_CENTER, KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> if (!imeVisible) TvTextFieldKeyAction.SHOW_KEYBOARD else TvTextFieldKeyAction.NONE
+    else -> TvTextFieldKeyAction.NONE
 }

@@ -113,6 +113,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     watchFocus: FocusRequester, libraryFocus: FocusRequester, navHomeFocus: FocusRequester, focusRevealRegistry: FocusRevealRegistry,
     openLibrary: () -> Unit, switchFeatured: (Int) -> Unit,
     onCarouselPause: (Boolean) -> Unit, compact: Boolean = false, openNetflix: () -> Unit = {},
+    onCarouselAreaFocusChanged: (Boolean) -> Unit = {}, onCarouselKeyPress: () -> Unit = {},
     choose: (TvShow) -> Unit,
 ) {
     val context = LocalContext.current
@@ -121,6 +122,9 @@ import kotlinx.coroutines.withTimeoutOrNull
     var watchFocused by remember { mutableStateOf(false) }
     var libraryFocused by remember { mutableStateOf(false) }
     var heroFocused by remember { mutableStateOf(false) }
+    var netflixFocused by remember { mutableStateOf(false) }
+    val carouselAreaFocused = watchFocused || libraryFocused || heroFocused || netflixFocused
+    LaunchedEffect(carouselAreaFocused) { onCarouselAreaFocusChanged(carouselAreaFocused) }
     val darken by animateFloatAsState(if (homeScrollState.value > 16) 0.5f else 0f, animationSpec = tween(TvHboTheme.FocusAnimationMs), label = "homeDarken")
     // 首页卡片按左：焦点应回到当前页侧栏入口（首页），而非交给焦点系统按位置落到「电视剧」。
     val navLeftModifier = Modifier.onPreviewKeyEvent { e ->
@@ -140,7 +144,11 @@ import kotlinx.coroutines.withTimeoutOrNull
         Unit
     }
     var homeViewport by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    Box(Modifier.fillMaxSize().background(TvHboTheme.Background).onGloballyPositioned { homeViewport = it.fullBoundsInRoot() }) {
+    Box(Modifier.fillMaxSize().background(TvHboTheme.Background).onGloballyPositioned { homeViewport = it.fullBoundsInRoot() }
+        .onPreviewKeyEvent { e ->
+            if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && carouselAreaFocused) onCarouselKeyPress()
+            false
+        }) {
         Crossfade(targetState = selected, animationSpec = tween(durationMillis = TvHboTheme.HomeHeroFadeMs), label = "heroFade") { hero ->
             val wide = hero?.backdrop.orEmpty()
             val poster = hero?.poster?.ifBlank { hero.raw.optString("vod_pic") }.orEmpty()
@@ -210,7 +218,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                         true
                     } else false
                 }, HboButtonStyle.Secondary) { openLibrary() }
-                HboFocusButton("Netflix 周榜", Modifier.testTag("home-netflix-top10").onPreviewKeyEvent { e ->
+                HboFocusButton("Netflix 周榜", Modifier.testTag("home-netflix-top10").onFocusChanged { netflixFocused = it.isFocused }.onPreviewKeyEvent { e ->
                     if (e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         try { libraryFocus.requestFocus() } catch (_: Exception) { }
                         true

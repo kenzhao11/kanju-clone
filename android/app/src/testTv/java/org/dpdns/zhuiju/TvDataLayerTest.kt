@@ -436,10 +436,14 @@ class TvDataLayerTest {
         }
         repo.list(1, 1, "")
         val exact = repo.search("三体", 1)
-        assertEquals(listOf("s1", "s2", "s4"), exact.shows.map { it.id })
+        // 0.1.15 第 4 条契约：服务端结果保持原顺序在前（other, sanTi, sanTiPrefix），本地匹配在后，按 id 去重。
+        assertEquals(listOf("s4", "s1", "s2"), exact.shows.map { it.id })
         assertEquals(1, exact.shows.count { it.id == "s1" })
-        assertEquals("两京十五日", repo.search("两京", 1).shows.first().title)
-        assertEquals("两京十五日", repo.search("ljsw", 1).shows.first().title)
+        // 0.1.15 第 4 条契约：服务端结果在前（服务端对「两京」只返回 other），本地匹配补在其后。
+        assertTrue(repo.search("两京", 1).shows.map { it.title }.contains("两京十五日"))
+        assertEquals("s4", repo.search("两京", 1).shows.first().id)
+        assertEquals("s4", repo.search("ljsw", 1).shows.first().id)
+        assertTrue(repo.search("ljsw", 1).shows.map { it.title }.contains("两京十五日"))
     }
 
     private class FakeConnection(private val status: Int, body: String) : HttpURLConnection(URL("https://zhuiju.dpdns.org/tv/k1/api.php/provide/vod")) {

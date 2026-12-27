@@ -189,10 +189,12 @@ export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '')
   const bucket = lineLanguageBucket(currentLabel)
   const rank = (option) => {
     const sameBucket = lineLanguageBucket(option?.label || '') === bucket
-    if (sameBucket && isOfficial1080(option) && !isPremiumOrOverseas(option)) return 0
-    if (sameBucket && option?.group === 'official' && !isPremiumOrOverseas(option)) return 1
-    if (option?.group === 'official' && !isPremiumOrOverseas(option)) return isOfficial1080(option) ? 2 : 3
-    if (sameBucket && !isPremiumOrOverseas(option)) return 4
+    const premium = isPremiumOrOverseas(option)
+    const official = option?.group === 'official' || /官方/.test(String(option?.label || ''))
+    if (sameBucket && isOfficial1080(option) && !premium) return 0
+    if (sameBucket && official && !premium) return 1
+    if (!sameBucket && official && !premium) return isOfficial1080(option) ? 2 : 3
+    if (sameBucket && !premium) return 4
     return 5
   }
   return [...(rankedList || [])]

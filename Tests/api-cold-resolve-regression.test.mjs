@@ -83,6 +83,26 @@ test('英语默认桶软熔断的并行备选来自英语桶', async (t) => {
   assert.equal(f.resolveLog.includes('other-bucket'), false)
 })
 
+test('英语默认桶软熔断备选在同桶内优先 1080P 官方，再排其他官方和采集线', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'slow-en', label: '1080P-官方A · 英语' },
+    ticketDelayMs: { 'slow-en': 4700 },
+    relay: true,
+    options: [
+      { provider_id: 'slow-en', label: '1080P-官方A · 英语', url: 'resolve://slow-en' },
+      { provider_id: 'off-hd', label: '高清-官方H · 英语', url: 'resolve://off-hd' },
+      { provider_id: 'normal-en', label: '英语采集线 · 英语', url: 'resolve://normal-en' },
+      { provider_id: 'off-1080', label: '1080P-官方E · 英语', url: 'resolve://off-1080' },
+    ],
+  })
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'off-1080')
+  assert.equal(f.resolveLog.includes('off-hd'), false)
+  assert.equal(f.resolveLog.includes('normal-en'), false)
+})
+
 test('英语桶候选先于默认桶候选，且同桶顺序为 1080 官方、其他官方、其余线路', async (t) => {
   const f = fixture(t, {
     defaultLine: { provider: 'off-en', label: '1080P-官方E · 英语' },
@@ -178,4 +198,62 @@ test('debug_timing 关闭时不新增响应头，有效时输出分段 Server-Ti
   assert.match(timing, /resolveEpisode;dur=[^,]+;desc=d1Ms=\d+ retries=0 cache=false/)
   assert.match(timing, /m3u8;dur=[^,]+;desc=relay=false/)
   assert.match(timing, /softFuse;dur=0\.0;desc=triggered=false reason=not_reached/)
+})
+
+test('无 preferred 回退五层顺序：同桶标签官方先于跨桶 1080 官方，跨桶 1080 官方先于跨桶其他官方和非官方', async (t) => {
+  const officialTickets = ['t-default', 't-same-1080', 't-same-label-off', 't-cross-1080', 't-cross-720']
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-b', label: '高清-官方B' },
+    options: [
+      { provider_id: 'official-b', label: '高清-官方B', url: 'resolve://t-default' },
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'resolve://t-same-1080' },
+      { provider_id: 'custom-hd', label: '高清-官方H', url: 'resolve://t-same-label-off' },
+      { provider_id: 'official-r', label: '1080P-官方R · 英语', url: 'resolve://t-cross-1080' },
+      { provider_id: 'official-u', label: '高清-官方U · 粤语', url: 'resolve://t-cross-720' },
+      { provider_id: 'normal-zh', label: '1080zyk', url: 'resolve://t-normal' },
+    ],
+    failures: officialTickets,
+  })
+  const response = await f.request()
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.provider, 'normal-zh', JSON.stringify(body))
+  const order = [...new Set(f.resolveLog)]
+  for (const ticket of officialTickets) {
+    assert.ok(order.indexOf(ticket) >= 0 && order.indexOf(ticket) < order.indexOf('t-normal'), `${ticket} 应在非官方线之前被尝试：${order.join(',')}`)
+  }
+  assert.ok(order.indexOf('t-same-label-off') < order.indexOf('t-cross-1080'), `同桶其他官方应排在跨桶 1080 官方前：${order.join(',')}`)
+  assert.ok(order.indexOf('t-cross-1080') < order.indexOf('t-cross-720'), `跨桶 1080 官方应排在跨桶非 1080 官方前：${order.join(',')}`)
+})
+
+test('网页自动换线五层顺序识别标签官方并保持同层 rankPlayableLines 相对顺序', () => {
+  const options = [
+    { provider: 'cross-720', label: '高清-官方U · 粤语', group: 'normal', quality: 0 },
+    { provider: 'same-label-off', label: '高清-官方H', group: 'normal', quality: 0 },
+    { provider: 'same-1080-a', label: '1080P-官方R', group: 'official', quality: 1080 },
+    { provider: 'same-1080-b', label: '1080P-官方V', group: 'official', quality: 1080 },
+    { provider: 'cross-1080', label: '1080P-官方Z · 英语', group: 'official', quality: 1080 },
+    { provider: 'normal-4k', label: '4K海外-官方C', group: 'official', quality: 2160 },
+    { provider: 'same-normal', label: '红牛资源', group: 'normal', quality: 0 },
+  ]
+  const ordered = sortSameLanguageOfficial1080First(rankPlayableLines(options), '普通线路')
+  assert.deepEqual(ordered.map((option) => option.provider), [
+    'same-1080-a', 'same-1080-b', 'same-label-off', 'cross-1080', 'cross-720', 'same-normal', 'normal-4k',
+  ])
+})
+
+test('debug_timing=1 时 resolveTicket 输出真实 d1Ms 增量与 relayConfigured，且不加参数行为不变', async (t) => {
+  const make = () => fixture(t, {
+    defaultLine: { provider: 'off-en', label: '1080P-官方E · 英语' },
+    options: [{ provider_id: 'off-en', label: '1080P-官方E · 英语', url: 'resolve://t-ticket' }],
+  })
+  const plain = await make().request()
+  const plainJson = await plain.json()
+  const debug = await make().request('&debug_timing=1')
+  const debugJson = await debug.json()
+  assert.equal(plain.headers.has('server-timing'), false)
+  assert.equal(plainJson.line, debugJson.line)
+  const header = debug.headers.get('server-timing') || ''
+  assert.match(header, /resolveTicket;dur=[^,]+;desc=[^\n]*d1Ms=\d+ retries=0 provider=off-en/)
+  assert.match(header, /relayConfigured=false/)
 })

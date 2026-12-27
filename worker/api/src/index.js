@@ -534,7 +534,10 @@ async function loadGuestPool(env, timing = null) {
     if (legacyCookie) pool = [{ anon: legacyAnon || '', cookie: legacyCookie, owner: '', createdAt: 0 }]
   }
   guestPoolByEnv.set(env, pool)
-  timing?.({ phase: 'd1', ms: d1Ms, operation: 'guest_pool' })
+  if (timing) {
+    timing.d1Ms = (timing.d1Ms || 0) + d1Ms
+    timing({ phase: 'd1', ms: d1Ms, operation: 'guest_pool' })
+  }
   return pool
 }
 async function saveGuestPool(env, pool) {
@@ -578,10 +581,11 @@ let rateLimitedSeq = 0
 const resolveCache = new Map()
 async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
   const started = timing ? Date.now() : 0
-  let d1Ms = 0
+  const d1Start = timing ? (timing.d1Ms || 0) : 0
+  const d1Ms = () => (timing ? (timing.d1Ms || 0) - d1Start : 0)
   const hit = resolveCache.get(ep.token)
   if (hit && Date.now() - hit.at < 60_000) {
-    timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms, retries: 0, cache: true })
+    timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: 0, cache: true })
     return hit.value
   }
   await throttle()
@@ -600,7 +604,7 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
   if (r.status < 200 || r.status >= 300) {
     const err = new Error(`HTTP ${r.status} ${r.text.slice(0, 140)}`)
     err.body = r.text
-    timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms, retries: Math.max(0, attempts - 1), cache: false })
+    timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: Math.max(0, attempts - 1), cache: false })
     throw err
   }
   const value = JSON.parse(r.text)
@@ -610,7 +614,7 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
     if (oldestKey !== undefined) resolveCache.delete(oldestKey)
   }
   resolveCache.set(ep.token, { at: Date.now(), value })
-  timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms, retries: Math.max(0, attempts - 1), cache: false })
+  timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: Math.max(0, attempts - 1), cache: false })
   return value
 }
 
@@ -619,7 +623,7 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
 const RESOLVE_RETRY_STATUS = new Set([403, 429, 500, 502, 503, 504])
 async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '', timing = null, line = null) {
   const started = timing ? Date.now() : 0
-  let d1Ms = 0
+  const d1Start = timing ? (timing.d1Ms || 0) : 0
   let attempts = 0
   try {
     await throttle()
@@ -661,7 +665,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
     err.retryAfterMs = last.retryAfterMs || 0
     throw err
   } finally {
-    timing?.({ phase: 'resolveTicket', ms: Date.now() - started, d1Ms, retries: Math.max(0, attempts - 1), provider: line?.provider || '', label: line?.label || '', relay: !!(env.CN_RELAY_URL && env.CN_RELAY_KEY) })
+    timing?.({ phase: 'resolveTicket', ms: Date.now() - started, d1Ms: timing ? (timing.d1Ms || 0) - d1Start : 0, retries: Math.max(0, attempts - 1), provider: line?.provider || '', label: line?.label || '', relayConfigured: !!(env.CN_RELAY_URL && env.CN_RELAY_KEY) })
   }
 }
 
@@ -892,6 +896,18 @@ function lineStartLangBucket(label = '') {
   return at >= 0 ? text.slice(at + 3).trim() : ''
 }
 
+const isOfficialLineLabel = (line) => line?.group === 'official' || isOfficial(line?.provider) || /官方/.test(String(line?.label || ''))
+// 非手选、无 preferred 的五层顺序；同层内由调用方保持原数组相对顺序（稳定排序）。
+function startFiveTierRank(line, bucket) {
+  const sameBucket = lineStartLangBucket(line?.label || '') === bucket
+  const premium = isPremiumOrOverseas(line)
+  if (sameBucket && isOfficial1080(line) && !premium) return 0
+  if (sameBucket && isOfficialLineLabel(line) && !premium) return 1
+  if (!sameBucket && isOfficialLineLabel(line) && !premium) return isOfficial1080(line) ? 2 : 3
+  if (sameBucket && !premium) return 4
+  return 5
+}
+
 async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
   if (!showId) return null
   // 有界读取：这一集最多 40 条记录、一次查完；命中路径总共不超过 4 次 D1 查询、0 次上游请求。
@@ -940,18 +956,9 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
   const startOdCache = !preferred ? candidates.find((l) => l.originDefault) : null
   if (startOdCache) {
     const odBucket = lineStartLangBucket(startOdCache.label)
-    // 默认桶已确定时缓存候选也用统一五层次序，避免缓存命中绕过语言/官方排序。
+    // 默认桶已确定时缓存候选也用统一五层次序；同层内沿用原有默认优先与历史成功率 tie-break。
     const stats = new Map(rows.map((r) => [String(r.provider), { successes: Number(r.stat_successes) || 0, failures: Number(r.stat_failures) || 0, total: (Number(r.stat_successes) || 0) + (Number(r.stat_failures) || 0) }]))
-    const bucketRank = (line) => {
-      const sameBucket = lineStartLangBucket(line.label) === odBucket
-      const official = line.group === 'official' || isOfficial(line.provider) || /官方/.test(String(line.label || ''))
-      if (sameBucket && isOfficial1080(line) && !isPremiumOrOverseas(line)) return 0
-      if (sameBucket && official && !isPremiumOrOverseas(line)) return 1
-      if (official && !isPremiumOrOverseas(line)) return isOfficial1080(line) ? 2 : 3
-      if (sameBucket && !isPremiumOrOverseas(line)) return 4
-      return 5
-    }
-    const ordered = [...candidates].sort((a, b) => (bucketRank(a) - bucketRank(b)) || compareLinePriority(a, b, stats))
+    const ordered = [...candidates].sort((a, b) => (startFiveTierRank(a, odBucket) - startFiveTierRank(b, odBucket)) || compareLinePriority(a, b, stats))
     chosen = ordered[0] || null
   }
   if (!chosen) chosen = selectPlayable(candidates, { preferred, targetQuality: target })
@@ -1210,7 +1217,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // strict=1 是调用方在说「先验证再回答」：这种请求连 90 秒内存快取也不吃；
   // TV 播放端点的指定线路允许按 剧/集/线路 吃 90 秒内存快取。
   if (((!requestedLine && !strictLine) || useFastRequestedLine) && hit && Date.now() - hit.at < 90_000) {
+    const healthStartedAt = timing ? Date.now() : 0
     const health = await healthMap(env, showId)
+    if (timing) timing({ phase: 'd1', ms: Date.now() - healthStartedAt, operation: 'health' })
     // 内存快取也要守住串集与会员：线路刚被判为这两种状态时不能再返回它。
     if (!['dup', 'member'].includes(String(health.get(hit.value.provider)?.verdict || ''))) {
       timing?.({ phase: 'memory_cache', ms: Date.now() - memoryCacheStartedAt })
@@ -1244,7 +1253,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   if (!requestedLine && !strictLine) {
     const verifiedCacheStartedAt = timing ? Date.now() : 0
     const fast = await playFromVerifiedSources(env, showId, idx, requestedQuality, preferred).catch(() => null)
-  timing?.({ phase: 'cache', ms: Date.now() - verifiedCacheStartedAt })
+    timing?.({ phase: 'cache', ms: Date.now() - verifiedCacheStartedAt })
     if (fast) {
       playCache.set(key, { at: Date.now(), value: fast })
       return fast
@@ -1332,16 +1341,9 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const inStartLang = (l) => startLangOf(l.label) === startLangOf(startOd?.label || '')
   const isStartOfficial1080 = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
   const startOff1080InLang = startOd ? lines.filter((l) => inStartLang(l) && isStartOfficial1080(l)) : []
-  const startRank = (l) => {
-    if (!startOd) return 0
-    if (inStartLang(l) && isStartOfficial1080(l)) return 0
-    if (inStartLang(l) && l.group === 'official' && !isPremiumOrOverseas(l)) return 1
-    if (l.group === 'official' && !isPremiumOrOverseas(l)) return isStartOfficial1080(l) ? 2 : 3
-    if (inStartLang(l) && !isPremiumOrOverseas(l)) return 4
-    return 5
-  }
+  const startRank = (l) => (startOd ? startFiveTierRank(l, startLangOf(startOd.label)) : 0)
   if (!requestedLine && !preferred) {
-    // 同语言桶 1080P 官方 > 同桶其他官方 > 桶外官方（1080 优先）> 同桶非官方 > 其余。
+    // 同语言桶 1080P 官方 > 同桶其他官方 > 桶外官方（1080 优先）> 同桶非官方 > 其余；同层沿用历史成功率排序。
     if (startOd) lines.sort((a, b) => (startRank(a) - startRank(b)) || compareLinePriority(a, b, successfulProviders))
   } else if (!requestedLine) {
     const at = lines.findIndex((line) => line.originDefault)
@@ -1536,7 +1538,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         }
         const onItem = (which, line, item) => {
           if (finished) return
-        if (item?.error === 'rate_limited') fuseRateLimited = true
+          if (item?.error === 'rate_limited') fuseRateLimited = true
           if (item?.ok && (item.mediaUrl || item.url)) {
             finish({ item, winnerLine: line, altItem: which === 'alt' ? item : null })
             return
@@ -1558,7 +1560,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
               if (preferred) return compareLinePriority(a, b, successfulProviders)
               const bucketRank = (line) => {
                 if (isStartOfficial1080(line)) return 0
-                if (line.group === 'official') return 1
+                if (isOfficialLineLabel(line)) return 1
                 return 2
               }
               return (bucketRank(a) - bucketRank(b)) || compareLinePriority(a, b, successfulProviders)
@@ -1626,13 +1628,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   if (!requestedLine && !strictLine) {
     // 无手选、无 preferred 时采用官方优先并兼顾原站默认语言桶的五层顺序；
     // preferred 请求与其它请求继续沿用此前的排序。
-    // 同档按历史成功率。preferred 失败后也落到这里接着试（不再走全量探测）。
-    // 有原站默认线路时它排最前（慢首条失败时其余候选仍与它并行探测，WEB-REG 回归）；
-    // 其余候选里直链（非 ticket）更快给出可播地址，排在 ticket 线前面（同档内）。
+    // 非手选、无 preferred 时用五层 startRank；preferred 或没有原站默认记录时保持历史排序。
     const earlyTier = (l) => {
       if (!preferred && startOd) return startRank(l) * 10 + (l.ticket ? 1 : 0)
       if (l.originDefault) return 0
-      // 同档内直链（非 ticket）排前：不用等上游 resolveTicket，更快出结果。
       return linePriorityRank(l) * 2 + (l.ticket ? 1 : 0)
     }
     const earlyCandidates = candidates.filter((l) => !attemptedFastLines.has(l)).sort((a, b) => {

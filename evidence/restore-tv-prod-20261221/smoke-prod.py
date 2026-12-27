@@ -220,7 +220,7 @@ if COOKIE:
     for name, path in [
         ("api_health", "/api/health"),
         ("api_list", "/api/list?cat=tv&page=1&limit=3"),
-        ("api_play", "/api/play?show=" + requests.utils.quote(first_id or "折月亮") + "&ep=0"),
+        ("api_play", "/api/play?show=" + requests.utils.quote(first_id) + "&ep=0"),
 
     ]:
         r, ms = get(BASE + path, name)

@@ -156,11 +156,11 @@ public final class HlsDownloadEngine {
         try {
             extractor.setDataSource(source.getAbsolutePath());
             muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int[] tracks = new int[extractor.getTrackCount()]; int count = 0;
+            int[] tracks = new int[extractor.getTrackCount()]; int[] outputTracks = new int[extractor.getTrackCount()]; int count = 0;
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat format = extractor.getTrackFormat(i);
                 String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) tracks[count++] = muxer.addTrack(format);
+                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) { tracks[count] = i; outputTracks[i] = muxer.addTrack(format); count++; }
             }
             if (count == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
             muxer.start();
@@ -169,7 +169,7 @@ public final class HlsDownloadEngine {
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null || !(mime.startsWith("audio/") || mime.startsWith("video/"))) continue;
-                extractor.selectTrack(i); int outTrack = i < count ? i : 0;
+                extractor.selectTrack(i); int outTrack = outputTracks[i];
                 while (true) { int size = extractor.readSampleData(buffer, 0); if (size < 0) break; info.offset = 0; info.size = size; info.presentationTimeUs = extractor.getSampleTime(); info.flags = extractor.getSampleFlags(); muxer.writeSampleData(outTrack, buffer, info); extractor.advance(); }
                 extractor.unselectTrack(i);
             }

@@ -237,8 +237,8 @@ public class PhoneDownloadWorkerTest {
     }
 
     @Test public void hlsDownloadThrottlesProgressEventsButCompletes() throws Exception {
-        final int segments=60;StringBuilder playlist=new StringBuilder("#EXTM3U\n");for(int i=0;i<segments;i++)playlist.append("#EXTINF:0.1,\n#EXT-X-BYTERANGE:4@").append(i*4).append("\nmedia.bin\n");playlist.append("#EXT-X-ENDLIST\n");final String listText=playlist.toString();
-        byte[] media=avcFixture();HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return listText.getBytes(java.nio.charset.StandardCharsets.UTF_8);return java.util.Arrays.copyOfRange(media,offset.intValue(),offset.intValue()+length.intValue());});
+        final int segments=60;StringBuilder playlist=new StringBuilder("#EXTM3U\n");for(int i=0;i<segments;i++)playlist.append("#EXTINF:0.1,\nsegment-").append(i).append(".ts\n");playlist.append("#EXT-X-ENDLIST\n");final String listText=playlist.toString();
+        byte[] media=avcFixture();HlsDownloadEngine.setTestFetcher((url,offset,length)->{if(url.getPath().endsWith("master.m3u8"))return listText.getBytes(java.nio.charset.StandardCharsets.UTF_8);if(url.getPath().matches(".*/segment-\\d+\\.ts"))return media;throw new IllegalArgumentException("unexpected fixture URI "+url);});
         JSONObject request=new JSONObject().put("showId","hls-throttle").put("epKey","1").put("title","HLS Throttle").put("epLabel","第1集").put("url","https://media.example/master.m3u8").put("kind","hls").put("verified",true);queue.enqueue(request);
         java.util.concurrent.atomic.AtomicInteger progressEvents=new java.util.concurrent.atomic.AtomicInteger();
         CountDownLatch done=new CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<JSONObject> result=new java.util.concurrent.atomic.AtomicReference<>();

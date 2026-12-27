@@ -26,7 +26,7 @@ public final class PhoneDownloadService extends Service {
         if(worker!=null&&intent!=null&&ACTION_DELETE.equals(intent.getAction())) {
             String id=intent.getStringExtra("id"),path=intent.getStringExtra("path");
             String showId=intent.getStringExtra("showId"),epKey=intent.getStringExtra("epKey");
-            org.json.JSONObject before=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row==null)continue;boolean sameId=id!=null&&id.equals(row.optString("id"));boolean sameEpisode=showId!=null&&showId.equals(row.optString("showId"))&&epKey!=null&&epKey.equals(row.optString("epKey"));if(sameId||sameEpisode){before=row;break;}}
+            org.json.JSONObject before=null,beforeId=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row==null)continue;boolean sameEpisode=showId!=null&&showId.equals(row.optString("showId"))&&epKey!=null&&epKey.equals(row.optString("epKey"));if(sameEpisode){before=row;break;}if(id!=null&&id.equals(row.optString("id")))beforeId=row;}if(before==null)before=beforeId;
             boolean deleted=worker.delete(id,path,showId,epKey);
             if(deleted&&before!=null)PhoneDownloadCoverCache.cleanupIfUnused(this,before.optString("showId"),queue.snapshot());
             org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}

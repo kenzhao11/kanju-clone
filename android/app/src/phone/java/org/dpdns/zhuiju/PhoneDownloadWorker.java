@@ -182,7 +182,7 @@ public final class PhoneDownloadWorker {
     }
     public boolean delete(String id,String ignoredPagePath,String showId,String epKey){
           if((id==null||id.isEmpty())&&(showId==null||showId.isEmpty()))return false;
-          JSONObject task=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item==null)continue;boolean sameId=id!=null&&!id.isEmpty()&&id.equals(item.optString("id"));boolean sameEpisode=showId!=null&&!showId.isEmpty()&&showId.equals(item.optString("showId"))&&epKey!=null&&epKey.equals(item.optString("epKey"));if(sameId||sameEpisode){task=item;break;}}
+          JSONObject task=null;JSONObject idMatch=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item==null)continue;boolean sameEpisode=showId!=null&&!showId.isEmpty()&&showId.equals(item.optString("showId"))&&epKey!=null&&epKey.equals(item.optString("epKey"));if(sameEpisode){task=item;break;}if(id!=null&&!id.isEmpty()&&id.equals(item.optString("id")))idMatch=item;}if(task==null)task=idMatch;
         if(task==null)return false;
         String actualId=task.optString("id","");
         String trustedPath=task.optString("path","");

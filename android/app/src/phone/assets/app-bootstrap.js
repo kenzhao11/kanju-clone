@@ -2216,6 +2216,33 @@
 
   window.__zhuijuOpenDownloads = function () { openMinePage(); };
 
+  function mergeSnapshotTasks(tasks) {
+    var merged = [];
+    var doneEpisodes = {};
+    var nativeEpisodes = {};
+    for (var i = 0; i < tasks.length; i++) {
+      var item = tasks[i];
+      if (item && item.status === 'done' && item.path) doneEpisodes[String(item.showId || '') + '|' + String(item.epKey || '')] = true;
+    }
+    for (var j = 0; j < tasks.length; j++) {
+      var task = tasks[j];
+      if (!task || !task.id || isDeletedEpisode(task.showId, task.epKey)) continue;
+      var key = String(task.showId || '') + '|' + String(task.epKey || '');
+      if (doneEpisodes[key] && task.status !== 'done') continue;
+      merged.push(task);
+      nativeEpisodes[key] = true;
+    }
+    var now = Date.now();
+    for (var k = 0; k < queueTasks.length; k++) {
+      var pending = queueTasks[k];
+      if (!pending || pending.pending !== true || !pending.showId || pending.epKey === undefined || pending.epKey === null) continue;
+      if (now - Number(pending.pendingAt || 0) > 5 * 60 * 1000) continue;
+      var pkey = String(pending.showId) + '|' + String(pending.epKey);
+      if (!nativeEpisodes[pkey] && !doneEpisodes[pkey] && !isDeletedEpisode(pending.showId, pending.epKey)) merged.push(pending);
+    }
+    return merged;
+  }
+
   window.__zhuijuDownloads = function (kind, tasks) {
     if (kind === 'deleteResult') {
       handleDeleteResult(tasks);

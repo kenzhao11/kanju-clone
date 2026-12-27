@@ -84,6 +84,16 @@ const PATCHES = [
     "replace": "      '.ios-page .ip-cell .ip-cell-state{font-size:9px;font-weight:600;color:rgba(232,241,245,.62)}',\n      '.ios-page .ip-cell{min-width:0;overflow:hidden}',\n      '.ios-page .ip-cell > span:first-child{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',"
   },
   {
+    "name": "android-download-grid-long-label",
+    "find": "      '.ios-page .ip-cell .ip-cell-state{font-size:9px;font-weight:600;color:rgba(232,241,245,.62)}',",
+    "replace": "      '.ios-page .ip-cell .ip-cell-state{font-size:9px;font-weight:600;color:rgba(232,241,245,.62)}',\n      '.ios-page #iosDlGrid6.ip-grid-long{grid-template-columns:repeat(3,minmax(0,1fr))}',\n      '.ios-page #iosDlGrid6.ip-grid-long .ip-cell > span:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow:hidden;line-height:1.2;max-height:2.4em}',"
+  },
+  {
+    "name": "android-download-grid-long-toggle",
+    "find": "    var nodes = epNodes();\n    var showId = dlShowId();",
+    "replace": "    var nodes = epNodes();\n    var hasLongLabel = false;\n    for (var styleIndex = 0; styleIndex < nodes.length; styleIndex++) {\n      var styleKey = epKeyOf(nodes[styleIndex]);\n      var styleLabel = epLabelOf(nodes[styleIndex]) || ('第' + styleKey + '集');\n      if (!/^第\\d+集$/.test(styleLabel)) { hasLongLabel = true; break; }\n    }\n    if (grid.classList) { if (hasLongLabel) grid.classList.add('ip-grid-long'); else grid.classList.remove('ip-grid-long'); }\n    var showId = dlShowId();"
+  },
+  {
     "name": "snapshot-record-downloaded",
     "find": "    queueTasks = tasks.filter(function (task) {\n      return task && !isDeletedEpisode(task.showId, task.epKey);\n    });\n    saveQueue();",
     "replace": "    queueTasks = mergeSnapshotTasks(tasks);\n    if (androidHost) {\n      for (var i = 0; i < queueTasks.length; i++) {\n        var task = queueTasks[i];\n        if (task.status === 'done' && task.path) recordDownloaded({\n          id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0\n        }, {\n          id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,\n          epKey: task.epKey, epLabel: task.epLabel\n        });\n      }\n    }\n    saveQueue();"

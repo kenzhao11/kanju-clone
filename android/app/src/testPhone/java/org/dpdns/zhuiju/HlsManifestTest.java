@@ -7,7 +7,9 @@ import org.junit.Test;
 
 public class HlsManifestTest {
     @Test public void remuxImplementationSelectsAllTracksAndUsesReplacementTemp() throws Exception {
-        String source = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("android/app/src/phone/java/org/dpdns/zhuiju/HlsDownloadEngine.java")), java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Path path = java.nio.file.Paths.get("android/app/src/phone/java/org/dpdns/zhuiju/HlsDownloadEngine.java");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Paths.get("app/src/phone/java/org/dpdns/zhuiju/HlsDownloadEngine.java");
+        String source = new String(java.nio.file.Files.readAllBytes(path), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(source.contains("getSampleTrackIndex()"));
         assertTrue(source.contains("KEY_MAX_INPUT_SIZE"));
         assertFalse(source.contains("getSampleSize()"));

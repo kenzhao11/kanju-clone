@@ -38,10 +38,11 @@ public class PhoneCdnDownloadTest {
     }
     @Test public void rejectsPrivateSuffixTricksAndAllowsCrossDomainPublic()throws Exception{
         // 对齐 iOS 后跨域 https 公网子资源允许（不同可注册域名、私有后缀租户都不再拦）；
-        // 本机/内网字面量、userinfo、fragment、非默认端口、http/file 仍必须拒绝。
-        for(String raw:new String[]{"https://localhost/a","https://127.0.0.1/a","https://2130706433/a","https://0x7f000001/a","https://[::1]/a","https://10.0.0.1/a","https://host.local/a","https://host.internal/a","https://p3.wikjdd.cn:8443/a","http://p3.wikjdd.cn/a","file:///tmp/a","https://u:p@p3.wikjdd.cn/a","https://p3.wikjdd.cn/a#secret"}){
+        // 本机/内网字面量、userinfo、fragment、http/file 仍必须拒绝，公网 HTTPS 非默认端口允许。
+        for(String raw:new String[]{"https://localhost/a","https://127.0.0.1/a","https://2130706433/a","https://0x7f000001/a","https://[::1]/a","https://10.0.0.1/a","https://host.local/a","https://host.internal/a","http://p3.wikjdd.cn/a","file:///tmp/a","https://u:p@p3.wikjdd.cn/a","https://p3.wikjdd.cn/a#secret"}){
             try{HlsDownloadEngine.resource(new URL(BASE),raw);fail("unsafe child accepted: "+raw);}catch(IllegalArgumentException expected){assertNotNull(expected.getMessage());}
         }
+        DownloadAddressPolicy.host(new URL("https://p3.wikjdd.cn:8443/a"));
         assertEquals("https://p3.wikjdd.cn.evil.com/a",HlsDownloadEngine.resource(new URL(BASE),"https://p3.wikjdd.cn.evil.com/a").toString());
         assertEquals("https://evilwikjdd.cn/a",HlsDownloadEngine.resource(new URL(BASE),"https://evilwikjdd.cn/a").toString());
         assertEquals("https://two.github.io/a",HlsDownloadEngine.resource(new URL("https://one.github.io/a"),"https://two.github.io/a").toString());

@@ -185,7 +185,9 @@ public final class HlsDownloadEngine {
                 buffer.clear();
                 int size = extractor.readSampleData(buffer, 0);
                 if (size < 0) break;
-                info.offset = 0; info.size = size; info.presentationTimeUs = Math.max(0, extractor.getSampleTime()); info.flags = extractor.getSampleFlags();
+                info.offset = 0; info.size = size; info.presentationTimeUs = Math.max(0, extractor.getSampleTime());
+                info.flags = (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                        ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                 muxer.writeSampleData(outputTracks[track], buffer, info);
                 extractor.advance();
             }

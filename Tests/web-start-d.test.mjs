@@ -12,6 +12,7 @@ import worker from '../worker/api/src/index.js'
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
 const seg1080 = readFileSync(new URL('./fixtures/avc-1080.ts', import.meta.url))
+const seg720 = readFileSync(new URL('./fixtures/avc-720.ts', import.meta.url))
 
 function fixture(t, { lineOptions, originDefault = null, heights = {} } = {}) {
   const fetchLog = []
@@ -51,12 +52,13 @@ function fixture(t, { lineOptions, originDefault = null, heights = {} } = {}) {
     if (url.hostname === 'media.example') {
       const name = url.pathname.split('/').pop()
       if (name.endsWith('.m3u8')) {
-        const r = new Response('#EXTM3U\n#EXTINF:4,\nseg.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
+        const segName = name.includes('-720') ? 'seg-720.ts' : 'seg.ts'
+        const r = new Response(`#EXTM3U\n#EXTINF:4,\n${segName}`, { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
         Object.defineProperty(r, 'url', { value: url.href })
         return r
       }
       if (name.endsWith('.ts')) {
-        const r = new Response(seg1080, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
+        const r = new Response(name.includes('-720') ? seg720 : seg1080, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
         Object.defineProperty(r, 'url', { value: url.href })
         return r
       }
@@ -148,4 +150,35 @@ test('D5: 带 preferred 时不按 D 覆盖 preferred 快路径；手选 strict �
 
   const m = await (await f.request('/api/play?show=d-rule-5&ep=0&line=bytedance%7C%E9%AB%98%E6%B8%85-%E5%AE%98%E6%96%B9B&strict=1')).json()
   assert.equal(m.line, '高清-官方B', `手选 strict 不变：${m.line}`)
+})
+
+
+test('D6: 落盘直链缓存同时有 720 原站默认与同语言 1080P 官方时，不返回 720 默认缓存（审核返工 1a）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [],
+  })
+  f.seed('d-cache-720')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('d-cache-720', 0, 'bytedance', '高清-官方B', 'https://media.example/cached-b.m3u8', 'hls', 720, 'ok')
+  f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?,?,datetime('now'))")
+    .run('d-cache-720', 0, 'official-v', '1080P-官方V', 'https://media.example/cached-v.m3u8', 'hls', 1080, 'ok')
+  const j = await (await f.request('/api/play?show=d-cache-720&ep=0&quality=1080')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.line, '1080P-官方V', `缓存里已有同语言 1080P 官方时不该选 720 默认：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+})
+
+test('D7: 冷路径原站默认是 720 直链、同桶无 1080P 官方时，不被 quality=1080 门槛挤给外语 1080 线（审核返工 1b）', async (t) => {
+  const f = fixture(t, {
+    originDefault: { provider: 'bytedance', label: '高清-官方B' },
+    lineOptions: [
+      { provider_id: 'bytedance', label: '高清-官方B', url: 'https://media.example/od-720.m3u8' },
+      { provider_id: 'official-r', label: '1080P-官方R · 英语', url: 'https://media.example/en1080.m3u8' },
+      { provider_id: 'hongniu', label: '红牛资源', url: 'https://media.example/hn.m3u8' },
+    ],
+  })
+  f.seed('d-od720-direct')
+  const j = await (await f.request('/api/play?show=d-od720-direct&ep=0&quality=1080')).json()
+  assert.equal(j.error, undefined, JSON.stringify(j))
+  assert.equal(j.line, '高清-官方B', `720 直链原站默认在桶内无 1080P 官方时应回退它，不落外语线：${JSON.stringify({ line: j.line, provider: j.provider })}`)
 })

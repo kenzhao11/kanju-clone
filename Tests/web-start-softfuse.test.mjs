@@ -12,7 +12,7 @@ import { fastPlayBudgets } from '../worker/api/src/probe-budget.js'
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
 const seg1080 = readFileSync(new URL('./fixtures/avc-1080.ts', import.meta.url))
 
-function fixture(t, { lineOptions, ticketDelayMs = {}, rateLimitedTickets = [], slowRateLimitedTicket = '' } = {}) {
+function fixture(t, { lineOptions, ticketDelayMs = {}, rateLimitedTickets = [], slowRateLimitedTicket = '', retry429Ticket = '' } = {}) {
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
   const env = {
@@ -50,6 +50,19 @@ function fixture(t, { lineOptions, ticketDelayMs = {}, rateLimitedTickets = [], 
         const span = { ticket, start: performance.now(), end: null }
         resolveSpans.push(span)
         resolveLog.push(ticket)
+        const isRetry429 = ticket === retry429Ticket
+        if (isRetry429) {
+          const n = resolveLog.filter((x) => x === ticket).length
+          span.ticket = ticket
+          if (n === 1) {
+            await new Promise((r) => setTimeout(r, 1200))
+            span.end = performance.now()
+            return Response.json({ code: 'rate_limited' }, { status: 429, headers: { 'retry-after': '0' } })
+          }
+          await new Promise((r) => setTimeout(r, 4500))
+          span.end = performance.now()
+          return Response.json({ line: { url: `https://media.example/${ticket}-retry2.m3u8` } })
+        }
         const isSlow429 = ticket === slowRateLimitedTicket
         if (rateLimitedTickets.includes(ticket) || isSlow429) {
           if (isSlow429) await new Promise((r) => setTimeout(r, 4500))
@@ -154,4 +167,37 @@ test('软熔断：首选慢探测最终 rate_limited 时，不与首选并发启
   const b = f.resolveSpans.find((x) => x.ticket === 't-b')
   assert.ok(a, '首选应已探测')
   assert.ok(!b || b.start >= a.end, `首选未完成（未确定非 rate_limited）前不得并发启动备选：a=${JSON.stringify(a)} b=${JSON.stringify(b)}`)
+})
+
+
+test('软熔断：首选 429 已返回但内部重试仍在途超过 4s 时，不启动并发备选（审核返工 2）', async (t) => {
+  const f = fixture(t, {
+    lineOptions: [
+      { provider_id: 'off-a', label: '1080P-官方A', url: 'resolve://t-retry429-a' },
+      { provider_id: 'off-b', label: '1080P-官方B', url: 'resolve://t-b' },
+    ],
+    retry429Ticket: 't-retry429-a',
+  })
+  f.seed('fuse-429-inflight')
+  await f.request('/api/play?show=fuse-429-inflight&ep=0&preferred=off-a')
+  // 后台在途探测可能仍在收尾：等所有已发起的 resolve 请求都拿到 end，并再观察 200ms 无新增请求。
+  const t0 = Date.now()
+  while (Date.now() - t0 < 10_000) {
+    const allDone = f.resolveSpans.every((x) => x.end !== null)
+    const nSpans = f.resolveSpans.length
+    await new Promise((r) => setTimeout(r, 200))
+    if (allDone && f.resolveSpans.length === nSpans) break
+  }
+  const aSpans = f.resolveSpans.filter((x) => x.ticket === 't-retry429-a').sort((x, y) => x.start - y.start)
+  const b = f.resolveSpans.find((x) => x.ticket === 't-b')
+  assert.ok(aSpans.length >= 2, `应发生内部重试：${JSON.stringify(f.resolveSpans)}`)
+  const a1 = aSpans[0]
+  const lastA = aSpans[aSpans.length - 1]
+  const base = a1.start
+  assert.ok(aSpans[0].end - base < 2500, `首次 429 应在 2.5s 内返回：${a1.end - base}ms`)
+  // 场景有效性：第 4 秒时点必须处于「首次 429 已返回、后续重试仍在途」窗口内
+  assert.ok(lastA.start < base + 4000 && lastA.end > base + 4000,
+    `4s 时点应处于重试在途窗口：a1End=+${Math.round(a1.end - base)}ms lastStart=+${Math.round(lastA.start - base)}ms lastEnd=+${Math.round(lastA.end - base)}ms`)
+  assert.ok(!b || b.start >= lastA.end,
+    `429 已返回且重试在途期间不得并发启动备选：b.start=+${b ? Math.round(b.start - base) : null}ms lastA.end=+${Math.round(lastA.end - base)}ms`)
 })

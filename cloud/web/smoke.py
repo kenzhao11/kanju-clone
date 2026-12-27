@@ -73,8 +73,8 @@ listing_status, listing_body = request('/tv/' + TV_KEY + '/api.php/provide/vod?'
 try:
     listing = json.loads(listing_body)
     total = int(listing.get('total') or 0)
-# Use a stable multi-episode title so /lines can verify an existing episode.
-first_id = 'av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4'
+    # Use a stable multi-episode title so /lines can verify an existing episode.
+    first_id = 'av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4'
 except Exception:
     total, first_id = 0, ''
 record('tv-list', listing_status, 200, listing_status == 200 and total > 0, {'total': total})

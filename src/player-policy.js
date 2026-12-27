@@ -184,6 +184,11 @@ export function prefetchEntryMatches(entry, quality, preferred = '') {
   return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
 }
 
+// 非手选且本次起播未带 preferred（API 参数）时，自动换线才套五层官方顺序。
+export function shouldApplyOfficialFiveTierSwitch({ manualKey = '', preferred = '' } = {}) {
+  return !manualKey && !preferred
+}
+
 // 非手选自动换线按官方优先五层顺序（currentLabel 传原站默认线 label，缺省回退失败线桶）；同层稳定。
 export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
   const bucket = lineLanguageBucket(currentLabel)

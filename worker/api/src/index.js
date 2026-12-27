@@ -586,34 +586,45 @@ async function resolveEpisode(env, ep, budget, owner = '', timing = null) {
     timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: 0, cache: true })
     return hit.value
   }
-  await throttle()
   let attempts = 1
-  let cookie = await getGuest(env, false, false, budget, owner, timing, io).catch(() => '')
-  let r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
-  const exhausted = isGuestExhaustedText(r.text) || r.status === 402
-  const sessionRequired = r.status === 401 && /playback_user_session_required/.test(r.text)
-  if (exhausted || sessionRequired) {
-    if (exhausted) await markGuestExhaustedByCookie(env, cookie)
-    cookie = await getGuest(env, true, true, budget, owner, timing, io).catch(() => '')
-    attempts++
-    r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
-    if (isGuestExhaustedText(r.text) || r.status === 402) await markGuestExhaustedByCookie(env, cookie)
+  let emitted = false
+  const emitResolve = (extra = {}) => {
+    if (!timing || emitted) return
+    emitted = true
+    timing({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), cache: false, ...extra })
   }
-  if (r.status < 200 || r.status >= 300) {
-    const err = new Error(`HTTP ${r.status} ${r.text.slice(0, 140)}`)
-    err.body = r.text
-    timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: Math.max(0, attempts - 1), cache: false })
-    throw err
+  try {
+    await throttle()
+    let cookie = await getGuest(env, false, false, budget, owner, timing, io).catch(() => '')
+    let r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
+    const exhausted = isGuestExhaustedText(r.text) || r.status === 402
+    const sessionRequired = r.status === 401 && /playback_user_session_required/.test(r.text)
+    if (exhausted || sessionRequired) {
+      if (exhausted) await markGuestExhaustedByCookie(env, cookie)
+      cookie = await getGuest(env, true, true, budget, owner, timing, io).catch(() => '')
+      attempts++
+      r = await signedFetch(env, `/v1/playback/resolve/${ep.token}?view=compact`, { cookie, budget })
+      if (isGuestExhaustedText(r.text) || r.status === 402) await markGuestExhaustedByCookie(env, cookie)
+    }
+    if (r.status < 200 || r.status >= 300) {
+      const err = new Error(`HTTP ${r.status} ${r.text.slice(0, 140)}`)
+      err.body = r.text
+      emitResolve({ retries: Math.max(0, attempts - 1), result: 'error', reason: `http_${r.status}` })
+      throw err
+    }
+    const value = JSON.parse(r.text)
+    // 纯数据缓存（TTL 60s，key=ep.token，不存 Promise）：容量封顶 200 条，先进先出淘汰最旧条目防无限增长。
+    if (resolveCache.size >= 200) {
+      const oldestKey = resolveCache.keys().next().value
+      if (oldestKey !== undefined) resolveCache.delete(oldestKey)
+    }
+    resolveCache.set(ep.token, { at: Date.now(), value })
+    emitResolve({ retries: Math.max(0, attempts - 1), result: 'ok' })
+    return value
+  } catch (error) {
+    emitResolve({ retries: Math.max(0, attempts - 1), result: 'error', reason: String(error?.message || error).slice(0, 80) })
+    throw error
   }
-  const value = JSON.parse(r.text)
-  // 纯数据缓存（TTL 60s，key=ep.token，不存 Promise）：容量封顶 200 条，先进先出淘汰最旧条目防无限增长。
-  if (resolveCache.size >= 200) {
-    const oldestKey = resolveCache.keys().next().value
-    if (oldestKey !== undefined) resolveCache.delete(oldestKey)
-  }
-  resolveCache.set(ep.token, { at: Date.now(), value })
-  timing?.({ phase: 'resolveEpisode', ms: Date.now() - started, d1Ms: d1Ms(), retries: Math.max(0, attempts - 1), cache: false })
-  return value
 }
 
 // 原站对 resolve-line 会按会话/IP 限流（实测 Worker 侧曾返回 429），
@@ -707,12 +718,13 @@ function sniff(buf, contentType = '') {
   return 'unknown'
 }
 
-async function inspectHls(url, signal, budget) {
+async function inspectHls(url, signal, budget, timing = null, line = null) {
   const result = await inspectHlsResource(url, {
     fetchImpl: (resource, options) => fetch(resource, { ...options, headers: { ...options.headers, 'user-agent': UA } }),
     timeoutMs: 5000,
     signal,
     budget,
+    timing: timing ? (span) => timing({ ...span, provider: line?.provider || '', label: line?.label || '', relay: false }) : undefined,
   })
   if (!result.ok) return result
   const first = result.firstSegment
@@ -724,7 +736,7 @@ async function inspectHls(url, signal, budget) {
   }
 }
 
-async function inspectMp4(url, signal, budget) {
+async function inspectMp4(url, signal, budget, timing = null, line = null) {
   const countedFetch = createCountedFetch(
     (resource, options) => fetch(resource, { ...options, headers: { ...options.headers, 'user-agent': UA } }),
     budget
@@ -741,7 +753,7 @@ async function inspectMp4(url, signal, budget) {
     const len = r.headers.get('content-range') || r.headers.get('content-length') || ''
     const buf = await readBounded(r, 1024 * 1024)
     const kind = sniff(buf, ct)
-    if (kind === 'hls') return inspectHls(url, signal, budget)
+    if (kind === 'hls') return inspectHls(url, signal, budget, timing, line)
     if (kind === 'image') return { ok: false, kind: 'image', error: 'placeholder_image' }
     if (kind === 'html') return { ok: false, kind: 'page', error: 'not_video' }
     if (kind !== 'mp4') return { ok: false, kind, error: 'not_video' }
@@ -766,7 +778,7 @@ async function inspectSource(url, signal, budget, timing = null, line = null) {
     const fingerprint = result.firstBytes.byteLength > 1024 ? `hls-bytes:${await sha(result.firstBytes)}` : null
     return { ...result, fingerprint }
   })
-  return inspectMp4(url, signal, budget)
+  return inspectMp4(url, signal, budget, timing, line)
 }
 
 // ---------- 播放 ----------
@@ -1380,9 +1392,14 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     ? strictLine ? [requestedHit] : [requestedHit, ...lines.filter((line) => line !== requestedHit)]
     : lines
   const tried = []
-  const probeOne = async (line, signal) => {
-    const lineStartedAt = timing ? Date.now() : 0
-    const recordLineProbe = (result, reason = '') => timing?.({ phase: 'line_probe', ms: Date.now() - lineStartedAt, provider: line.provider, label: line.label, result, reason })
+  const probeOne = async (line, signal, state = null) => {
+    const probeState = state || { recorded: false }
+    const lineStartedAt = timing ? Date.now() : (probeState.startedAt || 0)
+    const recordLineProbe = (result, reason = '') => {
+      if (probeState.recorded || !timing) return
+      probeState.recorded = true
+      timing({ phase: 'line_probe', ms: Date.now() - lineStartedAt, provider: line.provider, label: line.label, result, reason })
+    }
     if (!budget.canSpend(1)) { recordLineProbe('deferred', 'probe_budget_exceeded'); return { line, ok: false, deferred: true, error: 'probe_budget_exceeded' } }
     let url = line.url
     let fromCache = false
@@ -1500,13 +1517,19 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   const FAST_PLAY_TOTAL_MS = fastBudgets.totalMs
   const fastElapsed = () => Date.now() - playStartedAt
   const attemptedFastLines = new Set()
+  const recordTimeoutProbe = (line, state) => {
+    if (!timing || state.recorded) return
+    state.recorded = true
+    timing({ phase: 'line_probe', ms: Date.now() - state.startedAt, provider: line.provider, label: line.label, result: 'failed', reason: 'probe_timeout' })
+  }
   const probeOneBounded = async (line, ms) => {
     const controller = new AbortController()
+    const state = { recorded: false, startedAt: timing ? Date.now() : 0 }
     const timer = setTimeout(() => controller.abort(), ms)
     try {
       return await Promise.race([
-        probeOne(line, controller.signal).catch(() => null),
-        new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), ms)),
+        probeOne(line, controller.signal, state).catch(() => null),
+        new Promise((resolve) => setTimeout(() => { recordTimeoutProbe(line, state); resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }) }, ms)),
       ])
     } finally { clearTimeout(timer) }
   }
@@ -1710,8 +1733,10 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     let prefixTimer = null
     const acceptable = (item) => {
       if (!item?.ok) return false
-      // D-a 第 3 步：同语言桶没有 1080P 官方线回退原站默认线时，不能被前端 quality=1080 门槛拦掉。
-      if (!preferred && startOd && !startOff1080InLang.length && item.line === startOd) return true
+      // 非手选、无 preferred 且有原站默认桶：官方层（五层 rank<4）按层级优先，不被网页默认 quality=1080
+      // 的实测清晰度门槛挤给低层采集线（与同层官方 ticket 首探成功直接返回保持一致）；
+      // 原站默认线在无同桶 1080 官方时保留既有豁免（D-a 第 3 步）。preferred / 无默认记录保持原清晰度门槛。
+      if (!preferred && startOd && (startRank(item.line) < 4 || (!startOff1080InLang.length && item.line === startOd))) return true
       const q = Number(item.height || item.variantHeight) || 0
       return requestedQuality <= 0 || q >= requestedQuality
     }
@@ -1749,11 +1774,12 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       const cap = startedIdx === 0 ? fastBudgets.earlyProbeTimeoutMs : Math.min(fastBudgets.earlyProbeTimeoutMs, Math.max(800, Math.round(fastBudgets.earlyProbeTimeoutMs * 0.25)))
       const ms = Math.max(800, Math.min(cap, budgetLeft))
       const controller = new AbortController()
+      const state = { recorded: false, startedAt: timing ? Date.now() : 0 }
       const timer = setTimeout(() => controller.abort(), ms)
       try {
         return await Promise.race([
-          probeOne(line, controller.signal).catch(() => null),
-          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), ms)),
+          probeOne(line, controller.signal, state).catch(() => null),
+          new Promise((resolve) => setTimeout(() => { recordTimeoutProbe(line, state); resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }) }, ms)),
         ])
       } finally { clearTimeout(timer) }
     }
@@ -1892,7 +1918,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         provider: item.line.provider,
         label: item.line.label,
         key: lineKey(item.line.provider, item.line.label),
-        group: item.line.group,
+        group: item.line.group || (isOfficialLineLabel(item.line) ? 'official' : 'normal'),
+        originDefault: !!item.line.originDefault,
         mode: item.line.ticket ? 'ticket' : 'direct',
         status: probeStatus(item),
         quality: Number(item.height || item.variantHeight) || 0,

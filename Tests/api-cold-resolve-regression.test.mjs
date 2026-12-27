@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import worker from '../worker/api/src/index.js'
-import { autoSwitchCandidates, sortSameLanguageOfficial1080First, rankPlayableLines } from '../src/player-policy.js'
+import { autoSwitchCandidates, sortSameLanguageOfficial1080First, rankPlayableLines, shouldApplyOfficialFiveTierSwitch } from '../src/player-policy.js'
 
 
 function parseServerTiming(header = '') {
@@ -41,9 +41,10 @@ function parseServerTiming(header = '') {
 
 const schema = readFileSync(new URL('../worker/api/schema.sql', import.meta.url), 'utf8')
 const segment = readFileSync(new URL('./fixtures/avc-1080.ts', import.meta.url))
+const segment720 = readFileSync(new URL('./fixtures/avc-720.ts', import.meta.url))
 let fixtureId = 0
 
-function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, mediaDelayMs = {}, mediaFailures = {}, d1DelayMs = {}, relay = false }) {
+function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, mediaDelayMs = {}, mediaFailures = {}, media720 = [], episodeFailure = '', d1DelayMs = {}, relay = false }) {
   const showId = 'cold-regression-' + (++fixtureId)
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
@@ -80,11 +81,15 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, m
       if (failures.includes(ticket)) return Response.json({ code: 'unavailable' }, { status: 503 })
       return Response.json({ line: { url: 'https://media.example/' + ticket + '.m3u8' } })
     }
-    if (/^\/v1\/playback\/resolve\//.test(url.pathname)) return Response.json({ current_episode: { episode_number: 1 }, line_options: options })
+    if (/^\/v1\/playback\/resolve\//.test(url.pathname)) {
+      if (episodeFailure === 'throw') throw new Error('upstream socket reset')
+      if (episodeFailure === 'bad-json') return new Response('{not-json', { status: 200, headers: { 'content-type': 'application/json' } })
+      return Response.json({ current_episode: { episode_number: 1 }, line_options: options })
+    }
     if (url.hostname === 'media.example') {
       const mediaPart = (map) => Object.entries(map).find(([part]) => url.pathname.includes(part))?.[1]
       const delay = Number(mediaPart(mediaDelayMs)) || 0
-      if (delay) await sleep(delay)
+      if (delay) await new Promise((resolve) => { const t = setTimeout(resolve, delay); init?.signal?.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true }) })
       const failure = mediaPart(mediaFailures)
       if (failure && url.pathname.endsWith('.m3u8')) {
         const cors = failure === 'cors'
@@ -95,13 +100,15 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, m
         Object.defineProperty(response, 'url', { value: url.href })
         return response
       }
-      if (url.pathname.endsWith('.m3u8')) {
-        const response = new Response('#EXTM3U\n#EXTINF:4,\nsegment.ts', { headers: { 'content-type': 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
+      if (url.pathname.endsWith('.m3u8') || url.pathname.endsWith('/sniff-hls-stream')) {
+        const stem = url.pathname.split('/').pop().replace(/\.m3u8$/, '')
+        const response = new Response(`#EXTM3U\n#EXTINF:4,\n${stem}.ts`, { headers: { 'content-type': url.pathname.includes('sniff-hls') ? 'application/octet-stream' : 'application/vnd.apple.mpegurl', 'access-control-allow-origin': '*' } })
         Object.defineProperty(response, 'url', { value: url.href })
         return response
       }
       if (url.pathname.endsWith('.ts')) {
-        const response = new Response(segment, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
+        const body = media720.some((part) => url.pathname.includes(part)) ? segment720 : segment
+        const response = new Response(body, { headers: { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' } })
         Object.defineProperty(response, 'url', { value: url.href })
         return response
       }
@@ -488,3 +495,104 @@ test('计时 502 也返回 Server-Timing 与 memory_cache，且并发 resolveTic
     assert.ok(tickets.some((s) => s.desc.provider === provider && Number(s.desc.d1Ms) >= 300), `${provider} 应有自身包含 ~350ms meta D1 查询的 resolveTicket：${JSON.stringify(tickets.map((s) => [s.desc.provider, s.desc.d1Ms]))}`)
   }
 })
+
+test('quality=1080 下实测 720 的同桶官方不被低层 1080 采集挤掉：直链并行与 ticket 首探结果一致', async (t) => {
+  for (const mode of ['direct', 'ticket']) {
+    const offUrl = mode === 'direct' ? 'https://media.example/official-hd720.m3u8' : 'resolve://t-off720'
+    const colUrl = mode === 'direct' ? 'https://media.example/collect-main.m3u8' : 'resolve://t-collect-1080'
+    const f = fixture(t, {
+      defaultLine: { provider: 'collect-1080', label: '1080P采集专线' },
+      options: [
+        { provider_id: 'collect-1080', label: '1080P采集专线', url: colUrl },
+        { provider_id: 'official-hd720', label: '高清-官方H', url: offUrl },
+      ],
+      media720: ['official-hd720', 't-off720'],
+    })
+    const response = await f.request('&quality=1080&debug_timing=1')
+    const body = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(body))
+    assert.equal(body.provider, 'official-hd720', `${mode} 模式都应落高优先级 720 官方而非低层 1080 采集：${JSON.stringify({ provider: body.provider, quality: body.quality })}`)
+    assert.equal(Number(body.quality), 720, `${mode} 模式样本实测清晰度确为 720：${body.quality}`)
+  }
+})
+
+test('网页五层自动换线仅在非手选且本次 API preferred 为空时启用，全量 options 带 originDefault', () => {
+  assert.equal(shouldApplyOfficialFiveTierSwitch({ manualKey: '', preferred: '' }), true)
+  assert.equal(shouldApplyOfficialFiveTierSwitch({ manualKey: 'official|官方E', preferred: '' }), false)
+  assert.equal(shouldApplyOfficialFiveTierSwitch({ manualKey: '', preferred: 'official-r' }), false)
+  const playerSource = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
+  assert.ok(playerSource.includes("activePlayPreferred = requestedLine ? '' : String(preferred || '')"), '起播时记录实际传给 API 的 preferred')
+  assert.ok(playerSource.includes('shouldApplyOfficialFiveTierSwitch({ manualKey: manualLineKey, preferred: activePlayPreferred })'), '换线判定用 activePlayPreferred 而非换线时的 lastSuccessfulProvider')
+  const indexSource = readFileSync(new URL('../worker/api/src/index.js', import.meta.url), 'utf8')
+  assert.ok(indexSource.includes('originDefault: !!item.line.originDefault'), '完整探测 options 带 originDefault')
+})
+
+test('resolveEpisode 上游 fetch 抛错与 2xx 坏 JSON 时 502 仍带 resolveEpisode 失败计时', async (t) => {
+  for (const episodeFailure of ['throw', 'bad-json']) {
+    const f = fixture(t, {
+      defaultLine: { provider: 'official-v', label: '1080P-官方V' },
+      options: [{ provider_id: 'official-v', label: '1080P-官方V', url: 'https://media.example/ep-x.m3u8' }],
+      episodeFailure,
+    })
+    const response = await f.request('&debug_timing=1')
+    assert.equal(response.status, 502, `${episodeFailure} 应回 502`)
+    const header = response.headers.get('server-timing') || ''
+    const reSpans = parseServerTiming(header).filter((s) => s.name === 'resolveEpisode')
+    assert.equal(reSpans.length, 1, `${episodeFailure} 应恰好一条 resolveEpisode 计时：${header}`)
+    assert.equal(reSpans[0].desc.result, 'error')
+    assert.equal(reSpans[0].desc.cache, 'false')
+    assert.match(reSpans[0].desc.d1Ms || '', /^\d+$/)
+  }
+})
+
+test('无 .m3u8 后缀嗅探为 HLS 的线路也输出该线的 m3u8 与 segment 计时', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-sniff', label: '1080P-官方S' },
+    options: [{ provider_id: 'official-sniff', label: '1080P-官方S', url: 'https://media.example/sniff-hls-stream' }],
+  })
+  const response = await f.request('&debug_timing=1')
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  const spans = parseServerTiming(response.headers.get('server-timing') || '')
+  const m3u8 = spans.filter((s) => s.name === 'm3u8' && s.desc.provider === 'official-sniff' && s.desc.result === 'ok')
+  const seg = spans.filter((s) => s.name === 'segment' && s.desc.provider === 'official-sniff')
+  assert.ok(m3u8.length >= 1, '嗅探 HLS 应有 m3u8 计时')
+  assert.ok(seg.length >= 1, '嗅探 HLS 应有 segment 计时')
+})
+
+test('有界探测超时在业务返回前写入 line_probe probe_timeout 且不拖延到慢流结束', async (t) => {
+  // 场景 1：单条快路径 probeOneBounded 超时（ticket 解析快、媒体 6s 才回，预算内 3.4s 左右超时）。
+  const fastF = fixture(t, {
+    defaultLine: { provider: 'official-slow', label: '1080P-官方S' },
+    options: [
+      { provider_id: 'official-slow', label: '1080P-官方S', url: 'resolve://t-slow-a' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'https://media.example/fast-r.m3u8' },
+    ],
+    mediaDelayMs: { 't-slow-a.m3u8': 6000 },
+  })
+  const started1 = Date.now()
+  const r1 = await fastF.request('&debug_timing=1')
+  const b1 = await r1.json()
+  const elapsed1 = Date.now() - started1
+  assert.equal(r1.status, 200, JSON.stringify(b1))
+  const timeoutSpans1 = parseServerTiming(r1.headers.get('server-timing') || '').filter((s) => s.name === 'line_probe' && s.desc.provider === 'official-slow' && s.desc.reason === 'probe_timeout')
+  assert.ok(timeoutSpans1.length >= 1, 'probeOneBounded 超时必须在响应头留下 line_probe probe_timeout')
+  assert.ok(elapsed1 < 5600, `超时应按原预算及时接力，不等 6s 慢流（也不因计时拖延）：${elapsed1}ms`)
+
+  // 场景 2：并行提前返回块 probeWithTimeout 超时（index0 快失败，index1 与后续候选都慢，块内必须等超时窗口才有结果）。
+  const earlyF = fixture(t, {
+    defaultLine: { provider: 'official-v', label: '1080P-官方V' },
+    options: [
+      { provider_id: 'official-v', label: '1080P-官方V', url: 'https://media.example/fast-fail-v.m3u8' },
+      { provider_id: 'official-r', label: '1080P-官方R', url: 'https://media.example/slow-r.m3u8' },
+      { provider_id: 'official-u', label: '1080P-官方U', url: 'https://media.example/slow-u.m3u8' },
+    ],
+    mediaFailures: { 'fast-fail-v.m3u8': 403 },
+    mediaDelayMs: { 'slow-r.m3u8': 3500, 'slow-u.m3u8': 3500 },
+  })
+  const r2 = await earlyF.request('&debug_timing=1')
+  assert.ok([200, 502].includes(r2.status), `状态可接受：${r2.status}`)
+  const timeoutSpans2 = parseServerTiming(r2.headers.get('server-timing') || '').filter((s) => s.name === 'line_probe' && s.desc.reason === 'probe_timeout' && ['official-r', 'official-u'].includes(s.desc.provider))
+  assert.ok(timeoutSpans2.length >= 1, 'probeWithTimeout 超时也必须留下该线的 line_probe probe_timeout')
+})
+

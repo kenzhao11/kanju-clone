@@ -15,7 +15,7 @@ import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap, shouldPrefetchNext, prefetchPreferredProvider, shouldRememberLine, canAutoUpgradeToOfficial1080, autoUpgradeCandidates } from '../player-policy.js'
-import { sortSameLanguageOfficial1080First, prefetchEntryMatches } from '../player-policy.js'
+import { sortSameLanguageOfficial1080First, prefetchEntryMatches, shouldApplyOfficialFiveTierSwitch } from '../player-policy.js'
 import { resolvePrefetchPlay } from '../prefetch-play.js'
 import {
   FILL_MODES,
@@ -957,6 +957,7 @@ let currentLineKey = ''
 // 用户手选的线路（provider|label）。为空表示这次播放不是手选的，允许自动换线。
 let manualLineKey = ''
 let lastSuccessfulProvider = ''
+let activePlayPreferred = ''
 const STATUS_TIP = { dup: '该线路串集，已停用', dead: '线路不可用', empty: '线路为空', member: '需要会员或更高等级', unknown: '', ok: '' }
 
 // 线路标识与合并放到 player-policy 里，便于单测。
@@ -2113,7 +2114,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
     const wasPlaying = playbackWanted
     const requestedProviders = new Set(candidates.map((option) => option.provider))
     let ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: 1080 })
-    if (preferSameLanguageOfficial1080 && !manualLineKey) {
+    if (preferSameLanguageOfficial1080 && shouldApplyOfficialFiveTierSwitch({ manualKey: manualLineKey, preferred: activePlayPreferred })) {
       const allOptions = lineOptions(epIdx)
       const defaultLabel = allOptions.find((o) => o.originDefault)?.label || ''
       const failedLabel = allOptions.find((o) => lineKeyOf(o) === currentLineKey)?.label || ''
@@ -2262,6 +2263,8 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   if (!requestedLine && !preferred) {
     try { preferred = localStorage.getItem(`kj-line:${show.id}`) || '' } catch {}
   }
+  // 记录本次起播实际传给 /api/play 的 preferred：换线是否套五层只看它，不看换线时已变化的 lastSuccessfulProvider。
+  activePlayPreferred = requestedLine ? '' : String(preferred || '')
   await proxyReady
   if (generation !== playGeneration) return
   const playQuality = fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080

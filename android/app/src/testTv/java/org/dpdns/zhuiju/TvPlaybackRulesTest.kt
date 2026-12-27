@@ -111,12 +111,13 @@ class TvPlaybackRulesTest {
         assertFalse(softPref.temporary)
     }
 
-    // 0.1.17 契约变更：8 秒没出首帧直接切下一条线路，不再同线路临时切软解重试。
+    // 0.1.18：第一段收到响应头后，第二段 8 秒没出首帧直接切下一条线路，不再同线路临时切软解重试。
     @Test fun firstFrameTimeoutSwitchesLineDirectlyWithoutSoftwareRetry() {
         val s = LineSwitchSession(listOf("默认", "1080P-官方S"))
         s.start("默认", 0L)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(7_999L).type)
-        val d = s.tick(8_000L)
+        assertEquals(LineSwitchDecisionType.STAY, s.onPlayResponseHeaders(302, 100L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(100L + 7_999L).type)
+        val d = s.tick(100L + 8_000L)
         assertEquals(LineSwitchDecisionType.SWITCH_LINE, d.type)
         assertEquals("1080P-官方S", d.nextLine)
     }

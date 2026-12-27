@@ -196,6 +196,10 @@ internal class FakeTvPlayer : TvPlayer {
     var playbackSpeed = 1f
     var prepareFailures = 0
     var autoFirstFrameOnListen = true
+    var autoResponseHeaders = true
+    var responseStatusCode = 302
+    var finalMediaUrl: String? = null
+    private var networkObserver: TvNetworkObserver? = null
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
     val preparedUrls: MutableList<String> = mutableListOf()
@@ -218,7 +222,12 @@ internal class FakeTvPlayer : TvPlayer {
         if (prepareFailures > 0) { prepareFailures -= 1; throw TvDataException("片源校验失败") }
         preparedUrls.add(url)
         preparedHls.add(hls)
+        if (autoResponseHeaders) networkObserver?.onPlayResponseHeaders(responseStatusCode, android.os.SystemClock.uptimeMillis())
+        finalMediaUrl?.let { networkObserver?.onFinalMediaUrl(it) }
     }
+    override fun setNetworkObserver(observer: TvNetworkObserver?) { networkObserver = observer }
+    fun emitResponseHeaders(statusCode: Int = 302) { networkObserver?.onPlayResponseHeaders(statusCode, android.os.SystemClock.uptimeMillis()) }
+    fun emitFinalMediaUrl(url: String) { networkObserver?.onFinalMediaUrl(url) }
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         playing = playWhenReady
         listeners.toList().forEach { it.onIsPlayingChanged(playWhenReady) }
@@ -500,9 +509,14 @@ class TvComposeUiTest {
     }
 
     // 0.1.17 契约变更：5xx 先在 8 秒窗口内同线路重试一次，第二次 5xx 才立即切下一条。
+    // 0.1.18 契约变更：两段计时下 /play 302 之后到出首帧是第二段 8 秒窗口，5xx 在该窗口内同线路重试一次；
+    // 因此前两条假播放器不在 prepare 时自动出首帧（否则 502 变成已出首帧后的播放中错误），第三条线路自动出首帧。
     @Test fun asynchronousHttp502RetriesOnceThenFailsOverWithoutBlockingError() {
         val players = mutableListOf<FakeTvPlayer>()
-        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        tvPlayerFactory = {
+            val index = players.size
+            FakeTvPlayer().also { it.autoFirstFrameOnListen = index >= 2; players.add(it); player = it }
+        }
         startPlayback()
         val first = players.single()
         rule.runOnIdle { first.positionMs = 41_000L; first.failPlayback("HTTP 502 play unavailable") }

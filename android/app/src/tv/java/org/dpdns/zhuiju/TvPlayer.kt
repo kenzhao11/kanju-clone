@@ -11,7 +11,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlayer
@@ -41,15 +40,19 @@ internal interface TvPlayer {
     fun release()
     fun addListener(listener: Player.Listener)
     fun createView(context: Context): View
+    fun setNetworkObserver(observer: TvNetworkObserver?) {}
 }
 
 @androidx.media3.common.util.UnstableApi
 internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) : TvPlayer {
-    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-        .setConnectTimeoutMs(15_000)
-        .setReadTimeoutMs(25_000)
-        .setAllowCrossProtocolRedirects(false)
-        .setUserAgent("ZhuijuTV/0.2.0")
+    // 0.1.18：自定义 DataSource 在同一请求内手动跟随重定向，收到 /play 首个响应头即回调（两段计时分界点）。
+    private val httpDataSourceFactory = PlaybackHttpDataSourceFactory(
+        userAgent = "ZhuijuTV/0.2.0",
+        connectTimeoutMs = 15_000,
+        readTimeoutMs = 25_000,
+        allowCrossProtocolRedirects = false,
+    )
+    private var networkObserver: TvNetworkObserver? = null
     private val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy() {
         override fun getMinimumLoadableRetryCount(dataType: Int): Int =
             if (dataType == C.DATA_TYPE_MANIFEST) 0 else 1
@@ -141,7 +144,12 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
     override val playbackState: Int get() = exoPlayer.playbackState
     override val isPlaying: Boolean get() = exoPlayer.isPlaying
 
+    override fun setNetworkObserver(observer: TvNetworkObserver?) {
+        networkObserver = observer
+    }
+
     override fun prepare(url: String, hls: Boolean) {
+        httpDataSourceFactory.beginAttempt(url, networkObserver)
         // 显式指定 MIME：/tv/<key>/play 的地址即使实际返回 MP4 也常以 .m3u8 结尾，
         // 不能依赖 URI 后缀让 Media3 自行猜测。
         val media = MediaItem.Builder().setUri(url)

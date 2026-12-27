@@ -50,38 +50,42 @@ class TvTask017RegressionTest {
         )
     }
 
-    @Test fun startupSevenSecondsStaysAndEightSecondsSwitchesOncePerLine() {
+    // 0.1.18 契约变更：第一段「拿地址」上限 15 秒（旧 0.1.17 从请求起 8 秒算首帧）。
+    @Test fun stage1FourteenSecondsStaysAndFifteenSecondsSwitchesOncePerLine() {
         val s = LineSwitchSession(listOf("默认", "1080P-官方R", "1080P-官方D"))
         s.start("默认", nowMs = 1_000L)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(1_000L + 7_000L).type)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(1_000L + 7_999L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(1_000L + 14_000L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(1_000L + 14_999L).type)
         assertEquals("默认", s.currentLine)
-        val d = s.tick(1_000L + 8_000L)
+        val d = s.tick(1_000L + 15_000L)
         assertEquals(LineSwitchDecisionType.SWITCH_LINE, d.type)
         assertEquals("1080P-官方R", d.nextLine)
         assertEquals("1080P-官方R", s.currentLine)
         assertEquals(listOf("默认", "1080P-官方R"), s.triedLines)
-        // 下一条新线路有自己完整的 8 秒预算
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(8_000L + 1_000L + 7_999L).type)
+        // 下一条新线路从发出 /play 起重新拥有 15 秒第一段预算
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(16_000L + 14_999L).type)
     }
 
-    @Test fun http5xxRetriesOnceWithinEightSecondsAndSucceedsWithoutSwitching() {
+    // 0.1.18：/play 5xx 在第一段 15 秒内同线路重试一次；重试成功收到 302 后进入第二段 8 秒。
+    @Test fun http5xxStage1RetriesOnceWithinFifteenSecondsAndSucceedsWithoutSwitching() {
         val s = LineSwitchSession(listOf("默认", "1080P-官方R"))
         s.start("默认", 0L)
         val retry = s.onHttpError(502, nowMs = 500L)
-        assertEquals(LineSwitchDecisionType.RETRY_SAME_LINE_5XX, retry.type)
+        assertEquals(LineSwitchDecisionType.RETRY_STAGE1_5XX, retry.type)
         assertEquals("默认", s.currentLine)
         assertTrue(s.retried5xx)
         assertEquals("重试同一条线路不应重复排队", listOf("默认"), s.triedLines)
-        assertTrue("首次出首帧才返回可写缓存标记", s.onFirstFrame(nowMs = 2_000L))
-        assertFalse("同一次尝试重复首帧回调不再重复写缓存", s.onFirstFrame(nowMs = 2_100L))
+        assertEquals(LineSwitchDecisionType.STAY, s.onPlayResponseHeaders(302, nowMs = 2_000L).type)
+        assertTrue("首次出首帧才返回可写缓存标记", s.onFirstFrame(nowMs = 2_500L))
+        assertFalse("同一次尝试重复首帧回调不再重复写缓存", s.onFirstFrame(nowMs = 2_600L))
         assertEquals(LineSwitchDecisionType.STAY, s.tick(60_000L).type)
     }
 
-    @Test fun http5xxSecondFailureSwitchesImmediatelyAndDoesNotExtendEightSecondWindow() {
+    // 0.1.18 契约变更：第一段 5xx 重试不重置 15 秒；重试仍 5xx 或 15 秒到就切。
+    @Test fun http5xxStage1SecondFailureSwitchesImmediatelyAndDoesNotExtendFifteenSecondWindow() {
         val s = LineSwitchSession(listOf("默认", "1080P-官方R"))
         s.start("默认", 0L)
-        assertEquals(LineSwitchDecisionType.RETRY_SAME_LINE_5XX, s.onHttpError(502, 500L).type)
+        assertEquals(LineSwitchDecisionType.RETRY_STAGE1_5XX, s.onHttpError(502, 500L).type)
         // 重试后仍失败：立即切，不再第三次重试
         val failAgain = s.onHttpError(503, nowMs = 1_200L)
         assertEquals(LineSwitchDecisionType.SWITCH_LINE, failAgain.type)
@@ -89,12 +93,12 @@ class TvTask017RegressionTest {
         assertTrue(failAgain.previousLineRetried5xx)
         assertEquals(1_200L, failAgain.waitedMs)
 
-        // 5xx 重试后一直不出首帧：仍受原线路开始时刻的 8 秒上限约束（第 8 秒切，而不是重试后第 8 秒）
+        // 5xx 重试后一直没响应头：仍受原请求开始时刻的 15 秒上限约束
         val s2 = LineSwitchSession(listOf("A", "B"))
         s2.start("A", 0L)
         s2.onHttpError(502, 1_000L)
-        assertEquals(LineSwitchDecisionType.STAY, s2.tick(7_999L).type)
-        assertEquals(LineSwitchDecisionType.SWITCH_LINE, s2.tick(8_000L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s2.tick(14_999L).type)
+        assertEquals(LineSwitchDecisionType.SWITCH_LINE, s2.tick(15_000L).type)
     }
 
     @Test fun http4xxSwitchesImmediatelyWithoutRetry() {
@@ -152,7 +156,7 @@ class TvTask017RegressionTest {
         s.start("1080P-官方R", 0L)
         assertEquals(LineSwitchDecisionType.SWITCH_LINE, s.onHttpError(403, 100L).type)
         // 切到第二条「默认」：首次 5xx 先重试一次，重试仍 5xx 再切第三条
-        assertEquals(LineSwitchDecisionType.RETRY_SAME_LINE_5XX, s.onHttpError(502, 200L).type)
+        assertEquals(LineSwitchDecisionType.RETRY_STAGE1_5XX, s.onHttpError(502, 200L).type)
         assertEquals(LineSwitchDecisionType.SWITCH_LINE, s.onHttpError(502, 300L).type)
         val last = s.onHttpError(404, 400L)
         assertEquals(LineSwitchDecisionType.ALL_FAILED, last.type)
@@ -173,24 +177,44 @@ class TvTask017RegressionTest {
         assertFalse(s.manualFailed)
         assertEquals("手动官方Z", s.currentLine)
         assertEquals(45_000L, s.lastPositionMs)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(90_000L).type)
-        assertTrue("手动线路出首帧同样会写成功缓存标记", s.onFirstFrame(90_100L))
+        // 0.1.18 契约变更：手动线路同样受第一段 15 秒 / 第二段 8 秒约束；这里在窗口内收到响应头并出首帧。
+        assertEquals(LineSwitchDecisionType.STAY, s.onPlayResponseHeaders(302, 70_100L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(70_100L + 7_999L).type)
+        assertTrue("手动线路出首帧同样会写成功缓存标记", s.onFirstFrame(70_100L + 8_000L))
     }
 
-    @Test fun manuallySelectedLineNeverAutoSwitchesOnTimeoutStallHttpOrDecodeError() {
+    // 0.1.18 契约变更：手动线路同样有两段上限（15s/8s）与 MP4 兜底，但失败只提示、不自动切。
+    @Test fun manuallySelectedLineHasTwoStageLimitsButNeverAutoSwitches() {
         val s = LineSwitchSession(listOf("默认", "1080P-官方R"), manual = true)
         s.beginManual("默认", nowMs = 0L, resumePositionMs = 12_000L)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(60_000L).type) // 超时不切
-        s.onStall(buffering = true, playWhenReady = true, nowMs = 70_000L)
-        assertEquals(LineSwitchDecisionType.STAY, s.tick(100_000L).type) // 卡住 30 秒也不切
-        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s.onHttpError(403, 110_000L).type) // 手动失败只报错不换线
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(14_999L).type)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s.tick(15_000L).type)
 
         val s2 = LineSwitchSession(listOf("A", "B"), manual = true)
         s2.beginManual("A", 0L)
-        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s2.onImmediateFailure("decode_error", 10L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s2.onPlayResponseHeaders(302, 1_000L).type)
+        assertEquals(LineSwitchDecisionType.STAY, s2.tick(1_000L + 7_999L).type)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s2.tick(1_000L + 8_000L).type)
+
         val s3 = LineSwitchSession(listOf("A", "B"), manual = true)
         s3.beginManual("A", 0L)
-        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s3.onHttpError(500, 10L).type)
+        s3.onPlayResponseHeaders(302, 100L)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s3.onHttpError(403, 200L).type)
+
+        val s4 = LineSwitchSession(listOf("A", "B"), manual = true)
+        s4.beginManual("A", 0L)
+        s4.onPlayResponseHeaders(302, 100L)
+        assertEquals(LineSwitchDecisionType.RETRY_STAGE2_5XX, s4.onHttpError(502, 200L).type)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s4.onHttpError(502, 300L).type)
+
+        val s5 = LineSwitchSession(listOf("A", "B"), manual = true)
+        s5.beginManual("A", 0L)
+        assertEquals(LineSwitchDecisionType.RETRY_STAGE1_5XX, s5.onHttpError(500, 10L).type)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s5.onHttpError(500, 20L).type)
+
+        val s6 = LineSwitchSession(listOf("A", "B"), manual = true)
+        s6.beginManual("A", 0L)
+        assertEquals(LineSwitchDecisionType.MANUAL_LINE_FAILED, s6.onImmediateFailure("decode_error", 10L).type)
     }
 
     @Test fun bufferDurationsScaleOnlyMinAndMaxAndCapMaxAt180s() {

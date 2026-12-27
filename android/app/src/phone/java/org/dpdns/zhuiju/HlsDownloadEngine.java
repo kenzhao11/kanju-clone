@@ -130,7 +130,6 @@ public final class HlsDownloadEngine {
                 out.flush();rawOut.getFD().sync();
             }
             requireValid(valid);
-            if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换旧的下载文件");
             File remuxed=new File(root,".remux-"+task.getString("id")+".tmp");
             remuxPassthrough(staging, remuxed);
             if(!remuxed.isFile()||remuxed.length()<=0)throw new IllegalStateException("HLS 转封装输出为空");
@@ -176,6 +175,16 @@ public final class HlsDownloadEngine {
             while (true) {
                 int track = extractor.getSampleTrackIndex();
                 if (track < 0) break;
+                int required = extractor.getSampleSize();
+                if (required > buffer.capacity()) {
+                    int capacity = buffer.capacity();
+                    while (capacity < required) {
+                        if (capacity > Integer.MAX_VALUE / 2) { capacity = required; break; }
+                        capacity *= 2;
+                    }
+                    buffer = java.nio.ByteBuffer.allocate(capacity);
+                }
+                buffer.clear();
                 int size = extractor.readSampleData(buffer, 0);
                 if (size < 0) break;
                 info.offset = 0; info.size = size; info.presentationTimeUs = Math.max(0, extractor.getSampleTime()); info.flags = extractor.getSampleFlags();

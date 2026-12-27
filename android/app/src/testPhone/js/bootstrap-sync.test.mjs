@@ -32,3 +32,11 @@ test('Android bootstrap adds cast keepalive exactly once without editing iOS sou
   assert.equal(occurrences.length, 1, 'Android cast keepalive must appear exactly once');
   assert.ok(!ios.includes('function reportPlaybackActive()'), 'cast keepalive belongs to the Android patch');
 });
+
+test('Android bootstrap is valid JavaScript with the cast keepalive patch', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  execFileSync('node', ['--check', androidPath], { encoding: 'utf8' });
+  assert.ok(android.includes('if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen'));
+  assert.equal((android.match(/document\.addEventListener\('visibilitychange'/g) || []).length, 3);
+  assert.equal((android.match(/function reportPlaybackActive\(\)/g) || []).length, 1);
+});

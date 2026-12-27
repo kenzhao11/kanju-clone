@@ -37,10 +37,8 @@ export async function probeTieredCandidates(lines, probe, { concurrency = 2, bud
           winner = settled.result
         }
       }
-      if (winner) return { winner, results, attempted }
-      if (shouldStop()) return { winner: null, results, attempted }
+      if (winner || shouldStop()) return { winner, results, attempted, settled: Promise.allSettled([...active.values()]) }
     }
   }
-  return { winner: null, results, attempted }
+  return { winner: null, results, attempted, settled: Promise.resolve() }
 }
-

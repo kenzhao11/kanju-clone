@@ -120,8 +120,31 @@ function fixture(t, { options, defaultLine, failures = [], ticketDelayMs = {}, m
   sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run(showId, 0, 1, episodeToken)
   sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(showId, defaultLine.provider, defaultLine.label)
   t.after(() => sqlite.close())
-  return { sqlite, showId, env, resolveLog, request: (query = '') => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env) }
+  return { sqlite, showId, env, resolveLog, request: (query = '', ctx) => worker.fetch(new Request('https://worker.example/api/play?show=' + showId + '&ep=0' + query), env, ctx) }
 }
+
+test('同层竞速返回后 waitUntil 覆盖另一条在途探测的失败落盘', async (t) => {
+  const f = fixture(t, {
+    defaultLine: { provider: 'official-fast', label: '1080P-官方F' },
+    options: [
+      { provider_id: 'official-fast', label: '1080P-官方F', url: 'https://media.example/winner-fast.m3u8' },
+      { provider_id: 'official-slow', label: '1080P-官方S', url: 'https://media.example/late-failure.m3u8' },
+    ],
+    mediaDelayMs: { 'late-failure.m3u8': 500 },
+    mediaFailures: { 'late-failure.m3u8': 403 },
+  })
+  const background = []
+  const completed = new Set()
+  const response = await f.request('', { waitUntil(task) { background.push(task); task.then(() => { completed.add(task) }) } })
+  const body = await response.json()
+  assert.equal(body.provider, 'official-fast')
+  assert.ok(background.length >= 1)
+  assert.ok(background.some((task) => !completed.has(task)), '返回获胜线路时慢探测仍在途')
+  await Promise.all(background)
+  const failure = f.sqlite.prepare('SELECT status FROM sources WHERE show_id=? AND provider=?').get(f.showId, 'official-slow')
+  assert.ok(failure, 'waitUntil 完成前必须完成慢探测失败落盘')
+  assert.notEqual(failure.status, 'ok')
+})
 
 test('英语默认桶软熔断的并行备选来自英语桶', async (t) => {
   const f = fixture(t, {

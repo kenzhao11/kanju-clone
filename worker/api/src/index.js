@@ -1791,13 +1791,15 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
     stopping = true
     if (winner || fallbackOk || tentativeFallback) {
       // 在途探测后台收尾；未启动的线不再探，避免达标后继续烧子请求/CPU。
-      if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
-      else workers.catch(() => {})
+      const settled = workers.then((outcome) => outcome.settled).catch(() => {})
+      if (ctx?.waitUntil) ctx.waitUntil(settled)
+      else settled.catch(() => {})
       return returnSeq(winner || fallbackOk || tentativeFallback)
     }
     if (workerOutcome === 'deadline') {
-      if (ctx?.waitUntil) ctx.waitUntil(workers.catch(() => {}))
-      else workers.catch(() => {})
+      const settled = workers.then((outcome) => outcome.settled).catch(() => {})
+      if (ctx?.waitUntil) ctx.waitUntil(settled)
+      else settled.catch(() => {})
       const err = new Error('线路探测超时，请稍后重试')
       err.status = 502
       err.retryable = true

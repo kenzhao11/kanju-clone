@@ -4,6 +4,39 @@ import { probeTierGroups, probeTieredCandidates } from '../worker/api/src/probe-
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+test('winner returns immediately with a settlement promise covering in-flight failure recording', async () => {
+  let releaseSlow
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve })
+  const calls = []
+  let failureSaved = false
+  const outcome = await probeTieredCandidates([
+    { provider: 'winner', tier: 1 },
+    { provider: 'slow', tier: 1 },
+    { provider: 'deferred', tier: 1 },
+    { provider: 'lower', tier: 4 },
+  ], async (line) => {
+    calls.push(line.provider)
+    if (line.provider === 'slow') {
+      await slowGate
+      failureSaved = true
+      throw new Error('late probe failure')
+    }
+    return { line, ok: true }
+  }, { recentFailures: new Set(['deferred']) })
+
+  assert.equal(outcome.winner.line.provider, 'winner')
+  assert.equal(failureSaved, false)
+  assert.ok(outcome.settled instanceof Promise)
+  let settled = false
+  outcome.settled.then(() => { settled = true })
+  await Promise.resolve()
+  assert.equal(settled, false)
+  releaseSlow()
+  await outcome.settled
+  assert.equal(failureSaved, true)
+  assert.deepEqual(calls, ['winner', 'slow'])
+})
+
 test('same-tier second wave starts without waiting for both first probes', async () => {
   const started = Date.now()
   const calls = []

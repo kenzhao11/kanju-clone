@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneCastKeepAliveTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:20:48" hostname="KEN的ROG幻14" time="1.155">
+  <properties/>
+  <testcase name="longPauseDoesNotHitClientOrUpstreamTimeouts" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.106"/>
+  <testcase name="exitCastRequestsForegroundServiceStop" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.433"/>
+  <testcase name="foregroundServiceHoldsLocksAndStopReleasesEverything" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.19"/>
+  <testcase name="activityDestroyedBySystemWhileCastingKeepsServerRunning" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.174"/>
+  <testcase name="castPageKeepsScreenOnWhileOpen" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.151"/>
+  <testcase name="serverKeepsServingRangeAfterClientDropsMidStream" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.045"/>
+  <testcase name="manifestDeclaresCastForegroundService" classname="org.dpdns.zhuiju.PhoneCastKeepAliveTest" time="0.056"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

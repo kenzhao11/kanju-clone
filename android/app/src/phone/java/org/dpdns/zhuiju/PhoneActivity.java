@@ -88,7 +88,8 @@ public final class PhoneActivity extends Activity {
     private static boolean isSupportedDownloadAction(String action) {
         return "downloadBatch".equals(action) || "downloadSync".equals(action)
                 || "downloadControl".equals(action) || "deleteDownload".equals(action) || "myDownloads".equals(action) || "offlineSpeed".equals(action)
-                || "playLocal".equals(action) || "openInOtherPlayer".equals(action) || "castOnline".equals(action);
+                || "playLocal".equals(action) || "openInOtherPlayer".equals(action) || "castOnline".equals(action)
+                || "openBatterySettings".equals(action);
     }
 
     private static boolean isTrustedBridgeMessage(String origin, boolean mainFrame) {
@@ -234,6 +235,7 @@ public final class PhoneActivity extends Activity {
             sendDownloadSnapshot(true); return;
         }
         if ("myDownloads".equals(action)) { startActivity(new Intent(this,PhoneDownloadLibraryActivity.class)); sendDownloadSnapshot(); return; }
+        if ("openBatterySettings".equals(action)) { PhoneCastBatteryGuard.openSettings(this); return; }
         if ("playLocal".equals(action)) { openLocalPlayback(payload.optString("path", "")); return; }
         if ("openInOtherPlayer".equals(action)) { openInOtherPlayer(payload.optString("path", "")); return; }
         if ("castOnline".equals(action)) { openCastOnline(payload); return; }
@@ -505,7 +507,7 @@ public final class PhoneActivity extends Activity {
 
     private String bootstrapInjection() {
         String actions = bridgeScriptHandler != null && !originAwareBridgeUnsupported
-                ? "{playerFullscreen:true,playbackActive:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true,castOnline:true}" : "{}";
+                ? "{playerFullscreen:true,playbackActive:true,downloadBatch:true,downloadSync:true,downloadControl:true,deleteDownload:true,myDownloads:true,playLocal:true,openInOtherPlayer:true,castOnline:true,openBatterySettings:true}" : "{}";
         return "<script>window.__zhuijuAndroidHost=true;window.__zhuijuAndroidNativeActions=Object.freeze(" + actions
                 + ");</script><script src=\"/__zhuiju_app__/bootstrap.js\"></script>";
     }

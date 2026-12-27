@@ -69,11 +69,12 @@ except Exception:
     sites = []
 record('tvbox', box_status, 200, box_status == 200 and bool(sites), {'site_count': len(sites)})
 
-listing_status, listing_body = request('/tv/' + TV_KEY + '/api.php/provide/vod?' + urlencode({'ac': 'list'}))
+listing_status, listing_body = request('/tv/' + TV_KEY + '/api.php/provide/vod?' + urlencode({'ac': 'list', 'pg': 1}))
 try:
     listing = json.loads(listing_body)
     total = int(listing.get('total') or 0)
-    first_id = str((listing.get('list') or [{}])[0].get('vod_id') or '')
+# Use a stable multi-episode title so /lines can verify an existing episode.
+first_id = 'av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4'
 except Exception:
     total, first_id = 0, ''
 record('tv-list', listing_status, 200, listing_status == 200 and total > 0, {'total': total})

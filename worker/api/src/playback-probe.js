@@ -114,11 +114,13 @@ async function fetchPart(fetchImpl, url, signal, range, limit) {
   return body
 }
 
-export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5000, signal, depth = 0, maxDepth = 3, budget } = {}) {
+export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5000, signal, depth = 0, maxDepth = 3, budget, timing } = {}) {
   if (depth > maxDepth) return { ok: false, kind: 'hls', error: 'variant_depth_exceeded' }
   fetchImpl = createCountedFetch(fetchImpl, budget)
   if (depth === 0) signal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
   const probeStarted = Date.now()
+  const playlistStarted = probeStarted
+  const fetchStarted = Date.now()
   let response
   let text
   try {
@@ -128,8 +130,10 @@ export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5
     if (response.body?.getReader) text = new TextDecoder().decode(await readBounded(response, 1024 * 1024, { requireComplete: true }))
     else text = await response.text()
   } catch (error) {
+    if (depth === 0) timing?.({ phase: 'm3u8', ms: Date.now() - fetchStarted, relay: false, result: 'failed' })
     return { ok: false, kind: 'hls', error: error?.message === 'probe_budget_exceeded' ? 'probe_budget_exceeded' : 'fetch_failed' }
   }
+  if (depth === 0) timing?.({ phase: 'm3u8', ms: Date.now() - fetchStarted, relay: false, result: response.ok ? 'ok' : 'failed' })
   if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, kind: 'hls', error: 'not_m3u8' }
   if (depth === 0 && Date.now() - probeStarted >= timeoutMs) return { ok: false, kind: 'hls', error: 'probe_timeout' }
 
@@ -150,7 +154,7 @@ export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5
     const softFailures = []
     for (const variant of variants) {
       if (signal.aborted || Date.now() - probeStarted >= timeoutMs) break
-      const probe = await inspectHlsResource(variant.url, { fetchImpl, timeoutMs, signal, depth: depth + 1, maxDepth })
+      const probe = await inspectHlsResource(variant.url, { fetchImpl, timeoutMs, signal, depth: depth + 1, maxDepth, timing })
       if (!probe.ok && isSoftProbeFailure(probe.error)) softFailures.push(probe.error)
       if (!probe.ok || signal.aborted || Date.now() - probeStarted >= timeoutMs) continue
       if (probe.height === 1080) return probe
@@ -202,10 +206,12 @@ export async function inspectHlsResource(url, { fetchImpl = fetch, timeoutMs = 5
     firstSegment = mediaResource(segments[0], base)
     segment = await fetchPart(fetchImpl, firstSegment, signal, byteRange(lastTag('#EXT-X-BYTERANGE:')), 8 * 1024 * 1024)
   } catch (error) {
+    timing?.({ phase: 'segment', ms: Date.now() - started, relay: false })
     if (error?.message === 'probe_budget_exceeded') return { ok: false, kind: 'hls', error: 'probe_budget_exceeded' }
     const reason = /^(http_\d+|incomplete|cors_blocked)$/.test(error.message) ? error.message : 'unavailable'
     return { ok: false, kind: 'hls', error: `first_segment_${reason}` }
   }
+  timing?.({ phase: 'segment', ms: Date.now() - started, relay: false })
   const firstSegmentMs = Date.now() - started
   if (!segment.byteLength) return { ok: false, kind: 'hls', error: 'first_segment_empty' }
   if (decryptionKey) {

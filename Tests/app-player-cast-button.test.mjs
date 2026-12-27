@@ -7,7 +7,7 @@ const css = read('src/styles-premium.css')
 const playerJs = read('src/pages/player.js')
 
 test('App 壳内单独放开 .pl-btns-m，浏览器端仍保持隐藏', () => {
-  assert.match(css, /(?:^|\})\s*\.pl-btns-m\s*\{\s*display:\s*none\s*!important\s*\}/, '浏览器默认隐藏规则必须保留')
+  assert.match(css, /(?:^|\})\s*\.pl-btns-m\s*\{\s*display:\s*none\s*!important\s*;?\s*\}/, '浏览器默认隐藏规则必须保留')
   assert.match(css, /body\.is-native-app\s+\.pl-btns\s+\.pl-btns-m\s*\{[^}]*display:\s*flex\s*!important/, '只在 body.is-native-app 下显示 .pl-btns-m')
 })
 

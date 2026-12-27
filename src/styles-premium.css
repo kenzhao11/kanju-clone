@@ -418,6 +418,11 @@ body.hbo-detail-page.hbo-watching .topbar.hbo-nav { background: var(--bg) !impor
 .pl-btns { gap: 8px; }
 .pl-btns-l, .pl-btns-r { gap: 6px; }
 .pl-btns-m { display: none !important; }
+/* App 壳注入的投屏按钮（Android #androidCastBtn、iOS #iosCastButton[data-ios-cast]）都在 .pl-btns-m：
+   只在原生壳里放开该容器与投屏按钮；浏览器端仍隐藏。全屏按钮在 .pl-btns-r 且 order:2，仍在最右。 */
+body.is-native-app .pl-btns .pl-btns-m { display: flex !important; }
+body.is-native-app .pl-btns-m #androidCastBtn { display: inline-flex !important; }
+body.is-native-app .pl-btns-m [data-ios-cast] { display: inline-flex !important; }
 .plb { width: 40px; height: 40px; min-width: 40px; border-radius: 6px; color: #fff; }
 .plb:hover { background: rgba(255, 255, 255, .14); }
 .plb.on { color: var(--accent); }

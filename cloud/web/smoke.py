@@ -73,16 +73,17 @@ listing_status, listing_body = request('/tv/' + TV_KEY + '/api.php/provide/vod?'
 try:
     listing = json.loads(listing_body)
     total = int(listing.get('total') or 0)
-    # Use a stable multi-episode title so /lines can verify an existing episode.
-    first_id = 'av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4'
+    listed_id = str((listing.get('list') or [{}])[0].get('vod_id') or '')
 except Exception:
-    total, first_id = 0, ''
-record('tv-list', listing_status, 200, listing_status == 200 and total > 0, {'total': total})
+    total, listed_id = 0, ''
+record('tv-list', listing_status, '200 with non-empty list and vod_id', listing_status == 200 and total > 0 and bool(listed_id), {'total': total})
+# Use a stable multi-episode title so /lines can verify an existing episode.
+lines_show_id = 'av_qBF0SXorOOBUQyczQiSg7f6npu2l1eNp5hPQMKlm50Ux0Un8Xi1rQSalqPB-_JWygT2Rk4GbmjIaOU4'
 
 lines_status = 0
 line_count = 0
-if first_id:
-    lines_status, lines_body = request('/tv/' + TV_KEY + '/lines?' + urlencode({'show': first_id, 'ep': 0}))
+if lines_show_id:
+    lines_status, lines_body = request('/tv/' + TV_KEY + '/lines?' + urlencode({'show': lines_show_id, 'ep': 0}))
     try:
         line_count = len(json.loads(lines_body).get('options') or [])
     except Exception:

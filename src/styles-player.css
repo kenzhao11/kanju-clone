@@ -68,6 +68,11 @@
 .plb { appearance: none; border: 0; background: transparent; color: #fff; height: 38px; min-width: 38px; padding: 0 5px; border-radius: 8px; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; position: relative; display: inline-grid; place-items: center; }
 .plb.plb-download { width: auto; min-width: 38px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .plb.plb-download span { white-space: nowrap; }
+/* 右组始终贴控制栏最右，左起顺序固定为下载→设置→全屏（全屏在最右）；只改布局不改显示隐藏。 */
+.pl .pl-btns > .pl-btns-r { margin-left: auto !important; }
+.pl #plCtrl .pl-btns-r #btnDownload { order: 1; margin-left: 0; }
+.pl #plCtrl .pl-btns-r #btnGear { order: 2; margin-left: 0; }
+.pl #plCtrl .pl-btns-r #btnFull { order: 3; margin-right: 0; }
 /* 只在普通浏览器播放中隐藏侧栏卡片里的下载按钮，避免与控制栏下载重复；App 壳不加此类。 */
 body.web-dl-browser-host .pw.hbo-watching .pw-card .pw-acts [data-pw-act="dl"] { display: none !important; }
 @media (max-width: 380px) {

@@ -1,6 +1,9 @@
 package org.dpdns.zhuiju;
 
 import android.content.Context;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -88,7 +91,7 @@ public final class HlsDownloadEngine {
             if(line.startsWith("#EXT-X-MEDIA-SEQUENCE:")){mediaSeq=Long.parseLong(line.substring(line.indexOf(':')+1).trim());seq=mediaSeq;continue;}
             if(line.startsWith("#EXT-X-KEY:")){String attrs=line.substring(line.indexOf(':')+1);String method=attribute(attrs,"METHOD"),format=attribute(attrs,"KEYFORMAT");if(format!=null&&!"identity".equals(format))throw new IllegalArgumentException("不支持的 HLS KEYFORMAT: "+format);if("NONE".equals(method)){key=null;iv=null;}else if("AES-128".equals(method)){key=resource(playlist,attribute(attrs,"URI"));String raw=attribute(attrs,"IV");iv=raw==null?null:hex(raw);}else throw new IllegalArgumentException("不支持的 HLS 加密方式: "+method);continue;}
             if(line.startsWith("#EXT-X-MAP:")){String attrs=line.substring(line.indexOf(':')+1);URL nextMap=resource(playlist,attribute(attrs,"URI"));long nextOffset=0,nextLength=0;String value=attribute(attrs,"BYTERANGE");if(value!=null){Range r=range(value,0);nextLength=r.length;nextOffset=r.offset;}if(mapSeen&&(!nextMap.equals(map)||nextOffset!=mapOffset||nextLength!=mapLength))throw new IllegalArgumentException("不支持 HLS 初始化段切换");map=nextMap;mapOffset=nextOffset;mapLength=nextLength;mapSeen=true;continue;}
-            if(line.equals("#EXT-X-DISCONTINUITY")||line.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE:"))throw new IllegalArgumentException("不支持 HLS discontinuity 时间轴切换");
+            if(line.equals("#EXT-X-DISCONTINUITY")||line.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE:"))continue;
             if(line.startsWith("#EXT-X-BYTERANGE:")){String value=line.substring(line.indexOf(':')+1);String[] pair=value.trim().split("@",2);try{rangeLen=Long.parseLong(pair[0]);if(rangeLen<=0)throw new NumberFormatException();rangeOffset=pair.length==2?Long.parseLong(pair[1]):-1;if(rangeOffset< -1)throw new NumberFormatException();}catch(NumberFormatException e){throw new IllegalArgumentException("无效 BYTERANGE",e);}continue;}
             if(line.startsWith("#EXT-X-PART:")||line.startsWith("#EXT-X-PRELOAD-HINT:")||line.startsWith("#EXT-X-SKIP:")||line.startsWith("#EXT-X-SESSION-KEY:"))throw new IllegalArgumentException("不支持的低延迟/增量 HLS 标签: "+line.substring(0,Math.min(32,line.length())));
             if(line.startsWith("#EXTINF:")){String raw=line.substring(line.indexOf(':')+1).split(",",2)[0].trim();try{duration=Double.parseDouble(raw);}catch(NumberFormatException e){throw new IllegalArgumentException("无效 EXTINF 时长",e);}if(duration<=0)throw new IllegalArgumentException("无效 EXTINF 时长");continue;}
@@ -128,7 +131,8 @@ public final class HlsDownloadEngine {
             }
             requireValid(valid);
             if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换旧的下载文件");
-            if(!staging.renameTo(target))throw new IllegalStateException("无法保存合成文件");
+            remuxPassthrough(staging, target);
+            if(staging.exists()&&!staging.delete())throw new IllegalStateException("无法清理转封装临时文件");
             deleteTree(tmp);
             if(bundle.exists())deleteTree(bundle);
             return target;
@@ -146,6 +150,31 @@ public final class HlsDownloadEngine {
         return error;
     }
     private static void copyInto(File source,java.io.OutputStream out)throws Exception{try(InputStream in=new FileInputStream(source)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
+    private static void remuxPassthrough(File source, File target) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaMuxer muxer = null;
+        try {
+            extractor.setDataSource(source.getAbsolutePath());
+            muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int[] tracks = new int[extractor.getTrackCount()]; int count = 0;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) tracks[count++] = muxer.addTrack(format);
+            }
+            if (count == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
+            muxer.start();
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(1024 * 1024);
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(MediaFormat.KEY_MIME);
+                if (mime == null || !(mime.startsWith("audio/") || mime.startsWith("video/"))) continue;
+                extractor.selectTrack(i); int outTrack = i < count ? i : 0;
+                while (true) { int size = extractor.readSampleData(buffer, 0); if (size < 0) break; info.offset = 0; info.size = size; info.presentationTimeUs = extractor.getSampleTime(); info.flags = extractor.getSampleFlags(); muxer.writeSampleData(outTrack, buffer, info); extractor.advance(); }
+                extractor.unselectTrack(i);
+            }
+        } finally { try { if (muxer != null) muxer.stop(); } catch (RuntimeException ignored) {} if (muxer != null) muxer.release(); extractor.release(); }
+    }
     private static String safeTargetName(JSONObject task){
         String name="";
         try{name=task.optString("name","");}catch(Exception ignored){}

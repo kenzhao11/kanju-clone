@@ -1,5 +1,12 @@
 # Android 回归记录
 
+## 0.1.33/code45 对齐 iOS build36–38 与 12-23/24 bootstrap 改动（本地待审）
+- 合入基线：分支 feat/android-sync-ios-b38 从 main 创建，合入 tag v0.1.32-code43；合并时保留 main 的 Android TV manifest 与回归记录。未改 iOS 文件，2619dea 的 keepalive 由 Android 同步补丁生成且只出现一次。
+- 同步修复：scripts/sync-android-bootstrap.mjs 的批量下载锚点跟进 iOS syncNowPlaying()；下载快照锚点迁移到 main 当前的 tasks.filter(...) 结构；REG-046 补丁锚点改为 prepareLayout()，从安卓 bootstrap 单独注入镜像暂停豁免与 playbackActive 保活。
+- 回归：bootstrap-sync.test.mjs 增加 keepalive 唯一性及 iOS 正本隔离断言；node --test android/app/src/testPhone/js/bootstrap-sync.test.mjs 3/3 通过，node scripts/sync-android-bootstrap.mjs --check 通过，memcap.py 2048 MB 执行。
+- iOS 对照：build36 下载库与 DLNA 在线投屏由 PhoneActivity.java、PhoneCastActivity.java、PhoneCastService.java 实现；AirPlay 仅适用于 iOS。build37 离线投屏由 PhoneOfflinePlayerActivity.java 的 offline-cast 按钮与 PhoneCastActivity.java 本地文件分支实现；build38 锁屏保活由 PhoneCastService.java WakeLock/WifiLock 与 PhoneOfflinePlayerActivity.java syncKeepScreenOn() 实现。12-23/24 播放页下载复用 bootstrap resolveEpisodeUrl() /api/play，按页面来源执行；1080P 官方优先仅见于下载 PhoneDownloadLinePolicy.java，普通播放排序属于 fix/official-v-play 排除范围。
+- 版本：Phone versionName 0.1.33、versionCode 45（44 留给 perf/instant-play-s1）。不合 main、不部署、不跑云端 CI；真机验收由 Hark 在 S20 执行。
+
 ## TV 下一集导航修复合入 main（2026-12-23，合并提交待推送）
 - **审核**：审核开发复审通过；确认自动完播末集保留完成记录且不跳集，并确认首集“上一集”、末集“下一集”按钮不重播。
 - **合并内容**：`fix/tv-next-episode` 的数值集索引导航与首末集 `null` 边界修复；未改后端、未碰密钥文件、未做真机测试。

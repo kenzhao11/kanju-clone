@@ -102,7 +102,7 @@ def check(cond, label):
 
 # 0) Public homepage (logged-in website checks are done separately in browser)
 r, ms = get(BASE + "/")
-html = r.text if r.status_code == 200 else ""
+html = r.content.decode('utf-8', errors='replace') if r.status_code == 200 else ""
 title = re.search(r"<title[^>]*>([^<]*)</title>", html, re.I)
 rec("homepage", r, ms, {"title": title.group(1).strip() if title else None, "bytes": len(r.content)})
 check(r.status_code == 200, "homepage 200")
@@ -220,7 +220,7 @@ if COOKIE:
     for name, path in [
         ("api_health", "/api/health"),
         ("api_list", "/api/list?cat=tv&page=1&limit=3"),
-        ("api_play", "/api/play?show=" + requests.utils.quote(name or "折月亮") + "&ep=1"),
+        ("api_play", "/api/play?show=" + requests.utils.quote(first_id or "折月亮") + "&ep=0"),
 
     ]:
         r, ms = get(BASE + path, name)

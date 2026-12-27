@@ -24,3 +24,11 @@ test('android bootstrap carries no verified gate but keeps android deltas', asyn
   // iOS 正本不得被安卓补丁污染：安卓专有符号只允许出现在安卓副本
   assert.ok(!ios.includes('__zhuijuAndroidHost'), 'iOS source must stay platform-clean');
 });
+
+test('Android bootstrap adds cast keepalive exactly once without editing iOS source', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  const occurrences = android.match(/function reportPlaybackActive\(\)/g) || [];
+  assert.equal(occurrences.length, 1, 'Android cast keepalive must appear exactly once');
+  assert.ok(!ios.includes('function reportPlaybackActive()'), 'cast keepalive belongs to the Android patch');
+});

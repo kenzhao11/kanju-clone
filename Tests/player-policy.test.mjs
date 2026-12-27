@@ -21,7 +21,8 @@ test('available 1080p is preferred over an unverified remembered 720p line', () 
     { provider: 'fullhd', label: '1080P', quality: 1080, status: 'unknown' },
     { provider: 'broken', label: '1080P', quality: 1080, status: 'dead' },
   ], { preferred: 'remembered' })
-  assert.deepEqual(ranked.map((line) => line.provider), ['fullhd', 'uhd', 'remembered'])
+  // 统一优先顺序（2026-12-27）：1080P 优先于记住的 720P；4K 线按新规则排最后（旧断言是 4K 在 720 前）。
+  assert.deepEqual(ranked.map((line) => line.provider), ['fullhd', 'remembered', 'uhd'])
 })
 
 test('failed candidates are skipped without cycling back', () => {

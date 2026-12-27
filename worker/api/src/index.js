@@ -1522,8 +1522,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       for (let i = 0; i < earlyCandidates.length; i++) {
         const item = seqResults[i]
         if (!item) {
-          if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
-          if (!force && seqStartedAt[i] && !prefixTimer) {
+          // force（前面的线等了 1.5 秒还没结果）：跳过它继续看后面有没有已达标的线，
+          // 不能在这里读 item.ok 抛错（会让提前返回失效，白等慢首条超时）。
+          if (force) continue
+          if (seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
+          if (seqStartedAt[i] && !prefixTimer) {
             prefixTimer = setTimeout(() => checkEarly(true), 1600)
           }
           return

@@ -184,15 +184,30 @@ export function prefetchEntryMatches(entry, quality, preferred = '') {
   return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
 }
 
-// A2.3 首地址明确 media error 换线时：同语言桶的 1080P 官方线排最前，其余保持 rankPlayableLines 原相对顺序（稳定排序）。
+// 非手选且本次起播未带 preferred（API 参数）时，自动换线才套五层官方顺序。
+export function shouldApplyOfficialFiveTierSwitch({ manualKey = '', preferred = '' } = {}) {
+  return !manualKey && !preferred
+}
+
+// 非手选自动换线按官方优先五层顺序（currentLabel 传原站默认线 label，缺省回退失败线桶）；同层稳定。
 export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
   const bucket = lineLanguageBucket(currentLabel)
-  const isTarget = (o) => lineLanguageBucket(o?.label || '') === bucket && isOfficial1080(o) && !isPremiumOrOverseas(o)
+  const rank = (option) => {
+    const sameBucket = lineLanguageBucket(option?.label || '') === bucket
+    const premium = isPremiumOrOverseas(option)
+    const official = option?.group === 'official' || /^(official|bytevod|bytedance)/i.test(String(option?.provider || '')) || /官方/.test(String(option?.label || ''))
+    const official1080 = qualityRank(option?.label || '') === 1080 && official
+    if (sameBucket && official1080 && !premium) return 0
+    if (sameBucket && official && !premium) return 1
+    if (!sameBucket && official && !premium) return official1080 ? 2 : 3
+    if (sameBucket && !premium) return 4
+    return 5
+  }
   return [...(rankedList || [])]
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
-      const ta = isTarget(a.item) ? 0 : 1
-      const tb = isTarget(b.item) ? 0 : 1
+      const ta = rank(a.item)
+      const tb = rank(b.item)
       return ta !== tb ? ta - tb : a.index - b.index
     })
     .map((x) => x.item)

@@ -15,7 +15,7 @@ import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
 import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap, shouldPrefetchNext, prefetchPreferredProvider, shouldRememberLine, canAutoUpgradeToOfficial1080, autoUpgradeCandidates } from '../player-policy.js'
-import { sortSameLanguageOfficial1080First, prefetchEntryMatches } from '../player-policy.js'
+import { sortSameLanguageOfficial1080First, prefetchEntryMatches, shouldApplyOfficialFiveTierSwitch } from '../player-policy.js'
 import { resolvePrefetchPlay } from '../prefetch-play.js'
 import {
   FILL_MODES,
@@ -957,6 +957,7 @@ let currentLineKey = ''
 // 用户手选的线路（provider|label）。为空表示这次播放不是手选的，允许自动换线。
 let manualLineKey = ''
 let lastSuccessfulProvider = ''
+let activePlayPreferred = ''
 const STATUS_TIP = { dup: '该线路串集，已停用', dead: '线路不可用', empty: '线路为空', member: '需要会员或更高等级', unknown: '', ok: '' }
 
 // 线路标识与合并放到 player-policy 里，便于单测。
@@ -2041,7 +2042,7 @@ function scheduleStallCheck(generation) {
   stallTimer = setTimeout(() => {
     const suspended = generation !== playGeneration || pending || video.paused || document.visibilityState === 'hidden' || video.seeking || dragging || document.pictureInPictureElement
     stallState = sampleStall(stallState, { now: Date.now(), position: video.currentTime || 0, suspended })
-    if (stallState?.expired) void switchToNextLine(generation)
+    if (stallState?.expired) void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
     else if (!suspended) scheduleStallCheck(generation)
   }, 1_000)
 }
@@ -2091,7 +2092,7 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
         // 缓冲卡死时 paused=false 但进度不动，不能被当成已恢复（2026-11-22 审核 P1-2）。
         const resumed = playbackResumed({ paused: video.paused, ended: video.ended, advancing: playbackAdvancing() })
         if (shouldRetrySwitchAfterRefresh({ wanted: playbackWanted, switching: switchingAutomatically, playing: resumed })) {
-          void switchToNextLine(generation, { afterRefresh: true })
+          void switchToNextLine(generation, { afterRefresh: true, preferSameLanguageOfficial1080 })
         }
       })
       return true
@@ -2113,9 +2114,11 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
     const wasPlaying = playbackWanted
     const requestedProviders = new Set(candidates.map((option) => option.provider))
     let ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: 1080 })
-    if (preferSameLanguageOfficial1080 && !manualLineKey) {
-      const failedLabel = lineOptions(epIdx).find((o) => lineKeyOf(o) === currentLineKey)?.label || ''
-      ordered = sortSameLanguageOfficial1080First(ordered, failedLabel)
+    if (preferSameLanguageOfficial1080 && shouldApplyOfficialFiveTierSwitch({ manualKey: manualLineKey, preferred: activePlayPreferred })) {
+      const allOptions = lineOptions(epIdx)
+      const defaultLabel = allOptions.find((o) => o.originDefault)?.label || ''
+      const failedLabel = allOptions.find((o) => lineKeyOf(o) === currentLineKey)?.label || ''
+      ordered = sortSameLanguageOfficial1080First(ordered, defaultLabel || failedLabel)
     }
     for (const candidate of ordered.slice(0, MAX_AUTO_ALTERNATIVES)) {
       if (generation !== playGeneration || !playbackWanted) return
@@ -2260,6 +2263,8 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   if (!requestedLine && !preferred) {
     try { preferred = localStorage.getItem(`kj-line:${show.id}`) || '' } catch {}
   }
+  // 记录本次起播实际传给 /api/play 的 preferred：换线是否套五层只看它，不看换线时已变化的 lastSuccessfulProvider。
+  activePlayPreferred = requestedLine ? '' : String(preferred || '')
   await proxyReady
   if (generation !== playGeneration) return
   const playQuality = fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080
@@ -2379,7 +2384,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   const startFailureTimer = setTimeout(() => {
     activeFailureTimer = null
     markPlaybackFailure()
-    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
+    if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
   }, 12_000)
   activeFailureTimer = startFailureTimer
   // 预取地址起播 6 秒还没出画面：丢掉缓存，走正常流程重新解析。
@@ -2452,7 +2457,7 @@ function startPlayback() {
         playbackAttemptResultSent = true
         void reportPlaybackResult(show.id, currentProvider, false, activeAttemptId)
       }
-      void switchToNextLine(generation)
+      void switchToNextLine(generation, { preferSameLanguageOfficial1080: !manualLineKey })
     }
     sayPlayStatus('播放器没有开始播放（' + (error?.name || 'Error') + '），请点一下画面重试或选择其他线路。')
   })

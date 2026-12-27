@@ -71,7 +71,7 @@ function fixture(t, { lineOptions, originDefault = null, heights = {} } = {}) {
     sqlite.prepare('INSERT INTO episodes(show_id,idx,number,token) VALUES(?,?,?,?)').run(id, 0, 1, `${id}-1`)
     if (originDefault) sqlite.prepare('INSERT INTO origin_defaults(show_id,provider,label) VALUES(?,?,?)').run(id, originDefault.provider, originDefault.label)
   }
-  return { request, seed, sqlite, fetchLog, resolveLog }
+  return { request, seed, sqlite, fetchLog, resolveLog, env }
 }
 
 test('D1: 原站默认 720 官方B 时，同默认语言桶有 1080P 官方线则落 1080P 官方线，不先探 720 默认', async (t) => {
@@ -209,9 +209,17 @@ test('D9a: 原站默认本身是 1080P 官方时，缓存里其它 checked_at �
   f.seed('d-cache-od1080')
   f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-3 minutes'))").run('d-cache-od1080', 0, 'official-v', '1080P-官方V', 'https://media.example/odv.m3u8', 'hls', 1080)
   f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-1 minutes'))").run('d-cache-od1080', 0, 'official-r', '1080P-官方R', 'https://media.example/odr.m3u8', 'hls', 1080)
-  const j = await (await f.request('/api/play?show=d-cache-od1080&ep=0')).json()
-  assert.equal(j.error, undefined, JSON.stringify(j))
-  assert.equal(j.provider, 'official-v', `原站默认 1080 官方应保留优先，不被更新时间新的同档线抢占：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+  let d1Queries = 0
+  const origPrepare = f.env.DB.prepare.bind(f.env.DB)
+  f.env.DB.prepare = (sql) => { d1Queries++; return origPrepare(sql) }
+  try {
+    const j = await (await f.request('/api/play?show=d-cache-od1080&ep=0')).json()
+    assert.equal(j.error, undefined, JSON.stringify(j))
+    assert.equal(j.provider, 'official-v', `原站默认 1080 官方应保留优先，不被更新时间新的同档线抢占：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+    assert.ok(d1Queries <= 4, `D9a 命中快取路径 D1 查询不能超过 4 次，实际 ${d1Queries}`)
+  } finally {
+    f.env.DB.prepare = origPrepare
+  }
 })
 
 test('D9b: 原站默认 720 时，多条同桶 1080P 官方缓存按历史成功率选，而不是按 checked_at 最新选（审核返工）', async (t) => {
@@ -226,7 +234,15 @@ test('D9b: 原站默认 720 时，多条同桶 1080P 官方缓存按历史成功
   f.sqlite.prepare("INSERT INTO sources(show_id,ep_idx,provider,label,url,kind,quality,status,checked_at) VALUES(?,?,?,?,?,?,?, 'ok', datetime('now','-1 minutes'))").run('d-cache-rate', 0, 'official-v', '1080P-官方V', 'https://media.example/rv.m3u8', 'hls', 1080)
   f.sqlite.prepare("INSERT INTO provider_playback_stats(show_id,provider,successes,failures) VALUES(?,?,?,?)").run('d-cache-rate', 'official-r', 19, 1)
   f.sqlite.prepare("INSERT INTO provider_playback_stats(show_id,provider,successes,failures) VALUES(?,?,?,?)").run('d-cache-rate', 'official-v', 5, 15)
-  const j = await (await f.request('/api/play?show=d-cache-rate&ep=0')).json()
-  assert.equal(j.error, undefined, JSON.stringify(j))
-  assert.equal(j.provider, 'official-r', `应按历史成功率选 official-r 而不是 checked_at 最新的 official-v：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+  let d1Queries = 0
+  const origPrepare = f.env.DB.prepare.bind(f.env.DB)
+  f.env.DB.prepare = (sql) => { d1Queries++; return origPrepare(sql) }
+  try {
+    const j = await (await f.request('/api/play?show=d-cache-rate&ep=0')).json()
+    assert.equal(j.error, undefined, JSON.stringify(j))
+    assert.equal(j.provider, 'official-r', `应按历史成功率选 official-r 而不是 checked_at 最新的 official-v：${JSON.stringify({ line: j.line, provider: j.provider })}`)
+    assert.ok(d1Queries <= 4, `D9b 命中快取路径 D1 查询不能超过 4 次，实际 ${d1Queries}`)
+  } finally {
+    f.env.DB.prepare = origPrepare
+  }
 })

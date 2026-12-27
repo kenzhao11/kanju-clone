@@ -382,3 +382,40 @@ test('守卫重叠窗口：预取在途（含 502 重试间隙）时独立的普
     delete globalThis.__hboDetailPrefetchActive
   }
 })
+
+test('预取与 resolvePlay 失败分支完全等价：首502可重试+第2次网络失败返回null、level_required分类与请求次数一致（审核返工）', async (t) => {
+  for (const mode of ['retry-then-network-fail', 'level-required']) {
+    let phase = 'formal'
+    const net = { formal: [], pre: [] }
+    const mockFetch = async (input) => {
+      const url = String(input)
+      if (url.includes('/api/health')) return Response.json({ ok: true })
+      if (!url.includes('/api/play')) return new Response('{}', { status: 404 })
+      net[phase].push(url)
+      if (mode === 'retry-then-network-fail') {
+        const n = net[phase].length
+        if (n === 1) return new Response(JSON.stringify({ error: 'upstream_502', retryable: true }), { status: 502 })
+        throw new Error('network down on retry')
+      }
+      return new Response(JSON.stringify({ error: 'level_required:plan' }), { status: 403 })
+    }
+    const { rMod, pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(mockFetch)
+    try {
+      phase = 'formal'
+      const formal = await rMod.resolvePlay('show-fail-eq', 4, '', { quality: 1080, preferred: '' })
+      phase = 'pre'
+      const pre = await pMod.resolvePrefetchPlay('show-fail-eq', 4, { quality: 1080, preferred: '' })
+      assert.deepEqual(pre, formal, `${mode}：预取与正播返回对象必须 deepEqual，正播=${JSON.stringify(formal)} 预取=${JSON.stringify(pre)}`)
+      assert.equal(net.pre.length, net.formal.length, `${mode}：预取请求次数必须等于正播`)
+      if (mode === 'retry-then-network-fail') {
+        assert.equal(pre, null, '首502可重试+第2次网络失败时正播返回 null，预取也应为 null')
+        assert.equal(net.pre.length, 2)
+      } else {
+        assert.equal(pre?.error, 'login_required', `level_required 应分类为 login_required：${JSON.stringify(pre)}`)
+        assert.equal(net.pre.length, 1)
+      }
+    } finally {
+      restoreFetch()
+    }
+  }
+})

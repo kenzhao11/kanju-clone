@@ -868,9 +868,10 @@ function lineStartLangBucket(label = '') {
 async function playFromVerifiedSources(env, showId, idx, targetQuality, preferred = '') {
   if (!showId) return null
   // 有界读取：这一集最多 40 条记录、一次查完；命中路径总共不超过 4 次 D1 查询、0 次上游请求。
-  const rows = await dbAll(env, `SELECT provider,label,url,kind,segments,duration,quality,status,checked_at FROM sources
-    WHERE show_id=? AND ep_idx=? AND url IS NOT NULL AND url<>''
-    ORDER BY checked_at DESC LIMIT 40`, showId, Number(idx)).catch(() => [])
+  // LEFT JOIN 历史成功率（主键 show_id+provider 一对一，不放大行数），一次查询同时带回排序依据。
+  const rows = await dbAll(env, `SELECT sources.provider AS provider,sources.label AS label,sources.url AS url,sources.kind AS kind,sources.segments AS segments,sources.duration AS duration,sources.quality AS quality,sources.status AS status,sources.checked_at AS checked_at,st.successes AS stat_successes,st.failures AS stat_failures FROM sources LEFT JOIN provider_playback_stats st ON st.show_id = sources.show_id AND st.provider = sources.provider
+    WHERE sources.show_id=? AND sources.ep_idx=? AND sources.url IS NOT NULL AND sources.url<>''
+    ORDER BY sources.checked_at DESC LIMIT 40`, showId, Number(idx)).catch(() => [])
   const fresh = rows.filter(freshVerifiedRow)
   if (!fresh.length) return null
   const health = await healthMap(env, showId)
@@ -916,10 +917,8 @@ async function playFromVerifiedSources(env, showId, idx, targetQuality, preferre
     const isOff = (l) => isOfficial1080(l) && !isPremiumOrOverseas(l)
     const sameOff = sameBucket.filter(isOff)
     if (sameOff.length) {
-      // 同桶多条 1080P 官方缓存时按历史成功率（compareLinePriority 同档口径）排序，而不是按 checked_at 先后。
-      const statRows = await env.DB.prepare('SELECT provider, successes, failures FROM provider_playback_stats WHERE show_id=?').bind(showId).all()
-        .then((r) => r?.results || []).catch(() => [])
-      const stats = new Map(statRows.map((s) => [String(s.provider), { successes: Number(s.successes) || 0, failures: Number(s.failures) || 0, total: (Number(s.successes) || 0) + (Number(s.failures) || 0) }]))
+      // 同桶多条 1080P 官方缓存时按历史成功率排序，成功率已随上面 sources 一次查询 JOIN 带回（不增加 D1 查询次数）。
+      const stats = new Map(rows.map((r) => [String(r.provider), { successes: Number(r.stat_successes) || 0, failures: Number(r.stat_failures) || 0, total: (Number(r.stat_successes) || 0) + (Number(r.stat_failures) || 0) }]))
       const byPriority = [...sameOff].sort((a, b) => compareLinePriority(a, b, stats))
       // 原站默认本身就是 1080P 官方时保留默认优先，不被其它缓存更新时间新的同档线抢占。
       chosen = isOff(startOdCache) && byPriority.includes(startOdCache) ? startOdCache : byPriority[0]

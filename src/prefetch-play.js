@@ -1,11 +1,12 @@
 import { PROXY, proxyReady } from './runtime.js'
 
-// 详情预取与 resolvePlay(showId, idx, '', { quality, preferred, strict: false }) 请求完全等价：
-// URL 参数与顺序、headers、45s 超时、retryable（如 502）自动重试一次、返回结构一致。
-// 守卫在 fetch 同步调用瞬间就决定是否挂起：因此每次 fetch 都单独包在同步标记 __hboDetailPrefetchActive
-// 的 try/finally 里（拿到 Promise 立即恢复标记再 await），只放行预取自身的这一次请求（含重试）。
-// 两次请求之间与 await 期间标记恒为 false，重叠窗口内任何普通请求都不会被搭车放行，也不会自动播放。
+// 详情预取与 resolvePlay(showId, idx, '', { quality, preferred, strict: false }) 完全等价：
+// URL 参数与顺序、headers、45s 超时、错误分类与 detail/retryable 字段、retryable 重试一次后的返回值选择均一致。
+// 守卫在 fetch 同步调用瞬间就决定是否挂起：每次 fetch 都单独包在同步标记 __hboDetailPrefetchActive
+// 的 try/finally 里（拿到 Promise 立即恢复标记再 await），只放行预取自身的这一次请求（含重试）；
+// 两次请求之间与 await 期间标记恒为 false，重叠窗口内普通请求仍被守卫挂起。
 async function prefetchAttempt(params) {
+  // Official line tickets may need a second upstream request.
   const timeout = AbortSignal.timeout(45_000)
   const token = localStorage.getItem('kj-auth-token') || ''
   const headers = token ? { authorization: `Bearer ${token}` } : undefined
@@ -17,17 +18,14 @@ async function prefetchAttempt(params) {
   } finally {
     g.__hboDetailPrefetchActive = false
   }
-  try {
-    const r = await resPromise
-    const j = await r.json().catch(() => null)
-    if (!r.ok || !j || j.error) {
-      const reason = j?.error || j?.detail || `HTTP ${r.status}`
-      return { error: /login_required|登录/.test(String(reason)) ? 'login_required' : 'unavailable', detail: reason, retryable: !!j?.retryable }
-    }
-    return j
-  } catch {
-    return null
+  const r = await resPromise
+  const j = await r.json().catch(() => null)
+  if (!r.ok || !j || j.error) {
+    // 把原因带给播放页：会员片 / 线路异常要分开提示；retryable 时上层自动重试一次（见下）
+    const reason = String(j?.error || '')
+    return { error: /login_required|level_required|会员|登录|等级不足/.test(reason) ? 'login_required' : 'unavailable', detail: reason, retryable: !!j?.retryable }
   }
+  return j
 }
 
 export async function resolvePrefetchPlay(showId, idx, { quality = 0, preferred = '' } = {}) {
@@ -38,10 +36,11 @@ export async function resolvePrefetchPlay(showId, idx, { quality = 0, preferred 
     if (Number(quality) > 0) params.set('quality', String(Number(quality)))
     if (preferred) params.set('preferred', preferred)
     const first = await prefetchAttempt(params)
-    let second = null
-    if (first?.retryable) second = await prefetchAttempt(params)
-    return (second?.url || !second?.error) ? (second || first) : first
-  } catch {
-    return null
-  }
+    // 非 strict（详情预取不传 strict），retryable 时与 resolvePlay 一样自动再试一次
+    if (first?.retryable) {
+      const second = await prefetchAttempt(params)
+      return second?.url || !second?.error ? second : first
+    }
+    return first
+  } catch { return null }
 }

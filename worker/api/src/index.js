@@ -7,7 +7,7 @@ import { createCountedFetch, inspectHlsResource } from './playback-probe.js'
 import { mediaDimensions, readBounded } from './media-dimensions.js'
 import { isSoftProbeFailure, probeCandidates, probeStatus, selectPlayable } from './source-selection.js'
 import { createProbeBudget, fastPlayBudgets } from './probe-budget.js'
-import { orderLines, qualityRank } from './line-order.js'
+import { orderLines, qualityRank, compareLinePriority, linePriorityRank } from './line-order.js'
 import { issuePlaybackAttempt, verifyPlaybackAttempt } from './playback-attempt.js'
 import { applyOriginDefault, loadOriginDefault, markOriginDefault, mergeOriginRetry, pickOriginDefaultEpisode, planOriginRetry } from './origin-default.js'
 import { lineKey, matchesLineKey, parseLineKey } from './line-key.js'
@@ -398,6 +398,27 @@ function safeEqual(a, b) {
 // Cloudflare 的 "This promise was created by a request that has since ended"）。
 const throttle = createThrottle(120)
 
+// 主中转降级记录（只存数字时间戳，不存 Promise——跨请求 Promise 会被 Cloudflare 判为失效）。
+// 主中转最近 60 秒内失败过（或单跳超 2.5 秒连续两次）：新请求直接先走 URL2，60 秒后恢复先主后客。
+const RELAY_PRIMARY_COOLDOWN_MS = 60_000
+const RELAY_SLOW_MS = 2500
+let relayPrimaryFailsAt = 0
+let relayPrimarySlowAt = 0
+let relayPrimarySlowCount = 0
+function recordRelayPrimarySlow() {
+  relayPrimarySlowCount += 1
+  if (relayPrimarySlowCount >= 2 && !relayPrimarySlowAt) relayPrimarySlowAt = Date.now()
+}
+function clearRelayPrimarySlow() {
+  relayPrimarySlowCount = 0
+  relayPrimarySlowAt = 0
+}
+export function resetRelayHealth() {
+  relayPrimaryFailsAt = 0
+  relayPrimarySlowAt = 0
+  relayPrimarySlowCount = 0
+}
+
 export async function signedFetch(env, path, { method = 'GET', body, cookie = '', timeout = 20000, signal, budget } = {}) {
   const u = new URL(path, SITE)
   const ts = String(Date.now())
@@ -422,8 +443,16 @@ export async function signedFetch(env, path, { method = 'GET', body, cookie = ''
   // kanju32（CloudFront）按国家封锁，只放国内 IP。配了 CN_RELAY_URL 时经阿里云函数计算（深圳）国内出口转发解析请求；视频不走这里。
   if (env.CN_RELAY_URL && env.CN_RELAY_KEY) {
     const relayUrls = [env.CN_RELAY_URL, env.CN_RELAY_URL2].filter(Boolean)
+    // 主中转最近 60 秒内失败：本请求直接先走备用（URL2）。测试里用 resetRelayHealth() 清记录。
+    const relayCooling = relayUrls.length > 1 && (
+      (relayPrimaryFailsAt > 0 && Date.now() - relayPrimaryFailsAt < RELAY_PRIMARY_COOLDOWN_MS)
+      || (relayPrimarySlowAt > 0 && Date.now() - relayPrimarySlowAt < RELAY_PRIMARY_COOLDOWN_MS)
+    )
+    const ordered = relayCooling ? [...relayUrls].reverse() : relayUrls
     let primaryError
-    for (const relayUrl of relayUrls) {
+    for (const relayUrl of ordered) {
+      const isPrimary = relayUrl === env.CN_RELAY_URL && relayUrls.length > 1
+      const startedAt = Date.now()
       try {
         const rr = await fetch(relayUrl, {
           method: 'POST',
@@ -433,8 +462,14 @@ export async function signedFetch(env, path, { method = 'GET', body, cookie = ''
         })
         const data = await rr.json().catch(() => ({}))
         if (!rr.ok || typeof data.status !== 'number') throw new Error(`cn_relay_failed ${rr.status} ${data.error || ''}`)
+        // 单跳超过 2.5 秒：记一次慢，连续两次就算主中转降级（60 秒内先走备用）。
+        if (isPrimary) {
+          if (Date.now() - startedAt > RELAY_SLOW_MS) recordRelayPrimarySlow()
+          else clearRelayPrimarySlow()
+        }
         return { status: data.status, text: data.text || '', cookies: data.cookies || [] }
       } catch (error) {
+        if (isPrimary) { relayPrimaryFailsAt = Date.now(); clearRelayPrimarySlow() }
         if (relayUrls.length === 1) throw error
         if (!primaryError) {
           primaryError = error
@@ -563,7 +598,9 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
     const r = await signedFetch(env, '/v1/playback/resolve-line', { method: 'POST', body: { ticket }, cookie, timeout: fastPlayBudgets(!!(env.CN_RELAY_URL && env.CN_RELAY_KEY)).resolveTicketTimeoutMs, signal, budget })
     if (r.status >= 200 && r.status < 300) return JSON.parse(r.text)?.line?.url || ''
     const code = (() => { try { return JSON.parse(r.text)?.code || '' } catch { return '' } })()
-    last = { status: r.status, body: r.text, code }
+    // Retry-After（秒）：交给调用方决定是否值得等；>2 秒就换下一条线，不干等。
+    const retryAfterHeader = Number(r.headers?.get?.('retry-after'))
+    last = { status: r.status, body: r.text, code, retryAfterMs: Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader * 1000 : 0 }
     // Cloudflare 免费版每次调用最多 50 个子请求；撞限后任何重试都只会继续失败。
     if (/too many subrequests/i.test(r.text)) break
     const sessionExpired = (r.status === 401 || r.status === 403) && /playback_user_session_required|login_required|session/i.test(r.text)
@@ -590,6 +627,7 @@ async function resolveTicket(env, ticket, signal, retries = 1, budget, owner = '
   err.body = last.body
   err.status = last.status
   err.code = last.code
+  err.retryAfterMs = last.retryAfterMs || 0
   throw err
 }
 
@@ -1209,7 +1247,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   let skip = null
   const lines = orderLines(markOriginDefault(lineOptions(rv), originDefault.provider, originDefault.label).map((line) => ({
     ...line,
-    quality: 0,
+    quality: qualityRank(line.label) || 0,
     stats: successfulProviders.get(line.provider),
   })), successfulProviders).filter((line) => health.get(line.provider)?.verdict !== 'dup')
   const requestedHit = requestedLine ? lines.find((line) => matchesLineKey(line, requestedLine)) : null
@@ -1247,7 +1285,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
           const cached = await cachedSourceUrl(env, showId, idx, line)
           if (cached) { url = cached; fromCache = true } else {
             // 限流不是死线：没有缓存就如实标「未知」，不能把默认线路标 dead 后换别家。
-            return { line, ok: false, url: '', kind: '', error: budgetHit ? 'probe_budget_exceeded' : 'rate_limited', deferred: true }
+            return { line, ok: false, url: '', kind: '', error: budgetHit ? 'probe_budget_exceeded' : 'rate_limited', deferred: true, retryAfterMs: Number(error.retryAfterMs) || 0 }
           }
         } else {
           const detail = error.status ? `resolve_http_${error.status}${error.code ? `_${error.code}` : ''}` : `resolve_${String(error.message).slice(0, 40)}`
@@ -1349,9 +1387,20 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       ])
     } finally { clearTimeout(timer) }
   }
-  if (!requestedLine && !preferred && !strictLine) {
-    const defLine = lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
-    if (defLine) {
+  // 快路径：原站默认 ticket 线，或者调用方带 preferred（点下一集就是这种请求）。
+  // preferred 只单独有界探测这一条，成功立刻返回；失败就落到下面的提前返回块接着试别的线，
+  // 不再走 probeCandidates 全量探测（实测带 preferred 全量要 18 秒）。
+  let tryPreferredSecond = false
+  if (!requestedLine && !strictLine && (preferred || lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup'))) {
+    const preferredLine = preferred
+      ? lines.find((l) => lineKey(l.provider, l.label) === String(preferred) || l.provider === String(preferred))
+      : null
+    const defLine = preferred ? preferredLine : lines.find((l) => l.originDefault && l.ticket && health.get(l.provider)?.verdict !== 'dup')
+    tryPreferredSecond = !!preferred
+    // 明确要求更高清晰度（quality=1080 而 preferred 线只有 720）时，不能为了快把用户降到低清晰度：
+    // 先交给下面的已验证直链快取/完整选线按清晰度挑（审核 P1-1 语义不变）。
+    const preferredQualityOk = !(Number(targetQuality) > 0 && preferredLine && (qualityRank(preferredLine.label) || 0) < Number(targetQuality))
+    if (defLine && (preferredLine ? preferredQualityOk : true)) {
       originTicketAttempted = true
       const fastStartedAt = Date.now()
       attemptedFastLines.add(defLine)
@@ -1380,7 +1429,8 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       }
       // 默认线硬失败/会员/延迟：最多再完整探测下一条（限时），再不行落到下面的并行提前返回块，
       // 不再落回全量重探（全量会把慢线超时再吃一遍，实测拖到 19 秒）。
-      const second = candidates.find((l) => l !== defLine)
+      // preferred 失败后不再走这里的「第二条」，直接落到提前返回块按优先顺序接着试。
+      const second = tryPreferredSecond ? null : candidates.find((l) => l !== defLine)
       if (second && fastElapsed() < fastBudgets.secondGateMs) {
         attemptedFastLines.add(second)
         const item = await probeOneBounded(second, Math.max(600, Math.min(fastBudgets.secondMaxMs, FAST_PLAY_TOTAL_MS - fastElapsed() - fastBudgets.secondReserveMs))).catch(() => null)
@@ -1402,18 +1452,24 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
   // 在途探测在 ctx.waitUntil 后台收尾（失败照旧落盘、撞指纹照旧拉黑，下次请求生效）。
   // 有原站默认记录但默认线是直链时同样走这里（前缀规则保证默认线优先，慢首条并行回归仍成立：
   // 并行启动、好线在慢首条失败前已开始探测）；默认 ticket 线在上面失败后也落到这里（限时重探另一批线）。
-  if (!requestedLine && !preferred && !strictLine) {
-    // 提前返回块内的探测顺序：原站默认 > 官方线（标签含「官方」或 official 组）> 高清标签 > 其余，
-    // 同档保持既有排序。有些官方线 provider_id 不是 official/bytevod（如 dong=1080P-官方D），
-    // 只看 provider 组会把官方线排到采集线后面（喜人奇妙夜默认选茅台的实测问题）。
+  if (!requestedLine && !strictLine) {
+    // 提前返回块内的探测顺序按全端统一优先顺序（line-order.linePriorityRank：
+    // 原站默认 1080P 官方线 > 其余 1080P 官方线 > 其余官方/1080P 采集线 > 4K/海外线），
+    // 同档按历史成功率。preferred 失败后也落到这里接着试（不再走全量探测）。
+    // 有原站默认线路时它排最前（慢首条失败时其余候选仍与它并行探测，WEB-REG 回归）；
+    // 其余候选里直链（非 ticket）更快给出可播地址，排在 ticket 线前面（同档内）。
+    const earlyTier = (l) => {
+      if (l.originDefault) return 0
+      // 同档内直链（非 ticket）排前：不用等上游 resolveTicket，更快出结果。
+      return linePriorityRank(l) * 2 + (l.ticket ? 1 : 0)
+    }
     const earlyCandidates = candidates.filter((l) => !attemptedFastLines.has(l)).sort((a, b) => {
-      const tier = (l) => l.originDefault ? 0 : (/官方|official/i.test(String(l.label || '')) || l.group === 'official' ? 1 : 2)
-      if (tier(a) !== tier(b)) return tier(a) - tier(b)
-      const qa = qualityRank(a.label) || 0
-      const qb = qualityRank(b.label) || 0
-      if (qa !== qb) return qb - qa
-      return candidates.indexOf(a) - candidates.indexOf(b)
+      const ta = earlyTier(a)
+      const tb = earlyTier(b)
+      if (ta !== tb) return ta - tb
+      return compareLinePriority(a, b, successfulProviders)
     })
+    const queueFirstLine = earlyCandidates[0] || null
     const seqProbed = []
     let fallbackOk = null
     let tentativeFallback = null
@@ -1466,8 +1522,11 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
       for (let i = 0; i < earlyCandidates.length; i++) {
         const item = seqResults[i]
         if (!item) {
-          if (!force && seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
-          if (!force && seqStartedAt[i] && !prefixTimer) {
+          // force（前面的线等了 1.5 秒还没结果）：跳过它继续看后面有没有已达标的线，
+          // 不能在这里读 item.ok 抛错（会让提前返回失效，白等慢首条超时）。
+          if (force) continue
+          if (seqStartedAt[i] && Date.now() - seqStartedAt[i] > 1500) return checkEarly(true)
+          if (seqStartedAt[i] && !prefixTimer) {
             prefixTimer = setTimeout(() => checkEarly(true), 1600)
           }
           return
@@ -1482,28 +1541,43 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         }
       }
     }
-    const probeWithTimeout = async (line) => {
+    // 排在前面的线（靠前的 worker 槽）优先：队首线超时上限按剩余总预算收缩，
+    // 但绝不低于 800ms，保证达标线在 deadline 前有机会返回。
+    const probeWithTimeout = async (line, startedIdx = 0) => {
+      // 只有 2 个 worker，且下标靠前的线最重要：worker 取到下标 0（队首）时给它完整上限，
+      // 其余位置的线（下标 > 0）最多等前面窗口的 25%，用完就把槽位让给下一个候选
+      // （原站默认线路在队首时它自己就是下标 0；其余线的慢探测不能挡住可播的备用线）。
+      const budgetLeft = FAST_PLAY_TOTAL_MS - fastElapsed()
+      const cap = startedIdx === 0 ? fastBudgets.earlyProbeTimeoutMs : Math.min(fastBudgets.earlyProbeTimeoutMs, Math.max(800, Math.round(fastBudgets.earlyProbeTimeoutMs * 0.25)))
+      const ms = Math.max(800, Math.min(cap, budgetLeft))
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), fastBudgets.earlyProbeTimeoutMs)
+      const timer = setTimeout(() => controller.abort(), ms)
       try {
         return await Promise.race([
           probeOne(line, controller.signal).catch(() => null),
-          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), fastBudgets.earlyProbeTimeoutMs)),
+          new Promise((resolve) => setTimeout(() => resolve({ line, ok: false, url: line.url || '', kind: '', error: 'probe_timeout' }), ms)),
         ])
       } finally { clearTimeout(timer) }
     }
+    // 本次请求里一旦出现 rate_limited（原站 429 或子请求预算用尽）：不再启动新的并行 worker，
+    // 剩下的线按顺序一条一条试，避免继续把原站打到 429。
+    let rateLimitedSeen = false
+    const WAIT_RETRY_AFTER_MAX_MS = 2000
     const workerLoop = async () => {
-      while (cursor < earlyCandidates.length && !stopping) {
+      while (cursor < earlyCandidates.length && !stopping && !rateLimitedSeen) {
         if (!budget.canSpend(1)) break
         const myIndex = cursor++
         const line = earlyCandidates[myIndex]
         seqStartedAt[myIndex] = Date.now()
-        const item = await probeWithTimeout(line)
+        const item = await probeWithTimeout(line, line === queueFirstLine ? 0 : 1)
         if (!item) continue
         seqResults[myIndex] = item
         seqProbed.push(item)
+        if (item.error === 'rate_limited' || item.error === 'probe_budget_exceeded') rateLimitedSeen = true
         if (!item.ok) {
           await saveSeqFailure(item)
+          // 限流/显式 Retry-After：>2 秒就换下一条线，不干等（resolveTicket 内部重试保持不变，不再加一层）。
+          if ((item.error === 'rate_limited' || Number(item.retryAfterMs) > 0) && Number(item.retryAfterMs) > WAIT_RETRY_AFTER_MAX_MS) rateLimitedSeen = true
           if (item.tentative && (item.mediaUrl || item.url) && !tentativeFallback) tentativeFallback = item
         } else if (item.ok && !fallbackOk) {
           fallbackOk = item
@@ -1511,7 +1585,7 @@ async function playUrl(env, showId, idx, requestedLine = '', targetQuality = 0, 
         checkEarly()
       }
     }
-    const workers = Promise.all(Array.from({ length: Math.min(earlyCandidates.length, 4) }, () => workerLoop()))
+    const workers = Promise.all(Array.from({ length: Math.min(earlyCandidates.length, 2) }, () => workerLoop()))
     // 总 deadline 按全局快速路径预算剩余时间计算（不再从本块起算固定 5 秒，避免默认线超时再叠 5 秒全量）：
     // 此前没有达标线就停启动新探测并收尾，不再落回全量重探
     // （全量重探会把慢线超时再吃一遍，实测出现过 20 秒最慢；无可用线时回可重试错误，
@@ -2493,7 +2567,7 @@ export default {
             group: l.group,
             mode: l.ticket ? 'ticket' : 'direct',
             status: health.get(l.provider)?.verdict || 'unknown',
-            quality: Number(successfulProviders.get(l.provider)?.quality) || 0,
+            quality: Number(successfulProviders.get(l.provider)?.quality) || qualityRank(l.label) || 0,
             successRate: successfulProviders.has(l.provider) && Number(successfulProviders.get(l.provider).total) > 0 ? Number(successfulProviders.get(l.provider).successes || 0) / Number(successfulProviders.get(l.provider).total) : null,
           })),
         })

@@ -14,7 +14,7 @@ import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '
 import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
 import { createPictureClickHandlers, didTouchMove } from '../player-gestures.js'
-import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap } from '../player-policy.js'
+import { nextEpisodeAfter, rankPlayableLines, sampleStall, shouldHandlePlaybackShortcut, shouldPreferHlsJs, shouldShowNextCue, lineKeyOfOption, lineRequestOptions, mergeLineOptionsList, pickStartEpisode, autoSwitchCandidates, autoSwitchPlan, lineLabelOfKey, needsFullLineList, playbackResumed, shouldRetrySwitchAfterRefresh, shouldScheduleRefreshRetry, hlsBufferConfig, nextBufferQualityCap, shouldPrefetchNext, prefetchPreferredProvider, shouldRememberLine, canAutoUpgradeToOfficial1080, autoUpgradeCandidates } from '../player-policy.js'
 import {
   FILL_MODES,
   SPEED_OPTIONS,
@@ -978,6 +978,205 @@ function updateQuality() {
   })
 }
 
+/* ---------------- 记住线路 / 预取下一集 / 自动升级 1080P 官方线 ---------------- */
+
+// 记住线路：只存用户手选的线，或自动播成功且属于第 2、3 档（1080P 官方线）的线。
+// 自动落到第 4、5 档（采集线 / 4K / 海外）的备用线不写 lastSuccessfulProvider，也不写 kj-line。
+function rememberPlayedLine(option, { manual = false } = {}) {
+  if (!option) return
+  if (!shouldRememberLine(option, { manual })) {
+    // 之前记住的同剧线路如果就是这条备用线，也该清掉（不能继续每集先试备用线）。
+    if (lastSuccessfulProvider && lastSuccessfulProvider === option.provider) lastSuccessfulProvider = ''
+    return
+  }
+  lastSuccessfulProvider = option.provider || currentProvider
+  try { localStorage.setItem(`kj-line:${show.id}`, option.provider || currentProvider) } catch {}
+}
+
+function currentOption() {
+  return lineOptions(currentEpIdx()).find((option) => lineKeyOf(option) === currentLineKey)
+    || lineOptions(currentEpIdx()).find((option) => option.provider === currentProvider)
+    || null
+}
+
+// 预取下一集的缓存：key = epIdx，5 分钟有效。
+const prefetchCache = new Map()
+const PREFETCH_TTL_MS = 5 * 60_000
+const PREFETCH_WAIT_MS = 6_000
+
+function cachedPrefetch(epIdx) {
+  const hit = prefetchCache.get(Number(epIdx))
+  if (!hit) return null
+  if (Date.now() - hit.at > PREFETCH_TTL_MS) {
+    prefetchCache.delete(Number(epIdx))
+    return null
+  }
+  return hit
+}
+
+// 预取下一集：当前集播到 60% 或只剩 3 分钟才发。当前线符合「记住线路」条件就带它作 preferred。
+function maybePrefetchNext(epIdx) {
+  if (show?.cat === 'movie') return
+  const next = nextEpisodeAfter(eps, epIdx)
+  if (!next) return
+  if (!shouldPrefetchNext({ duration: video.duration, currentTime: video.currentTime, hasNext: true, isMovie: show?.cat === 'movie' })) return
+  const nextIdx = Number(next.idx)
+  if (prefetchCache.has(nextIdx)) return
+  const current = currentOption()
+  const preferred = prefetchPreferredProvider(current, { manualKey: manualLineKey })
+  // 先占位，避免 timeupdate 连续触发重复请求；失败的预取不留缓存。
+  prefetchCache.set(nextIdx, { at: Date.now(), pending: true, url: '', result: null })
+  void resolvePlay(show.id, nextIdx, '', { preferred, strict: false })
+    .then((result) => {
+      if (result?.url && !result.error) prefetchCache.set(nextIdx, { at: Date.now(), url: result.url, result })
+      else prefetchCache.delete(nextIdx)
+    })
+    .catch(() => prefetchCache.delete(nextIdx))
+}
+
+// 自动升级到 1080P 官方线：没有手选线路、当前在第 4/5 档线、画面已经开始走时，
+// 后台按优先顺序 strict 最多试 2 条 1080P 官方线；候选先用独立的 <video> 验证能真正起播，
+// 验证通过才替换当前播放源（保留进度和倍速）；任何候选失败都完全不碰当前播放，
+// 继续播当前线、不弹提示。每集最多尝试一轮。
+const upgradeAttempted = new Set()
+const UPGRADE_PROBE_MS = 8_000
+
+// 用独立 <video>（HLS 时用独立的 hls.js 实例）验证候选地址能否真正起播，
+// 不触碰正在播放的 video / hls。返回 true 表示已拿到可播数据。
+async function probeUpgradeCandidate(url, kind) {
+  const isHlsSource = kind === 'hls' || isHlsUrl(url)
+  const preferHlsJs = isHlsSource && shouldPreferHlsJs({
+    hasMediaSource: typeof window.MediaSource !== 'undefined',
+    hasManagedMediaSource: typeof window.ManagedMediaSource !== 'undefined',
+    userAgent: navigator.userAgent || '',
+  })
+  const tester = document.createElement('video')
+  tester.preload = 'auto'
+  tester.muted = true
+  tester.playsInline = true
+  let testerHls = null
+  let settled = false
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { testerHls?.destroy?.() } catch {}
+      tester.removeAttribute('src')
+      try { tester.load() } catch {}
+      resolve(ok)
+    }
+    const timer = setTimeout(() => finish(false), UPGRADE_PROBE_MS)
+    tester.addEventListener('loadeddata', () => finish(true), { once: true })
+    tester.addEventListener('canplay', () => finish(true), { once: true })
+    tester.addEventListener('error', () => finish(false), { once: true })
+    if (preferHlsJs) {
+      loadHls()
+        .then((Hls) => {
+          if (settled) return
+          if (!Hls?.isSupported()) throw new Error('HLS unsupported')
+          testerHls = new Hls({ ...hlsBufferConfig(rate) })
+          testerHls.on(Hls.Events.ERROR, (_e, data) => { if (data?.fatal) finish(false) })
+          testerHls.loadSource(url)
+          testerHls.attachMedia(tester)
+        })
+        .catch(() => finish(false))
+      return
+    }
+    tester.src = url
+    try { tester.load() } catch { finish(false) }
+  })
+}
+
+async function maybeAutoUpgradeOfficial1080(generation) {
+  if (manualLineKey) return
+  const epIdx = currentEpIdx()
+  if (upgradeAttempted.has(epIdx)) return
+  const current = currentOption()
+  if (!canAutoUpgradeToOfficial1080(current, { manualKey: manualLineKey })) return
+  upgradeAttempted.add(epIdx)
+  const attempted = new Set()
+  const candidates = autoUpgradeCandidates(lineOptions(epIdx), {
+    currentProvider,
+    currentLabel: current?.label || '',
+    manualLineKey,
+    attempted,
+  })
+  if (!candidates.length) return
+  const controller = new AbortController()
+  const upgradeRequest = controller
+  playRequest = controller
+  const oldTime = video.currentTime || 0
+  const wasPlaying = playbackWanted
+  const restoreTime = () => {
+    // 保留进度：新源加载后回到升级前的播放位置，并保持倍速。
+    if (Number.isFinite(oldTime) && oldTime > 0) {
+      try { video.currentTime = Math.min(oldTime, Math.max(0, (video.duration || oldTime + 1) - 1)) } catch {}
+    }
+    applyRate()
+  }
+  for (const candidate of candidates) {
+    if (generation !== playGeneration || !playbackWanted) return
+    const result = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true, quality: 1080, signal: upgradeRequest.signal }).catch(() => null)
+    if (playRequest === upgradeRequest) playRequest = null
+    if (generation !== playGeneration || !playbackWanted) return
+    if (!result?.url || result.error || result.provider !== candidate.provider) continue
+    // 先独立验证：候选真能起播才替换，验证不过就继续试下一条，当前播放一直不受影响。
+    const probeOk = await probeUpgradeCandidate(result.url, result.kind || '')
+    if (generation !== playGeneration || !playbackWanted) return
+    if (!probeOk) continue
+    // 验证通过：无缝换到 1080P 官方线，保留进度与倍速。
+    const before = {
+      provider: currentProvider,
+      lineKey: currentLineKey,
+      source: { ...currentSource },
+      quality: actualQuality,
+    }
+    currentProvider = candidate.provider
+    currentLineKey = lineKeyOf(candidate)
+    currentSource = { url: result.url, kind: result.kind || '', label: candidate.label || '' }
+    actualQuality = Number(result.quality || 1080)
+    const switched = await new Promise((resolve) => {
+      let settled = false
+      const finish = (ok) => { if (!settled) { settled = true; clearTimeout(timer); resolve(ok) } }
+      const onPlaying = () => finish(true)
+      const onError = () => finish(false)
+      const timer = setTimeout(() => finish(false), UPGRADE_PROBE_MS)
+      video.addEventListener('playing', onPlaying, { once: true })
+      video.addEventListener('error', onError, { once: true })
+      attach(result.url, result.kind || '', onError, () => {
+        if (generation !== playGeneration) return finish(false)
+        restoreTime()
+        if (wasPlaying) startPlayback()
+        else finish(true)
+      })
+    })
+    if (generation !== playGeneration) return
+    if (!switched) {
+      // 替换后起播失败（例如地址刚过期）：把旧线路原样恢复，继续播当前线，不弹提示。
+      currentProvider = before.provider
+      currentLineKey = before.lineKey
+      currentSource = before.source
+      actualQuality = before.quality
+      if (before.source?.url) {
+        attach(before.source.url, before.source.kind || '', () => {}, () => {
+          if (generation !== playGeneration) return
+          restoreTime()
+          if (wasPlaying) startPlayback()
+        })
+      }
+      continue
+    }
+    mediaStarted = true
+    actualQuality = 1080
+    rememberPlayedLine(candidate)
+    updateQuality()
+    renderLineList()
+    sayPlayStatus(`已切换到 ${candidate.label} 线路`)
+    return
+  }
+}
+
 function renderLineList() {
   const options = lineOptions(currentEpIdx())
   if (!options.length) {
@@ -1834,12 +2033,12 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
     const oldTime = video.currentTime || 0
     const wasPlaying = playbackWanted
     const requestedProviders = new Set(candidates.map((option) => option.provider))
-    const ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: actualQuality || 1080 })
+    const ordered = rankPlayableLines(candidates, { preferred: lastSuccessfulProvider, targetQuality: 1080 })
     for (const candidate of ordered.slice(0, MAX_AUTO_ALTERNATIVES)) {
       if (generation !== playGeneration || !playbackWanted) return
       const controller = new AbortController()
       playRequest = controller
-      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: actualQuality, strict: true, signal: controller.signal }).catch(() => null)
+      const result = await resolvePlay(show.id, currentEpIdx(), candidate.key || candidate.provider, { quality: 1080, strict: true, signal: controller.signal }).catch(() => null)
       if (playRequest === controller) playRequest = null
       if (generation !== playGeneration || !playbackWanted) return
       if (!result?.url || result.error || result.provider !== candidate.provider || !requestedProviders.has(result.provider)) {
@@ -1907,7 +2106,8 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       }
       lastSuccessfulProvider = currentProvider
       actualQuality = Number(result.quality || 0)
-      try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
+      // 自动换线落到第 4/5 档（采集线 / 4K / 海外）的备用线不能被记住：否则以后每集都先试它。
+      rememberPlayedLine(candidate, { manual: !!manualLineKey })
       updateQuality()
       renderLineList()
       mergeLineOptions(epIdx, result.options)
@@ -1915,6 +2115,8 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       resetStallCheck()
       if (wasPlaying) startPlayback()
       sayPlayStatus(`已自动切换到 ${candidate.label} 线路`)
+      // 换到第 4/5 档备用线后同样在后台尝试升级到 1080P 官方线（每集一轮）。
+      void maybeAutoUpgradeOfficial1080(generation)
       return
     }
     if (scheduleRetryAfterRefresh()) {
@@ -1972,13 +2174,22 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   }
   await proxyReady
   if (generation !== playGeneration) return
-  const fresh = await resolvePlay(show.id, ep.idx, requestedLine, {
-    // 手选线路严格按点的这一条解析，粤语失败就提示不可用，不回退到普通话。
-    ...lineRequestOptions(requestedLine),
-    quality: fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080,
-    preferred,
-    signal: requestSignal,
-  }).catch(() => null)
+  // 下一集预取：点下一集 / 自动下一集时先用缓存地址，6 秒内没出画面就走正常流程。
+  const prefetched = fromEpisode != null && !requestedLine ? cachedPrefetch(ep.idx) : null
+  let fresh = null
+  if (prefetched?.url && !prefetched.pending) {
+    fresh = prefetched.result
+    prefetchCache.delete(Number(ep.idx))
+  }
+  if (!fresh) {
+    fresh = await resolvePlay(show.id, ep.idx, requestedLine, {
+      // 手选线路严格按点的这一条解析，粤语失败就提示不可用，不回退到普通话。
+      ...lineRequestOptions(requestedLine),
+      quality: fromEpisode == null && !sameEpisode ? 1080 : actualQuality || 1080,
+      preferred,
+      signal: requestSignal,
+    }).catch(() => null)
+  }
   if (generation !== playGeneration) return
   if (playRequest?.signal === requestSignal) playRequest = null
   // 快取起播的线路列表可能只是库里已验证的那几条：先补拉一次完整列表（后台进行，不挡起播）。
@@ -2003,6 +2214,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     return
   }
   const url = fresh.url
+  const usedPrefetch = !!prefetched?.url && fresh === prefetched.result
   const manualLineLabel = requestedLine
     ? lineOptions(ep.idx).find((option) => lineKeyOf(option) === requestedLine)?.label || requestedLine.split('|').slice(1).join('|')
     : ''
@@ -2050,9 +2262,20 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     markPlaybackFailure()
     if (generation === playGeneration && playbackWanted && !mediaStarted) void switchToNextLine(generation)
   }, 12_000)
+  // 预取地址起播 6 秒还没出画面：丢掉缓存，走正常流程重新解析。
+  let prefetchFallbackTimer = null
+  if (usedPrefetch) {
+    prefetchFallbackTimer = setTimeout(() => {
+      if (generation !== playGeneration || sourceAttempt !== playbackAttemptId || mediaStarted || !playbackWanted) return
+      clearTimeout(startFailureTimer)
+      prefetchCache.delete(Number(ep.idx))
+      void play(ep.idx, autoplay, requestedLine, { fromEpisode: null })
+    }, PREFETCH_WAIT_MS)
+  }
   video.addEventListener('playing', () => {
     if (generation !== playGeneration || sourceAttempt !== playbackAttemptId) return
     clearTimeout(startFailureTimer)
+    if (prefetchFallbackTimer) clearTimeout(prefetchFallbackTimer)
     if (!playbackWanted) {
       video.pause()
       return
@@ -2065,9 +2288,17 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     }
     lastSuccessfulProvider = fresh.provider || currentProvider
     actualQuality = Number(video.videoHeight || fresh.quality || 0)
-    try { localStorage.setItem(`kj-line:${show.id}`, currentProvider) } catch {}
+    // 记住线路：只有手选线，或自动播成功且属于第 2、3 档的线；备用线不写。
+    rememberPlayedLine(
+      lineOptions(ep.idx).find((option) => lineKeyOf(option) === currentLineKey)
+        || lineOptions(ep.idx).find((option) => option.provider === currentProvider)
+        || { provider: fresh.provider, label: fresh.line || '', group: '', quality: actualQuality },
+      { manual: !!manualLineKey },
+    )
     updateQuality()
     renderLineList()
+    // 画面已经开始走：在后台尝试自动升级到 1080P 官方线（每集一轮，失败不提示）。
+    if (show?.cat !== 'movie') void maybeAutoUpgradeOfficial1080(generation)
   }, { once: true })
   skipInfo = fresh?.skip || null
   loadDm(ep.idx, generation)
@@ -2181,6 +2412,8 @@ video.addEventListener('timeupdate', () => {
   if (!mediaStarted || pending || switchingAutomatically || activeEpisode !== currentEpIdx()) return
   maybeAdaptHlsQuality()
   if (Number.isFinite(video.duration) && video.duration > 0) scheduleNextEpisode()
+  // 预取下一集：播到 60% 或只剩 3 分钟时后台请求下一集 /api/play。
+  if (Number.isFinite(video.duration) && video.duration > 0) maybePrefetchNext(currentEpIdx())
   const second = Math.floor(video.currentTime)
   if (second > 0 && second - lastSavedSecond >= 10) {
     lastSavedSecond = second

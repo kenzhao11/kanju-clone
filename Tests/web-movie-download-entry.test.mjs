@@ -173,3 +173,13 @@ test('行为测试：连点两次直下只有一个任务，第二次走「正�
   queue.enqueue([{ key: 'showA:0', epIdx: 0, label: '正片' }])
   assert.equal(queue.snapshot().filter((x) => x.key === 'showA:0').length, 1)
 })
+
+test('控制栏布局契约：右组 margin-left:auto 推到最右，下载→设置→全屏依次排列，全屏永远最右', () => {
+  // 非全屏/网页全屏/全屏共用同一组 flex 规则（只靠 CSS 布局，不改显示隐藏或事件）
+  assert.match(cssPlayer, /\.pl\s+\.pl-btns\s*>\s*\.pl-btns-r\s*\{[^}]*margin-left:\s*auto\s*!important/)
+  assert.match(cssPlayer, /\.pl\s+#plCtrl\s+\.pl-btns-r\s+#btnDownload\s*\{[^}]*order:\s*1\s*;/)
+  assert.match(cssPlayer, /\.pl\s+#plCtrl\s+\.pl-btns-r\s+#btnGear\s*\{[^}]*order:\s*2\s*;[^}]*margin-left:\s*0\s*;/)
+  assert.match(cssPlayer, /\.pl\s+#plCtrl\s+\.pl-btns-r\s+#btnFull\s*\{[^}]*order:\s*3\s*;[^}]*margin-right:\s*0\s*;/)
+  // 不改原有点击/全屏逻辑与按钮显示隐藏规则
+  assert.match(player, /btnFull\?\.addEventListener\('click'/)
+})

@@ -3,17 +3,23 @@ package org.dpdns.zhuiju
 import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import java.util.Locale
 import androidx.media3.ui.PlayerView
 
 /**
@@ -58,13 +64,77 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
     private val renderersFactory = DefaultRenderersFactory(context)
         .setEnableDecoderFallback(true)
         .setMediaCodecSelector(if (softwareDecoding) softwareCodecSelector else MediaCodecSelector.DEFAULT)
+    private val speedLoadControl = SpeedAwareLoadControl()
     private val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(context)
                 .setDataSourceFactory(httpDataSourceFactory)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
         )
+        .setLoadControl(speedLoadControl)
         .build()
+
+    // 仅 debug 包启用的播放统计：每 10 秒输出倍速/缓冲/卡顿/丢帧/分辨率码率/解码器，用于区分缓冲不足与解码丢帧。
+    private val statsHandler = if (BuildConfig.DEBUG) Handler(Looper.getMainLooper()) else null
+    private var statsReleased = false
+    private var statsDecoderName: String? = null
+    private var statsDroppedFrames = 0L
+    private var statsStallCount = 0
+    private var statsStallTotalMs = 0L
+    private var statsOpenStallSinceMs: Long? = null
+    private val statsListener = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime, decoderName: String,
+            initializedTimestampMs: Long, initializationDurationMs: Long,
+        ) { statsDecoderName = decoderName }
+
+        @Deprecated("Media3 legacy callback")
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long,
+        ) { statsDecoderName = decoderName }
+
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            statsDroppedFrames += droppedFrames.toLong()
+        }
+
+        override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+            val now = SystemClock.elapsedRealtime()
+            if (state == Player.STATE_BUFFERING && exoPlayer.playWhenReady) {
+                if (statsOpenStallSinceMs == null) {
+                    statsOpenStallSinceMs = now
+                    statsStallCount += 1
+                }
+            } else if (state == Player.STATE_READY) {
+                val open = statsOpenStallSinceMs
+                if (open != null) {
+                    statsStallTotalMs += (now - open).coerceAtLeast(0L)
+                    statsOpenStallSinceMs = null
+                }
+            }
+        }
+    }
+    private val statsRunnable = object : Runnable {
+        override fun run() {
+            if (statsReleased) return
+            val now = SystemClock.elapsedRealtime()
+            val fmt = exoPlayer.videoFormat
+            val resolution = if (fmt != null && fmt.width > 0 && fmt.height > 0) "${fmt.width}x${fmt.height}" else "取不到"
+            val bitrate = if (fmt != null && fmt.bitrate > 0) "${fmt.bitrate}" else "取不到"
+            val bufferedSec = String.format(Locale.US, "%.2f", (exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L) / 1000.0)
+            val stallMs = statsStallTotalMs + (statsOpenStallSinceMs?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
+            val stallSec = String.format(Locale.US, "%.2f", stallMs / 1000.0)
+            val speedStr = String.format(Locale.US, "%.2f", exoPlayer.playbackParameters.speed)
+            Log.i("ApuPlayStats", "speed=$speedStr bufferedSec=$bufferedSec stallCount=$statsStallCount stallSec=$stallSec droppedFrames=$statsDroppedFrames resolution=$resolution bitrate=$bitrate decoder=${statsDecoderName ?: "取不到"}")
+            statsHandler?.postDelayed(this, 10_000L)
+        }
+    }
+
+    init {
+        if (BuildConfig.DEBUG) {
+            exoPlayer.addAnalyticsListener(statsListener)
+            statsHandler?.postDelayed(statsRunnable, 10_000L)
+        }
+    }
 
     override val currentPosition: Long get() = exoPlayer.currentPosition
     override val duration: Long get() = exoPlayer.duration
@@ -85,12 +155,21 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
     }
 
     override fun seekTo(positionMs: Long) { exoPlayer.seekTo(positionMs) }
-    override fun setSpeed(speed: Float) { exoPlayer.setPlaybackSpeed(speed.coerceIn(1f, 3f)) }
+    override fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(1f, 3f)
+        speedLoadControl.updateSpeed(clamped)
+        exoPlayer.setPlaybackSpeed(clamped)
+    }
     override fun seekBack() { exoPlayer.seekBack() }
     override fun seekForward() { exoPlayer.seekForward() }
     override fun play() { exoPlayer.play() }
     override fun pause() { exoPlayer.pause() }
-    override fun release() { exoPlayer.release() }
+    override fun release() {
+        statsReleased = true
+        statsHandler?.removeCallbacks(statsRunnable)
+        if (BuildConfig.DEBUG) exoPlayer.removeAnalyticsListener(statsListener)
+        exoPlayer.release()
+    }
     override fun addListener(listener: Player.Listener) { exoPlayer.addListener(listener) }
 
     override fun createView(context: Context): View {

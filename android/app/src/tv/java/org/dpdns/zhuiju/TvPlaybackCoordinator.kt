@@ -58,8 +58,8 @@ internal class PlaybackCoordinator(
     private val data: TvDataSource,
     private val host: PlaybackHost,
     private val speedProvider: () -> Float,
-    private val startupTimeoutMs: Long = 10_000L,
-    private val firstFrameTimeoutMs: Long = 5_000L,
+    startupTimeoutMs: Long = AUTO_FIRST_FRAME_TIMEOUT_MS,
+    firstFrameTimeoutMs: Long = AUTO_FIRST_FRAME_TIMEOUT_MS,
     private val syncIntervalMs: Long = 5_000L,
     private val account: TvAccountService,
     private val accountSyncIntervalMs: Long = TvProgress.SYNC_INTERVAL_MS,
@@ -69,8 +69,8 @@ internal class PlaybackCoordinator(
 
     private var player: TvPlayer? = null
     private var listener: Player.Listener? = null
-    private var startupJob: Job? = null
     private var firstFrameJob: Job? = null
+    private var stallJob: Job? = null
     private var syncJob: Job? = null
     private var accountSyncJob: Job? = null
     private var noticeJob: Job? = null
@@ -80,9 +80,8 @@ internal class PlaybackCoordinator(
     private val prefetchRequested = mutableSetOf<String>()
 
     private var currentAttempt: PlaybackAttempt? = null
-    private var failedPlaybackLines: Set<String> = emptySet()
-    private var manualLineSelectionKey: String? = null
-    private var progressiveRetryUrls: Set<String> = emptySet()
+    private var session: LineSwitchSession? = null
+    private var userPaused = false
     private var tempSoftwareFor: String? = null
     private var resumeOnStart = false
     private var inForeground = true
@@ -116,7 +115,7 @@ internal class PlaybackCoordinator(
     }
 
     private fun cancelPlayerJobs() {
-        startupJob?.cancel(); startupJob = null
+        stallJob?.cancel(); stallJob = null
         firstFrameJob?.cancel(); firstFrameJob = null
         syncJob?.cancel(); syncJob = null
         accountSyncJob?.cancel(); accountSyncJob = null
@@ -192,6 +191,7 @@ internal class PlaybackCoordinator(
 
     fun resetForDetail() {
         tempSoftwareFor = null
+        session = null
         update {
             it.copy(
                 phase = PlaybackPhase.IDLE, show = null, episodeIndex = -1, episode = null,
@@ -293,60 +293,17 @@ internal class PlaybackCoordinator(
         tempSoftwareFor = null
         val ep = currentEpisodeObject()
         if (ep != null && (player != null || uiState.error.isNotBlank())) {
-            val resume = player?.currentPosition ?: 0L
-            failedPlaybackLines = emptySet()
-            startEpisode(ep, uiState.line, resume, autoFailover = false)
+            val resume = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val show = uiState.show ?: host.currentShow() ?: return
+            val s = session ?: LineSwitchSession(listOf(uiState.line), manual = true)
+            session = s
+            if (s.currentLine != uiState.line) s.start(uiState.line, nowMs(), resume)
+            else s.restartCurrentLineForDecodeChange(nowMs(), resume)
+            launchPlayer(show, ep, uiState.line, resume, s)
         }
     }
 
     fun selectDecodeMode(next: Boolean) = switchDecodeMode(next)
-
-    private fun scheduleTimeouts(active: TvPlayer, attempt: PlaybackAttempt, decode: DecodeAttempt) {
-        startupJob?.cancel()
-        firstFrameJob?.cancel()
-        startupJob = scope.launch {
-            if (!inForeground) return@launch
-            val state = uiState
-            val selectedLineTimeout = firstFrameTimeoutForLine(state.line, firstFrameTimeoutMs,
-                userSelected = manualLineSelectionKey == tempSoftwareKey(state.line, state.episodeIndex))
-            val startupDelay = maxOf(startupTimeoutMs, selectedLineTimeout + 1_000L)
-            delay(startupDelay)
-            if (!inForeground || player !== active) return@launch
-            if (active.playbackState == Player.STATE_READY && uiState.firstFrameRendered) return@launch
-            val show = host.currentShow() ?: return@launch
-            val episode = currentEpisodeObject() ?: return@launch
-            val resume = active.currentPosition.coerceAtLeast(0L)
-            data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, uiState.line, episode.index, episode.label, resume, active.duration.coerceAtLeast(0L), System.currentTimeMillis()))
-            detachPlayer(release = false)
-            host.onControlsShown()
-            failoverFrom(show, episode, uiState.line, resume, active)
-        }
-        firstFrameJob = scope.launch {
-            if (!inForeground) return@launch
-            val state = uiState
-            val line = state.line
-            val idx = state.episodeIndex
-            val tempKey = tempSoftwareKey(line, idx)
-            val timeoutMs = firstFrameTimeoutForLine(line, firstFrameTimeoutMs,
-                userSelected = manualLineSelectionKey == tempKey)
-            delay(timeoutMs)
-            if (!inForeground || player !== active || uiState.firstFrameRendered) return@launch
-            val ep = currentEpisodeObject() ?: return@launch
-            val resume = active.currentPosition.coerceAtLeast(0L)
-            attempt.logToLogcat("timeout")
-            if (firstFrameTimeoutAction(decode.software) == FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE) {
-                tempSoftwareFor = tempKey
-                update { it.copy(temporarySoftwareDecoding = true) }
-                setNotice("本集临时使用软件解码")
-                startEpisode(ep, line, resume, autoFailover = true)
-            } else {
-                val show = host.currentShow() ?: return@launch
-                detachPlayer(release = false)
-                host.onControlsShown()
-                failoverFrom(show, ep, line, resume, active)
-            }
-        }
-    }
 
     private fun startSyncLoop(active: TvPlayer) {
         syncJob?.cancel()
@@ -368,244 +325,379 @@ internal class PlaybackCoordinator(
         }
     }
 
-    private fun failoverFrom(
-        show: TvShow, episode: TvEpisode, lineName: String, resumeMs: Long,
-        failedPlayer: TvPlayer?,
-    ) {
-        failedPlaybackLines = failedPlaybackLines + lineName
-        if (failedPlayer != null) failedPlayer.release()
-        if (player === failedPlayer) {
-            listener = null
-            player = null
-            update { it.copy(hasPlayer = false, isPlaying = false) }
-        }
-        val attemptAtFailure = currentAttempt
-        val pendingLines = episodeLinesJobs[episodeLinesKey(show.id, episode.index)]
-        val awaitRemoteLines = pendingLines != null && pendingLines.isActive && episodeLinesCache[episode.index].isNullOrEmpty()
+    private fun nowMs(): Long = android.os.SystemClock.uptimeMillis()
 
-        fun switchToFallback() {
-            val failedNow = failedPlaybackLines
-            val candidates = linesForEpisode(episode.index).filter {
-                it.name !in failedNow && it.episodes.any { ep -> ep.index == episode.index }
-            }
-            val fallback = chooseFallbackLine(candidates.map { it.name }, failedNow, failedCount = failedNow.size)
-                ?.let { name -> candidates.firstOrNull { it.name == name } }
-            if (fallback != null) {
-                manualLineSelectionKey = null
-                tempSoftwareFor = null
-                setNotice("正在换线路…")
-                startEpisode(fallback.episodes.first { it.index == episode.index }, fallback.name, resumeMs, autoFailover = true)
-                setNotice("正在换线路…")
-                if (uiState.error.isBlank()) {
-                    host.onToast("线路播放失败，已自动切换到：${fallback.name}")
-                }
-            } else {
-                setNotice("")
-                setError(exhaustedPlaybackStatus())
-                update { it.copy(failureReturnToLinePicker = true) }
-            }
-        }
-        if (awaitRemoteLines) {
+    private fun orderedCandidates(epIdx: Int, showId: String): List<String> =
+        orderedAutoLineNames(linesForEpisode(epIdx).map { it.name }, data.lastLine(showId))
+
+    private fun refreshSessionQueue(s: LineSwitchSession, epIdx: Int, showId: String) {
+        s.refreshCandidates(orderedCandidates(epIdx, showId))
+    }
+
+    private fun findEpisodeForLine(lineName: String, epIdx: Int, fallback: TvEpisode): TvEpisode =
+        linesForEpisode(epIdx).firstOrNull { it.name == lineName }?.episodes?.firstOrNull { it.index == epIdx }
+            ?: host.currentDetail()?.lines?.firstOrNull { it.name == lineName }?.episodes?.firstOrNull { it.index == epIdx }
+            ?: fallback
+
+    /** 与既有「预取完整 /lines 期间不抢先拿详情残缺的线路表切线」契约一致：最多等 6 秒，离页/手动操作立即取消。 */
+    private fun withLinesReadyThen(
+        s: LineSwitchSession,
+        show: TvShow,
+        episode: TvEpisode,
+        onFailedBefore: () -> Unit,
+        block: () -> Unit,
+    ) {
+        val key = episodeLinesKey(show.id, episode.index)
+        val pending = episodeLinesJobs[key]
+        if (!s.manual && pending != null && pending.isActive && episodeLinesCache[episode.index].isNullOrEmpty()) {
+            onFailedBefore()
             setNotice("正在换线路…")
+            val attemptAtFailure = currentAttempt
             failoverJob?.cancel()
             failoverJob = scope.launch {
-                withTimeoutOrNull(6_000L) { pendingLines?.join() }
-                val state = uiState
-                if (currentAttempt !== attemptAtFailure || player != null || !host.isPlaybackPage() || host.currentShow()?.id != show.id || state.episodeIndex != episode.index) return@launch
-                switchToFallback()
+                withTimeoutOrNull(6_000L) { pending.join() }
+                if (!isActive || player != null || session !== s || s.manual || currentAttempt !== attemptAtFailure) return@launch
+                if (!host.isPlaybackPage() || host.currentShow()?.id != show.id || uiState.episodeIndex != episode.index) return@launch
+                refreshSessionQueue(s, episode.index, show.id)
+                block()
             }
         } else {
-            switchToFallback()
+            refreshSessionQueue(s, episode.index, show.id)
+            block()
         }
     }
 
-    fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) {
-        val show = host.currentShow()
-        if (show != null && lineName.isNotBlank()) {
-            data.saveLastLine(show.id, lineName)
-            host.onSelectedLineChanged(lineName)
-            val manualSelection = manualLineSelectionKey == tempSoftwareKey(lineName, episode.index)
-            update { it.copy(failureReturnToLinePicker = false) }
-            if (!autoFailover) {
-                failedPlaybackLines = emptySet()
-                setNotice(if (manualSelection) "正在加载…" else "")
-                tempSoftwareFor = null
-                update { it.copy(temporarySoftwareDecoding = false) }
-                progressiveRetryUrls = emptySet()
+    private fun scheduleStartupTimer(active: TvPlayer, s: LineSwitchSession, show: TvShow, episode: TvEpisode, lineName: String) {
+        firstFrameJob?.cancel(); firstFrameJob = null
+        if (s.manual || s.finished || s.hasFirstFrame()) return
+        firstFrameJob = scope.launch {
+            delay(s.remainingStartTimeoutMs(nowMs()))
+            if (!inForeground || player !== active || s.hasFirstFrame() || s.finished) return@launch
+            s.updatePosition(active.currentPosition.coerceAtLeast(0L))
+            currentAttempt?.logToLogcat("timeout")
+            withLinesReadyThen(s, show, episode, onFailedBefore = { reportProgress(); detachPlayer(release = true) }) {
+                val d = s.onStartupTimerExpired()
+                executeSessionDecision(d, show, episode, lineName, s, active, active.currentPosition.coerceAtLeast(0L))
             }
-            val decode = decodeAttempt(lineName, episode.index, softwareDecoding, tempSoftwareFor)
-            val attempt = PlaybackAttempt(lineName, decode.software, decode.reason, show.id, episode.index)
-            currentAttempt = attempt
-            val previousPlayer = player
-            val previousEpisodeIndex = uiState.episodeIndex
-            reportProgress()
-            if (previousPlayer != null && previousEpisodeIndex >= 0 && previousEpisodeIndex != episode.index) {
-                uploadAccountProgress(previousPlayer)
+        }
+    }
+
+    private fun scheduleStallTimer(active: TvPlayer, s: LineSwitchSession, show: TvShow, episode: TvEpisode, lineName: String) {
+        stallJob?.cancel(); stallJob = null
+        if (s.manual || s.finished || !s.hasFirstFrame()) return
+        val deadline = s.stallDeadlineMs() ?: return
+        stallJob = scope.launch {
+            delay((deadline - nowMs()).coerceAtLeast(0L))
+            if (!inForeground || player !== active || s.finished || !s.hasFirstFrame()) return@launch
+            s.updatePosition(active.currentPosition.coerceAtLeast(0L))
+            if (s.stallStartMs == null) return@launch
+            val d = s.onStallTimerExpired()
+            executeSessionDecision(d, show, episode, lineName, s, active, active.currentPosition.coerceAtLeast(0L))
+        }
+    }
+
+    private fun handleStallStateChanged(active: TvPlayer, s: LineSwitchSession, show: TvShow, episode: TvEpisode, lineName: String) {
+        s.updatePosition(active.currentPosition.coerceAtLeast(0L))
+        s.onStall(active.playbackState == Player.STATE_BUFFERING, !userPaused, nowMs())
+        scheduleStallTimer(active, s, show, episode, lineName)
+    }
+
+    private fun executeSessionDecision(
+        decision: LineSwitchDecision,
+        show: TvShow,
+        episode: TvEpisode,
+        lineName: String,
+        s: LineSwitchSession,
+        failedPlayer: TvPlayer?,
+        resumeOverrideMs: Long,
+    ) {
+        when (decision.type) {
+            LineSwitchDecisionType.STAY -> Unit
+            LineSwitchDecisionType.RETRY_SAME_LINE_5XX -> {
+                Log.i("ApuLineSwitch", "lineSwitch 5xxRetry line=$lineName waitedMs=${decision.waitedMs} retryCount=1")
+                launchPlayer(show, episode, lineName, decision.resumeMs, s, fiveXxRetry = true)
             }
-            startupJob?.cancel(); firstFrameJob?.cancel(); syncJob?.cancel(); accountSyncJob?.cancel(); failoverJob?.cancel()
-            detachPlayer(release = true)
-            host.onPlaybackScreen()
-            generation += 1
-            val initialSeekTargetMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, lineName, episode.index))
-            var initialSeekPending = initialSeekTargetMs > 0L
-            update {
-                it.copy(
-                    phase = PlaybackPhase.LOADING,
-                    show = show,
-                    episodeIndex = episode.index,
-                    episode = episode,
-                    episodeLabel = episode.label,
-                    line = lineName,
-                    lineKey = linesForEpisode(episode.index).firstOrNull { it.name == lineName }?.lineKey ?: lineName,
-                    hasPlayer = false,
-                    isPlaying = false,
-                    playerGeneration = generation,
-                    firstFrameRendered = false,
-                    positionMs = initialSeekTargetMs,
-                    durationMs = 0L,
-                    error = "",
-                    temporarySoftwareDecoding = tempSoftwareFor == tempSoftwareKey(lineName, episode.index),
-                    failureReturnToLinePicker = false,
-                )
-            }
-            host.onStatusChanged("")
-            prefetchEpisodeLines(episode.index)
-            val url = try {
-                TvMaccmsParser.validatePlayUrl(episode.url)
-            } catch (e: Exception) {
-                attempt.logToLogcat("error")
-                failoverFrom(show, episode, lineName, resumeAtMs ?: 0L, null)
-                return
-            }
-            try {
-                val p = newTvPlayer(context, decode.software)
-                p.prepare(url, TvMaccmsParser.isHls(url) && url !in progressiveRetryUrls)
-                p.setSpeed(speedProvider())
-                if (initialSeekTargetMs > 0L) p.seekTo(initialSeekTargetMs)
-                p.setPlayWhenReady(true)
-                player = p
-                update { it.copy(hasPlayer = true, isPlaying = p.isPlaying, phase = PlaybackPhase.LOADING) }
-                val newListener = object : Player.Listener {
-                    override fun onRenderedFirstFrame() {
-                        if (player === p) {
-                            update { it.copy(firstFrameRendered = true, notice = "", phase = PlaybackPhase.PLAYING) }
-                            setNotice("")
-                            attempt.logToLogcat("firstFrame")
-                        }
-                    }
-
-                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-                        if (player === p) {
-                            Log.i("TvPlayback", "video line=$lineName width=${videoSize.width} height=${videoSize.height}")
-                        }
-                    }
-
-                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                        if (player !== p) return
-                        val formats = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
-                            .flatMap { group -> (0 until group.length).map { i -> group.getTrackFormat(i) } }
-                            .map { f -> "${f.sampleMimeType ?: "?"} codecs=${f.codecs ?: "?"} ${f.width}x${f.height}" }
-                        if (formats.isNotEmpty()) Log.i("TvPlayback", "format line=$lineName ${formats.joinToString("; ")}")
-                    }
-
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (player !== p) return
-                        update { it.copy(isPlaying = isPlaying) }
-                        if (isPlaying) {
-                            startAccountSyncLoop(p)
-                            progressSnapshot()?.let { data.saveProgress(it) }
-                        } else {
-                            accountSyncJob?.cancel(); accountSyncJob = null
-                            reportProgress()
-                        }
-                    }
-
-                    override fun onPlaybackStateChanged(state: Int) {
-                        if (player !== p) return
-                        if (state == Player.STATE_READY && initialSeekPending) {
-                            initialSeekPending = false
-                            // 兜底起播 seek 被播放器/HLS 窗口丢弃或截断的情况，保证与保存位置相差不超过 2 秒。
-                            if (kotlin.math.abs(p.currentPosition - initialSeekTargetMs) > 2_000L) {
-                                p.seekTo(initialSeekTargetMs)
-                            }
-                        }
-                        updatePositionFrom(p)
-                        update { it.copy(isPlaying = p.isPlaying) }
-                        if (state == Player.STATE_ENDED) {
-                            if (player === p) {
-                                listener = null
-                                player = null
-                                update { it.copy(hasPlayer = false, isPlaying = false) }
-                            }
-                            p.release()
-                            data.clearProgress(show.id, lineName, episode.index)
-                            val next = adjacentEpisode(1)
-                            if (next != null) {
-                                data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, next.second, next.first.index, next.first.label,
-                                    0L, 0L, System.currentTimeMillis()))
-                                startEpisode(next.first, next.second)
-                            } else {
-                                data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label,
-                                    p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis(), completed = true))
-                                data.clearProgress(show.id, lineName, episode.index)
-                                host.onControlsShown()
-                                setError("已播放完最后一集")
-                                update { it.copy(phase = PlaybackPhase.ENDED) }
-                            }
-                        }
-                    }
-
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        if (player !== p) return
-                        val resume = p.currentPosition.coerceAtLeast(0L)
-                        if (isMalformedHlsError(error) && TvMaccmsParser.isHls(url) && url !in progressiveRetryUrls) {
-                            progressiveRetryUrls = progressiveRetryUrls + url
-                            Log.i("TvPlayback", "retry line=$lineName mode=progressive")
-                            startEpisode(episode, lineName, resume, autoFailover = true)
-                            return
-                        }
-                        attempt.logToLogcat("error")
-                        data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, episode.index, episode.label, resume, p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
-                        failoverFrom(show, episode, lineName, resume, p)
-                    }
+            LineSwitchDecisionType.SWITCH_LINE -> {
+                val next = decision.nextLine ?: return
+                reportProgress()
+                Log.i("ApuLineSwitch", "lineSwitch switch from=$lineName to=$next waitedMs=${decision.waitedMs} retried5xx=${decision.previousLineRetried5xx} reason=${decision.reason} triedCount=${s.triedLines.size}/${s.candidatesCount}")
+                firstFrameJob?.cancel(); firstFrameJob = null
+                stallJob?.cancel(); stallJob = null
+                if (failedPlayer != null && player === failedPlayer) detachPlayer(release = true) else failedPlayer?.release()
+                val nextEp = findEpisodeForLine(next, episode.index, episode)
+                launchPlayer(show, nextEp, next, decision.resumeMs, s, fiveXxRetry = false)
+                if (uiState.phase != PlaybackPhase.ERROR) {
+                    setNotice("正在换线路…")
+                    host.onToast("线路播放失败，已自动切换到：$next")
                 }
-                listener = newListener
-                p.addListener(newListener)
-                if (uiState.notice == "正在加载…" && !uiState.firstFrameRendered) {
-                    noticeJob?.cancel(); noticeJob = null
-                }
-                startSyncLoop(p)
-                if (p.isPlaying) startAccountSyncLoop(p)
-                scheduleTimeouts(p, attempt, decode)
-            } catch (e: Exception) {
-                attempt.logToLogcat("error")
-                detachPlayer(release = false)
+            }
+            LineSwitchDecisionType.ALL_FAILED -> {
+                reportProgress()
+                Log.i("ApuLineSwitch", "lineSwitch allFailed lastLine=$lineName waitedMs=${decision.waitedMs} triedLines=${s.triedLines.joinToString(",")}")
+                firstFrameJob?.cancel(); firstFrameJob = null
+                stallJob?.cancel(); stallJob = null
+                detachPlayer(release = true)
+                host.onControlsShown()
                 setNotice("")
-                setError("无法播放：${e.message ?: "片源校验失败"}")
+                setError(exhaustedPlaybackStatus())
+                update { it.copy(failureReturnToLinePicker = true, phase = PlaybackPhase.ERROR, hasPlayer = false, isPlaying = false, firstFrameRendered = false) }
             }
+            LineSwitchDecisionType.MANUAL_LINE_FAILED -> {
+                reportProgress()
+                Log.i("ApuLineSwitch", "lineSwitch manualLineFailed line=$lineName waitedMs=${decision.waitedMs} reason=${decision.reason}")
+                firstFrameJob?.cancel(); firstFrameJob = null
+                stallJob?.cancel(); stallJob = null
+                detachPlayer(release = true)
+                host.onControlsShown()
+                setNotice("")
+                setError("当前线路播放失败，请手动换线路")
+                update { it.copy(failureReturnToLinePicker = true, phase = PlaybackPhase.ERROR, hasPlayer = false, isPlaying = false) }
+            }
+        }
+    }
+
+    fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false, manualLine: Boolean = false) {
+        val show = host.currentShow() ?: return
+        val epIdx = episode.index
+        if (lineName.isBlank() && !manualLine) return
+        val now = nowMs()
+        val s: LineSwitchSession
+        val targetLine: String
+        val resumeMs: Long
+        if (manualLine) {
+            s = LineSwitchSession(orderedCandidates(epIdx, show.id), manual = true)
+            session = s
+            targetLine = lineName
+            resumeMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, targetLine, epIdx))
+            s.beginManual(targetLine, now, resumeMs)
+        } else if (!autoFailover) {
+            refreshCandidatesForStart(epIdx, show.id)
+            val ordered = orderedCandidates(epIdx, show.id).ifEmpty { listOf(lineName) }
+            val validOrdered = ordered.filter { name -> linesForEpisode(epIdx).any { l -> l.name == name && l.episodes.any { it.index == epIdx } } }
+            targetLine = validOrdered.firstOrNull() ?: lineName
+            resumeMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, targetLine, epIdx))
+            s = LineSwitchSession(validOrdered.ifEmpty { listOf(targetLine) }, manual = false)
+            session = s
+            s.start(targetLine, now, resumeMs)
+        } else {
+            s = session ?: LineSwitchSession(listOf(lineName), manual = false).also { session = it }
+            targetLine = lineName
+            resumeMs = clampResumePosition(resumeAtMs, data.progressFor(show.id, targetLine, epIdx))
+            if (s.currentLine != targetLine || s.finished) s.start(targetLine, now, resumeMs)
+            else s.restartCurrentLineForDecodeChange(now, resumeMs)
+        }
+        update { it.copy(failureReturnToLinePicker = false) }
+        val targetEp = findEpisodeForLine(targetLine, epIdx, episode)
+        launchPlayer(show, targetEp, targetLine, resumeMs, s, manualFreshStart = manualLine)
+    }
+
+    private fun refreshCandidatesForStart(epIdx: Int, showId: String) {
+        if (episodeLinesCache[epIdx].isNullOrEmpty() && linesForEpisode(epIdx).size <= 1) prefetchEpisodeLines(epIdx)
+    }
+
+    private fun launchPlayer(
+        show: TvShow,
+        episode: TvEpisode,
+        lineName: String,
+        resumeMs: Long,
+        s: LineSwitchSession,
+        fiveXxRetry: Boolean = false,
+        manualFreshStart: Boolean = false,
+    ) {
+        val epIdx = episode.index
+        val decode = decodeAttempt(lineName, epIdx, softwareDecoding, tempSoftwareFor)
+        val attempt = PlaybackAttempt(lineName, decode.software, decode.reason, show.id, epIdx)
+        currentAttempt = attempt
+        val previousPlayer = player
+        val previousEpisodeIndex = uiState.episodeIndex
+        reportProgress()
+        if (previousPlayer != null && previousEpisodeIndex >= 0 && previousEpisodeIndex != epIdx) {
+            uploadAccountProgress(previousPlayer)
+        }
+        cancelPlayerJobs()
+        failoverJob?.cancel(); failoverJob = null
+        detachPlayer(release = true)
+        host.onPlaybackScreen()
+        host.onSelectedLineChanged(lineName)
+        generation += 1
+        val initialSeekTargetMs = clampResumePosition(resumeMs, data.progressFor(show.id, lineName, epIdx))
+        var initialSeekPending = initialSeekTargetMs > 0L
+        update {
+            it.copy(
+                phase = PlaybackPhase.LOADING,
+                show = show,
+                episodeIndex = epIdx,
+                episode = episode,
+                episodeLabel = episode.label,
+                line = lineName,
+                lineKey = linesForEpisode(epIdx).firstOrNull { l -> l.name == lineName }?.lineKey ?: lineName,
+                hasPlayer = false,
+                isPlaying = false,
+                playerGeneration = generation,
+                firstFrameRendered = false,
+                positionMs = initialSeekTargetMs,
+                durationMs = 0L,
+                error = "",
+                temporarySoftwareDecoding = false,
+                failureReturnToLinePicker = false,
+            )
+        }
+        host.onStatusChanged("")
+        prefetchEpisodeLines(epIdx)
+        Log.i("ApuLineSwitch", "lineSwitch start line=$lineName indexInTried=${s.triedLines.indexOf(lineName) + 1} resumeMs=$initialSeekTargetMs retry5xx=$fiveXxRetry manual=${s.manual}")
+
+        val url = try {
+            TvMaccmsParser.validatePlayUrl(episode.url)
+        } catch (e: Exception) {
+            Log.i("ApuLineSwitch", "lineSwitch startRejected line=$lineName reason=invalid_url")
+            withLinesReadyThen(s, show, episode, onFailedBefore = {}) {
+                val d = s.onImmediateFailure("invalid_url", nowMs())
+                executeSessionDecision(d, show, episode, lineName, s, null, resumeMs)
+            }
+            return
+        }
+
+        try {
+            val p = newTvPlayer(context, decode.software)
+            p.prepare(url, TvMaccmsParser.isHls(url))
+            p.setSpeed(speedProvider())
+            if (initialSeekTargetMs > 0L) p.seekTo(initialSeekTargetMs)
+            p.setPlayWhenReady(true)
+            userPaused = false
+            player = p
+            update { it.copy(hasPlayer = true, isPlaying = p.isPlaying, phase = PlaybackPhase.LOADING) }
+            val newListener = object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    if (player !== p) return
+                    s.updatePosition(p.currentPosition.coerceAtLeast(0L))
+                    val first = s.onFirstFrame(nowMs())
+                    if (first) {
+                        // 只有真正出了第一帧才写线路缓存（保持原有 SharedPreferences lastLine:<showId> 按剧存储）。
+                        data.saveLastLine(show.id, lineName)
+                        Log.i("ApuLineSwitch", "lineSwitch firstFrame line=$lineName waitedMs=${(s.firstFrameMs ?: nowMs()) - s.lineStartMs} retried5xx=${s.retried5xx}")
+                    }
+                    firstFrameJob?.cancel(); firstFrameJob = null
+                    update { it.copy(firstFrameRendered = true, notice = "", phase = PlaybackPhase.PLAYING) }
+                    setNotice("")
+                    attempt.logToLogcat("firstFrame")
+                    handleStallStateChanged(p, s, show, episode, lineName)
+                }
+
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    if (player === p) Log.i("TvPlayback", "video line=$lineName width=${videoSize.width} height=${videoSize.height}")
+                }
+
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    if (player !== p) return
+                    val formats = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
+                        .flatMap { group -> (0 until group.length).map { i -> group.getTrackFormat(i) } }
+                        .map { f -> "${f.sampleMimeType ?: "?"} codecs=${f.codecs ?: "?"} ${f.width}x${f.height}" }
+                    if (formats.isNotEmpty()) Log.i("TvPlayback", "format line=$lineName ${formats.joinToString("; ")}")
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (player !== p) return
+                    update { it.copy(isPlaying = isPlaying) }
+                    if (isPlaying) {
+                        startAccountSyncLoop(p)
+                        progressSnapshot()?.let { data.saveProgress(it) }
+                    } else {
+                        accountSyncJob?.cancel(); accountSyncJob = null
+                        reportProgress()
+                    }
+                }
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (player !== p) return
+                    if (state == Player.STATE_READY && initialSeekPending) {
+                        initialSeekPending = false
+                        if (kotlin.math.abs(p.currentPosition - initialSeekTargetMs) > 2_000L) {
+                            p.seekTo(initialSeekTargetMs)
+                        }
+                    }
+                    updatePositionFrom(p)
+                    update { it.copy(isPlaying = p.isPlaying) }
+                    if (state == Player.STATE_ENDED) {
+                        firstFrameJob?.cancel(); firstFrameJob = null
+                        stallJob?.cancel(); stallJob = null
+                        session = null
+                        if (player === p) {
+                            listener = null
+                            player = null
+                            update { it.copy(hasPlayer = false, isPlaying = false) }
+                        }
+                        p.release()
+                        data.clearProgress(show.id, lineName, epIdx)
+                        val next = adjacentEpisode(1)
+                        if (next != null) {
+                            data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, next.second, next.first.index, next.first.label,
+                                0L, 0L, System.currentTimeMillis()))
+                            startEpisode(next.first, next.second)
+                        } else {
+                            data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, epIdx, episode.label,
+                                p.currentPosition.coerceAtLeast(0L), p.duration.coerceAtLeast(0L), System.currentTimeMillis(), completed = true))
+                            data.clearProgress(show.id, lineName, epIdx)
+                            host.onControlsShown()
+                            setError("已播放完最后一集")
+                            update { it.copy(phase = PlaybackPhase.ENDED) }
+                        }
+                        return
+                    }
+                    if (state == Player.STATE_BUFFERING || state == Player.STATE_READY || state == Player.STATE_IDLE) {
+                        handleStallStateChanged(p, s, show, episode, lineName)
+                    }
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    if (player !== p) return
+                    val resume = p.currentPosition.coerceAtLeast(0L)
+                    s.updatePosition(resume)
+                    attempt.logToLogcat("error")
+                    data.saveProgress(TvWatchRecord(show.id, show.title, show.poster, lineName, epIdx, episode.label, resume, p.duration.coerceAtLeast(0L), System.currentTimeMillis()))
+                    val status = extractHttpStatusCode(error)
+                    Log.i("ApuLineSwitch", "lineSwitch onError line=$lineName httpStatus=${status ?: -1} errorCode=${error.errorCode} elapsedMs=${nowMs() - s.lineStartMs}")
+                    withLinesReadyThen(s, show, episode, onFailedBefore = { detachPlayer(release = true) }) {
+                        val d = when {
+                            status != null -> s.onHttpError(status, nowMs())
+                            isDecodeOrFormatPlaybackError(error) -> s.onImmediateFailure("decode_or_format_error", nowMs())
+                            else -> s.onImmediateFailure("player_error_${error.errorCode}", nowMs())
+                        }
+                        executeSessionDecision(d, show, episode, lineName, s, null, resume)
+                    }
+                }
+            }
+            listener = newListener
+            p.addListener(newListener)
+            startSyncLoop(p)
+            if (p.isPlaying) startAccountSyncLoop(p)
+            scheduleStartupTimer(p, s, show, episode, lineName)
+            scheduleStallTimer(p, s, show, episode, lineName)
+            if (manualFreshStart || (s.manual && !fiveXxRetry)) setNotice("正在加载…")
+        } catch (e: Exception) {
+            attempt.logToLogcat("error")
+            detachPlayer(release = false)
+            val d = s.onImmediateFailure("prepare_error_${e.javaClass.simpleName}", nowMs())
+            executeSessionDecision(d, show, episode, lineName, s, null, resumeMs)
         }
     }
 
     fun selectManualLine(name: String, dialogLines: List<TvLine>, fallbackEpisodeIdx: Int): Boolean {
         val line = dialogLines.firstOrNull { it.name == name }
             ?: host.currentDetail()?.lines?.firstOrNull { it.name == name } ?: return false
-        host.onSelectedLineChanged(line.name)
         val idx = uiState.episodeIndex.takeIf { it >= 0 } ?: fallbackEpisodeIdx
         val episode = line.episodes.firstOrNull { it.index == idx } ?: line.episodes.firstOrNull()
         if (episode == null) {
             host.onStatusChanged("该线路暂无剧集")
             return false
         }
-        manualLineSelectionKey = tempSoftwareKey(line.name, episode.index)
-        update { it.copy(failureReturnToLinePicker = false) }
         val resume = player?.currentPosition?.takeIf { it > 0L }
-        startEpisode(episode, line.name, resume)
+        startEpisode(episode, line.name, resume, autoFailover = false, manualLine = true)
         return true
     }
 
     fun retryCurrent(): Boolean {
         val ep = currentEpisodeObject() ?: return false
-        startEpisode(ep, uiState.line)
+        startEpisode(ep, uiState.line, manualLine = session?.manual == true)
         return true
     }
 
@@ -614,6 +706,7 @@ internal class PlaybackCoordinator(
         uploadAccountProgress()
         tempSoftwareFor = null
         cancelPlayerJobs()
+        session = null
         failoverJob?.cancel(); failoverJob = null
         listener = null
         val active = player
@@ -625,6 +718,7 @@ internal class PlaybackCoordinator(
     fun release() {
         reportProgress()
         cancelPlayerJobs()
+        session = null
         failoverJob?.cancel(); failoverJob = null
         episodeLinesJobs.values.forEach { it.cancel() }
         episodeLinesJobs.clear()
@@ -640,12 +734,18 @@ internal class PlaybackCoordinator(
     fun togglePlayPause() {
         val p = player ?: return
         if (p.isPlaying) {
+            userPaused = true
+            stallJob?.cancel(); stallJob = null
+            session?.onStall(false, false, nowMs())
             p.pause()
             reportProgress()
             uploadAccountProgress(p)
         } else {
+            userPaused = false
             p.play()
             startAccountSyncLoop(p)
+            val st = uiState; val se = session
+            if (se != null && st.show != null && st.episode != null) handleStallStateChanged(p, se, st.show, st.episode, st.line)
         }
         update { it.copy(isPlaying = p.isPlaying) }
     }
@@ -653,6 +753,9 @@ internal class PlaybackCoordinator(
     fun pauseAndReport() {
         val p = player ?: return
         if (p.isPlaying) {
+            userPaused = true
+            stallJob?.cancel(); stallJob = null
+            session?.onStall(false, false, nowMs())
             p.pause()
             reportProgress()
             uploadAccountProgress(p)
@@ -661,12 +764,16 @@ internal class PlaybackCoordinator(
     }
 
     fun play() {
+        userPaused = false
         player?.play()
         player?.let { startAccountSyncLoop(it) }
         update { it.copy(isPlaying = player?.isPlaying == true) }
     }
 
     fun pause() {
+        userPaused = true
+        stallJob?.cancel(); stallJob = null
+        session?.let { s -> s.onStall(false, false, nowMs()) }
         val p = player
         val wasPlaying = p?.isPlaying == true
         p?.pause()
@@ -698,8 +805,8 @@ internal class PlaybackCoordinator(
 
     fun onLifecycleStop() {
         inForeground = false
-        startupJob?.cancel(); startupJob = null
         firstFrameJob?.cancel(); firstFrameJob = null
+        stallJob?.cancel(); stallJob = null
         accountSyncJob?.cancel(); accountSyncJob = null
         reportProgress()
         if (!backgroundUploaded) {
@@ -723,9 +830,14 @@ internal class PlaybackCoordinator(
         val active = player
         val attempt = currentAttempt
         if (active != null && active.isPlaying) startAccountSyncLoop(active)
-        if (active != null && attempt != null && !uiState.firstFrameRendered && uiState.line.isNotBlank() && uiState.episodeIndex >= 0) {
-            val decode = decodeAttempt(uiState.line, uiState.episodeIndex, softwareDecoding, tempSoftwareFor)
-            scheduleTimeouts(active, attempt, decode)
+        val stShow = uiState.show
+        val stEp = uiState.episode
+        if (active != null && attempt != null && stShow != null && stEp != null) {
+            val se = session
+            if (se != null && !se.finished) {
+                if (!uiState.firstFrameRendered) scheduleStartupTimer(active, se, stShow, stEp, uiState.line)
+                else scheduleStallTimer(active, se, stShow, stEp, uiState.line)
+            }
         }
     }
 

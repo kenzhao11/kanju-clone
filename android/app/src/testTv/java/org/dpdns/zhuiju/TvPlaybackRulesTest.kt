@@ -45,17 +45,12 @@ class TvPlaybackRulesTest {
         assertEquals(TvKeyAction.NONE, tvKeyAction(KeyEvent.KEYCODE_MENU, playing = false, expanded = false))
     }
 
-    @Test fun attemptLogAndFourKTimeoutRules() {
+    // 0.1.17 契约变更：自动首帧超时统一 8 秒（不再区分 4K 12s / 手动 15s）。
+    @Test fun attemptLogAndUnifiedEightSecondTimeoutRules() {
         assertEquals("attempt line=4K海外-官方C decode=software reason=fallback result=timeout", tvAttemptLog("4K海外-官方C", true, "fallback", "timeout"))
         assertEquals("attempt line=默认 decode=hardware reason=user result=firstFrame", tvAttemptLog("默认", false, "user", "firstFrame"))
-        assertTrue(isFourKLine("4K海外-官方C"))
-        assertTrue(isFourKLine("4k-test"))
-        assertFalse(isFourKLine("线路A"))
-        assertEquals(12_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L))
-        assertEquals(5_000L, firstFrameTimeoutForLine("线路A", 5_000L))
-        assertEquals(15_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = true))
-        assertEquals(15_000L, firstFrameTimeoutForLine("4K海外-官方C", 5_000L, userSelected = true))
-        assertEquals(5_000L, firstFrameTimeoutForLine("1080P-官方Z", 5_000L, userSelected = false))
+        assertEquals(8_000L, AUTO_FIRST_FRAME_TIMEOUT_MS)
+        assertEquals(8_000L, AUTO_STALL_TIMEOUT_MS)
     }
 
     @Test fun automaticAndManualNextEpisodeUseNumericIndexAndSurviveLineSwitch() {
@@ -78,14 +73,15 @@ class TvPlaybackRulesTest {
         assertNull(adjacentTvEpisode(episodes, currentIndex = 23, offset = 1))
     }
 
-    @Test fun fallbackCandidatesPreferOfficialLinesAndCapAtFive() {
+    // 0.1.17 契约变更：缓存成功线路优先，其次 1080P 官方，再其余接口序；不再只取 5 条；失败文案更新。
+    @Test fun fallbackCandidatesUseCacheThenOfficial1080ThenRestWithoutFiveCap() {
         val lines = listOf("资源A", "1080P-官方S", "资源B", "1080P-官方Z", "资源C", "4K海外-官方C", "资源D")
-        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源A", "资源B"),
-            playbackFallbackCandidates(lines, emptySet(), 5))
-        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "4K海外-官方C", "资源B"),
-            playbackFallbackCandidates(lines, setOf("资源A"), 4))
-        assertTrue(playbackFallbackCandidates(lines, lines.toSet(), 5).isEmpty())
-        assertEquals("本集所有线路播放失败", exhaustedPlaybackStatus())
+        assertEquals(listOf("1080P-官方S", "1080P-官方Z", "资源A", "资源B", "资源C", "4K海外-官方C", "资源D"),
+            playbackFallbackCandidates(lines, emptySet()))
+        assertEquals(listOf("资源B", "1080P-官方S", "1080P-官方Z", "资源A"),
+            playbackFallbackCandidates(lines, emptySet(), 4, cachedLine = "资源B"))
+        assertTrue(playbackFallbackCandidates(lines, lines.toSet()).isEmpty())
+        assertEquals("所有线路都播放失败", exhaustedPlaybackStatus())
     }
 
     @Test fun attemptIdentityAndLogAreStableAndLoggedOnce() {
@@ -115,16 +111,23 @@ class TvPlaybackRulesTest {
         assertFalse(softPref.temporary)
     }
 
-    @Test fun firstFrameTimeoutRetriesSoftwareThenFailsOver() {
-        assertEquals(FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE, firstFrameTimeoutAction(attemptSoftware = false))
-        assertEquals(FirstFrameTimeoutAction.FAILOVER, firstFrameTimeoutAction(attemptSoftware = true))
+    // 0.1.17 契约变更：8 秒没出首帧直接切下一条线路，不再同线路临时切软解重试。
+    @Test fun firstFrameTimeoutSwitchesLineDirectlyWithoutSoftwareRetry() {
+        val s = LineSwitchSession(listOf("默认", "1080P-官方S"))
+        s.start("默认", 0L)
+        assertEquals(LineSwitchDecisionType.STAY, s.tick(7_999L).type)
+        val d = s.tick(8_000L)
+        assertEquals(LineSwitchDecisionType.SWITCH_LINE, d.type)
+        assertEquals("1080P-官方S", d.nextLine)
     }
 
-    @Test fun fallbackChoiceRespectsAttemptCapAndFailedLines() {
+    // 0.1.17 契约变更：默认不再按 5 条截断（按完整队列逐条不重试）；仍支持显式 maxAttempts。
+    @Test fun fallbackChoiceSkipsFailedAndSupportsExplicitCap() {
         val lines = listOf("资源A", "1080P-官方S", "资源B", "1080P-官方Z", "资源C", "4K海外-官方C", "资源D")
         assertEquals("1080P-官方S", chooseFallbackLine(lines, emptySet(), failedCount = 0))
         assertEquals("1080P-官方Z", chooseFallbackLine(lines, setOf("资源A", "1080P-官方S"), failedCount = 2))
-        assertNull(chooseFallbackLine(lines, emptySet(), failedCount = 5))
+        assertEquals("1080P-官方S", chooseFallbackLine(lines, emptySet(), failedCount = 5))
+        assertNull(chooseFallbackLine(lines, emptySet(), failedCount = 1, maxAttempts = 1))
         assertNull(chooseFallbackLine(lines, lines.toSet(), failedCount = 0))
     }
 

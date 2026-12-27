@@ -1,5 +1,10 @@
 # Android 回归记录
 
+## 0.1.34/code46 我的下载漏显示、完成后残留排队卡片与长集名溢出（本地待审）
+- 复现与根因：S20 的 phone-downloads.db 有 24 条 done 但页面只显示部分。原生快照入口 `window.__zhuijuDownloads` 执行 `queueTasks = mergeSnapshotTasks(tasks)` 时抛 `ReferenceError`：iOS main 正本已不再定义 `mergeSnapshotTasks`，分支提交 `dcf7651` 把同步补丁 `find` 刷新为 `tasks.filter` 时，`replace` 仍调用 `mergeSnapshotTasks` 却未补函数定义（`dcf7651` 前生成物有 1 处函数定义，`dcf7651` 起为 0 处；问题由 `dcf7651` 直接引入）。快照赋值中断导致原生 24 条 done 不进网页片库，同时本地 optimistic `queued` 行不被替换，重进后仍渲染「排队中 / 继续」。长集名溢出源于 `.ip-cell` 缺 `min-width:0` 与文本省略约束。
+- 修复：同步补丁 `android-merge-native-download-snapshot` 注入 `mergeSnapshotTasks`（原生快照优先、同集已 done 丢弃残留非 done 状态、仅保留未进原生快照且未超 5 分钟的 optimistic pending），`snapshot-record-downloaded` 据此把全部带 path 的 done 入库；CSS 补丁 `android-download-cell-label-fit` 增加 `.ip-cell{min-width:0;overflow:hidden}` 与首行 label 省略。iOS `AppBootstrap.js` 未改。
+- 测试：`download-snapshot-regression.cjs` 4/4（Node 直接运行先红后绿），并挂入 `PhoneActivityTest.nativeDownloadSnapshotPreservesTwentyFourDoneFilesAndSettlesQueue` 随 JVM 门禁执行；`bootstrap-sync.test.mjs` 4/4、`node scripts/sync-android-bootstrap.mjs --check` 通过；Chrome 实测 6 宫格 360px 宽下 6 格长标签均在各自格内、0 重叠、省略号生效。
+- 版本：Phone versionName 0.1.34、versionCode 46。不合 main；HLS 下载格式拦截（第 5 项）仅排查不改代码。
 ## 0.1.33/code45 对齐 iOS build36–38 与 12-23/24 bootstrap 改动（本地待审）
 - 合入基线：分支 feat/android-sync-ios-b38 从 main 创建，合入 tag v0.1.32-code43；合并时保留 main 的 Android TV manifest 与回归记录。未改 iOS 文件，2619dea 的 keepalive 由 Android 同步补丁生成且只出现一次。
 - 同步修复：scripts/sync-android-bootstrap.mjs 的批量下载锚点跟进 iOS syncNowPlaying()；下载快照锚点迁移到 main 当前的 tasks.filter(...) 结构；REG-046 补丁锚点改为 prepareLayout()，从安卓 bootstrap 单独注入镜像暂停豁免与 playbackActive 保活。

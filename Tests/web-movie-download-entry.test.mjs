@@ -90,3 +90,86 @@ test('单条直下与面板开始按钮共用同一段选目录→入队逻辑�
   const enqueueAt = startHandler.indexOf('queue.enqueue(')
   assert.ok(pickAt >= 0 && enqueueAt > pickAt, '先选目录拿到写权限再入队')
 })
+
+test('浏览器播放中只隐藏侧栏卡片下载按钮，App 壳侧栏保持原样且不加控制栏新按钮', async () => {
+  const mod = await import('../src/episode-download.js')
+  assert.equal(typeof mod.shouldHideSideCardDownload, 'function')
+  assert.equal(typeof mod.shouldShowControlBarDownload, 'function')
+  // 侧栏卡片下载按钮只在 browser + 播放中隐藏
+  assert.equal(mod.shouldHideSideCardDownload('browser', true), true)
+  assert.equal(mod.shouldHideSideCardDownload('browser', false), false, '播放前保持现状')
+  assert.equal(mod.shouldHideSideCardDownload('ios-app', true), false)
+  assert.equal(mod.shouldHideSideCardDownload('android-app', true), false)
+  assert.equal(mod.shouldHideSideCardDownload('ios-app', false), false)
+  assert.equal(mod.shouldHideSideCardDownload('android-app', false), false)
+  // 控制栏新按钮只在 browser 显示
+  assert.equal(mod.shouldShowControlBarDownload('browser'), true)
+  assert.equal(mod.shouldShowControlBarDownload('ios-app'), false)
+  assert.equal(mod.shouldShowControlBarDownload('android-app'), false)
+
+  assert.match(player, /shouldShowControlBarDownload\(downloadHostKind\)/, '控制栏按钮按宿主类型显示')
+  assert.match(player, /classList\.toggle\('web-dl-browser-host'/, '仅 browser 宿主给 body 加 web-dl-browser-host 类')
+  assert.match(allCss, /body\.web-dl-browser-host\s+\.pw\.hbo-watching\s+\.pw-card\s+\.pw-acts\s+\[data-pw-act="dl"\]\s*\{[^}]*display:\s*none\s*!important/, '浏览器播放中侧栏卡片下载按钮 display:none !important')
+  // 未隐藏加入片单按钮（只针对 dl）
+  assert.doesNotMatch(allCss, /web-dl-browser-host[^{]*pw-card[^{]*data-pw-act="fav"/)
+})
+
+test('单条目直下防重复：排队/正在下提示并开列表，已下过只提示，直链待下载可重排', async () => {
+  const mod = await import('../src/episode-download.js')
+  assert.equal(typeof mod.directDownloadAction, 'function')
+  assert.equal(mod.directDownloadAction('running'), 'busy')
+  assert.equal(mod.directDownloadAction('queued'), 'busy')
+  assert.equal(mod.directDownloadAction('done'), 'done')
+  assert.equal(mod.directDownloadAction('handed-off'), 'start', '直链待下载允许重新排队')
+  assert.equal(mod.directDownloadAction(''), 'start')
+
+  assert.match(panelFn, /directDownloadAction\(dlTaskState\(/, 'direct 分支先查任务状态再决定动作')
+  assert.match(directBranchText(panelFn), /'正在下载'/, '正在下/排队提示「正在下载」')
+  assert.match(directBranchText(panelFn), /renderDownloadList\(/, '正在下/排队打开下载列表')
+  assert.match(directBranchText(panelFn), /'已下载过'/, '已下过提示「已下载过」')
+  assert.match(panelFn, /directStartingKeys/, '选目录在途期间防连点重入')
+})
+
+function directBranchText(src) {
+  const start = src.indexOf("mode === 'direct'")
+  return src.slice(start, src.indexOf('if (!downloadPanelEl)', start))
+}
+
+test('行为测试：连点两次直下只有一个任务，第二次走「正在下载」动作；直链待下载可重排', async () => {
+  const { EpisodeDownloadQueue, directDownloadAction } = await import('../src/episode-download.js')
+  let releaseFirst
+  const gate = new Promise((resolve) => { releaseFirst = resolve })
+  let runs = 0
+  const queue = new EpisodeDownloadQueue({
+    concurrency: 1,
+    resolveSource: async () => ({ url: 'https://media.example/p.mp4', kind: 'file' }),
+    downloadOne: async () => { runs += 1; await gate; return { size: 10 } },
+  })
+  // 与 player.js 相同的 dlTaskState + 在途锁语义：
+  const inFlight = new Set()
+  const clickDirect = () => {
+    const epIdx = 0
+    const task = queue.snapshot().find((t) => t.epIdx === epIdx)
+    const taskState = task && ['queued', 'running', 'done', 'handed-off'].includes(task.status) ? task.status : ''
+    const action = inFlight.has(epIdx) ? 'busy' : directDownloadAction(taskState)
+    if (action !== 'start') return action
+    inFlight.add(epIdx)
+    queue.enqueue([{ key: 'showA:0', epIdx: 0, label: '正片' }])
+    setTimeout(() => inFlight.delete(epIdx), 0)
+    return 'start'
+  }
+  const first = clickDirect()
+  const second = clickDirect()
+  assert.equal(first, 'start')
+  assert.equal(second, 'busy', '第二次连点识别为正在下载')
+  assert.equal(queue.snapshot().length, 1, '队列里只有一个任务')
+  releaseFirst()
+  await queue.whenIdle()
+  assert.equal(runs, 1, '实际只执行了一次下载')
+  // handed-off 状态在队列层允许重排，重排后仍只占同 key 一条
+  const t = queue.snapshot()[0]
+  t.status = 'handed-off'
+  assert.equal(directDownloadAction(t.status), 'start')
+  queue.enqueue([{ key: 'showA:0', epIdx: 0, label: '正片' }])
+  assert.equal(queue.snapshot().filter((x) => x.key === 'showA:0').length, 1)
+})

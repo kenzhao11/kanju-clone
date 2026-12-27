@@ -167,23 +167,21 @@ public final class HlsDownloadEngine {
             if (count == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
             muxer.start();
             android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
-            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(1024 * 1024);
+            int bufferCapacity = 1024 * 1024;
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(MediaFormat.KEY_MIME);
-                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) extractor.selectTrack(i);
+                if (mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"))) {
+                    extractor.selectTrack(i);
+                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        int maxInput = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
+                        if (maxInput > bufferCapacity) bufferCapacity = maxInput;
+                    }
+                }
             }
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(bufferCapacity);
             while (true) {
                 int track = extractor.getSampleTrackIndex();
                 if (track < 0) break;
-                int required = extractor.getSampleSize();
-                if (required > buffer.capacity()) {
-                    int capacity = buffer.capacity();
-                    while (capacity < required) {
-                        if (capacity > Integer.MAX_VALUE / 2) { capacity = required; break; }
-                        capacity *= 2;
-                    }
-                    buffer = java.nio.ByteBuffer.allocate(capacity);
-                }
                 buffer.clear();
                 int size = extractor.readSampleData(buffer, 0);
                 if (size < 0) break;

@@ -9,7 +9,8 @@ public class HlsManifestTest {
     @Test public void remuxImplementationSelectsAllTracksAndUsesReplacementTemp() throws Exception {
         String source = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("android/app/src/phone/java/org/dpdns/zhuiju/HlsDownloadEngine.java")), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(source.contains("getSampleTrackIndex()"));
-        assertTrue(source.contains("getSampleSize()"));
+        assertTrue(source.contains("KEY_MAX_INPUT_SIZE"));
+        assertFalse(source.contains("getSampleSize()"));
         assertFalse(source.contains("target.exists()&&!target.delete()"));
         assertTrue(source.contains("replaceCompletedFile(remuxed,target)"));
         assertTrue(source.indexOf("replaceCompletedFile(remuxed,target)") < source.indexOf("deleteTree(tmp)"));

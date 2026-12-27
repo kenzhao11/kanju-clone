@@ -8,7 +8,7 @@ import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
-import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode, planEpisodeDownload } from '../episode-download.js'
+import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode, planEpisodeDownload, shouldShowControlBarDownload, directDownloadAction } from '../episode-download.js'
 import { iosDownloadMessage, rankDownloadLines, downloadLineKey } from '../download-line-policy.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
@@ -310,6 +310,9 @@ bindShell()
 
 const $ = (sel) => document.querySelector(sel)
 const player = document.getElementById('player')
+const downloadHostKind = detectDownloadHost()
+document.body.classList.toggle('web-dl-browser-host', downloadHostKind === 'browser')
+if (!shouldShowControlBarDownload(downloadHostKind)) document.getElementById('btnDownload')?.remove()
 const video = document.getElementById('video')
 const label = document.getElementById('playerLabel')
 const playStatus = document.getElementById('playStatus')
@@ -1617,6 +1620,7 @@ function downloadName() {
    全页分片总并发由共享闸限制在 8 以内。切集/换线路播放不影响在跑的队列。 */
 
 let downloadQueue = null
+const directStartingKeys = new Set()
 let downloadDirHandle = null
 let downloadPanelEl = null
 let downloadListEl = null
@@ -1801,7 +1805,19 @@ async function openEpisodeDownloadPanel() {
   const { mode, episodes: downloadable } = planEpisodeDownload(eps, isDownloadableEpisode)
   if (mode === 'direct') {
     if (downloadPanelEl) downloadPanelEl.hidden = true
-    void startDownloadTasks([Number(downloadable[0].idx)])
+    const onlyIdx = Number(downloadable[0].idx)
+    const action = directDownloadAction(dlTaskState(onlyIdx))
+    if (action === 'busy' || directStartingKeys.has(onlyIdx)) {
+      showToast('正在下载')
+      if (downloadQueue) renderDownloadList(downloadQueue.snapshot())
+      return
+    }
+    if (action === 'done') {
+      showToast('已下载过')
+      return
+    }
+    directStartingKeys.add(onlyIdx)
+    void startDownloadTasks([onlyIdx]).catch(() => {}).finally(() => { directStartingKeys.delete(onlyIdx) })
     return
   }
   if (!downloadPanelEl) {

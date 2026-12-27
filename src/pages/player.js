@@ -2041,6 +2041,8 @@ async function switchToNextLine(generation = playGeneration, { afterRefresh = fa
       resetStallCheck()
       if (wasPlaying) startPlayback()
       sayPlayStatus(`已自动切换到 ${candidate.label} 线路`)
+      // 换到第 4/5 档备用线后同样在后台尝试升级到 1080P 官方线（每集一轮）。
+      void maybeAutoUpgradeOfficial1080(generation)
       return
     }
     if (scheduleRetryAfterRefresh()) {
@@ -2337,7 +2339,7 @@ video.addEventListener('timeupdate', () => {
   maybeAdaptHlsQuality()
   if (Number.isFinite(video.duration) && video.duration > 0) scheduleNextEpisode()
   // 预取下一集：播到 60% 或只剩 3 分钟时后台请求下一集 /api/play。
-  if (Number.isFinite(video.duration) && video.duration > 0 && !manualLineKey) maybePrefetchNext(currentEpIdx())
+  if (Number.isFinite(video.duration) && video.duration > 0) maybePrefetchNext(currentEpIdx())
   const second = Math.floor(video.currentTime)
   if (second > 0 && second - lastSavedSecond >= 10) {
     lastSavedSecond = second

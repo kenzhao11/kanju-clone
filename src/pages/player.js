@@ -8,7 +8,7 @@ import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
-import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode } from '../episode-download.js'
+import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode, planEpisodeDownload, shouldShowControlBarDownload, directDownloadAction } from '../episode-download.js'
 import { iosDownloadMessage, rankDownloadLines, downloadLineKey } from '../download-line-policy.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
@@ -177,6 +177,7 @@ const body = `<section class="page-body"><div class="wrap page pw ${detailBackdr
             </div>
             <div class="pl-btns-r">
               <button class="pl-quality pl-quality-inline" id="qualityInline" type="button" aria-label="线路与清晰度" title="线路与清晰度"><span data-quality-text>1080P-官方R</span></button>
+              <button class="plb plb-download" id="btnDownload" type="button" data-pw-act="dl" aria-label="下载" title="下载">${icon('download', 20)}<span>下载</span></button>
               <button class="plb" id="btnGear" type="button" aria-label="播放设置" title="播放设置">${icon('settings', 20)}</button>
               <button class="plb" id="btnPip" type="button" aria-label="画中画" title="画中画">${icon('pip', 20)}</button>
               <button class="plb" id="btnWebFull" type="button" aria-label="网页全屏" title="网页全屏">${icon('webfull', 20)}</button>
@@ -309,6 +310,9 @@ bindShell()
 
 const $ = (sel) => document.querySelector(sel)
 const player = document.getElementById('player')
+const downloadHostKind = detectDownloadHost()
+document.body.classList.toggle('web-dl-browser-host', downloadHostKind === 'browser')
+if (!shouldShowControlBarDownload(downloadHostKind)) document.getElementById('btnDownload')?.remove()
 const video = document.getElementById('video')
 const label = document.getElementById('playerLabel')
 const playStatus = document.getElementById('playStatus')
@@ -1616,6 +1620,7 @@ function downloadName() {
    全页分片总并发由共享闸限制在 8 以内。切集/换线路播放不影响在跑的队列。 */
 
 let downloadQueue = null
+const directStartingKeys = new Set()
 let downloadDirHandle = null
 let downloadPanelEl = null
 let downloadListEl = null
@@ -1797,6 +1802,24 @@ async function openEpisodeDownloadPanel() {
     document.querySelector('[data-action="login"]')?.click()
     return
   }
+  const { mode, episodes: downloadable } = planEpisodeDownload(eps, isDownloadableEpisode)
+  if (mode === 'direct') {
+    if (downloadPanelEl) downloadPanelEl.hidden = true
+    const onlyIdx = Number(downloadable[0].idx)
+    const action = directDownloadAction(dlTaskState(onlyIdx))
+    if (action === 'busy' || directStartingKeys.has(onlyIdx)) {
+      showToast('正在下载')
+      if (downloadQueue) renderDownloadList(downloadQueue.snapshot())
+      return
+    }
+    if (action === 'done') {
+      showToast('已下载过')
+      return
+    }
+    directStartingKeys.add(onlyIdx)
+    void startDownloadTasks([onlyIdx]).catch(() => {}).finally(() => { directStartingKeys.delete(onlyIdx) })
+    return
+  }
   if (!downloadPanelEl) {
     downloadPanelEl = document.createElement('div')
     downloadPanelEl.className = 'web-dl-panel'
@@ -1822,7 +1845,7 @@ async function openEpisodeDownloadPanel() {
           <option value="3"${concurrency === 3 ? ' selected' : ''}>3 集</option>
         </select>
       </label>
-      <div class="web-dl-eps">${eps.filter(isDownloadableEpisode).map(row).join('')}</div>
+      <div class="web-dl-eps">${downloadable.map(row).join('')}</div>
       <div class="web-dl-foot">
         <span data-dl-count></span>
         <button type="button" data-dl-start class="web-dl-start"></button>
@@ -1842,54 +1865,57 @@ async function openEpisodeDownloadPanel() {
   })
   panel.addEventListener('change', refreshCount)
   panel.querySelector('[data-dl-panel-close]')?.addEventListener('click', () => { panel.hidden = true })
-  startBtn.addEventListener('click', async () => {
+  startBtn.addEventListener('click', () => {
     const selected = [...panel.querySelectorAll('.web-dl-eps input:not(:disabled):checked')].map((input) => Number(input.value))
     if (!selected.length) { showToast('先选一集'); return }
-    const concSelect = panel.querySelector('[data-dl-concurrency]')
-    let concurrencyWanted = concSelect?.value === '2' ? 2 : 3
-    downloadDirHandle = null
-    // 写权限必须在点击「开始下载」当下拿：浏览器保存/目录选择器只认用户手势，
-    // 队列异步跑起来后（解析要等网络）再弹必失败。单集也先选目录——选中的
-    // 目录句柄全程复用，每集在该目录里写文件；用户取消选目录就什么都不排队。
-    downloadDirHandle = await getSaved('directory').catch(() => null)
-    if (downloadDirHandle) {
-      const permission = await downloadDirHandle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')
-      if (permission !== 'granted') downloadDirHandle = null
-    }
-    if (!downloadDirHandle && typeof window.showDirectoryPicker === 'function') {
-      try {
-        downloadDirHandle = await pickDownloadDirectory(window)
-        if (downloadDirHandle) await setSaved('directory', downloadDirHandle)
-      } catch (error) {
-        if (error?.name === 'AbortError') return
-        downloadDirHandle = null
-      }
-    }
-    if (selected.length > 1 && !downloadDirHandle) {
-      concurrencyWanted = 1
-      showToast('这个浏览器只能一集一集下')
-    }
-    const queue = ensureDownloadQueue()
-    queue.setConcurrency(concurrencyWanted)
-    try { localStorage.setItem('kj-web-dl-concurrency', String(concSelect?.value === '2' ? 2 : 3)) } catch {}
-    panel.hidden = true
-    const isCurrent = (epIdx) => Number(epIdx) === Number(currentEpIdx())
-    queue.enqueue(selected.map((epIdx) => {
-      const ep = eps.find((e) => Number(e.idx) === Number(epIdx))
-      return {
-        key: `${show.id}:${Number(epIdx)}`,
-        showId: show.id,
-        title: show.title,
-        epIdx: Number(epIdx),
-        label: ep?.label || epLabel(epIdx),
-        lineLabel: isCurrent(epIdx) ? currentSource.label : '',
-        preferredLine: isCurrent(epIdx) ? currentLineKey : '',
-      }
-    }))
-    renderDownloadList(queue.snapshot())
+    return startDownloadTasks(selected, panel.querySelector('[data-dl-concurrency]'))
   })
   refreshCount()
   panel.hidden = false
+}
+
+async function startDownloadTasks(selected, concSelect = null) {
+  let concurrencyWanted = concSelect ? (concSelect.value === '2' ? 2 : 3) : webDownloadConcurrency()
+  downloadDirHandle = null
+  // 写权限必须在点击「开始下载」当下拿：浏览器保存/目录选择器只认用户手势，
+  // 队列异步跑起来后（解析要等网络）再弹必失败。单集也先选目录——选中的
+  // 目录句柄全程复用，每集在该目录里写文件；用户取消选目录就什么都不排队。
+  downloadDirHandle = await getSaved('directory').catch(() => null)
+  if (downloadDirHandle) {
+    const permission = await downloadDirHandle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')
+    if (permission !== 'granted') downloadDirHandle = null
+  }
+  if (!downloadDirHandle && typeof window.showDirectoryPicker === 'function') {
+    try {
+      downloadDirHandle = await pickDownloadDirectory(window)
+      if (downloadDirHandle) await setSaved('directory', downloadDirHandle)
+    } catch (error) {
+      if (error?.name === 'AbortError') return
+      downloadDirHandle = null
+    }
+  }
+  if (selected.length > 1 && !downloadDirHandle) {
+    concurrencyWanted = 1
+    showToast('这个浏览器只能一集一集下')
+  }
+  const queue = ensureDownloadQueue()
+  queue.setConcurrency(concurrencyWanted)
+  try { if (concSelect) localStorage.setItem('kj-web-dl-concurrency', String(concSelect.value === '2' ? 2 : 3)) } catch {}
+  if (downloadPanelEl) downloadPanelEl.hidden = true
+  const isCurrent = (epIdx) => Number(epIdx) === Number(currentEpIdx())
+  queue.enqueue(selected.map((epIdx) => {
+    const ep = eps.find((e) => Number(e.idx) === Number(epIdx))
+    return {
+      key: `${show.id}:${Number(epIdx)}`,
+      showId: show.id,
+      title: show.title,
+      epIdx: Number(epIdx),
+      label: ep?.label || epLabel(epIdx),
+      lineLabel: isCurrent(epIdx) ? currentSource.label : '',
+      preferredLine: isCurrent(epIdx) ? currentLineKey : '',
+    }
+  }))
+  renderDownloadList(queue.snapshot())
 }
 
 /* ---------------- 播放主流程 ---------------- */

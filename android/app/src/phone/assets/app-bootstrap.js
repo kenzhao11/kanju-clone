@@ -360,6 +360,8 @@
       '.ios-page #iosDlGrid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:10px}',
       '.ios-page .ip-cell{appearance:none;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:rgba(255,255,255,.06);color:#e8f1f5;font-size:12px;font-weight:700;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px}',
       '.ios-page .ip-cell .ip-cell-state{font-size:9px;font-weight:600;color:rgba(232,241,245,.62)}',
+      '.ios-page .ip-cell{min-width:0;overflow:hidden}',
+      '.ios-page .ip-cell > span:first-child{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.ios-page .ip-cell progress{display:block;width:100%;height:4px;accent-color:#16e09d}',
       '.ios-page .ip-cell progress[hidden]{display:none}',
       '.ios-page .ip-cell progress:not([hidden]){display:block}',

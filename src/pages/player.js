@@ -128,7 +128,7 @@ const ACT_BTN = (key, ico, label, extra = '') =>
 const detailBackdrop = resolveImageUrl(show.backdrop_hd)
 const detailPoster = posterSrc(show, 500, 750, false)
 const detailBackdropClass = detailBackdrop ? 'has-detail-backdrop' : 'no-detail-backdrop'
-const body = `<section class="page-body"><div class="wrap page pw ${detailBackdropClass}" style="--h:${show.hue}" data-detail-poster="${esc(detailPoster)}" data-netflix="${esc(JSON.stringify(show.netflix || { regions: [], original: false }))}">
+const body = `<section class="page-body"><div class="wrap page pw ${detailBackdropClass}" style="--h:${show.hue}" data-cat="${esc(show.cat || '')}" data-detail-poster="${esc(detailPoster)}" data-netflix="${esc(JSON.stringify(show.netflix || { regions: [], original: false }))}">
   <div class="pw-detail-bg" aria-hidden="true"></div>
   <div class="pw-grid" id="pwGrid">
     <div class="pw-stage">

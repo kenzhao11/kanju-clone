@@ -298,7 +298,6 @@
   document.addEventListener('ended', reportPlaybackActive, true);
 
   function prepareLayout() {
-    mountMovieDownload();
     applyDanmakuPreference();
     var initialTheme = readStore('kj-theme');
     if (initialTheme) document.documentElement.setAttribute('data-theme', initialTheme);
@@ -447,8 +446,7 @@
     document.head.appendChild(style);
     ensureDownloadPage();
     ensureMinePage();
-    mountMovieDownload();
-    [250, 900, 2200].forEach(function (delay) { setTimeout(mountMovieDownload, delay); });
+    [250, 900, 2200].forEach(function (delay) { setTimeout(installMineAndCastUI, delay); });
     installPlaybackGuard();
   }
 

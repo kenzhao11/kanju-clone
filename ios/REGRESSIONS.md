@@ -2051,3 +2051,8 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **验证**：网页全量 **511/511**。iOS bootstrap **88/88**。iOS 全量 **202 通过、5 条既有 Windows 符号链接 EPERM**，origin/main 基线相同 5 条失败。Android bootstrap 同步套件 **3 通过、1 条脚本锚点失败**，origin/main 基线同样 **1 通过、1 条 `startbatch-android-path` 锚点失败**；新增安卓电影防重实测用例通过。同步检查的基线和分支都因同一旧锚点失败。Phone JVM 单测原 JDK 25 **247 条中 219 条 Robolectric 类版本/初始化失败**；origin/main 相同失败。使用本机 JDK 17 后在 2048 MB 限制下 **247/247 通过**。Android 调试版构建成功，未修改版本信息。iOS 无法在 Windows 编译。
 - **S20**：确认设备原为 **0.1.36/code48**，调试版签名与原安装签名相同，以覆盖安装成功保留现有数据，当前调试版 **0.1.32/code43**。Artemis 因安全锁屏停止，未操作音量或飞行模式，未执行功能项，无测试截图。
 - **停点**：未合并、未发布、未出正式包。Android 调试包已安装到 S20，若验收通过仍需后续正式安装包。等待审核及 Ken 决定。
+## APP-REG-001 review fix Android playback-only control (2026-12-28)
+
+- **修复**：移除 Android `prepareLayout()` 和 `installMineAndCastUI()` 启动阶段的电影下载按钮挂载。两端均保留 document capture `play` 事件挂载，Android 定时初始化只重装我的/投屏 UI。
+- **回归测试**：`bootstrap-sync.test.mjs` 增加两端检查，确保初始化挂载路径不调用 `mountMovieDownload()`，且 play 事件仍负责挂载。
+- **验证**：播放时机专项通过；原同步脚本锚点 `startbatch-android-path` 仍按 main 基线失败。

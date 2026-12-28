@@ -44,3 +44,15 @@ test('Android movie download reuses episode queue deduplication', async () => {
   assert.match(startEpisode, /existing.status === 'queued' || existing.status === 'running' || existing.status === 'resolving'/);
   assert.ok(startEpisode.includes('startBatch([nodes[i]])'));
 });
+
+test('both App bootstraps only mount the movie control after playback starts', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  for (const source of [ios, android]) {
+    const prepareStart = source.indexOf('function prepareLayout()');
+    const prepareEnd = source.indexOf("document.addEventListener('play', mountMovieDownload", prepareStart);
+    const prepare = source.slice(prepareStart, prepareEnd);
+    assert.ok(!prepare.includes("mountMovieDownload();"), 'prepareLayout must not mount before playback');
+    assert.ok(source.includes("addEventListener('play', mountMovieDownload, true)"));
+  }
+});

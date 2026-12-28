@@ -20,7 +20,7 @@ INIT = r"""(() => {
  const mark=window.__measureMark=(kind,detail={})=>{
    const row={kind,at:performance.timeOrigin+performance.now(),...detail};events.push(row);
    if(kind==='intent')intents.set(String(detail.targetEp),row);
-   if(kind==='attach_source'&&detail.url){const source=sources.get(detail.url);attached={...row,...safe(detail.url),sourceAt:source?.at,requestId:source?.requestId,fromPrewarm:source?.reason==='prewarm'};delete attached.url;Object.assign(row,attached);}
+   if(kind==='attach_source'&&detail.url){const source=sources.get(detail.url);attached={...row,url:detail.url,...safe(detail.url),sourceAt:source?.at,requestId:source?.requestId,fromPrewarm:source?.reason==='prewarm'};Object.assign(row,attached);}
    delete row.url;return row;
  };
  window.__curlSources=[];
@@ -45,7 +45,11 @@ INIT = r"""(() => {
    if(event.target.closest?.('#nextPlayNow'))mark('click',{reason:'next'});
  },true);
  for(const kind of ['playing','error','loadedmetadata','waiting','stalled'])document.addEventListener(kind,event=>{
-   if(event.target.id==='video')mark(kind,{targetEp:attached?.targetEp,generation:attached?.generation,source:attached,code:event.target.error?.code,message:event.target.error?.message,currentTime:event.target.currentTime});
+   if(event.target.id==='video'){
+     const current=event.target.currentSrc||event.target.src||'';
+     const sameSource=!current||!attached?.url||current===attached.url||current.startsWith('blob:');
+     mark(kind,{targetEp:sameSource?attached?.targetEp:null,generation:sameSource?attached?.generation:null,source:sameSource?attached:null,currentSrc:current,code:event.target.error?.code,message:event.target.error?.message,currentTime:event.target.currentTime});
+   }
  },true);
  const XHR=window.XMLHttpRequest;
  window.XMLHttpRequest=class extends XHR{
@@ -70,7 +74,7 @@ def instrument(route):
         text=text.replace("!window.__dedupeTimingEnabled", "false")
     if '/src/pages/player.js' in route.request.url:
         signature="async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = null, preferred = '' } = {}) {"
-        text=text.replace(signature,signature+"\nwindow.__measureMark?.('intent',{targetEp:Number(idx),reason:fromEpisode==null?'user':'next',requestedLine,preferred,generation:playGeneration+1});")
+        text=text.replace(signature,signature+"\nwindow.__measureMark?.('intent',{targetEp:Number(idx),reason:requestedLine?'switch':(fromEpisode==null?'user':'next'),requestedLine,preferred,generation:playGeneration+1});")
         signature="function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {"
         text=text.replace(signature,signature+"\nif (url) window.__measureMark?.('attach_source',{url,targetEp:Number(ep.idx),generation:playGeneration,provider:currentProvider,label:currentSource?.label});")
     route.fulfill(response=response,body=text)

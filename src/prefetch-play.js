@@ -12,7 +12,7 @@ import { resolvePlayDeduped } from './play-resolve-dedupe.js'
 // 守卫在 fetch 同步调用瞬间就决定是否挂起：每次 fetch 都单独包在同步标记 __hboDetailPrefetchActive
 // 的 try/finally 里（拿到 Promise 立即恢复标记再 await），只放行预取自身的这一次请求（含重试）；
 // 两次请求之间与 await 期间标记恒为 false，重叠窗口内普通请求仍被守卫挂起。
-async function prefetchAttempt(params) {
+async function prefetchAttempt(params, signal) {
   // Official line tickets may need a second upstream request.
   const timeout = AbortSignal.timeout(45_000)
   const token = localStorage.getItem('kj-auth-token') || ''
@@ -21,7 +21,8 @@ async function prefetchAttempt(params) {
   let resPromise
   try {
     g.__hboDetailPrefetchActive = true
-    resPromise = fetch(`${PROXY}/api/play?${params}`, { headers, signal: timeout })
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+    resPromise = fetch(`${PROXY}/api/play?${params}`, { headers, signal: requestSignal })
   } finally {
     g.__hboDetailPrefetchActive = false
   }
@@ -35,17 +36,17 @@ async function prefetchAttempt(params) {
   return j
 }
 
-async function resolvePrefetchPlayOnce(showId, idx, { quality = 0, preferred = '' } = {}) {
+async function resolvePrefetchPlayOnce(showId, idx, { quality = 0, preferred = '', signal } = {}) {
   try {
     await proxyReady
     if (!PROXY) return null
     const params = new URLSearchParams({ show: showId, ep: String(idx) })
     if (Number(quality) > 0) params.set('quality', String(Number(quality)))
     if (preferred) params.set('preferred', preferred)
-    const first = await prefetchAttempt(params)
+    const first = await prefetchAttempt(params, signal)
     // 非 strict（详情预取不传 strict），retryable 时与 resolvePlay 一样自动再试一次
     if (first?.retryable) {
-      const second = await prefetchAttempt(params)
+      const second = await prefetchAttempt(params, signal)
       return second?.url || !second?.error ? second : first
     }
     return first

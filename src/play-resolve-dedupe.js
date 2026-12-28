@@ -1,6 +1,9 @@
 const inflight = new Map()
 
 function keyFor(showId, idx, line, options = {}) {
+  const authToken = options.authContext ?? (() => {
+    try { return localStorage.getItem('kj-auth-token') || '' } catch { return '' }
+  })()
   return JSON.stringify([
     String(showId || ''),
     String(idx ?? ''),
@@ -8,6 +11,7 @@ function keyFor(showId, idx, line, options = {}) {
     Number(options.quality) || 0,
     String(options.preferred || ''),
     Boolean(options.strict),
+    String(authToken),
   ])
 }
 

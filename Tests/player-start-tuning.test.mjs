@@ -60,6 +60,18 @@ test('播放解析在途去重：取消一个等待者不会中止仍有消费�
   assert.equal(callCount, 1)
 })
 
+test('播放解析去重隔离认证上下文：登录 token 变化不会共享在途请求', async () => {
+  const calls = []
+  const pending = []
+  const resolve = (...args) => { calls.push(args); return new Promise((done) => pending.push(done)) }
+  const first = resolvePlayDeduped(resolve, 'show-auth', 2, '', { quality: 1080, authContext: 'account-a' })
+  const second = resolvePlayDeduped(resolve, 'show-auth', 2, '', { quality: 1080, authContext: 'account-b' })
+  await Promise.resolve()
+  assert.equal(calls.length, 2)
+  pending.forEach((done) => done({ url: 'https://media.example/auth.m3u8' }))
+  await Promise.all([first, second])
+})
+
 const player = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
 const html = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
 const runtime = readFileSync(new URL('../src/runtime.js', import.meta.url), 'utf8')
@@ -168,6 +180,31 @@ async function loadRealRuntimeAndPrefetch(mockFetchImpl) {
     throw e
   }
 }
+
+test('预取在途全部消费者取消会 abort 共享 fetch', async () => {
+  let seenSignal
+  let fetchCalls = 0
+  const { pMod, restoreFetch } = await loadRealRuntimeAndPrefetch(async (input, options = {}) => {
+    if (String(input).includes('/api/health')) return Response.json({ ok: true })
+    fetchCalls += 1
+    seenSignal = options.signal
+    return await new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }))
+  })
+  try {
+    const firstController = new AbortController()
+    const secondController = new AbortController()
+    const first = pMod.resolvePrefetchPlay('show-prefetch-abort', 4, { quality: 1080, signal: firstController.signal })
+    const second = pMod.resolvePrefetchPlay('show-prefetch-abort', 4, { quality: 1080, signal: secondController.signal })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    firstController.abort()
+    secondController.abort()
+    await Promise.all([first, second])
+    assert.equal(fetchCalls, 1)
+    assert.equal(seenSignal.aborted, true)
+  } finally {
+    restoreFetch()
+  }
+})
 
 test('预取与正式请求完全等价：路径、查询参数（含顺序）、登录头一致，502 retryable 自动重试一致（Ken 补充 1）', async (t) => {
   const playCalls = []

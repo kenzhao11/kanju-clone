@@ -446,7 +446,6 @@
     document.head.appendChild(style);
     ensureDownloadPage();
     ensureMinePage();
-    [250, 900, 2200].forEach(function (delay) { setTimeout(installMineAndCastUI, delay); });
     installPlaybackGuard();
   }
 

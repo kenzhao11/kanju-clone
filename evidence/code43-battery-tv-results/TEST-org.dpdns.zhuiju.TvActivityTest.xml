@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.TvActivityTest" tests="40" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:21:29" hostname="KEN的ROG幻14" time="16.558">
+  <properties/>
+  <testcase name="sitePasswordFailureDoesNotClearAccountToken[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="4.554"/>
+  <testcase name="sitePasswordFailureDoesNotClearAccountToken" classname="org.dpdns.zhuiju.TvActivityTest" time="4.128"/>
+  <testcase name="homeHasReachableNetworkAndRetryButtons[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.144"/>
+  <testcase name="homeHasReachableNetworkAndRetryButtons" classname="org.dpdns.zhuiju.TvActivityTest" time="0.178"/>
+  <testcase name="homeBackFinishes[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.116"/>
+  <testcase name="homeBackFinishes" classname="org.dpdns.zhuiju.TvActivityTest" time="0.138"/>
+  <testcase name="backgroundUpdatesForegroundFlag[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.106"/>
+  <testcase name="backgroundUpdatesForegroundFlag" classname="org.dpdns.zhuiju.TvActivityTest" time="0.11"/>
+  <testcase name="failedPlaybackCanRetrySameEpisodeAndOpenLines[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.129"/>
+  <testcase name="failedPlaybackCanRetrySameEpisodeAndOpenLines" classname="org.dpdns.zhuiju.TvActivityTest" time="0.164"/>
+  <testcase name="backgroundResponseNeverStartsAutoplay[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="1.366"/>
+  <testcase name="backgroundResponseNeverStartsAutoplay" classname="org.dpdns.zhuiju.TvActivityTest" time="1.165"/>
+  <testcase name="sparseShowListDoesNotCrashRows[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.083"/>
+  <testcase name="sparseShowListDoesNotCrashRows" classname="org.dpdns.zhuiju.TvActivityTest" time="0.113"/>
+  <testcase name="longEpisodeTitlesHaveBoundedWidth[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.119"/>
+  <testcase name="longEpisodeTitlesHaveBoundedWidth" classname="org.dpdns.zhuiju.TvActivityTest" time="0.137"/>
+  <testcase name="backFromLoadingReturnsToEpisodes[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.122"/>
+  <testcase name="backFromLoadingReturnsToEpisodes" classname="org.dpdns.zhuiju.TvActivityTest" time="0.181"/>
+  <testcase name="expiredAccountClearsOnlyLocalToken[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.149"/>
+  <testcase name="expiredAccountClearsOnlyLocalToken" classname="org.dpdns.zhuiju.TvActivityTest" time="0.133"/>
+  <testcase name="nonSequentialEpisodeIndicesRemainUnchanged[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.106"/>
+  <testcase name="nonSequentialEpisodeIndicesRemainUnchanged" classname="org.dpdns.zhuiju.TvActivityTest" time="0.117"/>
+  <testcase name="mediaErrorKeepsRetryAndLineControlsVisible[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.239"/>
+  <testcase name="mediaErrorKeepsRetryAndLineControlsVisible" classname="org.dpdns.zhuiju.TvActivityTest" time="0.288"/>
+  <testcase name="validOpaqueHlsCreatesCorrectMediaItemAndKeepsSpeed[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.225"/>
+  <testcase name="validOpaqueHlsCreatesCorrectMediaItemAndKeepsSpeed" classname="org.dpdns.zhuiju.TvActivityTest" time="0.314"/>
+  <testcase name="retryButtonRetainsOriginalEpisodeLineAndResumePosition[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.098"/>
+  <testcase name="retryButtonRetainsOriginalEpisodeLineAndResumePosition" classname="org.dpdns.zhuiju.TvActivityTest" time="0.108"/>
+  <testcase name="latePlaybackResponseCannotReplaceNewPage[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.123"/>
+  <testcase name="latePlaybackResponseCannotReplaceNewPage" classname="org.dpdns.zhuiju.TvActivityTest" time="0.134"/>
+  <testcase name="invalidEpisodeSelectionIsHandled[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.067"/>
+  <testcase name="invalidEpisodeSelectionIsHandled" classname="org.dpdns.zhuiju.TvActivityTest" time="0.085"/>
+  <testcase name="invalidEpisodeStopsBeforePlayerCreation[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.069"/>
+  <testcase name="invalidEpisodeStopsBeforePlayerCreation" classname="org.dpdns.zhuiju.TvActivityTest" time="0.079"/>
+  <testcase name="linesCanLoadEvenWhenPlayResolutionFails[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.072"/>
+  <testcase name="linesCanLoadEvenWhenPlayResolutionFails" classname="org.dpdns.zhuiju.TvActivityTest" time="0.094"/>
+  <testcase name="networkSettingsDialogIsReachableByFocusableButton[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.312"/>
+  <testcase name="networkSettingsDialogIsReachableByFocusableButton" classname="org.dpdns.zhuiju.TvActivityTest" time="0.461"/>
+  <testcase name="loadFailureLeavesPersistentTextAndRecovery[28]" classname="org.dpdns.zhuiju.TvActivityTest" time="0.098"/>
+  <testcase name="loadFailureLeavesPersistentTextAndRecovery" classname="org.dpdns.zhuiju.TvActivityTest" time="0.13"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[android.os.ServiceManager$ServiceNotFoundException: No service published for: media_metrics
+	at android.os.ServiceManager.getServiceOrThrow(ServiceManager.java:203)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1577)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1572)
+	at android.app.SystemServiceRegistry$CachedServiceFetcher.getService(SystemServiceRegistry.java:2231)
+	at android.app.SystemServiceRegistry.getSystemService(SystemServiceRegistry.java:1812)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java:2241)
+	at jdk.internal.reflect.GeneratedMethodAccessor31.invoke(Unknown Source)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.robolectric.shadows.ShadowContextImpl$_ContextImpl_$$Reflector53.getSystemService(Unknown Source)
+	at org.robolectric.shadows.ShadowContextImpl.getSystemService(ShadowContextImpl.java:84)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java)
+	at android.content.ContextWrapper.getSystemService(ContextWrapper.java:936)
+	at androidx.media3.exoplayer.analytics.MediaMetricsListener.create(MediaMetricsListener.java:104)
+	at androidx.media3.exoplayer.ExoPlayerImpl$Api31.registerMediaMetricsListener(ExoPlayerImpl.java:3406)
+	at androidx.media3.exoplayer.ExoPlayerImpl.<init>(ExoPlayerImpl.java:354)
+	at androidx.media3.exoplayer.ExoPlayer$Builder.build(ExoPlayer.java:1353)
+	at org.dpdns.zhuiju.TvActivity.lambda$startEpisode$32(TvActivity.java:509)
+	at org.dpdns.zhuiju.TvActivity.lambda$load$7(TvActivity.java:257)
+	at android.os.Handler.handleCallback(Handler.java:959)
+	at android.os.Handler.dispatchMessage(Handler.java:100)
+	at org.robolectric.shadows.ShadowPausedLooper$IdlingRunnable.doRun(ShadowPausedLooper.java:599)
+	at org.robolectric.shadows.ShadowPausedLooper$ControlRunnable.run(ShadowPausedLooper.java:562)
+	at org.robolectric.shadows.ShadowPausedLooper.executeOnLooper(ShadowPausedLooper.java:684)
+	at org.robolectric.shadows.ShadowPausedLooper.idle(ShadowPausedLooper.java:104)
+	at org.dpdns.zhuiju.TvActivityTest.settle(TvActivityTest.java:67)
+	at org.dpdns.zhuiju.TvActivityTest.backgroundResponseNeverStartsAutoplay(TvActivityTest.java:231)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+android.os.ServiceManager$ServiceNotFoundException: No service published for: media_metrics
+	at android.os.ServiceManager.getServiceOrThrow(ServiceManager.java:203)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1577)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1572)
+	at android.app.SystemServiceRegistry$CachedServiceFetcher.getService(SystemServiceRegistry.java:2231)
+	at android.app.SystemServiceRegistry.getSystemService(SystemServiceRegistry.java:1812)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java:2241)
+	at jdk.internal.reflect.GeneratedMethodAccessor31.invoke(Unknown Source)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.robolectric.shadows.ShadowContextImpl$_ContextImpl_$$Reflector53.getSystemService(Unknown Source)
+	at org.robolectric.shadows.ShadowContextImpl.getSystemService(ShadowContextImpl.java:84)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java)
+	at android.content.ContextWrapper.getSystemService(ContextWrapper.java:936)
+	at androidx.media3.exoplayer.analytics.MediaMetricsListener.create(MediaMetricsListener.java:104)
+	at androidx.media3.exoplayer.ExoPlayerImpl$Api31.registerMediaMetricsListener(ExoPlayerImpl.java:3406)
+	at androidx.media3.exoplayer.ExoPlayerImpl.<init>(ExoPlayerImpl.java:354)
+	at androidx.media3.exoplayer.ExoPlayer$Builder.build(ExoPlayer.java:1353)
+	at org.dpdns.zhuiju.TvActivity.lambda$startEpisode$32(TvActivity.java:509)
+	at org.dpdns.zhuiju.TvActivity.lambda$load$7(TvActivity.java:257)
+	at android.os.Handler.handleCallback(Handler.java:959)
+	at android.os.Handler.dispatchMessage(Handler.java:100)
+	at org.robolectric.shadows.ShadowPausedLooper$IdlingRunnable.doRun(ShadowPausedLooper.java:599)
+	at org.robolectric.shadows.ShadowPausedLooper$ControlRunnable.run(ShadowPausedLooper.java:562)
+	at org.robolectric.shadows.ShadowPausedLooper.executeOnLooper(ShadowPausedLooper.java:684)
+	at org.robolectric.shadows.ShadowPausedLooper.idle(ShadowPausedLooper.java:104)
+	at org.dpdns.zhuiju.TvActivityTest.settle(TvActivityTest.java:67)
+	at org.dpdns.zhuiju.TvActivityTest.mediaErrorKeepsRetryAndLineControlsVisible(TvActivityTest.java:278)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+android.os.ServiceManager$ServiceNotFoundException: No service published for: media_metrics
+	at android.os.ServiceManager.getServiceOrThrow(ServiceManager.java:203)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1577)
+	at android.app.SystemServiceRegistry$131.createService(SystemServiceRegistry.java:1572)
+	at android.app.SystemServiceRegistry$CachedServiceFetcher.getService(SystemServiceRegistry.java:2231)
+	at android.app.SystemServiceRegistry.getSystemService(SystemServiceRegistry.java:1812)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java:2241)
+	at jdk.internal.reflect.GeneratedMethodAccessor31.invoke(Unknown Source)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.robolectric.shadows.ShadowContextImpl$_ContextImpl_$$Reflector53.getSystemService(Unknown Source)
+	at org.robolectric.shadows.ShadowContextImpl.getSystemService(ShadowContextImpl.java:84)
+	at android.app.ContextImpl.getSystemService(ContextImpl.java)
+	at android.content.ContextWrapper.getSystemService(ContextWrapper.java:936)
+	at androidx.media3.exoplayer.analytics.MediaMetricsListener.create(MediaMetricsListener.java:104)
+	at androidx.media3.exoplayer.ExoPlayerImpl$Api31.registerMediaMetricsListener(ExoPlayerImpl.java:3406)
+	at androidx.media3.exoplayer.ExoPlayerImpl.<init>(ExoPlayerImpl.java:354)
+	at androidx.media3.exoplayer.ExoPlayer$Builder.build(ExoPlayer.java:1353)
+	at org.dpdns.zhuiju.TvActivity.lambda$startEpisode$32(TvActivity.java:509)
+	at org.dpdns.zhuiju.TvActivity.lambda$load$7(TvActivity.java:257)
+	at android.os.Handler.handleCallback(Handler.java:959)
+	at android.os.Handler.dispatchMessage(Handler.java:100)
+	at org.robolectric.shadows.ShadowPausedLooper$IdlingRunnable.doRun(ShadowPausedLooper.java:599)
+	at org.robolectric.shadows.ShadowPausedLooper$ControlRunnable.run(ShadowPausedLooper.java:562)
+	at org.robolectric.shadows.ShadowPausedLooper.executeOnLooper(ShadowPausedLooper.java:684)
+	at org.robolectric.shadows.ShadowPausedLooper.idle(ShadowPausedLooper.java:104)
+	at org.dpdns.zhuiju.TvActivityTest.settle(TvActivityTest.java:67)
+	at org.dpdns.zhuiju.TvActivityTest.validOpaqueHlsCreatesCorrectMediaItemAndKeepsSpeed(TvActivityTest.java:217)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.internal.runners.statements.RunAfters.evaluate(RunAfters.java:27)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+]]></system-err>
+</testsuite>

@@ -1,6 +1,9 @@
 package org.dpdns.zhuiju;
 
 import android.content.Context;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -88,7 +91,7 @@ public final class HlsDownloadEngine {
             if(line.startsWith("#EXT-X-MEDIA-SEQUENCE:")){mediaSeq=Long.parseLong(line.substring(line.indexOf(':')+1).trim());seq=mediaSeq;continue;}
             if(line.startsWith("#EXT-X-KEY:")){String attrs=line.substring(line.indexOf(':')+1);String method=attribute(attrs,"METHOD"),format=attribute(attrs,"KEYFORMAT");if(format!=null&&!"identity".equals(format))throw new IllegalArgumentException("不支持的 HLS KEYFORMAT: "+format);if("NONE".equals(method)){key=null;iv=null;}else if("AES-128".equals(method)){key=resource(playlist,attribute(attrs,"URI"));String raw=attribute(attrs,"IV");iv=raw==null?null:hex(raw);}else throw new IllegalArgumentException("不支持的 HLS 加密方式: "+method);continue;}
             if(line.startsWith("#EXT-X-MAP:")){String attrs=line.substring(line.indexOf(':')+1);URL nextMap=resource(playlist,attribute(attrs,"URI"));long nextOffset=0,nextLength=0;String value=attribute(attrs,"BYTERANGE");if(value!=null){Range r=range(value,0);nextLength=r.length;nextOffset=r.offset;}if(mapSeen&&(!nextMap.equals(map)||nextOffset!=mapOffset||nextLength!=mapLength))throw new IllegalArgumentException("不支持 HLS 初始化段切换");map=nextMap;mapOffset=nextOffset;mapLength=nextLength;mapSeen=true;continue;}
-            if(line.equals("#EXT-X-DISCONTINUITY")||line.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE:"))throw new IllegalArgumentException("不支持 HLS discontinuity 时间轴切换");
+            if(line.equals("#EXT-X-DISCONTINUITY")||line.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE:"))continue;
             if(line.startsWith("#EXT-X-BYTERANGE:")){String value=line.substring(line.indexOf(':')+1);String[] pair=value.trim().split("@",2);try{rangeLen=Long.parseLong(pair[0]);if(rangeLen<=0)throw new NumberFormatException();rangeOffset=pair.length==2?Long.parseLong(pair[1]):-1;if(rangeOffset< -1)throw new NumberFormatException();}catch(NumberFormatException e){throw new IllegalArgumentException("无效 BYTERANGE",e);}continue;}
             if(line.startsWith("#EXT-X-PART:")||line.startsWith("#EXT-X-PRELOAD-HINT:")||line.startsWith("#EXT-X-SKIP:")||line.startsWith("#EXT-X-SESSION-KEY:"))throw new IllegalArgumentException("不支持的低延迟/增量 HLS 标签: "+line.substring(0,Math.min(32,line.length())));
             if(line.startsWith("#EXTINF:")){String raw=line.substring(line.indexOf(':')+1).split(",",2)[0].trim();try{duration=Double.parseDouble(raw);}catch(NumberFormatException e){throw new IllegalArgumentException("无效 EXTINF 时长",e);}if(duration<=0)throw new IllegalArgumentException("无效 EXTINF 时长");continue;}
@@ -127,8 +130,11 @@ public final class HlsDownloadEngine {
                 out.flush();rawOut.getFD().sync();
             }
             requireValid(valid);
-            if(target.exists()&&!target.delete())throw new IllegalStateException("无法替换旧的下载文件");
-            if(!staging.renameTo(target))throw new IllegalStateException("无法保存合成文件");
+            File remuxed=new File(root,".remux-"+task.getString("id")+".tmp");
+            remuxPassthrough(staging, remuxed);
+            if(!remuxed.isFile()||remuxed.length()<=0)throw new IllegalStateException("HLS 转封装输出为空");
+            replaceCompletedFile(remuxed,target);
+            if(staging.exists()&&!staging.delete())throw new IllegalStateException("无法清理转封装临时文件");
             deleteTree(tmp);
             if(bundle.exists())deleteTree(bundle);
             return target;
@@ -146,6 +152,162 @@ public final class HlsDownloadEngine {
         return error;
     }
     private static void copyInto(File source,java.io.OutputStream out)throws Exception{try(InputStream in=new FileInputStream(source)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}
+    interface RemuxReader {
+        int trackCount();
+        MediaFormat trackFormat(int index);
+        void selectTrack(int index);
+        int sampleTrackIndex();
+        int readSample(java.nio.ByteBuffer buffer) throws Exception;
+        long sampleTimeUs();
+        int sampleFlags();
+        boolean advance();
+        void release();
+    }
+    interface RemuxWriter {
+        int addTrack(MediaFormat format) throws Exception;
+        void start() throws Exception;
+        void writeSample(int track, java.nio.ByteBuffer buffer, android.media.MediaCodec.BufferInfo info) throws Exception;
+        void stop();
+        void release();
+    }
+    interface RemuxFactory {
+        RemuxReader reader(File source) throws Exception;
+        RemuxWriter writer(File target) throws Exception;
+    }
+    private static final RemuxFactory ANDROID_REMUX_FACTORY = new RemuxFactory() {
+        @Override public RemuxReader reader(File source) throws Exception {
+            MediaExtractor extractor = new MediaExtractor();
+            extractor.setDataSource(source.getAbsolutePath());
+            return new RemuxReader() {
+                @Override public int trackCount() { return extractor.getTrackCount(); }
+                @Override public MediaFormat trackFormat(int index) { return extractor.getTrackFormat(index); }
+                @Override public void selectTrack(int index) { extractor.selectTrack(index); }
+                @Override public int sampleTrackIndex() { return extractor.getSampleTrackIndex(); }
+                @Override public int readSample(java.nio.ByteBuffer buffer) { return extractor.readSampleData(buffer, 0); }
+                @Override public long sampleTimeUs() { return extractor.getSampleTime(); }
+                @Override public int sampleFlags() { return extractor.getSampleFlags(); }
+                @Override public boolean advance() { return extractor.advance(); }
+                @Override public void release() { extractor.release(); }
+            };
+        }
+        @Override public RemuxWriter writer(File target) throws Exception {
+            MediaMuxer muxer = new MediaMuxer(target.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            return new RemuxWriter() {
+                @Override public int addTrack(MediaFormat format) { return muxer.addTrack(format); }
+                @Override public void start() { muxer.start(); }
+                @Override public void writeSample(int track, java.nio.ByteBuffer buffer, android.media.MediaCodec.BufferInfo info) {
+                    muxer.writeSampleData(track, buffer, info);
+                }
+                @Override public void stop() { try { muxer.stop(); } catch (RuntimeException ignored) { } }
+                @Override public void release() { muxer.release(); }
+            };
+        }
+    };
+    private static volatile RemuxFactory remuxFactory = ANDROID_REMUX_FACTORY;
+    static void setRemuxFactoryForTests(RemuxFactory factory) { remuxFactory = factory == null ? ANDROID_REMUX_FACTORY : factory; }
+    private static boolean mediaTrack(MediaFormat format) {
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        return mime != null && (mime.startsWith("audio/") || mime.startsWith("video/"));
+    }
+    static int remuxBufferCapacityForTest(int[] maxInputSizes) {
+        int capacity = 1024 * 1024;
+        for (int size : maxInputSizes) if (size > capacity) capacity = size;
+        return capacity;
+    }
+    static void remuxPassthrough(File source, File target) throws Exception { remuxPassthrough(source, target, remuxFactory); }
+    static void remuxAndReplace(File staging, File replacement, File target, RemuxFactory factory) throws Exception {
+        remuxPassthrough(staging, replacement, factory);
+        if (!replacement.isFile() || replacement.length() <= 0) throw new IllegalStateException("HLS 转封装输出为空");
+        replaceCompletedFile(replacement, target);
+    }
+    private static final long MAX_TIMESTAMP_GAP_US = 2_000_000L;
+    private static final long DEFAULT_VIDEO_SAMPLE_DURATION_US = 40_000L;
+    private static final long DEFAULT_AUDIO_SAMPLE_DURATION_US = 23_000L;
+    static long normalizeSampleTimeUs(long inputTimeUs, long lastInputTimeUs, long lastOutputTimeUs, long sampleDurationUs) {
+        if (lastInputTimeUs < 0 || lastOutputTimeUs < 0) return Math.max(0, inputTimeUs);
+        long inputDelta = inputTimeUs - lastInputTimeUs;
+        if (inputDelta < 0) return lastOutputTimeUs + sampleDurationUs;
+        if (inputDelta > MAX_TIMESTAMP_GAP_US) return lastOutputTimeUs + sampleDurationUs;
+        return Math.max(lastOutputTimeUs + 1, lastOutputTimeUs + inputDelta);
+    }
+    private static long sampleDurationUs(MediaFormat format) {
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        if (mime != null && mime.startsWith("video/") && format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            int frameRate = Math.max(1, format.getInteger(MediaFormat.KEY_FRAME_RATE));
+            return 1_000_000L / frameRate;
+        }
+        return mime != null && mime.startsWith("audio/") ? DEFAULT_AUDIO_SAMPLE_DURATION_US : DEFAULT_VIDEO_SAMPLE_DURATION_US;
+    }
+    static void remuxPassthrough(File source, File target, RemuxFactory factory) throws Exception {
+        RemuxReader reader = null;
+        RemuxWriter writer = null;
+        boolean writerStarted = false;
+        try {
+            reader = factory.reader(source);
+            writer = factory.writer(target);
+            int trackCount = reader.trackCount();
+            int[] outputTracks = new int[trackCount];
+            java.util.Arrays.fill(outputTracks, -1);
+            int[] maxSizes = new int[trackCount];
+            long[] sampleDurations = new long[trackCount];
+            long[] lastInputTimes = new long[trackCount];
+            long[] lastOutputTimes = new long[trackCount];
+            java.util.Arrays.fill(lastInputTimes, -1);
+            java.util.Arrays.fill(lastOutputTimes, -1);
+            int mediaTrackCount = 0;
+            for (int index = 0; index < trackCount; index++) {
+                MediaFormat format = reader.trackFormat(index);
+                if (!mediaTrack(format)) continue;
+                outputTracks[index] = writer.addTrack(format);
+                sampleDurations[index] = sampleDurationUs(format);
+                mediaTrackCount++;
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSizes[index] = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE);
+            }
+            if (mediaTrackCount == 0) throw new IllegalStateException("HLS 转封装未找到音视频轨");
+            writer.start();
+            writerStarted = true;
+            for (int index = 0; index < trackCount; index++) if (outputTracks[index] >= 0) reader.selectTrack(index);
+
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(remuxBufferCapacityForTest(maxSizes));
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            while (true) {
+                int sourceTrack = reader.sampleTrackIndex();
+                if (sourceTrack < 0) break;
+                buffer.clear();
+                int size = reader.readSample(buffer);
+                if (size < 0) break;
+                long inputTime = Math.max(0, reader.sampleTimeUs());
+                long outputTime = normalizeSampleTimeUs(inputTime, lastInputTimes[sourceTrack], lastOutputTimes[sourceTrack], sampleDurations[sourceTrack]);
+                lastInputTimes[sourceTrack] = inputTime;
+                lastOutputTimes[sourceTrack] = outputTime;
+                info.offset = 0;
+                info.size = size;
+                info.presentationTimeUs = outputTime;
+                info.flags = (reader.sampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                writer.writeSample(outputTracks[sourceTrack], buffer, info);
+                if (!reader.advance()) break;
+            }
+        } finally {
+            if (writer != null) {
+                if (writerStarted) writer.stop();
+                writer.release();
+            }
+            if (reader != null) reader.release();
+        }
+    }
+    private static void replaceCompletedFile(File replacement, File target) throws Exception {
+        File backup = new File(target.getParentFile(), target.getName()+".old");
+        if (backup.exists()&&!backup.delete()) throw new IllegalStateException("无法清理旧备份文件");
+        boolean movedOld = target.exists() && target.renameTo(backup);
+        try {
+            if (!replacement.renameTo(target)) throw new IllegalStateException("无法提交转封装文件");
+            if (backup.exists()&&!backup.delete()) throw new IllegalStateException("无法清理旧下载文件");
+        } catch (Exception failure) {
+            if (target.exists()) target.delete();
+            if (movedOld && backup.exists()) backup.renameTo(target);
+            throw failure;
+        }
+    }
     private static String safeTargetName(JSONObject task){
         String name="";
         try{name=task.optString("name","");}catch(Exception ignored){}

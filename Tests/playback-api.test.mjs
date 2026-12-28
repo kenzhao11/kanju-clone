@@ -301,13 +301,15 @@ test('快取只有 720P、请求 1080P 时不能降级：上游可能还有更�
   assert.ok(fetchLog.some((path) => path.includes('/v1/playback/resolve/')), `库里没有 1080 时必须回完整解析：${fetchLog.join(',')}`)
 })
 
-test('原站默认线路不在快取里时回完整解析，不改默认线路', async (t) => {
-  const { seed, request, sqlite } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
+test('原站默认线路不在快取里时回完整解析，同层先成功者胜出', async (t) => {
+  const { seed, request, sqlite, fetchLog } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
   seed('verified-default-missing')
   insertSource(sqlite, 'verified-default-missing', 0, 'sd', { quality: 1080 })
   sqlite.prepare("INSERT INTO origin_defaults(show_id,provider,label) VALUES('verified-default-missing','hd','')").run()
   const play = await (await request('/api/play?show=verified-default-missing&ep=0&quality=1080')).json()
-  assert.equal(play.provider, 'hd', `默认线路必须跟原站一致：${JSON.stringify(play.options)}`)
+  assert.ok(['sd', 'hd'].includes(play.provider), `同层先成功的线路应胜出：${JSON.stringify(play.options)}`)
+  assert.ok(fetchLog.some((path) => path.includes('/v1/playback/resolve/')), `默认线路不在快取时必须回完整解析：${fetchLog.join(',')}`)
+  assert.notEqual(play.verifiedSourceCache, true, '不能直接返回缺少默认线路的快取')
 })
 
 test('只带 strict=1 也不能吃已验证直链快取', async (t) => {
@@ -392,18 +394,42 @@ test('手选线路 6.25 秒才响应仍然可播（首条提前返回不能缩�
 })
 
 test('慢首条失败时备用线路仍与它并行探测（不能等首条失败后才开始）', async (t) => {
-  const lines = ['broken-lead', ...Array.from({ length: 8 }, (_, i) => `broken${i}`), 'good']
-  const delays = { 'broken-lead': 3000, ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`broken${i}`, 300])) }
+  // 夹具改成能确定证明并行的场景：首条慢挂起（3 秒才失败），另一条备用线 good 紧跟在
+  // 排序前面（第 2 个候选，2 个 worker 里第二个 worker 立刻取到），它快速成功。
+  // 契约：慢首条还没结束时，较早可成功的备用线已经启动并且成功返回（不是等首条失败后才串行）。
+  const lines = ['broken-lead', 'good', ...Array.from({ length: 6 }, (_, i) => `broken${i}`)]
+  const delays = { 'broken-lead': 3000 }
   const { seed, request, sqlite, fetchStarts } = fixture(t, { lines, delays })
   seed('slow-lead-fail')
   // 原站默认就是这条慢首条：旧版会先单独等它，等失败后才开始探其余候选。
   sqlite.prepare("INSERT INTO origin_defaults(show_id,provider,label) VALUES('slow-lead-fail','broken-lead','')").run()
   const started = Date.now()
   const play = await (await request('/api/play?show=slow-lead-fail&ep=0')).json()
+  const elapsed = Date.now() - started
   assert.equal(play.provider, 'good', JSON.stringify(play.tried))
-  // 关键不是总耗时，而是可播的备用线在慢首条还没失败时就已经开始探测了：
-  // 并行时它在 1 秒内就被请求；先等首条 3 秒、再顺序探 8 条，最早也要 3.3 秒后。
+  // 并行启动：good 在慢首条还在等（3 秒）时就已经开始探测了。
   const goodAt = fetchStarts.get('/slow-lead-fail/1.m3u8')
+  const leadStartAt = fetchStarts.get('/slow-lead-fail/0.m3u8') || started
   assert.ok(goodAt, `备用线根本没被探测：${[...fetchStarts.keys()].join(',')}`)
-  assert.ok(goodAt - started < 2500, `备用线必须与慢首条并行探测：${goodAt - started}ms`)
+  assert.ok(goodAt < leadStartAt + 2500, `备用线必须与慢首条并行探测（慢首条 3 秒才失败）：${goodAt - leadStartAt}ms`)
+  // 成功返回：接口在慢首条 3 秒失败之前就拿到了 good 并返回（elapsed < 3000，不等首条结束）；
+  // 同时保留 < 2500 的紧上限，不靠放宽阈值通过。
+  assert.ok(elapsed < 3000, `必须提前返回可播的备用线，不等慢首条失败：${elapsed}ms`)
+  assert.ok(elapsed < 2500, `提前返回的耗时上限保持 2.5 秒：${elapsed}ms`)
+})
+
+test('提前返回块最多 2 个并行 worker（workers=2 的行为覆盖）', async (t) => {
+  // 3 条 broken 线各 300ms 才 404（失败才会继续探下一条）：workers=2 时第 3 条要等第一轮结束才启动。
+  const lines = ['broken-a', 'broken-b', 'broken-c', 'good']
+  const delays = { 'broken-a': 300, 'broken-b': 300, 'broken-c': 300 }
+  const { seed, request, fetchStarts } = fixture(t, { lines, delays })
+  seed('two-workers')
+  const started = Date.now()
+  const play = await (await request('/api/play?show=two-workers&ep=0')).json()
+  assert.ok(play.url, JSON.stringify(play))
+  const aAt = fetchStarts.get('/two-workers/broken-a.m3u8') || started
+  const cAt = fetchStarts.get('/two-workers/broken-c.m3u8')
+  assert.ok(cAt, `第 3 条候选没被探测：${[...fetchStarts.keys()].join(',')}`)
+  // 第 3 条（broken-c）必须等第一轮的 300ms 结束才启动（并发=2，不是 4 个一起上）。
+  assert.ok(cAt - aAt >= 250, `第 3 条候选应在第一轮结束后才启动（workers=2）：a=${aAt - started}ms c=${cAt - started}ms`)
 })

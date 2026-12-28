@@ -3,7 +3,7 @@
 # 构建（仓库根目录，不设 DEPLOY_SUBDIR => base = "/"）：
 #   VITE_PROXY_BASE=https://zhuiju.dpdns.org npx vite build
 # 部署（本目录）：
-#   npx wrangler deploy
+#   ./deploy.sh（必须从干净的 main，且 HEAD == origin/main）
 #
 # secrets（不要写进本文件）：
 #   SITE_PASSWORD  访问密码

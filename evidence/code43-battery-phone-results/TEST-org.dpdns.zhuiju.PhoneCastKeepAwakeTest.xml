@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:20:49" hostname="KEN的ROG幻14" time="1.549">
+  <properties/>
+  <testcase name="offlineEndedAtLastEpisodeReleasesKeepScreenOn" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.78"/>
+  <testcase name="mirroringDetectionFlagsNonDefaultAndPresentationDisplaysOnly" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.044"/>
+  <testcase name="backgroundPausesOnlyWhenPlayingAndNotCasting" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.051"/>
+  <testcase name="playbackActiveBridgeAcceptedOnlyFromTrustedMainFrameWithBoolean" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.052"/>
+  <testcase name="onlinePauseWhileCastingDoesNotPauseWebMedia" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.065"/>
+  <testcase name="offlinePlayingKeepsScreenOnAndPauseReleasesIt" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.28"/>
+  <testcase name="offlineBackgroundWhileCastingKeepsPlayingAndHoldsWakeLock" classname="org.dpdns.zhuiju.PhoneCastKeepAwakeTest" time="0.277"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

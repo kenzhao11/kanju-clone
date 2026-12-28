@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { signedFetch } from '../worker/api/src/index.js'
+import { signedFetch, resetRelayHealth } from '../worker/api/src/index.js'
+
+// 主中转降级记录是模块级数字（60 秒冷却），测试之间要清掉，避免上一条用例的失败影响下一条。
+test.beforeEach(() => resetRelayHealth())
 
 const env = (extra = {}) => ({
   KJ_SECRET: 'unit-test-secret',

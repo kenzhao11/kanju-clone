@@ -102,7 +102,7 @@ def check(cond, label):
 
 # 0) Public homepage (logged-in website checks are done separately in browser)
 r, ms = get(BASE + "/")
-html = r.text if r.status_code == 200 else ""
+html = r.content.decode('utf-8', errors='replace') if r.status_code == 200 else ""
 title = re.search(r"<title[^>]*>([^<]*)</title>", html, re.I)
 rec("homepage", r, ms, {"title": title.group(1).strip() if title else None, "bytes": len(r.content)})
 check(r.status_code == 200, "homepage 200")
@@ -114,7 +114,8 @@ j = jbody(r, "tv_list") if r.status_code == 200 else {}
 items = j.get("list") or []
 rec("tv_list", r, ms, {"code": j.get("code"), "total": j.get("total"), "pagecount": j.get("pagecount"), "count": len(items), "first": [{"vod_id": x.get("vod_id"), "vod_name": x.get("vod_name")} for x in items[:3]]})
 check(r.status_code == 200 and j.get("code") == 1 and len(items) > 0, "ac=list non-empty")
-first_id = str(items[0].get("vod_id")) if items else ""
+first_id = str(items[0].get("vod_id") or "").strip() if items else ""
+check(bool(first_id), "ac=list sample has valid vod_id")
 name = str(items[0].get("vod_name") or "") if items else ""
 
 # 2) ac=detail&ids=...
@@ -220,7 +221,7 @@ if COOKIE:
     for name, path in [
         ("api_health", "/api/health"),
         ("api_list", "/api/list?cat=tv&page=1&limit=3"),
-        ("api_play", "/api/play?show=" + requests.utils.quote(name or "折月亮") + "&ep=1"),
+        ("api_play", "/api/play?show=" + requests.utils.quote(first_id) + "&ep=0"),
 
     ]:
         r, ms = get(BASE + path, name)

@@ -18,6 +18,30 @@ export function isDownloadableEpisode(ep) {
   return String(ep?.label || '').trim() !== '陪看'
 }
 
+/** 下载入口规划：只剩 1 个可下载条目（多为电影「正片」）时直接下这一个，
+ *  不弹选集面板；多个条目（含多版本电影）保持选集面板。 */
+export function planEpisodeDownload(episodes, predicate = isDownloadableEpisode) {
+  const list = (Array.isArray(episodes) ? episodes : []).filter(predicate)
+  return { mode: list.length === 1 ? 'direct' : 'panel', episodes: list }
+}
+
+/** 侧栏卡片里的下载按钮只在普通浏览器且播放中隐藏（让位控制栏下载）；App 壳与播放前不动。 */
+export function shouldHideSideCardDownload(host, watching) {
+  return host === 'browser' && !!watching
+}
+
+/** 控制栏新增的下载按钮只在普通浏览器出现，iOS / 安卓 App 壳保持改动前控制栏。 */
+export function shouldShowControlBarDownload(host) {
+  return host === 'browser'
+}
+
+/** 单条目直下防重决策：正在下/排队中→busy（提示并开列表），已下过→done，其余（含直链待下载）→start。 */
+export function directDownloadAction(taskState) {
+  if (taskState === 'running' || taskState === 'queued') return 'busy'
+  if (taskState === 'done') return 'done'
+  return 'start'
+}
+
 export class EpisodeDownloadError extends Error {
   constructor(message, code) {
     super(message)

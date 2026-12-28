@@ -1,11 +1,91 @@
 export function qualityRank(label = '') {
   const text = String(label)
+  // 先判 4K/UHD：标签「4K-官方A」先被数字正则按 4 当清晰度会得到 0，必须优先判。
+  if (/4K|UHD/i.test(text)) return 2160
   const match = text.match(/(\d{3,4})\s*[pP]?/)
   if (match) return Number(match[1])
-  if (/4K|UHD/i.test(text)) return 2160
   if (/高清|HD/i.test(text)) return 720
   return 0
 }
+
+// —— 全端统一线路优先顺序（与 worker/api/src/line-order.js 一致）——
+// 1. 手选线路（调用方排最前）
+// 2. 原站默认线，且是 1080P 官方线
+// 3. 其余 1080P 官方线，同档按历史成功率
+// 4. 其余官方线和 1080P 采集线
+// 5. 最后：标签含「4K」或「海外」的线
+export function isPremiumOrOverseas(option) {
+  return /4K|UHD|海外/i.test(String(option?.label || ''))
+}
+
+export function isOfficial1080(option) {
+  return qualityRank(option?.label || '') === 1080
+    && (/官方/.test(String(option?.label || '')) || option?.group === 'official')
+}
+
+export function linePriorityRank(option) {
+  if (isPremiumOrOverseas(option)) return 5
+  if (option?.originDefault && isOfficial1080(option)) return 2
+  if (isOfficial1080(option)) return 3
+  return 4
+}
+
+export function compareLinePriority(a, b) {
+  const tierA = linePriorityRank(a)
+  const tierB = linePriorityRank(b)
+  if (tierA !== tierB) return tierA - tierB
+  const rateA = Number.isFinite(Number(a?.successRate)) ? Number(a.successRate) : -1
+  const rateB = Number.isFinite(Number(b?.successRate)) ? Number(b.successRate) : -1
+  if (rateA !== rateB) return rateB - rateA
+  if ((a?.group === 'official') !== (b?.group === 'official')) return a?.group === 'official' ? -1 : 1
+  return 0
+}
+
+// 记住线路：只记住用户手选的线，或自动播成功且属于第 2、3 档的线。
+// 自动落到第 4、5 档的备用线不写 lastSuccessfulProvider，也不写 kj-line。
+export function shouldRememberLine(option, { manual = false } = {}) {
+  if (manual) return true
+  if (!option) return false
+  if (isPremiumOrOverseas(option)) return false
+  return linePriorityRank(option) === 2 || linePriorityRank(option) === 3
+}
+
+// 预取下一集：当前集播到 60% 或只剩 3 分钟（先到哪个算哪个）触发；单集电影不预取。
+export function shouldPrefetchNext({ duration, currentTime, hasNext = true, isMovie = false } = {}) {
+  if (!hasNext || isMovie) return false
+  const d = Number(duration)
+  const t = Number(currentTime)
+  if (!Number.isFinite(d) || d <= 0 || !Number.isFinite(t) || t < 0) return false
+  return t >= d * 0.6 || d - t <= 180
+}
+
+// 预取下一集是否带 preferred：当前线符合「记住线路」条件才带它作 preferred，否则不带。
+export function prefetchPreferredProvider(option, { manualKey = '' } = {}) {
+  if (!option) return ''
+  if (manualKey) return option.provider || ''
+  return shouldRememberLine(option) ? (option.provider || '') : ''
+}
+
+// 自动升级到 1080P 官方线：没有手选线路、当前在第 4、5 档线上。
+export function canAutoUpgradeToOfficial1080(currentOption, { manualKey = '' } = {}) {
+  if (manualKey) return false
+  if (!currentOption) return false
+  const tier = linePriorityRank(currentOption)
+  return tier === 4 || tier === 5
+}
+
+// 自动升级候选：按优先顺序最多 2 条 1080P 官方线（不含当前线、skip/dead 的线）。
+export function autoUpgradeCandidates(options, { currentProvider = '', currentLabel = '', manualKey = '', attempted = new Set() } = {}) {
+  if (manualKey) return []
+  const isCurrent = (o) => (currentLabel ? String(o.label) === String(currentLabel) : o.provider === currentProvider)
+  return (options || [])
+    .filter((o) => o.provider && !isCurrent(o) && !['dead', 'dup', 'member'].includes(o.status))
+    .filter((o) => !attempted.has(lineKeyOfOption(o)))
+    .filter((o) => isOfficial1080(o) && !isPremiumOrOverseas(o))
+    .sort(compareLinePriority)
+    .slice(0, 2)
+}
+
 
 // 线路标识：provider|label。同一 provider 会有多个语言版本
 // （如 1080P-官方Z 与 1080P-官方Z · 粤语），只看 provider 会把它们当成同一条线路。
@@ -71,22 +151,66 @@ export function pickStartEpisode(episodes, { resumeIdx = null, originDefaultIdx 
 }
 
 export function rankPlayableLines(options, { preferred = '', failed = new Set(), targetQuality = 1080 } = {}) {
+  const target = 1080
+  const qualityOf = (option) => Number(option.quality) || qualityRank(option.label) || 0
   return [...options]
     .filter((option) => option.provider && !failed.has(option.provider) && !failed.has(lineKeyOfOption(option)))
     .filter((option) => !['dead', 'dup', 'member'].includes(option.status))
     .sort((a, b) => {
-      const aRank = Number(a.quality) || 0
-      const bRank = Number(b.quality) || 0
-      if ((aRank === targetQuality) !== (bRank === targetQuality)) return aRank === targetQuality ? -1 : 1
+      // 统一优先顺序：原站默认1080官方 > 1080官方 > 官方/1080采集 > 4K/海外
+      const pri = compareLinePriority(a, b)
+      if (pri !== 0) return pri
+      const aRank = qualityOf(a)
+      const bRank = qualityOf(b)
+      if ((aRank === target) !== (bRank === target)) return aRank === target ? -1 : 1
       if (aRank !== bRank) return bRank - aRank
       const aPreferred = a.provider === preferred
       const bPreferred = b.provider === preferred
       if (aPreferred !== bPreferred) return aPreferred ? -1 : 1
-      const aSuccess = Number(a.successRate)
-      const bSuccess = Number(b.successRate)
-      if (Number.isFinite(aSuccess) && Number.isFinite(bSuccess) && aSuccess !== bSuccess) return bSuccess - aSuccess
       return 0
     })
+}
+
+// 语言桶：label 末尾「 · 后缀」为语言桶（如 粤语 / 英语），无后缀归默认语言桶 ''（与服务端 D-a 规则一致）。
+export function lineLanguageBucket(label = '') {
+  const text = String(label || '')
+  const at = text.lastIndexOf(' · ')
+  return at >= 0 ? text.slice(at + 3).trim() : ''
+}
+
+// B 预取复用前核对参数：quality 与 preferred 必须与本次正播请求一致，否则不复用旧预取（成品或在途都不用）。
+export function prefetchEntryMatches(entry, quality, preferred = '') {
+  if (!entry || !entry.params) return false
+  return Number(entry.params.quality) === Number(quality) && String(entry.params.preferred || '') === String(preferred || '')
+}
+
+// 非手选且本次起播未带 preferred（API 参数）时，自动换线才套五层官方顺序。
+export function shouldApplyOfficialFiveTierSwitch({ manualKey = '', preferred = '' } = {}) {
+  return !manualKey && !preferred
+}
+
+// 非手选自动换线按官方优先五层顺序（currentLabel 传原站默认线 label，缺省回退失败线桶）；同层稳定。
+export function sortSameLanguageOfficial1080First(rankedList, currentLabel = '') {
+  const bucket = lineLanguageBucket(currentLabel)
+  const rank = (option) => {
+    const sameBucket = lineLanguageBucket(option?.label || '') === bucket
+    const premium = isPremiumOrOverseas(option)
+    const official = option?.group === 'official' || /^(official|bytevod|bytedance)/i.test(String(option?.provider || '')) || /官方/.test(String(option?.label || ''))
+    const official1080 = qualityRank(option?.label || '') === 1080 && official
+    if (sameBucket && official1080 && !premium) return 0
+    if (sameBucket && official && !premium) return 1
+    if (!sameBucket && official && !premium) return official1080 ? 2 : 3
+    if (sameBucket && !premium) return 4
+    return 5
+  }
+  return [...(rankedList || [])]
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const ta = rank(a.item)
+      const tb = rank(b.item)
+      return ta !== tb ? ta - tb : a.index - b.index
+    })
+    .map((x) => x.item)
 }
 
 export function shouldHandlePlaybackShortcut({ defaultPrevented, onControl }) {

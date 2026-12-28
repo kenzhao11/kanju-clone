@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadFailureTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:20:52" hostname="KEN的ROG幻14" time="0.212">
+  <properties/>
+  <testcase name="hlsHttpFailureLogsStatusAndHostOnly" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.026"/>
+  <testcase name="hlsPlaylist502PersistsUnavailableReasonInQueue" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.08"/>
+  <testcase name="crossDomainHttpsChildAllowedHttpRejectedAndLogged" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.017"/>
+  <testcase name="resolver502ReportsUnavailableAndLogsStatusWithoutCookiesOrVerify" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.018"/>
+  <testcase name="hlsRangeSegment502PersistsUnavailableBeforeInspectingRange" classname="org.dpdns.zhuiju.PhoneDownloadFailureTest" time="0.071"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

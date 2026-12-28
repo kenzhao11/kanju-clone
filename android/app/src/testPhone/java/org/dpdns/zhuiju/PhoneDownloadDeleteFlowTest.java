@@ -23,6 +23,15 @@ import org.robolectric.android.controller.ServiceController;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28)
 public class PhoneDownloadDeleteFlowTest {
+    @Test public void episodeMatchWinsOverMismatchedLegacyId() throws Exception {
+        JSONObject target=completed("priority-show","1");
+        JSONObject other=completed("other-show","2");
+        PhoneDownloadWorker worker=new PhoneDownloadWorker(context,queue,(event,task)->{});
+        assertTrue(worker.delete(other.getString("id"),"",target.getString("showId"),target.getString("epKey")));
+        assertFalse(new File(target.getString("path")).exists());
+        assertTrue(new File(other.getString("path")).exists());
+        worker.close();
+    }
     private Context context;
     private PhoneDownloadQueue queue;
     private ActivityController<PhoneDownloadLibraryActivity> activity;

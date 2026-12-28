@@ -1,0 +1,4202 @@
+{
+  "startedAt": "2026-12-28T06:33:12.110833+00:00",
+  "method": {
+    "localBuild": "fix/play-prewarm working tree",
+    "api": "https://kanju-api.kenzhao123.workers.dev",
+    "headless": true,
+    "muteAudio": true,
+    "freshBrowserContext": true,
+    "cacheDisabled": true,
+    "coldPairCount": 20,
+    "timeoutAfterClickMs": 60000
+  },
+  "results": [
+    {
+      "id": "av_Dapg-5BlsR01MlV36Fibe-soRgHR2zGBORATdSiC2NOlaPI0QtSp4TWK49mCzBcDShrVOh-MseUTZ0A",
+      "current": 16,
+      "next": 17,
+      "title": "年会不要停",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439602005.1
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439602010.8,
+          "requestId": 1,
+          "ep": "16",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439604987.7,
+          "requestId": 1,
+          "ep": "16",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439604988.4001,
+          "requestId": 1,
+          "ep": "16",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1136,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439607070.4001
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439607162.9001,
+          "url": "/2025-01-27/53852_k1UZ_0mK8iKn9bPiVM/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439607166.3,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439607183.3,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439607185.6,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439607619.7,
+          "url": "/2025-01-27/53852_k1UZ_0mK8iKn9bPiVM/3000k/hls/7ab614684273e7943c02aef9b6c2b912.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439607620.7,
+          "status": 200,
+          "url": "/2025-01-27/53852_k1UZ_0mK8iKn9bPiVM/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439608400.8,
+          "status": 200,
+          "url": "/2025-01-27/53852_k1UZ_0mK8iKn9bPiVM/3000k/hls/7ab614684273e7943c02aef9b6c2b912.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439608408.4001,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439608410.1,
+          "requestId": 13,
+          "ep": "17",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439608413.2,
+          "url": "/2025-01-27/53852_k1UZ_0mK8iKn9bPiVM/3000k/hls/07c3391d214bb2f4b4f4bd88ef1b3de6.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439608483.1,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439608483.1,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439607165.557,
+          "responseMs": 1798439607617.255,
+          "finishedMs": 1798439607615.0151
+        }
+      ],
+      "clickAt": 1798439607099.5
+    },
+    {
+      "id": "av_EnGZ_E3S-SHvhrz325GEp3uZwpzptUI4uzwTylJgYEberqFvddZ47e9kkS2wr4s7Kh6HvNwQnST_RD8",
+      "current": 14,
+      "next": 15,
+      "title": "三天后穿越古代,我贷款搬空商城",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439617461.0999
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439617465.2,
+          "requestId": 1,
+          "ep": "14",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439622531.4
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439626699.9,
+          "requestId": 1,
+          "ep": "14",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439626701.0999,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439626703.2,
+          "requestId": 1,
+          "ep": "14",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439626705.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439626706.0999,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798439626749.4,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439626751.3,
+          "requestId": 9,
+          "ep": "14",
+          "preferred": "",
+          "line": "yyzy1080|1080zyk"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439632053,
+          "requestId": 9,
+          "ep": "14",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439632053.8,
+          "requestId": 9,
+          "ep": "14",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：1080zyk:http_403",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439632054.2,
+          "requestId": 12,
+          "ep": "14",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439638455.3,
+          "requestId": 12,
+          "ep": "14",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439638459.2,
+          "requestId": 12,
+          "ep": "14",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439638510.3,
+          "url": "/videos/20260215/6990f1165cf6b9c7465415c0/170bd0/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439638513.5,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439638516.0999,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439639591.0999,
+          "status": 200,
+          "url": "/videos/20260215/6990f1165cf6b9c7465415c0/170bd0/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439640702.4,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439640704.2,
+          "requestId": 20,
+          "ep": "15",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439640707.5,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439640739.3,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439640739.3,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439640744.4,
+          "requestId": 24,
+          "ep": "14",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798439626704.842,
+          "failedMs": 1798439626749.133,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439638512.701,
+          "responseMs": 1798439639582.878,
+          "finishedMs": 1798439639581.3271
+        }
+      ],
+      "clickAt": 1798439622799.2
+    },
+    {
+      "id": "av_VfQpigHTV-erTPEC9_ymTBaGePgLcWZEbtp4BV1Zstpk3zErMkv1YyZELxZCE5758kOeh3se6s-UhMw",
+      "current": 12,
+      "next": 13,
+      "title": "聚宝仙盆之杂灵根才是真BOSS 第5季",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439649880.9
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439649883.9,
+          "requestId": 1,
+          "ep": "12",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439654931.6
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439662269.7,
+          "requestId": 1,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439662271,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439662272.9,
+          "requestId": 1,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439662276,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439662277.7,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798439662313.7,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439662316.6,
+          "requestId": 9,
+          "ep": "12",
+          "preferred": "",
+          "line": "yyzy1080|1080zyk"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439667003.6,
+          "requestId": 9,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439667004.9,
+          "requestId": 9,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "yyzy1080",
+          "label": "1080zyk",
+          "quality": 720,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439667053.3,
+          "url": "/20260724/244383_0b5a3e8a/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439667055.3,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439667058.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439668926.9,
+          "requestId": 15,
+          "ep": "12",
+          "preferred": "",
+          "line": "ruyi|如意资源"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439668927.3,
+          "status": 0,
+          "url": "/20260724/244383_0b5a3e8a/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439674751.6,
+          "requestId": 15,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439674754.5,
+          "url": "/20260717/616749_cb4b4984/2000k/hls/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439674754.8,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439674755.2,
+          "requestId": 15,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "ruyi",
+          "label": "如意资源",
+          "quality": 720,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439674756.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439675942.9,
+          "url": "/20260717/616749_cb4b4984/2000k/hls/63ff7284b15000000.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439675943.9,
+          "status": 200,
+          "url": "/20260717/616749_cb4b4984/2000k/hls/index.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439677073.4,
+          "status": 200,
+          "url": "/20260717/616749_cb4b4984/2000k/hls/63ff7284b15000000.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439677079.6,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439677080.2,
+          "requestId": 26,
+          "ep": "13",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439677081.8,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439677083.5,
+          "url": "/20260717/616749_cb4b4984/2000k/hls/63ff7284b15000001.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439677113.5,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439677113.5,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439677116.4,
+          "requestId": 31,
+          "ep": "12",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798439662275.3,
+          "failedMs": 1798439662313.353,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439667054.833,
+          "failedMs": 1798439668927.336,
+          "error": "net::ERR_FAILED"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439674754.66,
+          "responseMs": 1798439675936.6357,
+          "finishedMs": 1798439675936.426
+        }
+      ],
+      "clickAt": 1798439654963.4
+    },
+    {
+      "id": "av__bm3KLbHTtTveYBJHDzAdDefECr_XhJZhh-Zva0oO1vAVf8XqzdCx9HkTmY6WmXJ8jpmWMWvCeKHecQ",
+      "current": 12,
+      "next": 13,
+      "title": "微风襟袖同卿心",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439686401.9
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439686405.6,
+          "requestId": 1,
+          "ep": "12",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439691463.7
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439698779.9,
+          "requestId": 1,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439698781.2,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439698783.9,
+          "requestId": 1,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439698786.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439698786.2,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798439698826.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439698829.6,
+          "requestId": 9,
+          "ep": "12",
+          "preferred": "",
+          "line": "official-v|1080P-官方V"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439707750.3,
+          "requestId": 9,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439707751.1,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439707751.3,
+          "requestId": 9,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "official-v",
+          "label": "1080P-官方V",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439707752.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439708238.1,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439708240.8,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439708276.8,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439708276.8,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [],
+      "clickAt": 1798439691477.2
+    },
+    {
+      "id": "av_de6YEnzq3ok42Oyjt3s3KxTP-53T9DkDyrknLnX_oDkXU3TdCdjWAlHd_T3dWi8pb1rA7y5nDZ2HGzc",
+      "current": 10,
+      "next": 11,
+      "title": "浮生之白蛇前缘",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439717855.9001
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439717858.8,
+          "requestId": 1,
+          "ep": "10",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439722913.2002
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439730250.5,
+          "requestId": 1,
+          "ep": "10",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439730253.7002,
+          "requestId": 1,
+          "ep": "10",
+          "status": 200,
+          "ok": true,
+          "provider": "official-r",
+          "label": "1080P-官方R",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439730300.1,
+          "url": "/file.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439730302.1,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439730304.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439730308.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439730742.7002,
+          "requestId": 9,
+          "ep": "10",
+          "preferred": "",
+          "line": "bytevod-lv3|1080P-官方S"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439730743.8,
+          "status": 0,
+          "url": "/file.m3u8"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439735652.4001,
+          "requestId": 9,
+          "ep": "10",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439735656.5,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439735657.1,
+          "requestId": 9,
+          "ep": "10",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-lv3",
+          "label": "1080P-官方S",
+          "quality": 804,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439735660,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439736135.3,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439736136.7002,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439736177.6,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439736177.7002,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439730301.6309,
+          "failedMs": 1798439730744.017,
+          "error": "net::ERR_CONNECTION_CLOSED"
+        }
+      ],
+      "clickAt": 1798439722927.2002
+    },
+    {
+      "id": "av_i9okf3VEUFJrzjW275qVlOrR9O2d-U_XC1FHVHhGPlOTvo2ln7vg_imc-HzCpf6N5d_deWLPdAVllOE",
+      "current": 13,
+      "next": 14,
+      "title": "知否知否却道海棠依旧",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439745160.5
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439745163.4001,
+          "requestId": 1,
+          "ep": "13",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439747903.1,
+          "requestId": 1,
+          "ep": "13",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439747903.9001,
+          "requestId": 1,
+          "ep": "13",
+          "status": 200,
+          "ok": true,
+          "provider": "bfzy",
+          "label": "暴风资源",
+          "quality": 2276,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439750216.3
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439750358.1,
+          "url": "/video/zhifouzhifouquedaohaitangyijiu/%E7%AC%AC14%E9%9B%86/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439750360.2002,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439750399.7002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439750414.4001,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439750832.9001,
+          "url": "/video/zhifouzhifouquedaohaitangyijiu/%E7%AC%AC14%E9%9B%86/0000000.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439750833.6,
+          "status": 200,
+          "url": "/video/zhifouzhifouquedaohaitangyijiu/%E7%AC%AC14%E9%9B%86/index.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439751373.8,
+          "status": 200,
+          "url": "/video/zhifouzhifouquedaohaitangyijiu/%E7%AC%AC14%E9%9B%86/0000000.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439751378.5,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439751379.1,
+          "requestId": 13,
+          "ep": "14",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439751381.3,
+          "url": "/video/zhifouzhifouquedaohaitangyijiu/%E7%AC%AC14%E9%9B%86/0000001.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439751558.4001,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439751558.4001,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439750359.675,
+          "responseMs": 1798439750828.3171,
+          "finishedMs": 1798439750826.455
+        }
+      ],
+      "clickAt": 1798439750247.6
+    },
+    {
+      "id": "av_m1W2gpB5mNLfq5u2Fj-brvStJHWKDe2_jVlFYz5cVJBuEZPCb_uGhgonN9sUSTOYITt46SKrGqu8wa0",
+      "current": 13,
+      "next": 14,
+      "title": "年会风云,她才是掌权人",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439760678.5
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439760680.8,
+          "requestId": 1,
+          "ep": "13",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439765316.8,
+          "requestId": 1,
+          "ep": "13",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439765317.4,
+          "requestId": 1,
+          "ep": "13",
+          "status": 200,
+          "ok": true,
+          "provider": "mdzy",
+          "label": "魔都资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439765749.4
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439765816.7,
+          "url": "/20251211/F2lbU0iO/1337kb/hls/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439765819.8,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439765889.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439765903.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439766361,
+          "url": "/20251211/F2lbU0iO/1337kb/hls/G0fG7qKR.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439766362.3,
+          "status": 200,
+          "url": "/20251211/F2lbU0iO/1337kb/hls/index.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439768663.1,
+          "status": 200,
+          "url": "/20251211/F2lbU0iO/1337kb/hls/G0fG7qKR.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439768666.7,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439768667.7,
+          "requestId": 13,
+          "ep": "14",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439768670.4,
+          "url": "/20251211/F2lbU0iO/1337kb/hls/wlmGY07O.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439768696.5,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439768696.8,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439768705.8,
+          "readyState": 1,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439768716.6,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439768716.6,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439765818.543,
+          "responseMs": 1798439766350.035,
+          "finishedMs": 1798439766354.4817
+        }
+      ],
+      "clickAt": 1798439765807.7
+    },
+    {
+      "id": "av_9erau_C8a2feVNA3fkhCrl9QCJioq0db24Ab0DJkl5h3OSAVDYoce2BTRMaTQpUjlUGJRzibxjw3h_I",
+      "current": 8,
+      "next": 9,
+      "title": "春风吹又生",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439777993.5
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439777997.1,
+          "requestId": 1,
+          "ep": "8",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439781594.4,
+          "requestId": 1,
+          "ep": "8",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439781595.2,
+          "requestId": 1,
+          "ep": "8",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439783065.5
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439783149.6,
+          "url": "/2025-04-26/621750_UKpEkEzVibm5gv1Zhc/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439783152.4,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439783185.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439783228.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439783612.7,
+          "url": "/2025-04-26/621750_UKpEkEzVibm5gv1Zhc/3000k/hls/d85a9f58474039f72f127dcbc02455cd.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439783614,
+          "status": 200,
+          "url": "/2025-04-26/621750_UKpEkEzVibm5gv1Zhc/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439783965.4,
+          "status": 200,
+          "url": "/2025-04-26/621750_UKpEkEzVibm5gv1Zhc/3000k/hls/d85a9f58474039f72f127dcbc02455cd.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439783968.9,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439783969.8,
+          "requestId": 13,
+          "ep": "9",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439783976.5,
+          "url": "/2025-04-26/621750_UKpEkEzVibm5gv1Zhc/3000k/hls/f2ff6bc566ecba9d8ebe9c5606ffe6ee.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439784001,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439784001,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439784011.7,
+          "readyState": 1,
+          "currentTime": 0.1,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439783151.6099,
+          "responseMs": 1798439783606.013,
+          "finishedMs": 1798439783604.2188
+        }
+      ],
+      "clickAt": 1798439783090.8
+    },
+    {
+      "id": "av_JQNF3L8E-BA4zMbp-BfzE6DpMUbP7g6USisD9XiMNfIqMgviD7brUhPEvsaLvfZKoTj6L0htDMrGWsQ",
+      "current": 33,
+      "next": 34,
+      "title": "绝地生还 第2季",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439793274
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439793277.2998,
+          "requestId": 1,
+          "ep": "33",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439798327.9
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439802347.9,
+          "requestId": 1,
+          "ep": "33",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439802349.7,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439802352.9,
+          "requestId": 1,
+          "ep": "33",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439802356.2998,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439802356.5,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798439802407.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439802410.2,
+          "requestId": 9,
+          "ep": "33",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439810341.4,
+          "requestId": 9,
+          "ep": "33",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439810341.9,
+          "requestId": 9,
+          "ep": "33",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：iqiyi资源:first_segment_unavailable",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439810342.0999,
+          "requestId": 12,
+          "ep": "33",
+          "preferred": "",
+          "line": "mdzy|魔都资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439817806.9,
+          "requestId": 12,
+          "ep": "33",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439817807.2998,
+          "requestId": 12,
+          "ep": "33",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：魔都资源:first_segment_unavailable",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439817807.5,
+          "requestId": 15,
+          "ep": "33",
+          "preferred": "",
+          "line": "xigua|西瓜资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439824531.2,
+          "requestId": 15,
+          "ep": "33",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439824533,
+          "requestId": 15,
+          "ep": "33",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439824578,
+          "url": "/2026-08-17/770308_sL8b7FRu6R5kCXeTQ4/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439824580,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439824581,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439825005.0999,
+          "url": "/2026-08-17/770308_sL8b7FRu6R5kCXeTQ4/3000k/hls/735ea442c6e0a057e417d5a6a602b097.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439825006,
+          "status": 200,
+          "url": "/2026-08-17/770308_sL8b7FRu6R5kCXeTQ4/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439825675.0999,
+          "status": 200,
+          "url": "/2026-08-17/770308_sL8b7FRu6R5kCXeTQ4/3000k/hls/735ea442c6e0a057e417d5a6a602b097.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439825678.7998,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439825679.4,
+          "requestId": 25,
+          "ep": "34",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439825681,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439825682.9,
+          "url": "/2026-08-17/770308_sL8b7FRu6R5kCXeTQ4/3000k/hls/1b2a2cf55f4923fb6374a81f82d9ef32.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439825717.4,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439825717.4,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439825724.2,
+          "requestId": 30,
+          "ep": "33",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798439802355.1108,
+          "failedMs": 1798439802407.6128,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439824579.51,
+          "responseMs": 1798439825002.065,
+          "finishedMs": 1798439825000.727
+        }
+      ],
+      "clickAt": 1798439798349.2998
+    },
+    {
+      "id": "av_p2uO0yxqQ3ollMmUfeJV3ZoE3wc9f7K52ir5I7e_SGZL4aP5-s-cYWTxuvTGFewVo6meqHVADmuLyw8",
+      "current": 9,
+      "next": 10,
+      "title": "出入平安 急诊室的故事 午夜急诊",
+      "mode": "detail",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439834090.8
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439834093.9,
+          "requestId": 1,
+          "ep": "9",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439839145.5999
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439841134.7,
+          "requestId": 1,
+          "ep": "9",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439841139.8,
+          "requestId": 1,
+          "ep": "9",
+          "status": 200,
+          "ok": true,
+          "provider": "mdzy",
+          "label": "魔都资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439841185.0999,
+          "url": "/20250225/gDPjmxTA/904kb/hls/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439841188.5,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439841191.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439841193.2,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439843090.2,
+          "url": "/20250225/gDPjmxTA/904kb/hls/OpIlRfsm.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439843091.2,
+          "status": 200,
+          "url": "/20250225/gDPjmxTA/904kb/hls/index.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439844902.5999,
+          "status": 206,
+          "url": "/20250225/gDPjmxTA/904kb/hls/OpIlRfsm.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439844907.0999,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439844910,
+          "url": "/20250225/gDPjmxTA/904kb/hls/oMya8prF.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439844933.9,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439844933.9,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439844941.9,
+          "readyState": 1,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439844952,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439844952,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439841187.5862,
+          "responseMs": 1798439842417.0132,
+          "finishedMs": 1798439843084.6199
+        }
+      ],
+      "clickAt": 1798439839165.2
+    },
+    {
+      "id": "av_pLe4f7B7neqcVvL_w_epvu500ENZ5PyXcWiAhNQm9MvpELdrwQsUlx9O6XcMfTEbe60_DPAx_Jg_Xx4",
+      "current": 10,
+      "next": 11,
+      "title": "所爱隔山海",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439853686
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439853689.4001,
+          "requestId": 1,
+          "ep": "10",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439853878.3
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439859608,
+          "requestId": 1,
+          "ep": "10",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439859611.2,
+          "requestId": 1,
+          "ep": "10",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439859660.8,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439859663.2,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439859664.9001,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439859666.7,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439860105.7,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/f33e1174306c1a9ca7586156d8eba885.ts"
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439860107.6,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439860380,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/f33e1174306c1a9ca7586156d8eba885.ts"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439860385.1,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439860391.8,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/e2e81232a58c6bfe4ffc710cd5959456.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439860430.7,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439860430.7,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439860456.1,
+          "requestId": 16,
+          "ep": "11",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439860458.3,
+          "status": 0,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/e2e81232a58c6bfe4ffc710cd5959456.ts"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439860459.6,
+          "readyState": 1,
+          "currentTime": 144.144,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439860462.2,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/6745be1033037866115963caa9a30c4d.ts"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439861028.3,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/6745be1033037866115963caa9a30c4d.ts"
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439861038.8,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/d4751b146ce91c9233ee9bdba4fa4a99.ts"
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439861096.9001,
+          "readyState": 4,
+          "currentTime": 144.144,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439861096.9001,
+          "readyState": 4,
+          "currentTime": 144.144,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439861377.3,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/d4751b146ce91c9233ee9bdba4fa4a99.ts"
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439861382.5,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/46bb6bde8c67d0db428ab7431c1aa193.ts"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439861893.9001,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/46bb6bde8c67d0db428ab7431c1aa193.ts"
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439861899.6,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/97b449e727db05734c496cfcb2602143.ts"
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439862190.8,
+          "status": 200,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/97b449e727db05734c496cfcb2602143.ts"
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439862195.4001,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/97481988295312fa136a3c835228b969.ts"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439862493.2,
+          "requestId": 16,
+          "ep": "11",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439862493.8,
+          "requestId": 16,
+          "ep": "11",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439862509,
+          "status": 0,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/97481988295312fa136a3c835228b969.ts"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439862509.3,
+          "readyState": 1,
+          "currentTime": 172.18,
+          "errorCode": 0
+        },
+        {
+          "kind": "segment_request",
+          "t": 1798439862510.1,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/8252176c7ffaa7c3393fb9e6513c3e30.ts"
+        },
+        {
+          "kind": "click_next",
+          "t": 1798439862558.5
+        },
+        {
+          "kind": "segment_response",
+          "t": 1798439862560.4001,
+          "status": 0,
+          "url": "/2025-04-18/503182_Wxk6dtNJRik9pBDhTK/3000k/hls/8252176c7ffaa7c3393fb9e6513c3e30.ts"
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439862567.9001,
+          "url": "/2025-04-18/503187_2jSExtcOKWhiXUbRKk/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439862568.4001,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439862574.9001,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439862575.9001,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439859662.562,
+          "responseMs": 1798439860099.363,
+          "finishedMs": 1798439860098.355
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439860392.2478,
+          "failedMs": 1798439860461.539,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": 200,
+          "requestMs": 1798439862195.628,
+          "failedMs": 1798439862509.6008,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439862510.326,
+          "failedMs": 1798439862572.731,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "clickAt": 1798439862582
+    },
+    {
+      "id": "av_0BhONfzdcyYQfVwGqVFdW51eyF-UlQ6FeanfL2nqYVailkqCGZtX2KIeY5N61Y_r4S6V-_wki3akm1A",
+      "current": 14,
+      "next": 15,
+      "title": "大婚当天伴郎说他要娶我",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439871142.6
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439871147.1,
+          "requestId": 1,
+          "ep": "14",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439871361.8
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439879643.5,
+          "requestId": 1,
+          "ep": "14",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798439879644.6,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439879647.3,
+          "requestId": 1,
+          "ep": "14",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439879649.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439879649.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798439879851.2002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439879852.6,
+          "requestId": 9,
+          "ep": "14",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439885085.4001,
+          "requestId": 9,
+          "ep": "14",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439885087.1,
+          "requestId": 9,
+          "ep": "14",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439885133.9001,
+          "url": "/videos/20260918/6aac344b339f684cace94c46/8a3g0g/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439885136.1,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439885138.2002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439886407.8,
+          "status": 200,
+          "url": "/videos/20260918/6aac344b339f684cace94c46/8a3g0g/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439887552,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439887552.7002,
+          "requestId": 17,
+          "ep": "15",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439887557.2002,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439887733.5,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439887733.5,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439887739,
+          "requestId": 21,
+          "ep": "14",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439887781.6,
+          "readyState": 1,
+          "currentTime": 60.293333,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439888532.4001,
+          "readyState": 4,
+          "currentTime": 60.293333,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439888532.4001,
+          "readyState": 4,
+          "currentTime": 60.293333,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439891151.7002,
+          "requestId": 21,
+          "ep": "14",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439891153.6,
+          "requestId": 21,
+          "ep": "14",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439894537.1,
+          "requestId": 17,
+          "ep": "15",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439894537.9001,
+          "requestId": 17,
+          "ep": "15",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 0,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439894557.2002,
+          "readyState": 1,
+          "currentTime": 67.40755,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798439894608.8
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439894618.7002,
+          "url": "/videos/20260918/6aac34c22f204a4c9e6fd1f7/cbfd9b/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439894620.3,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439894625.6,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439894626.2002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Image",
+          "status": null,
+          "requestMs": 1798439871056.657,
+          "failedMs": 1798439871468.869,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798439879699.418,
+          "failedMs": 1798439879851.1428,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439885135.4949,
+          "responseMs": 1798439886403.9248,
+          "finishedMs": 1798439886402.6028
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439887559.449,
+          "failedMs": 1798439887783.5012,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798439891166.328,
+          "failedMs": 1798439891473.8577,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        }
+      ],
+      "clickAt": 1798439894629.2002
+    },
+    {
+      "id": "av_3n4-YcVxEKznS6mpOapImJ8DUuQcjm55m6fQfpcSxkO5flcr8HpuNNQ5wQ-Eaavty4exrUU0SHYJzKI",
+      "current": 11,
+      "next": 12,
+      "title": "暗潮涌动",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439903001.6
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439903004,
+          "requestId": 1,
+          "ep": "11",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439903227.4001
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439909243.1,
+          "requestId": 1,
+          "ep": "11",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439909246,
+          "requestId": 1,
+          "ep": "11",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439909291,
+          "url": "/videos/20251126/6925ffc980eee9b955b59f01/2g293e/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439909293,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439909296.5,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439909298.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439909988.4001,
+          "status": 200,
+          "url": "/videos/20251126/6925ffc980eee9b955b59f01/2g293e/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798439911845.7002,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439911846.7002,
+          "requestId": 11,
+          "ep": "12",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439912025.2002,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439912025.2002,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439912055.5,
+          "readyState": 1,
+          "currentTime": 101.221333,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798439914894.6,
+          "readyState": 4,
+          "currentTime": 101.221333,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798439914894.6,
+          "readyState": 4,
+          "currentTime": 101.221333,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439915226,
+          "requestId": 11,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439915226.5,
+          "requestId": 11,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "xigua",
+          "label": "西瓜资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439915241,
+          "readyState": 1,
+          "currentTime": 118.526666,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798439915274.6
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439915287,
+          "url": "/2025-12-10/319525_qmEtORlBWy9UBWrBfh/3000k/hls/mixed.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439915287.7002,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439915294,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439915294.6,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439909292.51,
+          "responseMs": 1798439909979.325,
+          "finishedMs": 1798439909978.456
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439911849.8572,
+          "failedMs": 1798439912055.6868,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439914845.9958,
+          "failedMs": 1798439915241.2598,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798439915241.617,
+          "failedMs": 1798439915293.132,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "clickAt": 1798439915301.1
+    },
+    {
+      "id": "av_I1t212RCmF8H9KSUYXX1Vs92c6RZnirefDZNLDJVPAxXOoq4yfYJqRj5_kYOh5rGo2ryp7X9QLEe_SE",
+      "current": 24,
+      "next": 25,
+      "title": "十八岁太奶奶驾到,重整家族荣耀 第3季",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439923864.2
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439923867.0999,
+          "requestId": 1,
+          "ep": "24",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439924126.0999
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798439931031.5,
+          "requestId": 1,
+          "ep": "24",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798439931036.5,
+          "requestId": 1,
+          "ep": "24",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-cloudflare",
+          "label": "海外-官方C",
+          "quality": 4096,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798439931095.3,
+          "url": "/runtime/1f06b5be1ad9c12dc38ef169e26147dd5fb59f2c314136b3/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798439931097.7,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798439931099.8,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798439931101.7,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798439932190,
+          "status": 200,
+          "url": "/runtime/1f06b5be1ad9c12dc38ef169e26147dd5fb59f2c314136b3/index.m3u8"
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798439931097.005,
+          "responseMs": 1798439932185.5,
+          "finishedMs": 1798439932184.27
+        }
+      ],
+      "error": "Page.wait_for_function: Timeout 60000ms exceeded."
+    },
+    {
+      "id": "av_nLkf5unijivYT5eWpYw09DOgrUPDCAkXUpLO0cK55rM0ZrLHAcoNN2MibKUpQbDXBhJIKOI6OOIKTPc",
+      "current": 11,
+      "next": 12,
+      "title": "梦回缘",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798439993258.8
+        },
+        {
+          "kind": "play_request",
+          "t": 1798439993262.2,
+          "requestId": 1,
+          "ep": "11",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798439993476.2
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440000074.4,
+          "requestId": 1,
+          "ep": "11",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440000079.4,
+          "requestId": 1,
+          "ep": "11",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-cloudflare",
+          "label": "海外-官方C",
+          "quality": 0,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440000157.1,
+          "url": "/runtime/b9fd4cd0670023be503a71df9d57ebd027c2745c70a9ef4c/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440000160.3,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440000163.4,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440000176.4,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440000596.4,
+          "status": 200,
+          "url": "/runtime/b9fd4cd0670023be503a71df9d57ebd027c2745c70a9ef4c/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440010260.2,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440010442.5,
+          "readyState": 4,
+          "currentTime": 0.13,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440010442.6,
+          "readyState": 4,
+          "currentTime": 0.13,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440010468.5,
+          "requestId": 13,
+          "ep": "12",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440010470.6,
+          "readyState": 1,
+          "currentTime": 665.952,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440025616.9,
+          "requestId": 13,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440025617.5,
+          "requestId": 13,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-cloudflare",
+          "label": "海外-官方C",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "click_next",
+          "t": 1798440025676.8
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440025685,
+          "url": "/runtime/d399f118c2e53da3b5d4790a3bdf36d53ebf4e6ab5389b36/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440025685.6,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440025693.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440025695,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440025994.9,
+          "status": 200,
+          "url": "/runtime/d399f118c2e53da3b5d4790a3bdf36d53ebf4e6ab5389b36/index.m3u8"
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440031687.3,
+          "requestId": 23,
+          "ep": "12",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440032058.8,
+          "requestId": 23,
+          "ep": "12",
+          "status": 200
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440032060.7,
+          "url": "/runtime/d399f118c2e53da3b5d4790a3bdf36d53ebf4e6ab5389b36/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440032061.1,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440032061.5,
+          "requestId": 23,
+          "ep": "12",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-cloudflare",
+          "label": "海外-官方C",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440032062,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440032062.5,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440032203.2,
+          "status": 200,
+          "url": "/runtime/d399f118c2e53da3b5d4790a3bdf36d53ebf4e6ab5389b36/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440044708.2,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440044892.5,
+          "readyState": 4,
+          "currentTime": 0.13,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440044892.5,
+          "readyState": 4,
+          "currentTime": 0.13,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440000159.61,
+          "responseMs": 1798440000562.049,
+          "finishedMs": 1798440000590.639
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440010263.116,
+          "failedMs": 1798440010473.622,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": 206,
+          "requestMs": 1798440010474.398,
+          "failedMs": 1798440025624.141,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440025624.83,
+          "failedMs": 1798440025690.6418,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440025685.2888,
+          "responseMs": 1798440025956.1807,
+          "finishedMs": 1798440025992.814
+        },
+        {
+          "kind": "XHR",
+          "status": 206,
+          "requestMs": 1798440025994.636,
+          "failedMs": 1798440031688.4958,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440032060.92,
+          "responseMs": 1798440032201.2988,
+          "finishedMs": 1798440032200.2632
+        }
+      ],
+      "clickAt": 1798440025700.5
+    },
+    {
+      "id": "av_yV24cuk7-H8ZjctOBGtVVOseAQTSKHPKtE46E2Zo2ONyvGjDiB4XTz4_zkdFssmxKogZYMoI7buZWqE",
+      "current": 29,
+      "next": 30,
+      "title": "烽火红伶",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798440053883.6
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440053886.6,
+          "requestId": 1,
+          "ep": "29",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798440054124.1
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440059076,
+          "requestId": 1,
+          "ep": "29",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798440059077.2,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440059079.3,
+          "requestId": 1,
+          "ep": "29",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440059081.2,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440059081.2,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798440059658.5,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440059659.9,
+          "requestId": 9,
+          "ep": "29",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440064131.7,
+          "requestId": 9,
+          "ep": "29",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440064133.5,
+          "requestId": 9,
+          "ep": "29",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440064192.2,
+          "url": "/videos/20260918/6aac40112f204a4c9e787dc8/35a7g9/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440064194.9,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440064195.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440065056.9,
+          "status": 200,
+          "url": "/videos/20260918/6aac40112f204a4c9e787dc8/35a7g9/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440066147.5,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440066148.4,
+          "requestId": 17,
+          "ep": "30",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440066150.5,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440066321.6,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440066321.6,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440066324.8,
+          "requestId": 21,
+          "ep": "29",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440066363.4,
+          "readyState": 1,
+          "currentTime": 82.106667,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440066896.4,
+          "readyState": 4,
+          "currentTime": 82.106667,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440066896.4,
+          "readyState": 4,
+          "currentTime": 82.106667,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440072223,
+          "requestId": 21,
+          "ep": "29",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440072223.8,
+          "requestId": 21,
+          "ep": "29",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440076364.8,
+          "requestId": 17,
+          "ep": "30",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440076365.4,
+          "requestId": 17,
+          "ep": "30",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440076378.1,
+          "readyState": 1,
+          "currentTime": 94.667776,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440076409.8,
+          "readyState": 4,
+          "currentTime": 94.667776,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440076409.8,
+          "readyState": 4,
+          "currentTime": 94.667776,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798440076424.5
+        },
+        {
+          "kind": "attach",
+          "t": 1798440076432.3,
+          "hasSource": true
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440076439.1,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440076439.7,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798440059080.485,
+          "failedMs": 1798440059658.193,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440064194.0378,
+          "responseMs": 1798440065051.077,
+          "finishedMs": 1798440065049.41
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440066152.155,
+          "failedMs": 1798440066363.604,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798440072224.253,
+          "failedMs": 1798440072261.988,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        }
+      ],
+      "clickAt": 1798440076444
+    },
+    {
+      "id": "av_2i2yy6ExX6pIfIItONHXjHkDm0kEQDcYADrlK-pL1Kr8nstxoL6-PzAYJFAbIybB6uvWUtwZ6h-DMWA",
+      "current": 30,
+      "next": 31,
+      "title": "魂武大陆:我的老婆是女帝",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798440084913.4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440084915.9,
+          "requestId": 1,
+          "ep": "30",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798440085194.2
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440094027.5999,
+          "requestId": 1,
+          "ep": "30",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440094028.2,
+          "requestId": 1,
+          "ep": "30",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：1080zyk:http_403",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440094028.2998,
+          "requestId": 5,
+          "ep": "30",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440100154.2998,
+          "requestId": 5,
+          "ep": "30",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440100155.0999,
+          "requestId": 5,
+          "ep": "30",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：1080zyk:http_403",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440100155.5,
+          "requestId": 8,
+          "ep": "30",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440107282.2998,
+          "requestId": 8,
+          "ep": "30",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440107282.7998,
+          "requestId": 8,
+          "ep": "30",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：1080zyk:http_403",
+          "retryable": true
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440107282.9,
+          "requestId": 11,
+          "ep": "30",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440113550.5,
+          "requestId": 11,
+          "ep": "30",
+          "status": 502
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440113551,
+          "requestId": 11,
+          "ep": "30",
+          "status": 502,
+          "ok": false,
+          "provider": "",
+          "label": "",
+          "quality": 0,
+          "error": "线路解析失败：1080zyk:http_403",
+          "retryable": true
+        }
+      ],
+      "pageErrors": [],
+      "network": [],
+      "error": "Page.wait_for_function: Timeout 60000ms exceeded."
+    },
+    {
+      "id": "av_X6JbelKoUj7Dn3LkNZv-cKRqFzh4yFa7iPOrMaLH03u6trPyOnyp1V3d3UGlGgqmyyvG_LqSdo8hjb8",
+      "current": 9,
+      "next": 10,
+      "title": "凤栖",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798440154477.8
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440154480.1,
+          "requestId": 1,
+          "ep": "9",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798440154736.7002
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440166864.3,
+          "requestId": 1,
+          "ep": "9",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798440166865.4001,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440166868.5,
+          "requestId": 1,
+          "ep": "9",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-lv2",
+          "label": "1080P-官方Z",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440166871.2002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440166873,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440169223.6,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440169358.1,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440169358.2002,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440169381.9001,
+          "requestId": 11,
+          "ep": "10",
+          "preferred": "bytevod-lv2",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440169383.2002,
+          "readyState": 1,
+          "currentTime": 849.367364,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440171018.4001,
+          "readyState": 4,
+          "currentTime": 849.367364,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440171018.4001,
+          "readyState": 4,
+          "currentTime": 849.367364,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440179954.4001,
+          "requestId": 11,
+          "ep": "10",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440179955.3,
+          "requestId": 11,
+          "ep": "10",
+          "status": 200,
+          "ok": true,
+          "provider": "bytevod-lv2",
+          "label": "1080P-官方Z",
+          "quality": 1080,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440179972,
+          "readyState": 1,
+          "currentTime": 1053.709206,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798440180027.3
+        },
+        {
+          "kind": "attach",
+          "t": 1798440180033.3,
+          "hasSource": true
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440180043.2002,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440180044,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": 206,
+          "requestMs": 1798440166870.386,
+          "failedMs": 1798440169418.248,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "Media",
+          "status": 206,
+          "requestMs": 1798440169416.877,
+          "failedMs": 1798440179973.249,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "Media",
+          "status": 206,
+          "requestMs": 1798440179972.427,
+          "failedMs": 1798440180043.9001,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "clickAt": 1798440180048.7002
+    },
+    {
+      "id": "av_gXDak_q2zBFcV5a-J_m5VYnJt5psFHAl6NT39UL6_xJOUTsiTj5iKR5ysye1pb1152mZ35N4JHvVJ-0",
+      "current": 4,
+      "next": 5,
+      "title": "重生拒当冤大头",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798440189979.4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440189982.5999,
+          "requestId": 1,
+          "ep": "4",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798440190224
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440196274.3,
+          "requestId": 1,
+          "ep": "4",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798440196275.5,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440196277.5,
+          "requestId": 1,
+          "ep": "4",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440196280,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440196280.0999,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798440196320.2,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440196322.9,
+          "requestId": 9,
+          "ep": "4",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440203774.2,
+          "requestId": 9,
+          "ep": "4",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440203780.4,
+          "requestId": 9,
+          "ep": "4",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1280,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440204085.9,
+          "url": "/videos/20260127/6977d1ec80eee9b9557e32ea/g86ag6/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440204090,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440204092.5,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440204973.2,
+          "status": 200,
+          "url": "/videos/20260127/6977d1ec80eee9b9557e32ea/g86ag6/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440206140.2,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440206144,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440206223.8,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440206223.8,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440206228.5,
+          "requestId": 20,
+          "ep": "4",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440206272.9,
+          "readyState": 1,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440206331.2,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440206331.2,
+          "readyState": 4,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440206344.3,
+          "requestId": 24,
+          "ep": "5",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440206346.7,
+          "readyState": 1,
+          "currentTime": 194.24,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440207098,
+          "readyState": 4,
+          "currentTime": 194.245788,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440207098.0999,
+          "readyState": 4,
+          "currentTime": 194.24581,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440210666.8,
+          "requestId": 20,
+          "ep": "4",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440210668.4,
+          "requestId": 20,
+          "ep": "4",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440210757.9,
+          "requestId": 24,
+          "ep": "5",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440210759,
+          "requestId": 24,
+          "ep": "5",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440210777.4,
+          "readyState": 1,
+          "currentTime": 234.799999,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798440210868.5999
+        },
+        {
+          "kind": "attach",
+          "t": 1798440210882.3,
+          "hasSource": true
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440210893.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440210894,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798440211049.3,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440211050,
+          "requestId": 38,
+          "ep": "5",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440204088.9111,
+          "responseMs": 1798440204956.155,
+          "finishedMs": 1798440204954.6936
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440206150.5908,
+          "failedMs": 1798440206347.007,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": 200,
+          "requestMs": 1798440210079.0378,
+          "failedMs": 1798440210777.9192,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440210779.602,
+          "failedMs": 1798440210892.345,
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "clickAt": 1798440211017.7
+    },
+    {
+      "id": "av_rAMlX8NgH2tQPaiOVIvyYLewtjkN-0UCDCsIrQpWnXk__2VCqpg1BB0bfnAiDKkY0jWKFe5pT3W34Hs",
+      "current": 25,
+      "next": 26,
+      "title": "贵族学院来了个超凶的教官",
+      "mode": "next",
+      "events": [
+        {
+          "kind": "ui_ready",
+          "t": 1798440221905.9
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440221909.2,
+          "requestId": 1,
+          "ep": "25",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "click_play",
+          "t": 1798440222159.7
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440232533.7998,
+          "requestId": 1,
+          "ep": "25",
+          "status": 200
+        },
+        {
+          "kind": "attach",
+          "t": 1798440232535,
+          "hasSource": true
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440232536.9,
+          "requestId": 1,
+          "ep": "25",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440232539.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440232540.0999,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "error",
+          "t": 1798440232585.2998,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 4
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440232586.7,
+          "requestId": 9,
+          "ep": "25",
+          "preferred": "",
+          "line": "iqiyi|iqiyi资源"
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440240011.7998,
+          "requestId": 9,
+          "ep": "25",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440240014.5,
+          "requestId": 9,
+          "ep": "25",
+          "status": 200,
+          "ok": true,
+          "provider": "iqiyi",
+          "label": "iqiyi资源",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "manifest_request",
+          "t": 1798440240072.2998,
+          "url": "/videos/20260918/6aac4508eab8874c9736c837/5c0b8a/index.m3u8"
+        },
+        {
+          "kind": "attach",
+          "t": 1798440240075,
+          "hasSource": true
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440240075.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "manifest_response",
+          "t": 1798440241151.2,
+          "status": 200,
+          "url": "/videos/20260918/6aac4508eab8874c9736c837/5c0b8a/index.m3u8"
+        },
+        {
+          "kind": "loadedmetadata",
+          "t": 1798440242276.7,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440242279.7,
+          "requestId": 17,
+          "ep": "26",
+          "preferred": "",
+          "line": ""
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440242284.5,
+          "readyState": 1,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440242331.2,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440242331.2,
+          "readyState": 4,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_request",
+          "t": 1798440242333.7998,
+          "requestId": 21,
+          "ep": "25",
+          "preferred": "",
+          "line": "official-o|1080P-专享O"
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440242352.2,
+          "readyState": 1,
+          "currentTime": 0.1,
+          "errorCode": 0
+        },
+        {
+          "kind": "canplay",
+          "t": 1798440242911.7998,
+          "readyState": 4,
+          "currentTime": 82.586667,
+          "errorCode": 0
+        },
+        {
+          "kind": "playing",
+          "t": 1798440242911.9,
+          "readyState": 4,
+          "currentTime": 82.586667,
+          "errorCode": 0
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440246954.7,
+          "requestId": 21,
+          "ep": "25",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440246956.2,
+          "requestId": 21,
+          "ep": "25",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "play_headers",
+          "t": 1798440247929.4,
+          "requestId": 17,
+          "ep": "26",
+          "status": 200
+        },
+        {
+          "kind": "play_result",
+          "t": 1798440247930.0999,
+          "requestId": 17,
+          "ep": "26",
+          "status": 200,
+          "ok": true,
+          "provider": "official-o",
+          "label": "1080P-专享O",
+          "quality": 1920,
+          "error": "",
+          "retryable": false
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440247936.2998,
+          "readyState": 1,
+          "currentTime": 95.271495,
+          "errorCode": 0
+        },
+        {
+          "kind": "click_next",
+          "t": 1798440247976.7
+        },
+        {
+          "kind": "attach",
+          "t": 1798440247984.2998,
+          "hasSource": true
+        },
+        {
+          "kind": "waiting",
+          "t": 1798440247989.9,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        },
+        {
+          "kind": "loadstart",
+          "t": 1798440247990.4,
+          "readyState": 0,
+          "currentTime": 0,
+          "errorCode": 0
+        }
+      ],
+      "pageErrors": [],
+      "network": [
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798440232538.814,
+          "failedMs": 1798440232584.944,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "manifest",
+          "status": 200,
+          "requestMs": 1798440240074.218,
+          "responseMs": 1798440241147.1638,
+          "finishedMs": 1798440241145.093
+        },
+        {
+          "kind": "XHR",
+          "status": null,
+          "requestMs": 1798440242292.361,
+          "failedMs": 1798440242360.8938,
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798440246956.801,
+          "failedMs": 1798440247003.276,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        },
+        {
+          "kind": "Media",
+          "status": null,
+          "requestMs": 1798440247989.357,
+          "failedMs": 1798440248041.269,
+          "error": "net::ERR_BLOCKED_BY_ORB"
+        }
+      ],
+      "clickAt": 1798440247994.7998
+    }
+  ],
+  "summary": {
+    "detail": {
+      "cases": 10,
+      "playingWithin60s": 10,
+      "noPlayingWithin60s": 0,
+      "clickToPlayingMedianMs": 9526.400024414062,
+      "clickToPlayingMaxMs": 27389.5,
+      "medians": {
+        "clickToPlayApiResultMs": 3009.60009765625,
+        "clickToAttachMs": 4715.9000244140625,
+        "clickToManifestResponseMs": 1941.7152099609375,
+        "clickToFirstSegmentResponseMs": null
+      }
+    },
+    "next": {
+      "cases": 10,
+      "playingWithin60s": 0,
+      "noPlayingWithin60s": 10,
+      "clickToPlayingMedianMs": null,
+      "clickToPlayingMaxMs": null,
+      "medians": {
+        "clickToPlayApiResultMs": -62.0,
+        "clickToAttachMs": 9.35009765625,
+        "clickToManifestResponseMs": 279.380615234375,
+        "clickToFirstSegmentResponseMs": null
+      }
+    }
+  }
+}

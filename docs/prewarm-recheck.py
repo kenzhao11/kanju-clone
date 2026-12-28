@@ -47,7 +47,7 @@ INIT = r"""(() => {
  for(const kind of ['playing','error','loadedmetadata','waiting','stalled'])document.addEventListener(kind,event=>{
    if(event.target.id==='video'){
      const current=event.target.currentSrc||event.target.src||'';
-     const sameSource=!current||!attached?.url||current===attached.url||current.startsWith('blob:');
+     const sameSource=Boolean(current&&attached?.url&&current===attached.url);
      mark(kind,{targetEp:sameSource?attached?.targetEp:null,generation:sameSource?attached?.generation:null,source:sameSource?attached:null,currentSrc:current,code:event.target.error?.code,message:event.target.error?.message,currentTime:event.target.currentTime});
    }
  },true);

@@ -63,9 +63,13 @@ test('播放解析在途去重：取消一个等待者不会中止仍有消费�
 test('测量器：手选线路标记 switch，迟到旧源 playing 不计入新 attach', () => {
   const sourceA = 'https://a.example/old.m3u8'
   const sourceB = 'https://b.example/new.m3u8'
-  const attach = (url, currentSrc) => ({ targetEp: 9, generation: 2, url, counted: currentSrc === url || currentSrc.startsWith('blob:') })
+  const sameSource = (currentSrc, attachedUrl) => Boolean(currentSrc && attachedUrl && currentSrc === attachedUrl)
+  const attach = (url, currentSrc) => ({ targetEp: 9, generation: 2, url, counted: sameSource(currentSrc, url) })
   assert.equal(attach(sourceA, sourceB).counted, false)
   assert.equal(attach(sourceB, sourceB).counted, true)
+  assert.equal(sameSource('blob:old', 'https://a.example/old.m3u8'), false)
+  assert.equal(sameSource('blob:new', 'https://b.example/new.m3u8'), false)
+  assert.equal(sameSource('', sourceB), false)
   const reason = (requestedLine, fromEpisode) => requestedLine ? 'switch' : (fromEpisode == null ? 'user' : 'next')
   assert.equal(reason('iqiyi|国语', null), 'switch')
   assert.equal(reason('', 8), 'next')

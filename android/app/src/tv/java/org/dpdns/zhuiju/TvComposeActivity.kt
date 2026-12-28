@@ -126,6 +126,7 @@ class TvComposeActivity : ComponentActivity() {
         }
         window.decorView.systemUiVisibility = (4 or 1024 or 4096 or 512 or 256 or 2)
         val prefs = getSharedPreferences("TvComposeActivity", MODE_PRIVATE)
+        TvRepository.migrateSoftwareDecodingToHardwareByDefault(prefs)
         val data = dataSourceOverride ?: TvRepository(prefs, builtInKey = BuildConfig.TVBOX_KEY)
         setContent { TvApp(data) }
     }

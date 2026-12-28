@@ -695,5 +695,15 @@ internal class TvRepository(
         const val KEY_SPEED = "playbackSpeed"
         const val KEY_SOFTWARE_DECODING = "softwareDecoding"
         const val KEY_FAVORITES = "tvFavorites"
+        const val KEY_HARDWARE_DECODING_DEFAULT_MIGRATED = "hardwareDecodingDefaultMigratedV120"
+
+        /** Runs before TvRepository or PlaybackCoordinator reads the persisted decode preference. */
+        fun migrateSoftwareDecodingToHardwareByDefault(prefs: SharedPreferences) {
+            if (prefs.getBoolean(KEY_HARDWARE_DECODING_DEFAULT_MIGRATED, false)) return
+            prefs.edit()
+                .putBoolean(KEY_SOFTWARE_DECODING, false)
+                .putBoolean(KEY_HARDWARE_DECODING_DEFAULT_MIGRATED, true)
+                .commit()
+        }
     }
 }

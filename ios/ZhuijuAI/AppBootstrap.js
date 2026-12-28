@@ -236,7 +236,8 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       closeMinePage();
-      openDownloadPage();
+      if (isMovieDownload()) openMovieDownload();
+      else openDownloadPage();
       return;
     }
     var preferenceControl = target.closest ? target.closest('[data-setting-action],[data-theme-setting],[data-setting-toggle],#iosDanmakuExpand') : null;
@@ -436,8 +437,12 @@
     document.head.appendChild(style);
     ensureDownloadPage();
     ensureMinePage();
+    mountMovieDownload();
     installMineAndCastUI();
-    [250, 900, 2200].forEach(function (delay) { setTimeout(installMineAndCastUI, delay); });
+    [250, 900, 2200].forEach(function (delay) {
+      setTimeout(mountMovieDownload, delay);
+      setTimeout(installMineAndCastUI, delay);
+    });
     installPlaybackGuard();
   }
 
@@ -1579,6 +1584,29 @@
     saveQueue();
   }
 
+  function isMovieDownload() {
+    var detail = document.querySelector('[data-cat]');
+    return !!detail && detail.getAttribute('data-cat') === 'movie';
+  }
+
+  function movieDownloadNodes() {
+    return Array.prototype.filter.call(epNodes(), function (node) {
+      return epKeyOf(node) !== '' && String(node.textContent || '').trim() !== '陪看';
+    });
+  }
+
+  function openMovieDownload() {
+    // The App captures this click before the site's detail handler can release fetches.
+    var guard = window.__hboDetailGuard;
+    if (guard && guard.enabled) {
+      guard.allow = true;
+      if (typeof window.__hboReleasePlay === 'function') window.__hboReleasePlay();
+    }
+    var nodes = movieDownloadNodes();
+    if (nodes.length === 1) startEpisodeDownload(epKeyOf(nodes[0]));
+    else openDownloadPage();
+  }
+
   function epNodes() {
     var list = document.querySelectorAll('#pwEpList .ep');
     if (!list.length) list = document.querySelectorAll('#pwEpGrid .ep');
@@ -2379,7 +2407,7 @@
   function syncDownloadPage() {
     var grid = document.getElementById('iosDlGrid6');
     if (!grid) return;
-    var nodes = epNodes();
+    var nodes = isMovieDownload() ? movieDownloadNodes() : epNodes();
     var showId = dlShowId();
     var count = document.getElementById('iosDlCount');
     if (count) count.textContent = '共 ' + nodes.length + ' 集 · 点一下立即加入下载';
@@ -2797,6 +2825,23 @@
       centerTodayStrip();
     });
     stripObserver.observe(days, { childList: true });
+  }
+
+  document.addEventListener('play', mountMovieDownload, true);
+
+  function mountMovieDownload() {
+    if (!isMovieDownload() || document.getElementById('iosMovieDownload')) return;
+    var player = document.getElementById('player');
+    if (!player) return;
+    var button = document.createElement('button');
+    button.id = 'iosMovieDownload';
+    button.type = 'button';
+    button.className = 'plb plb-download';
+    button.textContent = "下载";
+    button.setAttribute('data-pw-act', 'dl');
+    button.setAttribute('aria-label', "下载电影");
+    var controls = document.querySelector('#plCtrl .pl-btns-r');
+    (controls || player).appendChild(button);
   }
 
   function scheduleStripCentering() {

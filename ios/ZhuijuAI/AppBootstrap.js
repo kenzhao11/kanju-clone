@@ -439,7 +439,6 @@
     ensureMinePage();
     installMineAndCastUI();
     [250, 900, 2200].forEach(function (delay) {
-      setTimeout(mountMovieDownload, delay);
       setTimeout(installMineAndCastUI, delay);
     });
     installPlaybackGuard();

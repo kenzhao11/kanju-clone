@@ -15,6 +15,14 @@ function keyFor(showId, idx, line, options = {}) {
   ])
 }
 
+function cancelConsumer(key, entry) {
+  entry.consumers -= 1
+  if (entry.consumers === 0 && !entry.settled) {
+    if (inflight.get(key) === entry) inflight.delete(key)
+    entry.controller.abort()
+  }
+}
+
 export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options = {}) {
   const key = keyFor(showId, idx, line, options)
   let entry = inflight.get(key)
@@ -38,8 +46,7 @@ export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options 
     return requestEntry.promise.finally(() => { requestEntry.consumers -= 1 })
   }
   if (callerSignal.aborted) {
-    requestEntry.consumers -= 1
-    if (requestEntry.consumers === 0 && !requestEntry.settled) requestEntry.controller.abort()
+    cancelConsumer(key, requestEntry)
     return Promise.resolve(null)
   }
 
@@ -49,8 +56,7 @@ export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options 
       if (finished) return
       finished = true
       callerSignal.removeEventListener('abort', onAbort)
-      requestEntry.consumers -= 1
-      if (requestEntry.consumers === 0 && !requestEntry.settled) requestEntry.controller.abort()
+      cancelConsumer(key, requestEntry)
       resolve(value)
     }
     const onAbort = () => finish(null)

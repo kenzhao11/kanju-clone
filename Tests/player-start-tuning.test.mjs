@@ -72,6 +72,29 @@ test('播放解析去重隔离认证上下文：登录 token 变化不会共享�
   await Promise.all([first, second])
 })
 
+test('播放解析在途去重：全部取消后旧请求未 settle 前，立即重试创建新请求', async () => {
+  const controllers = []
+  const resolvers = []
+  let calls = 0
+  const resolve = (_show, _ep, _line, options) => {
+    calls += 1
+    controllers.push(options.signal)
+    return new Promise((done) => resolvers.push(done))
+  }
+  const firstController = new AbortController()
+  const first = resolvePlayDeduped(resolve, 'show-retry', 9, '', { quality: 1080, signal: firstController.signal })
+  await Promise.resolve()
+  firstController.abort()
+  assert.equal(await first, null)
+  const retry = resolvePlayDeduped(resolve, 'show-retry', 9, '', { quality: 1080 })
+  await Promise.resolve()
+  assert.equal(calls, 2, '旧请求 abort 尚未 settle 时也必须创建新请求')
+  assert.equal(controllers[0].aborted, true)
+  resolvers[1]({ url: 'https://media.example/retry.m3u8' })
+  assert.equal((await retry).url, 'https://media.example/retry.m3u8')
+  resolvers[0](null)
+})
+
 const player = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
 const html = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
 const runtime = readFileSync(new URL('../src/runtime.js', import.meta.url), 'utf8')

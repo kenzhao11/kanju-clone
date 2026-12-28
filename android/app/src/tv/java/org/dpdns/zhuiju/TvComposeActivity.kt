@@ -126,6 +126,7 @@ class TvComposeActivity : ComponentActivity() {
         }
         window.decorView.systemUiVisibility = (4 or 1024 or 4096 or 512 or 256 or 2)
         val prefs = getSharedPreferences("TvComposeActivity", MODE_PRIVATE)
+        TvRepository.migrateSoftwareDecodingToHardwareByDefault(prefs)
         val data = dataSourceOverride ?: TvRepository(prefs, builtInKey = BuildConfig.TVBOX_KEY)
         setContent { TvApp(data) }
     }
@@ -225,6 +226,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
     var detail by remember { mutableStateOf<TvShowDetail?>(null) }
     var detailProgress by remember { mutableStateOf<TvResolvedProgress?>(null) }
     var selectedLine by remember { mutableStateOf("") }
+    var userPickedDetailLine by remember { mutableStateOf(false) }
     var showPlaybackMenu by remember { mutableStateOf(false) }
     var lineOptions by remember { mutableStateOf(emptyList<String>()) }
     var lineDialogOpen by remember { mutableStateOf(false) }
@@ -497,6 +499,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         detailProgress = TvAccountRules.resolveProgress(data.history().firstOrNull { it.showId == show.id }, null)
         page = "详情"
         selectedLine = ""
+        userPickedDetailLine = false
         playback.resetForDetail()
         lineDialogLines = emptyList()
         lineDialogLoading = false
@@ -560,8 +563,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
         openShowInternal(show)
     }
 
-    fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false) =
-        playback.startEpisode(episode, lineName, resumeAtMs, autoFailover)
+    fun startEpisode(episode: TvEpisode, lineName: String, resumeAtMs: Long? = null, autoFailover: Boolean = false, manualLine: Boolean = false) =
+        playback.startEpisode(episode, lineName, resumeAtMs, autoFailover, manualLine)
 
     fun handleAccountAction(action: AccountAction) {
         when (action) {
@@ -1006,7 +1009,7 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                             DetailAction.StartPrimary -> {
                                 val line = detail?.lines?.firstOrNull { it.name == selectedLine } ?: detail?.lines?.firstOrNull()
                                 val ep = line?.episodes?.firstOrNull()
-                                if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
+                                if (line != null && ep != null) startEpisode(ep, line.name, manualLine = userPickedDetailLine) else status = "暂无可播放线路"
                             }
                             DetailAction.ContinueWatching -> {
                                 val s = selected
@@ -1037,8 +1040,8 @@ private fun PlaybackAttempt.logToLogcat(result: String) {
                                     if (line != null && ep != null) startEpisode(ep, line.name) else status = "暂无可播放线路"
                                 }
                             }
-                            is DetailAction.SelectLine -> selectedLine = action.lineName
-                            is DetailAction.SelectEpisode -> startEpisode(action.episode, selectedLine)
+                            is DetailAction.SelectLine -> { userPickedDetailLine = true; selectedLine = action.lineName }
+                            is DetailAction.SelectEpisode -> startEpisode(action.episode, selectedLine, manualLine = userPickedDetailLine)
                             DetailAction.OpenSynopsis -> synopsisOpen = true
                             DetailAction.OpenLineDialog -> openLineDialog()
                             DetailAction.ToggleFavorite -> {

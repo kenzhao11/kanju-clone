@@ -6,7 +6,6 @@ package org.dpdns.zhuiju
  */
 internal enum class TvKeyAction { SEEK_BACK, SEEK_FORWARD, OPEN_PLAYBACK_MENU, TOGGLE_PLAY_PAUSE, NONE }
 
-internal enum class FirstFrameTimeoutAction { RETRY_WITH_SOFTWARE, FAILOVER }
 
 /** 下一集按稳定的集索引选择，避免 API 返回顺序或集名字符串排序把第10集排到第2集前。 */
 internal fun adjacentTvEpisode(episodes: List<TvEpisode>, currentIndex: Int, offset: Int): TvEpisode? {
@@ -72,31 +71,63 @@ internal fun isFourKLine(lineName: String): Boolean = lineName.contains("4K", ig
 internal fun tvAttemptLog(line: String, software: Boolean, reason: String, result: String): String =
     "attempt line=$line decode=${if (software) "software" else "hardware"} reason=$reason result=$result"
 
-/** 用户手动选线时至少等 15 秒；自动换线沿用配置超时，4K 至少 12 秒。 */
-internal fun firstFrameTimeoutForLine(lineName: String, configuredMs: Long, userSelected: Boolean = false): Long {
-    val base = if (isFourKLine(lineName)) maxOf(configuredMs, 12_000L) else configuredMs
-    return if (userSelected) maxOf(base, 15_000L) else base
+internal fun decoderTypeLabel(hardwareAccelerated: Boolean?, softwareOnly: Boolean?): String = when {
+    hardwareAccelerated == true -> "hardware"
+    softwareOnly == true -> "software"
+    else -> "n/a"
 }
 
-/** 自动换线候选：官方线路优先（官方 4K 也排在普通线路之前），最多返回 maximum 条。 */
-internal fun playbackFallbackCandidates(lines: List<String>, failed: Set<String>, maximum: Int = 5): List<String> =
-    (lines.filter { it !in failed && isOfficialLine(it) && !isFourKLine(it) } +
-        lines.filter { it !in failed && isOfficialLine(it) && isFourKLine(it) } +
-        lines.filter { it !in failed && !isOfficialLine(it) && !isFourKLine(it) } +
-        lines.filter { it !in failed && !isOfficialLine(it) && isFourKLine(it) })
-        .distinct().take(maximum.coerceAtLeast(0))
+internal fun playStatsDecoderFields(
+    decoderName: String?,
+    hardwareAccelerated: Boolean?,
+    softwareOnly: Boolean?,
+    softwareDecodingSetting: Boolean,
+): String = "decoder=${decoderName ?: "n/a"} decoderType=${decoderTypeLabel(hardwareAccelerated, softwareOnly)} " +
+    "hardwareAccelerated=${hardwareAccelerated?.toString() ?: "n/a"} " +
+    "softwareOnly=${softwareOnly?.toString() ?: "n/a"} softwareDecodingSetting=$softwareDecodingSetting"
 
-/** 失败回退：在已失败线路之外按优先级选下一条，总尝试上限默认 5 条（含已失败）。 */
+/** 同时包含「官方」和「1080P」（P 不分大小写）。 */
+internal fun isOfficial1080PLine(name: String): Boolean =
+    name.contains("官方") && name.contains("1080P", ignoreCase = true)
+
+/**
+ * 自动线路顺序：①线路缓存里记住的、之前播放成功的线路 → ②同时含「官方」和「1080P」的线路（接口顺序）
+ * → ③其余线路（接口顺序）。同名去重，每条只排一次。
+ */
+internal fun orderedAutoLineNames(lines: List<String>, cachedLine: String? = null): List<String> {
+    val distinct = lines.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val out = LinkedHashSet<String>()
+    val cached = cachedLine?.trim().orEmpty()
+    if (cached.isNotEmpty() && distinct.contains(cached)) out.add(cached)
+    distinct.filter { isOfficial1080PLine(it) }.forEach { out.add(it) }
+    distinct.forEach { out.add(it) }
+    return out.toList()
+}
+
+/** 自动换线候选：不再限制 5 条上限，按新顺序返回所有未失败线路（传 maximum 可显式截断）。 */
+internal fun playbackFallbackCandidates(
+    lines: List<String>,
+    failed: Set<String>,
+    maximum: Int = Int.MAX_VALUE,
+    cachedLine: String? = null,
+): List<String> = orderedAutoLineNames(lines, cachedLine)
+    .filter { it !in failed }
+    .take(maximum.coerceAtLeast(0))
+
+/** 失败回退：默认不限制总尝试条数（由候选队列去重保证每条最多一次），兼容显式传 maxAttempts。 */
 internal fun chooseFallbackLine(
     candidates: List<String>,
     failed: Set<String>,
     failedCount: Int = failed.size,
-    maxAttempts: Int = 5,
-): String? = playbackFallbackCandidates(candidates, failed, maximum = (maxAttempts - failedCount).coerceAtLeast(0)).firstOrNull()
+    maxAttempts: Int = Int.MAX_VALUE,
+    cachedLine: String? = null,
+): String? {
+    val remaining = if (maxAttempts == Int.MAX_VALUE) Int.MAX_VALUE else (maxAttempts - failedCount).coerceAtLeast(0)
+    return playbackFallbackCandidates(candidates, failed, maximum = remaining, cachedLine = cachedLine).firstOrNull()
+}
 
-internal fun exhaustedPlaybackStatus(): String = "本集所有线路播放失败"
+internal fun exhaustedPlaybackStatus(): String = "所有线路都播放失败"
 
-private fun isOfficialLine(name: String): Boolean = name.contains("官方", ignoreCase = true)
 
 /** 临时软解只对当前一集这一条线路生效，不写用户偏好。 */
 internal fun tempSoftwareKey(lineName: String, episodeIndex: Int): String = "$lineName|$episodeIndex"
@@ -112,10 +143,6 @@ internal fun decodeAttempt(
     return if (temporary) DecodeAttempt(true, "fallback", true)
     else DecodeAttempt(softwarePreference, "user", false)
 }
-
-/** 首帧超时：硬解先同线路临时切软解；已经软解仍无首帧则换线。 */
-internal fun firstFrameTimeoutAction(attemptSoftware: Boolean): FirstFrameTimeoutAction =
-    if (!attemptSoftware) FirstFrameTimeoutAction.RETRY_WITH_SOFTWARE else FirstFrameTimeoutAction.FAILOVER
 
 /** /tv/<key>/lines 的 playUrl 固定以 .m3u8 结尾，但部分官方线路实际返回 MP4；识别 HLS 解析失败以便同线路改用渐进式重试。 */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

@@ -196,6 +196,10 @@ internal class FakeTvPlayer : TvPlayer {
     var playbackSpeed = 1f
     var prepareFailures = 0
     var autoFirstFrameOnListen = true
+    var autoResponseHeaders = true
+    var responseStatusCode = 302
+    var finalMediaUrl: String? = null
+    private var networkObserver: TvNetworkObserver? = null
     private var playing = false
     val seeks: MutableList<Long> = mutableListOf()
     val preparedUrls: MutableList<String> = mutableListOf()
@@ -218,7 +222,12 @@ internal class FakeTvPlayer : TvPlayer {
         if (prepareFailures > 0) { prepareFailures -= 1; throw TvDataException("片源校验失败") }
         preparedUrls.add(url)
         preparedHls.add(hls)
+        if (autoResponseHeaders) networkObserver?.onPlayResponseHeaders(responseStatusCode, android.os.SystemClock.uptimeMillis())
+        finalMediaUrl?.let { networkObserver?.onFinalMediaUrl(it) }
     }
+    override fun setNetworkObserver(observer: TvNetworkObserver?) { networkObserver = observer }
+    fun emitResponseHeaders(statusCode: Int = 302) { networkObserver?.onPlayResponseHeaders(statusCode, android.os.SystemClock.uptimeMillis()) }
+    fun emitFinalMediaUrl(url: String) { networkObserver?.onFinalMediaUrl(url) }
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         playing = playWhenReady
         listeners.toList().forEach { it.onIsPlayingChanged(playWhenReady) }
@@ -245,10 +254,10 @@ internal class FakeTvPlayer : TvPlayer {
     }
     override fun createView(context: Context): View = View(context)
 
-    fun failPlayback() {
+    fun failPlayback(message: String = "HTTP 403 Forbidden", cause: Throwable? = null) {
         playing = false
         state = Player.STATE_IDLE
-        val error = androidx.media3.common.PlaybackException("HTTP 502 play unavailable", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        val error = androidx.media3.common.PlaybackException(message, cause, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
         listeners.toList().forEach { it.onPlayerError(error) }
     }
 
@@ -499,52 +508,60 @@ class TvComposeUiTest {
         rule.onNodeWithText("开始播放").assertExists()
     }
 
-    @Test fun asynchronousHttp502FailoverClearsBlockingErrorAndShowsTransientToast() {
+    // 0.1.17 契约变更：5xx 先在 8 秒窗口内同线路重试一次，第二次 5xx 才立即切下一条。
+    // 0.1.18 契约变更：两段计时下 /play 302 之后到出首帧是第二段 8 秒窗口，5xx 在该窗口内同线路重试一次；
+    // 因此前两条假播放器不在 prepare 时自动出首帧（否则 502 变成已出首帧后的播放中错误），第三条线路自动出首帧。
+    @Test fun asynchronousHttp502RetriesOnceThenFailsOverWithoutBlockingError() {
         val players = mutableListOf<FakeTvPlayer>()
-        tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
+        tvPlayerFactory = {
+            val index = players.size
+            FakeTvPlayer().also { it.autoFirstFrameOnListen = index >= 2; players.add(it); player = it }
+        }
         startPlayback()
         val first = players.single()
-        rule.runOnIdle { first.positionMs = 41_000L; first.failPlayback() }
+        rule.runOnIdle { first.positionMs = 41_000L; first.failPlayback("HTTP 502 play unavailable") }
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
-        assertTrue(players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertTrue("5xx must retry same line once: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/default.m3u8"))
         assertTrue(players[1].seeks.contains(41_000L))
+        rule.runOnIdle { players[1].failPlayback("HTTP 502 play unavailable") }
+        rule.waitUntil(5_000) { players.size == 3 }
+        rule.waitForIdle()
+        assertTrue(players[2].preparedUrls.single().contains("/0/line-a.m3u8"))
         assertTrue(first.released > 0)
-        // 切线成功后不得用阻塞式错误卡盖住视频，也不应出现“重试本集”
         assertTrue("blocking error card must not cover fallback playback", rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
         assertEquals("线路播放失败，已自动切换到：线路A", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        // 备用播放器进入 READY 后仍保持无错误卡
-        rule.runOnIdle { players[1].signalReady() }
+        rule.runOnIdle { players[2].signalReady() }
         rule.waitForIdle()
         assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isNotEmpty())
     }
 
+    // 0.1.17 契约变更：取消 5 条上限，13 条候选每条试一次全失败才停，文案为「所有线路都播放失败」且不循环。
     @Test fun exhaustedAsyncFailuresStopWithoutFalsePlayingBadgeOrInfiniteRetries() {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         startPlayback()
-        repeat(4) { index ->
+        repeat(13) { index ->
             rule.waitUntil(5_000) { players.size > index }
             rule.runOnIdle { players[index].failPlayback() }
             rule.waitForIdle()
         }
-        rule.waitUntil(5_000) { players.size == 5 }
-        rule.runOnIdle { players[4].failPlayback() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("所有线路都播放失败").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(30_000L)
         rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(5, players.size)
+        assertEquals(13, players.size)
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
-        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("播放中").fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty())
         waitForFocusedTag("line-picker")
     }
 
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun manualSelectedLineWaitsFifteenSecondsShowsLoadingAndDoesNotSwapAtFiveSeconds() {
+    // 0.1.17 契约变更：手动选线后本集不再自动切换，15 秒/更久也不换线。
+    @Test fun manualSelectedLineShowsLoadingAndNeverAutoSwitches() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
@@ -562,24 +579,16 @@ class TvComposeUiTest {
         assertTrue("manual line selection must show loading notice",
             rule.onAllNodesWithText("正在加载…").fetchSemanticsNodes().isNotEmpty())
         val startedAt = rule.mainClock.currentTime
-        rule.mainClock.advanceTimeBy(5_100L)
+        rule.mainClock.advanceTimeBy(25_100L)
         rule.waitForIdle()
-        assertEquals("manual selection must not be replaced at 5s", 1, players.size)
-        assertTrue("still on selected line: urls=${players[0].preparedUrls}",
-            players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
-        rule.mainClock.advanceTimeBy((startedAt + 9_900L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        assertEquals("manual selection still waiting before 15s", 1, players.size)
-        rule.mainClock.advanceTimeBy((startedAt + 15_100L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 2 }
-        assertEquals(listOf(false, true), modes)
-        assertTrue("software retry stays on selected line: urls=${players[1].preparedUrls}",
-            players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
+        assertEquals(1, players.size)
+        assertEquals(listOf(false), modes)
+        assertTrue(players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
     }
 
+    // 0.1.17 契约变更：手动线路解码/格式报错不重试也不自动切，只显示失败并允许手动换线。
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun malformedHlsOnTvPlayLineRetriesSameLineAsProgressiveWithoutFailover() {
+    @Test fun malformedFormatErrorOnManualLineDoesNotRetryOrAutoSwitch() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("1080P-官方Z", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/official-z.m3u8"))),
@@ -593,18 +602,16 @@ class TvComposeUiTest {
         rule.onNodeWithTag("line-option-1080P-官方Z").performClick()
         rule.waitUntil(5_000) { players.size == 1 }
         rule.waitForIdle()
-        assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertEquals(listOf(true), players[0].preparedHls)
         rule.runOnIdle { players[0].failMalformedHls() }
-        rule.waitUntil(5_000) { players.size == 2 }
+        rule.mainClock.advanceTimeBy(10_000L)
         rule.waitForIdle()
-        assertTrue("retry stays on selected line: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertEquals("retry must use progressive parser", listOf(false), players[1].preparedHls)
-        assertTrue(rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isEmpty())
+        assertEquals("manual format error must neither retry nor switch lines", 1, players.size)
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag("playback-error"), useUnmergedTree = true).onFirst().assertExists()
+        assertTrue(rule.onAllNodesWithText("当前线路播放失败，请手动换线路").fetchSemanticsNodes().isNotEmpty())
     }
 
-    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun autoFailoverTriesOfficialLinesFirstStopsAfterFiveAndFocusesLinePicker() {
+    // 0.1.17 契约变更：顺序改为 1080P官方在前、其余接口序（含 4K 官方不插队）；试完全部候选才停、不限制 5 条。
+    @Test fun autoFailoverUses1080POfficialOrderAndStopsAfterAllCandidatesFail() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("资源A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/res-a.m3u8"))),
@@ -617,20 +624,16 @@ class TvComposeUiTest {
         val players = mutableListOf<FakeTvPlayer>()
         tvPlayerFactory = { FakeTvPlayer().also { players.add(it); player = it } }
         startPlayback()
-        repeat(4) { index ->
-            rule.waitUntil(5_000) { players.size > index }
-            rule.runOnIdle { players[index].failPlayback() }
+        val expectedFragments = listOf("/0/official-s.m3u8", "/0/official-z.m3u8", "/0/default.m3u8", "/0/res-a.m3u8", "/0/res-b.m3u8", "/0/official-4k.m3u8", "/0/res-c.m3u8")
+        for (i in expectedFragments.indices) {
+            rule.waitUntil(5_000) { players.size > i }
+            rule.waitForIdle()
+            assertTrue("order[$i]: urls=${players[i].preparedUrls}", players[i].preparedUrls.single().contains(expectedFragments[i]))
+            rule.runOnIdle { players[i].failPlayback() }
             rule.waitForIdle()
         }
-        rule.waitUntil(5_000) { players.size == 5 }
-        assertTrue("official S first: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/official-s.m3u8"))
-        assertTrue("official Z second: urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/official-z.m3u8"))
-        assertTrue("official 4K before normal lines: urls=${players[3].preparedUrls}", players[3].preparedUrls.single().contains("/0/official-4k.m3u8"))
-        assertTrue("then normal line: urls=${players[4].preparedUrls}", players[4].preparedUrls.single().contains("/0/res-a.m3u8"))
-        rule.runOnIdle { players[4].failPlayback() }
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("本集所有线路播放失败").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals("must stop after five lines total", 5, players.size)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("所有线路都播放失败").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("all 7 candidates tried once, no 5-cap and no loop", 7, players.size)
         waitForFocusedTag("line-picker")
     }
 
@@ -673,11 +676,15 @@ class TvComposeUiTest {
         rule.onNodeWithTag("line-options").assertExists()
     }
 
+    // 0.1.17：手动选中的线路起播异常不切线，显示重试本集且重试仍保持手动线路语义。
+    @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
     @Test fun failedPlaybackCanRetrySameEpisode() {
         player.prepareFailures = 1
         openDetail()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("第1集").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("开始播放").performClick()
+        rule.onNodeWithText("选线路").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-线路A")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("line-option-线路A").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("重试本集").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, player.prepareAttempts)
         rule.onNodeWithText("重试本集").performClick()
@@ -902,12 +909,13 @@ class TvComposeUiTest {
         rule.waitForIdle()
     }
 
+    // 0.1.17 契约变更：开播首帧统一 8 秒超时（不再等 10s startup），超时直接换下一条。
     @Test fun startupTimeoutTriggersFailoverAndShowsSwitchingNotice() {
         val players = mutableListOf<FakeTvPlayer>()
-        tvPlayerFactory = { FakeTvPlayer().also { it.state = Player.STATE_BUFFERING; players.add(it); player = it } }
+        tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; it.state = Player.STATE_BUFFERING; players.add(it); player = it } }
         startPlayback(controlsAutoHideMs = Long.MAX_VALUE)
         assertEquals(1, players.size)
-        rule.mainClock.advanceTimeBy(10_001L)
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
         assertTrue(players[0].released > 0)
@@ -1069,26 +1077,19 @@ class TvComposeUiTest {
         assertEquals(1.25f, player.playbackSpeed, 0f)
     }
 
-    @Test fun hardwareNoFirstFrameTemporarilyUsesSoftwareThenFailsOverToHardware() {
+    // 0.1.17 契约变更：硬解 8 秒无首帧直接换下一条线路，不再先同线路软解重试。
+    @Test fun hardwareNoFirstFrameAtEightSecondsSwitchesLineWithoutSoftwareRetry() {
         val (players, modes) = recordPlayers(autoFirstFrame = false)
         startPlayback()
         assertEquals(1, players.size)
         assertEquals(listOf(false), modes)
-        rule.mainClock.advanceTimeBy(5_001L)
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
-        // 自动回退不能写入全局设置；同线路只临时试一次软解。
-        assertFalse("auto fallback must not persist softwareDecoding", data.savedSoftwareDecoding)
-        assertEquals(listOf(false, true), modes)
-        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/default.m3u8"))
-        rule.onNodeWithText("本集临时使用软件解码").assertExists()
-        rule.mainClock.advanceTimeBy(5_001L)
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 3 }
-        // 软解仍无首帧：换下一条线路并恢复用户选择的硬解。
         assertFalse(data.savedSoftwareDecoding)
-        assertEquals(listOf(false, true, false), modes)
-        assertTrue("urls=${players[2].preparedUrls}", players[2].preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertEquals(listOf(false, false), modes)
+        assertTrue("urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertTrue(rule.onAllNodesWithText("本集临时使用软件解码").fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun firstFrameTimeoutDoesNotFireWhileAppStopped() {
@@ -1097,7 +1098,8 @@ class TvComposeUiTest {
         startPlayback()
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(5_001L)
+        // 0.1.17：超时改为 8 秒，后台停驻期间不触发
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         assertEquals(1, players.size)
         assertFalse(data.savedSoftwareDecoding)
@@ -1110,7 +1112,8 @@ class TvComposeUiTest {
         tvPlayerFactory = { FakeTvPlayer().also { it.autoFirstFrameOnListen = false; players.add(it); player = it } }
         startPlayback()
         assertEquals(1, players.size)
-        rule.mainClock.advanceTimeBy(5_001L)
+        // 0.1.17：首帧超时改为 8 秒
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
         assertTrue(players[0].released > 0)
@@ -1302,20 +1305,18 @@ class TvComposeUiTest {
         assertTrue(data.keyValue == "test-key")
     }
 
-    @Test fun temporarySoftwareRevertsToHardwareAfterEpisodeOrLineChange() {
+    // 0.1.17 契约变更：自动超时/切线不再产生临时软解，始终保持用户选择的硬解。
+    @Test fun autoLineSwitchNeverEnablesTemporarySoftwareDecoding() {
         val (players, modes) = recordPlayers(autoFirstFrame = false)
         startPlayback()
-        rule.mainClock.advanceTimeBy(5_001L)
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
-        assertEquals(listOf(false, true), modes)
+        assertEquals(listOf(false, false), modes)
         assertFalse(data.savedSoftwareDecoding)
-        // 换集：回到用户选择的硬解
         rule.onNodeWithText("下一集").performClick()
         rule.waitUntil(5_000) { players.size == 3 }
         assertEquals(false, modes[2])
-        assertFalse(data.savedSoftwareDecoding)
-        // 换线：同样回到硬解
         rule.onNodeWithText("线路").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("线路B").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("line-option-线路B").performClick()
@@ -1324,12 +1325,10 @@ class TvComposeUiTest {
         assertFalse(data.savedSoftwareDecoding)
     }
 
-    @Test fun officialFourKLineIsPreferredInAutoFailoverAndGetsTwelveSecondTimeout() {
+    // 0.1.17 契约变更：无 1080P 官方线路时按接口顺序（不单独插队 4K）；4K 首帧同样 8 秒切下一条、不软解重试。
+    @Test fun non1080PFourKLineKeepsInterfaceOrderAndEightSecondTimeout() {
         data.customLines = listOf(
-            TvLine("默认", listOf(
-                TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"),
-                TvEpisode(1, "第2集", "https://zhuiju.dpdns.org/tv/test/play/s1/1/default.m3u8"),
-            )),
+            TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("4K海外-官方C", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/4k.m3u8"))),
             TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
         )
@@ -1338,25 +1337,22 @@ class TvComposeUiTest {
         rule.runOnIdle { players[0].failPlayback() }
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
-        assertTrue("official 4K line must be preferred over normal lines: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/4k.m3u8"))
+        assertTrue("interface order second line is 4K: urls=${players[1].preparedUrls}", players[1].preparedUrls.single().contains("/0/4k.m3u8"))
         assertEquals(false, modes[1])
-        // 4K 线路首帧超时放宽到 12 秒，前 5 秒不换模式
-        rule.mainClock.advanceTimeBy(5_100L)
+        rule.mainClock.advanceTimeBy(6_500L)
         rule.waitForIdle()
         assertEquals(2, players.size)
-        rule.mainClock.advanceTimeBy(7_000L)
+        rule.mainClock.advanceTimeBy(2_000L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 3 }
-        assertTrue(players[2].preparedUrls.single().contains("/0/4k.m3u8"))
-        assertEquals(true, modes[2])
+        assertTrue(players[2].preparedUrls.single().contains("/0/line-a.m3u8"))
+        assertEquals(listOf(false, false, false), modes)
         assertFalse(data.savedSoftwareDecoding)
-        rule.runOnIdle { players[2].failPlayback() }
-        rule.waitUntil(5_000) { players.size == 4 }
-        assertTrue("normal line after official 4K: urls=${players[3].preparedUrls}", players[3].preparedUrls.single().contains("/0/line-a.m3u8"))
     }
 
+    // 0.1.17 契约变更：手动选线后本集不再自动切换（4K 也不再 15 秒软解重试）。
     @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
-    @Test fun manuallySelectedFourKLineStartsThereAndUsesFifteenSecondTimeout() {
+    @Test fun manuallySelectedFourKLineStartsThereAndNeverAutoSwitches() {
         data.customLines = listOf(
             TvLine("默认", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/default.m3u8"))),
             TvLine("线路A", listOf(TvEpisode(0, "第1集", "https://zhuiju.dpdns.org/tv/test/play/s1/0/line-a.m3u8"))),
@@ -1372,43 +1368,32 @@ class TvComposeUiTest {
         rule.waitForIdle()
         assertTrue("urls=${players[0].preparedUrls}", players[0].preparedUrls.single().contains("/0/4k.m3u8"))
         assertEquals(false, modes[0])
-        val startedAt = rule.mainClock.currentTime
-        rule.mainClock.advanceTimeBy(5_100L)
+        rule.mainClock.advanceTimeBy(25_100L)
         rule.waitForIdle()
         assertEquals(1, players.size)
-        rule.mainClock.advanceTimeBy((startedAt + 9_900L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        assertEquals(1, players.size)
-        rule.mainClock.advanceTimeBy((startedAt + 15_100L - rule.mainClock.currentTime).coerceAtLeast(0L))
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 2 }
-        assertEquals(true, modes[1])
-        assertFalse(data.savedSoftwareDecoding)
+        assertEquals(listOf(false), modes)
     }
 
+    // 0.1.17 契约变更：8 秒首帧超时直接换线（无 software fallback 日志），切线后仍保持「每次尝试只记一次结果」。
     @Test fun attemptLogsRecordLineDecodeReasonAndResult() {
         val (players, _) = recordPlayers(autoFirstFrame = false)
         startPlayback()
-        rule.mainClock.advanceTimeBy(5_001L)
+        rule.mainClock.advanceTimeBy(8_001L)
         rule.waitForIdle()
         rule.waitUntil(5_000) { players.size == 2 }
         rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(5_001L)
-        rule.waitForIdle()
-        rule.waitUntil(5_000) { players.size == 3 }
-        rule.waitForIdle()
-        val logs = tvLogs()
-        assertTrue("logs=$logs", logs.contains("attempt line=默认 decode=hardware reason=user result=timeout"))
-        assertTrue("logs=$logs", logs.contains("attempt line=默认 decode=software reason=fallback result=timeout"))
-        rule.runOnIdle { players[2].signalFirstFrame() }
+        val logsAfterTimeout = tvLogs()
+        assertTrue("logs=$logsAfterTimeout", logsAfterTimeout.contains("attempt line=默认 decode=hardware reason=user result=timeout"))
+        assertTrue(logsAfterTimeout.none { it.contains("decode=software reason=fallback") })
+        rule.runOnIdle { players[1].signalFirstFrame() }
         rule.waitForIdle()
         assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路A decode=hardware reason=user result=firstFrame"))
-        rule.runOnIdle { players[2].failPlayback() }
-        rule.waitUntil(5_000) { players.size == 4 }
+        rule.runOnIdle { players[1].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 3 }
         rule.waitForIdle()
         assertTrue("one result per attempt: logs=${tvLogs()}", tvLogs().none { it == "attempt line=线路A decode=hardware reason=user result=error" })
-        rule.runOnIdle { players[3].failPlayback() }
-        rule.waitUntil(5_000) { players.size == 5 }
+        rule.runOnIdle { players[2].failPlayback() }
+        rule.waitUntil(5_000) { players.size == 4 }
         rule.waitForIdle()
         assertTrue("logs=${tvLogs()}", tvLogs().contains("attempt line=线路B decode=hardware reason=user result=error"))
     }
@@ -1864,16 +1849,17 @@ class TvComposeUiTest {
         }
     }
 
+    // 0.1.17：自动模式换线使用完整远端线路列表并按新顺序（1080P-官方S → 1080P-官方Z）；手动点选的线路不再自动切。
     @Test fun autoFailoverUsesCompleteRemoteLineList() {
         data.remoteLines = remoteSixLines()
         val (players, _) = recordPlayers()
         startPlayback()
-        rule.onNodeWithText("线路").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("line-option-1080P-官方S")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("line-option-1080P-官方S").performClick()
+        rule.waitUntil(5_000) { players[0].prepared > 0 }
+        // 详情默认先起播 默认（非 1080P 官方），远端完整列表就绪后失败自动切第①未试项 1080P-官方S
+        rule.runOnIdle { players[0].failPlayback() }
         rule.waitUntil(5_000) { players.size >= 2 && players.last().preparedUrls.isNotEmpty() }
         assertEquals(remoteSixLines()[0].playUrl, players.last().preparedUrls.last())
-        player.failPlayback()
+        rule.runOnIdle { players.last().failPlayback() }
         rule.waitUntil(5_000) { players.size >= 3 && players.last().preparedUrls.isNotEmpty() }
         assertEquals(remoteSixLines()[1].playUrl, players.last().preparedUrls.last())
     }

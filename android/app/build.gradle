@@ -68,16 +68,16 @@ android {
     productFlavors {
         phone {
             dimension 'device'
-            versionCode 43
-            versionName '0.1.32'
+            versionCode 48
+            versionName '0.1.36'
             // Preserve the distributed certificate while release remains non-debuggable.
             signingConfig signingConfigs.debug
         }
         tv {
             dimension 'device'
             applicationIdSuffix '.tv'
-            versionCode 16
-            versionName '0.1.16'
+            versionCode 20
+            versionName '0.1.20'
             buildConfigField "String", "TVBOX_KEY", tvboxBuiltInKeyLiteral
         }
     }

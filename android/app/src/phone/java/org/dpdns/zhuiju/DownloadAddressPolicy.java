@@ -14,7 +14,7 @@ final class DownloadAddressPolicy {
         try{host=IDN.toASCII(url.getHost()).toLowerCase(Locale.ROOT);}catch(IllegalArgumentException invalid){throw denied(url,"拒绝非法域名或IP地址");}
         if(host.endsWith("."))host=host.substring(0,host.length()-1);
         if(!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo()!=null || url.getRef()!=null
-                || url.getPort()!=-1 && url.getPort()!=443 || host.isEmpty()
+                || host.isEmpty()
                 || host.indexOf(':')>=0 || host.matches("[0-9.]+") || host.matches("(?i)0x[0-9a-f]+")
                 || !host.matches("[a-z0-9.-]+") || host.contains(".."))
             throw denied(url,"HLS 子资源必须使用 HTTPS 公网域名及默认端口");

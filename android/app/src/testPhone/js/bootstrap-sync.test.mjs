@@ -54,5 +54,21 @@ test('both App bootstraps only mount the movie control after playback starts', a
     const prepare = source.slice(prepareStart, prepareEnd);
     assert.ok(!prepare.includes("mountMovieDownload();"), 'prepareLayout must not mount before playback');
     assert.ok(source.includes("addEventListener('play', mountMovieDownload, true)"));
+    assert.ok(!source.includes('setTimeout(mountMovieDownload,'), 'movie control is mounted by playback only');
   }
+});
+test('Android bootstrap adds cast keepalive exactly once without editing iOS source', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  const occurrences = android.match(/function reportPlaybackActive\(\)/g) || [];
+  assert.equal(occurrences.length, 1, 'Android cast keepalive must appear exactly once');
+  assert.ok(!ios.includes('function reportPlaybackActive()'), 'cast keepalive belongs to the Android patch');
+});
+
+test('Android bootstrap is valid JavaScript with the cast keepalive patch', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  execFileSync('node', ['--check', androidPath], { encoding: 'utf8' });
+  assert.ok(android.includes('if (video && !window.__zhuijuMirroring && !video.webkitDisplayingFullscreen'));
+  assert.equal((android.match(/document\.addEventListener\('visibilitychange'/g) || []).length, 3);
+  assert.equal((android.match(/function reportPlaybackActive\(\)/g) || []).length, 1);
 });

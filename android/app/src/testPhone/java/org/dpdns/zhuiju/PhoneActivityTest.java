@@ -321,6 +321,16 @@ public class PhoneActivityTest {
         assertTrue("deleteResult 后要刷新存储数字，页脚反映已释放空间: " + js, js.contains("__zhuijuStorage"));
     }
 
+    @Test public void nativeDownloadSnapshotPreservesTwentyFourDoneFilesAndSettlesQueue() throws Exception {
+        java.io.File report = java.io.File.createTempFile("phone-download-snapshot", ".log");
+        Process process = new ProcessBuilder("node", "src/testPhone/js/download-snapshot-regression.cjs")
+                .redirectErrorStream(true).redirectOutput(report).start();
+        int exit = process.waitFor();
+        String output = new String(java.nio.file.Files.readAllBytes(report.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(output, 0, exit);
+        assertTrue(output, output.contains("tests 5") && output.contains("pass 5"));
+    }
+
     @Test public void destroyClosesFullscreenAndRestoresCallback() {
         AtomicInteger hidden = new AtomicInteger();
         chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);

@@ -180,12 +180,13 @@ public final class PhoneDownloadWorker {
             return deletePrivateFile(context,id,storedPath);
         }catch(Exception error){return false;}
     }
-    public boolean delete(String id,String ignoredPagePath){
-        if(id==null||id.isEmpty())return false;
-        JSONObject task=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&id.equals(item.optString("id"))){task=item;break;}}
+    public boolean delete(String id,String ignoredPagePath,String showId,String epKey){
+          if((id==null||id.isEmpty())&&(showId==null||showId.isEmpty()))return false;
+          JSONObject task=null;JSONObject idMatch=null;JSONArray tasks=queue.snapshot();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item==null)continue;boolean sameEpisode=showId!=null&&!showId.isEmpty()&&showId.equals(item.optString("showId"))&&epKey!=null&&epKey.equals(item.optString("epKey"));if(sameEpisode){task=item;break;}if(id!=null&&!id.isEmpty()&&id.equals(item.optString("id")))idMatch=item;}if(task==null)task=idMatch;
         if(task==null)return false;
+        String actualId=task.optString("id","");
         String trustedPath=task.optString("path","");
-        synchronized(queue){long generation=activeGeneration(id);queue.control(id,"cancel");disconnectActive(id,generation);if(!deleteStoredTaskFiles(context,id,trustedPath))return false;return queue.delete(id);}
+        synchronized(queue){long generation=activeGeneration(actualId);queue.control(actualId,"cancel");disconnectActive(actualId,generation);if(!deleteStoredTaskFiles(context,actualId,trustedPath))return false;return queue.delete(actualId);}
     }
     private ConcurrentHashMap<Long,HttpURLConnection> directConnections(String id){synchronized(activeDirect){ConcurrentHashMap<Long,HttpURLConnection> byGeneration=activeDirect.get(id);if(byGeneration==null){byGeneration=new ConcurrentHashMap<>();activeDirect.put(id,byGeneration);}return byGeneration;}}
     // disconnect() 会触发引擎的 closed() 并发修改同一 synchronizedSet，只能在锁内快照、锁外逐个断开，否则遍历时 ConcurrentModificationException 闪退。

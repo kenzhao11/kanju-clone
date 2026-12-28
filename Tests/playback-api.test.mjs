@@ -301,13 +301,15 @@ test('快取只有 720P、请求 1080P 时不能降级：上游可能还有更�
   assert.ok(fetchLog.some((path) => path.includes('/v1/playback/resolve/')), `库里没有 1080 时必须回完整解析：${fetchLog.join(',')}`)
 })
 
-test('原站默认线路不在快取里时回完整解析，不改默认线路', async (t) => {
-  const { seed, request, sqlite } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
+test('原站默认线路不在快取里时回完整解析，同层先成功者胜出', async (t) => {
+  const { seed, request, sqlite, fetchLog } = fixture(t, { lines: ['sd', 'hd'], heights: { sd: 1080, hd: 1080 } })
   seed('verified-default-missing')
   insertSource(sqlite, 'verified-default-missing', 0, 'sd', { quality: 1080 })
   sqlite.prepare("INSERT INTO origin_defaults(show_id,provider,label) VALUES('verified-default-missing','hd','')").run()
   const play = await (await request('/api/play?show=verified-default-missing&ep=0&quality=1080')).json()
-  assert.equal(play.provider, 'hd', `默认线路必须跟原站一致：${JSON.stringify(play.options)}`)
+  assert.ok(['sd', 'hd'].includes(play.provider), `同层先成功的线路应胜出：${JSON.stringify(play.options)}`)
+  assert.ok(fetchLog.some((path) => path.includes('/v1/playback/resolve/')), `默认线路不在快取时必须回完整解析：${fetchLog.join(',')}`)
+  assert.notEqual(play.verifiedSourceCache, true, '不能直接返回缺少默认线路的快取')
 })
 
 test('只带 strict=1 也不能吃已验证直链快取', async (t) => {

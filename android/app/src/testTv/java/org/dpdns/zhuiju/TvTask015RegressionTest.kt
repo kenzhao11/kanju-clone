@@ -318,7 +318,7 @@ class TvTask015RegressionTest {
 
     // 6. 文案：搜索输入框占位改为全拼/首字母说明；失败提示改为「本集所有线路播放失败」
     @Test fun searchPlaceholderAndExhaustedCopyUpdated() {
-        assertEquals("本集所有线路播放失败", exhaustedPlaybackStatus())
+        assertEquals("所有线路都播放失败", exhaustedPlaybackStatus())
         openHome()
         rule.onNodeWithTag("nav-搜索").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("输入片名、拼音全拼或首字母").fetchSemanticsNodes().isNotEmpty() }

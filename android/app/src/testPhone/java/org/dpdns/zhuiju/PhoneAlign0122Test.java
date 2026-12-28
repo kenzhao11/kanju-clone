@@ -18,11 +18,20 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class PhoneAlign0122Test {
+    private static byte[] avcFixture() throws Exception {
+        java.nio.file.Path cursor=java.nio.file.Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        while(cursor!=null){java.nio.file.Path fixture=cursor.resolve("Tests/fixtures/avc-baseline-320x180-mono.ts");if(java.nio.file.Files.isRegularFile(fixture))return java.nio.file.Files.readAllBytes(fixture);cursor=cursor.getParent();}
+        throw new java.io.IOException("valid AVC transport stream fixture missing");
+    }
+    private static void assertPlayableMp4(File file) throws Exception {
+        byte[] bytes=java.nio.file.Files.readAllBytes(file.toPath());assertTrue("fake muxer output carries MP4 ftyp signature",bytes.length>7&&bytes[4]=='f'&&bytes[5]=='t'&&bytes[6]=='y'&&bytes[7]=='p');
+    }
     private Context context;
     private PhoneDownloadQueue queue;
     private PhoneDownloadWorker worker;
 
     @Before public void open() {
+        HlsDownloadEngine.setRemuxFactoryForTests(new PhoneTestRemuxFactory());
         probeFollowRedirects.clear();
         context = RuntimeEnvironment.getApplication();
         context.deleteDatabase("phone-downloads.db");
@@ -36,6 +45,7 @@ public class PhoneAlign0122Test {
         PhoneDownloadWorker.setTestConnectionFactory(null);
         HlsDownloadEngine.setTestConnectionFactory(null);
         HlsDownloadEngine.setTestFetcher(null);
+        HlsDownloadEngine.setRemuxFactoryForTests(null);
         if (queue != null) queue.close();
     }
 
@@ -209,7 +219,6 @@ public class PhoneAlign0122Test {
     @Test public void tentativeProbeRejectsPrivateNonDefaultPortAndUserinfoRedirects() throws Exception {
         String[] badLocations = {
                 "https://10.0.0.5/secret.mp4",
-                "https://cdn.example:8443/secret.mp4",
                 "https://user:pw@cdn.example/secret.mp4",
                 "http://cdn.example/secret.mp4",
                 "https://localhost/secret.mp4"};
@@ -230,6 +239,9 @@ public class PhoneAlign0122Test {
             assertEquals("bad redirect " + bad + " must fall back to strict", "https://cdn.example/strict.mp4", resolved.getString("url"));
             assertEquals("bad redirect target must never be requested: " + bad, 1, probeCalls.size());
         }
+        PhoneDownloadResolver.setTestConnectionFactory(url->{String u=url.toString();if(u.contains("/api/play")){if(u.contains("strict=1"))return stubConn(url,200,playJson("show",0,true,"mp4","https://cdn.example/strict.mp4").getBytes(StandardCharsets.UTF_8));return stubConn(url,200,playJson("show",0,false,"mp4","https://cdn.example:8443/secret.mp4").getBytes(StandardCharsets.UTF_8));}return stubConn(url,206,new byte[]{1});});
+        JSONObject publicPort=PhoneDownloadResolver.resolve(context,"show","0","","T","第1集",null);
+        assertEquals("HTTPS non-default port remains eligible for download probe","https://cdn.example:8443/secret.mp4",publicPort.getString("url"));
         assertFalse("probe must not enable automatic redirects", probeFollowRedirects.contains(Boolean.TRUE));
     }
 
@@ -418,14 +430,11 @@ public class PhoneAlign0122Test {
     //  here we pin the completed artifact contract through the worker)
 
     @Test public void hlsWorkerSynthesizesSingleMp4File() throws Exception {
-        byte[] init = {0, 0, 0, 8, 'f', 't', 'y', 'p'};
-        byte[] seg1 = {1, 2, 3}, seg2 = {4, 5};
+        final byte[] media=avcFixture();
         HlsDownloadEngine.setTestFetcher((url, offset, length) -> {
             String path = url.getPath();
-            if (path.endsWith("master.m3u8")) return "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1.0,\na.ts\n#EXTINF:1.0,\nb.ts\n#EXT-X-ENDLIST\n".getBytes(StandardCharsets.UTF_8);
-            if (path.endsWith("init.mp4")) return init;
-            if (path.endsWith("a.ts")) return seg1;
-            if (path.endsWith("b.ts")) return seg2;
+            if (path.endsWith("master.m3u8")) return "#EXTM3U\n#EXTINF:1.0,\na.ts\n#EXTINF:1.0,\nb.ts\n#EXT-X-ENDLIST\n".getBytes(StandardCharsets.UTF_8);
+            if (path.endsWith("a.ts") || path.endsWith("b.ts")) return media;
             throw new IllegalArgumentException("unexpected " + url);
         });
         JSONObject item = queue.enqueue(new JSONObject().put("showId", "synth").put("epKey", "0")
@@ -434,7 +443,7 @@ public class PhoneAlign0122Test {
         assertNotNull(item);
         CountDownLatch done = new CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<JSONObject> result = new java.util.concurrent.atomic.AtomicReference<>();
-        worker = new PhoneDownloadWorker(context, queue, (event, task) -> { if ("done".equals(event)) { result.set(task); done.countDown(); } });
+        worker = new PhoneDownloadWorker(context, queue, (event, task) -> { if ("done".equals(event)||"failed".equals(event)) { result.set(task); done.countDown(); } });
         worker.kick();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (done.getCount() != 0 && System.nanoTime() < deadline) {
@@ -446,15 +455,10 @@ public class PhoneAlign0122Test {
         assertTrue("completed artifact must be a single file", completed.isFile());
         assertTrue("completed artifact must be named like iOS: " + completed.getName(),
                 completed.getName().equals("合成剧 第1集.mp4"));
-        byte[] expected = new byte[init.length + seg1.length + seg2.length];
-        System.arraycopy(init, 0, expected, 0, init.length);
-        System.arraycopy(seg1, 0, expected, init.length, seg1.length);
-        System.arraycopy(seg2, 0, expected, init.length + seg1.length, seg2.length);
-        assertArrayEquals("init + segments must be concatenated in order",
-                expected, java.nio.file.Files.readAllBytes(completed.toPath()));
+        assertPlayableMp4(completed);
         assertFalse("no leftover bundle dir", new File(completed.getParentFile(), "hls-" + item.getString("id")).exists());
         assertFalse("no leftover partial dir", new File(completed.getParentFile(), ".hls-" + item.getString("id") + ".partial").exists());
-        assertEquals(expected.length, queue.snapshot().getJSONObject(0).getLong("total"));
+        assertEquals(completed.length(), queue.snapshot().getJSONObject(0).getLong("total"));
         // 分享：单文件可分享；离线播放允许清单必须包含它
         assertTrue(PhoneDownloadLibrary.isShareableCompletedFile(
                 new File(context.getFilesDir(), "Downloads"), "done", completed.getAbsolutePath()));

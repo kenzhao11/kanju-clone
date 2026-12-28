@@ -1635,8 +1635,8 @@
 
   function mountMovieDownload() {
     if (!isMovieDownload() || document.getElementById('iosMovieDownload')) return;
-    var player = document.getElementById('player');
-    if (!player) return;
+    var controls = document.querySelector('#plCtrl .pl-btns-r');
+    if (!controls) return;
     var button = document.createElement('button');
     button.id = 'iosMovieDownload';
     button.type = 'button';
@@ -1644,8 +1644,7 @@
     button.textContent = "下载";
     button.setAttribute('data-pw-act', 'dl');
     button.setAttribute('aria-label', "下载电影");
-    var controls = document.querySelector('#plCtrl .pl-btns-r');
-    (controls || player).appendChild(button);
+    controls.appendChild(button);
   }
 
   function epNodes() {

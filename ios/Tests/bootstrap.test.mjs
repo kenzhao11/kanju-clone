@@ -492,7 +492,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
       removeItem(key) { if (storageThrows) throw Error('denied'); delete storage[key]; },
     } });
   vm.runInContext(source, context);
-  return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player,
+  return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player, playerControls,
     hint, epButtons, epGrid, epMore, mediaProto, days, dayButtons, observers, loginTrigger, storage,
     elementProto, get elementFullscreenCalls() { return elementFullscreenCalls; },
     settingsPanel, lineBar, tabRow, tabButtons, clicked, sbName, sbSub, acctName, tabbar, settingsTrigger,
@@ -1082,6 +1082,7 @@ test('a movie with one downloadable entry queues it directly from the visible ap
   state.emit('play', { target: state.video });
   const button = state.document.getElementById('iosMovieDownload');
   assert.ok(button, '电影播放页要有可见的 App 下载入口');
+  assert.equal(button.parentNode, state.playerControls, '下载入口必须挂在实际播放器控制栏');
   state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
   state.click(button);
   await settle();
@@ -1100,6 +1101,7 @@ test('a movie with multiple versions opens the download selection grid', () => {
 
 test('repeated taps on a single movie do not enqueue it twice', async () => {
   const state = fixture({ episodes: [0], detailCat: 'movie', newDownloadUI: true }); state.ready();
+  state.emit('play', { target: state.video });
   state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
   const button = state.document.getElementById('iosMovieDownload');
   state.click(button);

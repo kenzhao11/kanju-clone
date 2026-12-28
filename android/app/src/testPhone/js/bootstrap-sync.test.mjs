@@ -24,3 +24,23 @@ test('android bootstrap carries no verified gate but keeps android deltas', asyn
   // iOS 正本不得被安卓补丁污染：安卓专有符号只允许出现在安卓副本
   assert.ok(!ios.includes('__zhuijuAndroidHost'), 'iOS source must stay platform-clean');
 });
+
+test('both App bootstraps use the same movie-only download routing and visible control host', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  for (const source of [ios, android]) {
+    assert.match(source, /function isMovieDownload()[\s\S]{0,180}getAttribute\('data-cat'\) === 'movie'/);
+    const movieRouting = source.slice(source.indexOf('function openMovieDownload()'), source.indexOf('function epNodes()', source.indexOf('function openMovieDownload()')));
+    assert.ok(movieRouting.includes('if (nodes.length === 1) startEpisodeDownload'));
+    const mount = source.slice(source.indexOf('function mountMovieDownload()'), source.indexOf('function scheduleStripCentering()', source.indexOf('function mountMovieDownload()')));
+    assert.ok(mount.includes("querySelector('#plCtrl .pl-btns-r')"));
+    assert.ok(source.includes("addEventListener('play', mountMovieDownload, true)"));
+  }
+});
+
+test('Android movie download reuses episode queue deduplication', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const startEpisode = android.slice(android.indexOf('function startEpisodeDownload(key)'), android.indexOf('function dlRowKeyOf', android.indexOf('function startEpisodeDownload(key)')));
+  assert.match(startEpisode, /existing.status === 'queued' || existing.status === 'running' || existing.status === 'resolving'/);
+  assert.ok(startEpisode.includes('startBatch([nodes[i]])'));
+});

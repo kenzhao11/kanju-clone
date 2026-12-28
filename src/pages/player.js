@@ -2307,10 +2307,12 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   if (detailEntry && Number(detailEntry.epIdx) === Number(ep.idx)
       && Date.now() - detailEntry.at < DETAIL_PREFETCH_TTL_MS
       && detailEntry.params.quality === playQuality && String(detailEntry.params.preferred || '') === String(preferred || '')) {
+    recordPlayTiming('prewarm_cache_wait', { reason: 'user', targetEp: Number(ep.idx), requestId: detailEntry.requestId, inFlight: !detailEntry.result })
     const preResult = detailEntry.result ? await Promise.resolve(detailEntry.result) : await (detailEntry.promise || Promise.resolve(null))
     if (generation !== playGeneration) return
     if (preResult?.url && !preResult.error) {
       fresh = preResult
+      recordPlayTiming('prewarm_cache_hit', { reason: 'user', targetEp: Number(ep.idx), requestId: detailEntry.requestId })
       if (window.__hboWhenPlayAllowed) await window.__hboWhenPlayAllowed()
       if (generation !== playGeneration) return
     }
@@ -2337,11 +2339,13 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     }
   }
   if (!fresh) {
+    recordPlayTiming('resolve_start', { reason: fromEpisode == null ? (requestedLine ? 'switch' : 'user') : (requestedLine ? 'switch' : 'next'), targetEp: Number(ep.idx), line: requestedLine, quality: playQuality, preferred })
     fresh = await resolvePlayDeduped(resolvePlay, show.id, ep.idx, requestedLine, {
       // 手选线路严格按点的这一条解析，粤语失败就提示不可用，不回退到普通话。
       ...lineRequestOptions(requestedLine),
       quality: playQuality,
       preferred,
+      measureReason: fromEpisode == null ? (requestedLine ? 'switch' : 'user') : (requestedLine ? 'switch' : 'next'),
       signal: requestSignal,
     }).catch(() => null)
   }

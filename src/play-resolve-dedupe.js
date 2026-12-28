@@ -1,5 +1,21 @@
 const inflight = new Map()
 
+function recordDedupeTiming(kind, key, entry, options = {}, detail = {}) {
+  if (typeof window === 'undefined' || typeof location === 'undefined') return
+  if (new URLSearchParams(location.search).get('debug_play_timing') !== '1' && !window.__dedupeTimingEnabled) return
+  window.__playTimingEvents ||= []
+  const keyParts = JSON.parse(key)
+  keyParts[keyParts.length - 1] = keyParts[keyParts.length - 1] ? '[authenticated]' : '[anonymous]'
+  window.__playTimingEvents.push({
+    kind,
+    at: performance.timeOrigin + performance.now(),
+    key: JSON.stringify(keyParts),
+    actor: options.measureReason || (options.line ? 'switch' : 'user'),
+    waitingConsumers: entry?.consumers || 0,
+    ...detail,
+  })
+}
+
 function keyFor(showId, idx, line, options = {}) {
   const authToken = options.authContext ?? (() => {
     try { return localStorage.getItem('kj-auth-token') || '' } catch { return '' }
@@ -29,7 +45,7 @@ export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options 
   if (!entry) {
     const controller = new AbortController()
     entry = { controller, consumers: 0, settled: false, promise: null }
-    const { signal: _callerSignal, ...requestOptions } = options
+    const { signal: _callerSignal, measureReason: _measureReason, ...requestOptions } = options
     entry.promise = Promise.resolve()
       .then(() => controller.signal.aborted ? null : resolvePlay(showId, idx, line, { ...requestOptions, signal: controller.signal }))
       .finally(() => {
@@ -42,6 +58,7 @@ export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options 
   entry.consumers += 1
   const requestEntry = entry
   const callerSignal = options.signal
+  if (requestEntry.consumers > 1) recordDedupeTiming('dedupe_hit', key, requestEntry, options)
   if (!callerSignal) {
     return requestEntry.promise.finally(() => { requestEntry.consumers -= 1 })
   }
@@ -56,6 +73,7 @@ export function resolvePlayDeduped(resolvePlay, showId, idx, line = '', options 
       if (finished) return
       finished = true
       callerSignal.removeEventListener('abort', onAbort)
+      if (callerSignal.aborted) recordDedupeTiming('dedupe_cancel', key, requestEntry, options, { cancelledBy: options.measureReason || 'unknown' })
       cancelConsumer(key, requestEntry)
       resolve(value)
     }

@@ -59,6 +59,6 @@ export function resolvePrefetchPlay(showId, idx, options = {}) {
     showId,
     idx,
     '',
-    options,
+    { ...options, measureReason: 'prewarm' },
   )
 }

@@ -237,7 +237,10 @@
       event.stopImmediatePropagation();
       closeMinePage();
       if (isMovieDownload()) openMovieDownload();
-      else openDownloadPage();
+      else {
+        releaseDownloadGuard();
+        openDownloadPage();
+      }
       return;
     }
     var preferenceControl = target.closest ? target.closest('[data-setting-action],[data-theme-setting],[data-setting-toggle],#iosDanmakuExpand') : null;
@@ -346,6 +349,9 @@
       '.ios-page .ip-cell progress:not([hidden]){display:block}',
       '.ios-page .ip-cell.busy,.ios-page .ip-cell.done{border-color:rgba(22,224,157,.6);background:rgba(22,224,157,.18);color:#16e09d}',
       '.ios-page .ip-cell.busy .ip-cell-state,.ios-page .ip-cell.done .ip-cell-state{color:#16e09d}',
+      '.ios-page .ip-cell.cur{border-color:#16e09d;box-shadow:inset 0 0 0 1px #16e09d}',
+      '.ios-page .ip-cell .ip-cell-cur{font-size:9px;font-weight:800;color:#16e09d}',
+      '.ios-page .ip-cell .ip-cell-cur[hidden]{display:none}',
       '.ios-page #iosDlListBtn{flex:1 1 auto;appearance:none;border:0;border-radius:10px;background:#16e09d;color:#04241a;font-size:14px;font-weight:800;padding:12px;min-height:46px}',
       '.ios-page .ip-sub{font-size:12px;color:rgba(232,241,245,.62);margin:2px 0 10px}',
       '.ios-page #iosMineQueue{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}',
@@ -1593,13 +1599,17 @@
     });
   }
 
-  function openMovieDownload() {
-    // The App captures this click before the site's detail handler can release fetches.
+  function releaseDownloadGuard() {
+    // The App captures the download click before the site's detail handler can release fetches.
     var guard = window.__hboDetailGuard;
     if (guard && guard.enabled) {
       guard.allow = true;
       if (typeof window.__hboReleasePlay === 'function') window.__hboReleasePlay();
     }
+  }
+
+  function openMovieDownload() {
+    releaseDownloadGuard();
     var nodes = movieDownloadNodes();
     if (nodes.length === 1) startEpisodeDownload(epKeyOf(nodes[0]));
     else openDownloadPage();
@@ -2407,10 +2417,12 @@
     if (!grid) return;
     var nodes = isMovieDownload() ? movieDownloadNodes() : epNodes();
     var showId = dlShowId();
+    var currentKey = epKeyOf(currentEpNode());
     var count = document.getElementById('iosDlCount');
     if (count) count.textContent = '共 ' + nodes.length + ' 集 · 点一下立即加入下载';
     for (var i = 0; i < nodes.length; i++) {
       var key = epKeyOf(nodes[i]);
+      var isCurrentEp = !isMovieDownload() && currentKey !== '' && String(key) === String(currentKey);
       var label = epLabelOf(nodes[i]) || ('第' + key + '集');
       var state = dlStateText(showId, key);
       var cell = document.getElementById('iosDlCell6-' + key);
@@ -2428,6 +2440,11 @@
         stateNode.className = 'ip-cell-state';
         cell.appendChild(stateNode);
         cell.__iosState = stateNode;
+        var currentMark = document.createElement('span');
+        currentMark.className = 'ip-cell-cur';
+        currentMark.textContent = '正在播';
+        cell.appendChild(currentMark);
+        cell.__iosCurrent = currentMark;
         var progressNode = document.createElement('progress');
         progressNode.hidden = true;
         progressNode.max = 1;
@@ -2449,10 +2466,12 @@
           ? '下载进度 ' + Math.min(100, Math.round(received / total * 100)) + '%'
           : '正在下载');
       }
+      if (cell.__iosCurrent) cell.__iosCurrent.hidden = !isCurrentEp;
       cell.className = 'ip-cell'
+        + (isCurrentEp ? ' cur' : '')
         + (state === '已下载' ? ' done' : '')
         + (state.indexOf('下载中') === 0 || state === '排队中' || state === '解析中' ? ' busy' : '');
-      cell.setAttribute('aria-label', label + ' ' + state);
+      cell.setAttribute('aria-label', label + (isCurrentEp ? ' 正在播' : '') + ' ' + state);
     }
   }
 
@@ -2828,7 +2847,7 @@
   document.addEventListener('play', mountMovieDownload, true);
 
   function mountMovieDownload() {
-    if (!isMovieDownload() || document.getElementById('iosMovieDownload')) return;
+    if (document.getElementById('iosMovieDownload')) return;
     var controls = document.querySelector('#plCtrl .pl-btns-r');
     if (!controls) return;
     var button = document.createElement('button');
@@ -2837,7 +2856,7 @@
     button.className = 'plb plb-download';
     button.textContent = "下载";
     button.setAttribute('data-pw-act', 'dl');
-    button.setAttribute('aria-label', "下载电影");
+    button.setAttribute('aria-label', isMovieDownload() ? "下载电影" : "下载剧集");
     controls.appendChild(button);
   }
 

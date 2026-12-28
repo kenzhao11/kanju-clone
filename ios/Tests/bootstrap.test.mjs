@@ -1182,6 +1182,83 @@ test('a one-episode series continues to open the download grid', () => {
   assert.equal(state.document.getElementById('iosDlPage').hidden, false);
 });
 
+test('a series shows a download button in the player control bar while playing', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    state.emit('play', { target: state.video });
+    const buttons = state.playerControls.children.filter((child) => child.id === 'iosMovieDownload');
+    assert.equal(buttons.length, 1, '剧集播放中也要有 App 下载按钮: android=' + android);
+    assert.equal(buttons[0].getAttribute('data-pw-act'), 'dl');
+    state.emit('play', { target: state.video });
+    assert.equal(state.playerControls.children.filter((child) => child.id === 'iosMovieDownload').length, 1, '重复 play 不重复挂按钮');
+  }
+});
+
+test('tapping the series download button opens the episode grid with the current episode marked', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    state.emit('play', { target: state.video });
+    const button = state.playerControls.children.find((child) => child.id === 'iosMovieDownload');
+    state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+    state.click(button);
+    assert.equal(state.document.getElementById('iosDlPage').hidden, false, '剧集要弹选集下载网格');
+    const first = state.document.getElementById('iosDlCell6-0');
+    const second = state.document.getElementById('iosDlCell6-1');
+    assert.ok(first && second, '网格要列出每一集');
+    assert.match(first.className, /\bcur\b/, '当前在播那集要标出来');
+    assert.equal(first.__iosCurrent.hidden, false);
+    assert.equal(first.__iosCurrent.textContent, '正在播');
+    assert.equal(/\bcur\b/.test(second.className), false);
+    assert.equal(second.__iosCurrent.hidden, true);
+    assert.equal(state.messages.filter((message) => message.action === 'downloadBatch').length, 0, '只弹网格，不自动入队');
+  }
+});
+
+test('picking one episode from the series grid queues it', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    state.emit('play', { target: state.video });
+    state.click(state.playerControls.children.find((child) => child.id === 'iosMovieDownload'));
+    state.replies.push(json({ ...valid, idx: 1, episodeNumber: 2 }));
+    state.click(state.document.getElementById('iosDlCell6-1'));
+    await settle();
+    const batch = state.messages.at(-1);
+    assert.equal(batch.action, 'downloadBatch');
+    assert.equal(batch.items.length, 1);
+    assert.equal(batch.items[0].epKey, '1');
+    if (!android) assert.equal(batch.items[0].url, valid.url);
+  }
+});
+
+test('repeated taps on the series download button and grid do not enqueue twice', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    state.emit('play', { target: state.video });
+    const button = state.playerControls.children.find((child) => child.id === 'iosMovieDownload');
+    state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+    state.click(button);
+    state.click(state.document.getElementById('iosDlCell6-0'));
+    state.click(state.document.getElementById('iosDlCell6-0'));
+    await settle();
+    assert.equal(state.messages.filter((message) => message.action === 'downloadBatch').length, 1, '重复点同一集不能重复排队: android=' + android);
+  }
+});
+
+test('missing data-cat is treated as a series with the episode grid and guard release', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    assert.equal(state.document.querySelector('[data-cat]'), null, '夹具没有 data-cat');
+    state.window.__hboDetailGuard = { enabled: true, allow: false };
+    state.window.__hboReleasePlay = () => { state.window.__hboDetailGuard.allow = true; };
+    state.emit('play', { target: state.video });
+    const button = state.playerControls.children.find((child) => child.id === 'iosMovieDownload');
+    assert.equal(button.getAttribute('aria-label'), '下载剧集');
+    state.click(button);
+    assert.equal(state.window.__hboDetailGuard.allow, true, '剧集下载也要放开详情守卫');
+    assert.equal(state.document.getElementById('iosDlPage').hidden, false, '缺 data-cat 按剧集处理：弹选集网格');
+  }
+});
+
 test('the site own download menu row opens the native download page', () => {
   const state = fixture({ episodes: [0, 1], newDownloadUI: true }); state.ready();
   const row = node('button');

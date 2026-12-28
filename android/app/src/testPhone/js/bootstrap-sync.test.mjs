@@ -57,6 +57,43 @@ test('both App bootstraps only mount the movie control after playback starts', a
     assert.ok(!source.includes('setTimeout(mountMovieDownload,'), 'movie control is mounted by playback only');
   }
 });
+test('both App bootstraps mount the player download control for series as well as movies', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  for (const source of [ios, android]) {
+    const mount = source.slice(source.indexOf('function mountMovieDownload()'), source.indexOf('function scheduleStripCentering()', source.indexOf('function mountMovieDownload()')));
+    assert.ok(!mount.includes("if (!isMovieDownload()"), 'mount must not bail out for series');
+    assert.ok(mount.includes("isMovieDownload() ? \"下载电影\" : \"下载剧集\""), 'series button must be labelled as series download');
+    assert.ok(mount.includes("button.setAttribute('data-pw-act', 'dl')"));
+  }
+});
+
+test('both App bootstraps release the detail guard and mark the current episode for series downloads', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  for (const source of [ios, android]) {
+    const trigger = source.slice(source.indexOf('    if (downloadTrigger) {'), source.indexOf('var preferenceControl', source.indexOf('    if (downloadTrigger) {')));
+    assert.ok(trigger.includes('releaseDownloadGuard();'), 'series download must release the guard too');
+    assert.ok(trigger.includes('openDownloadPage();'));
+    assert.ok(source.includes('function releaseDownloadGuard()'));
+    const sync = source.slice(source.indexOf('function syncDownloadPage()'), source.indexOf('function installMineAndCastUI()'));
+    assert.ok(sync.includes("currentMark.textContent = '正在播'"), 'current episode must be marked in the grid');
+    assert.ok(sync.includes("(isCurrentEp ? ' cur' : '')"));
+    assert.ok(sync.includes('isCurrentEp = !isMovieDownload()'), 'series only: movie versions are not episodes');
+  }
+});
+
+test('both App bootstraps treat missing data-cat as a series', async () => {
+  const android = await readFile(androidPath, 'utf8');
+  const ios = await readFile(iosPath, 'utf8');
+  for (const source of [ios, android]) {
+    assert.match(source, /function isMovieDownload\(\)[\s\S]{0,180}getAttribute\('data-cat'\) === 'movie'/);
+    const trigger = source.slice(source.indexOf('    if (downloadTrigger) {'), source.indexOf('var preferenceControl', source.indexOf('    if (downloadTrigger) {')));
+    assert.ok(trigger.includes('if (isMovieDownload()) openMovieDownload();'));
+    assert.ok(trigger.includes('openDownloadPage();'), 'non-movie (incl. missing data-cat) opens the series grid');
+  }
+});
+
 test('Android bootstrap adds cast keepalive exactly once without editing iOS source', async () => {
   const android = await readFile(androidPath, 'utf8');
   const ios = await readFile(iosPath, 'utf8');

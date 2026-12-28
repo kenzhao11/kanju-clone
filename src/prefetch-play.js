@@ -1,4 +1,5 @@
 import { PROXY, proxyReady } from './runtime.js'
+import { resolvePlayDeduped } from './play-resolve-dedupe.js'
 
 // 【同步修改提醒】本文件的请求拼装、超时、错误分类与 retryable 重试/返回规则是对 src/runtime.js
 // 里 resolvePlay(showId, idx, '', { quality, preferred, strict: false }) 的等价实现（runtime.js 受 SHA256
@@ -34,7 +35,7 @@ async function prefetchAttempt(params) {
   return j
 }
 
-export async function resolvePrefetchPlay(showId, idx, { quality = 0, preferred = '' } = {}) {
+async function resolvePrefetchPlayOnce(showId, idx, { quality = 0, preferred = '' } = {}) {
   try {
     await proxyReady
     if (!PROXY) return null
@@ -49,4 +50,14 @@ export async function resolvePrefetchPlay(showId, idx, { quality = 0, preferred 
     }
     return first
   } catch { return null }
+}
+
+export function resolvePrefetchPlay(showId, idx, options = {}) {
+  return resolvePlayDeduped(
+    (id, ep, _line, params) => resolvePrefetchPlayOnce(id, ep, params),
+    showId,
+    idx,
+    '',
+    options,
+  )
 }

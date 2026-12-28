@@ -31,3 +31,15 @@
 建议下一阶段先做测量修正并复测媒体阶段，确保自动预热只解析源、不 attach 到当前 video，并用目标集、请求 ID 与 `activeEpisode` 配对第二集的起播事件。若复测仍复现解析成功后 manifest/XHR 失败或长时间换线，再单独针对源地址有效期与失败重试制定修复。当前证据不足以直接决定改 URL TTL、HLS 错误回退或上游线路策略。
 
 按用户要求，未修改业务代码。原始事件保存在 `docs/prewarm-stage-measurements.json`，测量驱动保存在 `docs/prewarm-stage-measure.py`。这两个文件包含媒体 URL 的 pathname，不含 query token。
+
+## 在途去重与第二轮阶段采集
+
+本轮增加了 `src/play-resolve-dedupe.js`。它按 show、集、line、quality、preferred 和 strict 组成 key，共享完全相同请求的在途 Promise。调用者自己的 AbortSignal 只取消自己的等待，仍有其它消费者时底层请求继续。所有消费者都取消时才中止底层请求。换线参数变化不会复用。详情预热、下一集预热和普通 `play()` 解析均经过该边界。
+
+新增测量参数 `debug_play_timing=1` 只在本地测量打开。事件包含 `prewarm`、`user`、`next` 意图、目标集号、解析结果、attach、playing、HLS 错误和脱敏源信息。下一集测量改为从页面实际 episode 列表读取相邻集，并在每次运行前检查该集的 `sources` 行数。
+
+第二轮详情组完成 10 条，3 条在 60 秒内未起播。有效事件中点击到目标集 playing 的范围约 2.08–13.94 秒，仍有多次同集解析和媒体层失败。下一集组由于页面实际相邻集已有 sources、自动预热完成后切集不稳定和 HLS 超时，只得到少量可配对样本，不能给出 10 条验收中位数。
+
+媒体错误分类包含 `manifestLoadError`、`fragLoadTimeOut`、`bufferStalledError` 和 `bufferNudgeOnStall`。已捕获的 fatal manifest 错误中，浏览器外相同 UA、Referer、Range 请求返回 HTTP 403，下载字节数为 304 或 406。该证据指向源站拒绝或签名地址失效，不是播放器格式解析问题。当前 curl 对照样本没有可识别的 expiry 参数，不能证明具体过期字段。修法应先针对源地址签名有效期或上游访问策略确认，不能直接改播放器回退。
+
+本轮未修改播放器回退逻辑，也未部署。

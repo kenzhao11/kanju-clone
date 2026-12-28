@@ -8,6 +8,7 @@ import { mergeEpisodeList } from '../episode-list.js'
 import { u } from '../base.js'
 import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
+import { resolvePlayDeduped } from '../play-resolve-dedupe.js'
 import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode, planEpisodeDownload, shouldShowControlBarDownload, directDownloadAction } from '../episode-download.js'
 import { iosDownloadMessage, rankDownloadLines, downloadLineKey } from '../download-line-policy.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
@@ -1051,9 +1052,13 @@ function maybePrefetchNext(epIdx) {
     prefetchCache.delete(nextIdx)
   }
   const entry = { at: Date.now(), pending: true, params, result: null, promise: null }
+  entry.requestId = `next-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  recordPlayTiming('prewarm_start', { reason: 'prewarm', targetEp: nextIdx, mode: 'next', preferred: params.preferred, quality: params.quality })
+  if (playTimingEnabled) window.__activePlayTimingRequest = { requestId: entry.requestId, targetEp: nextIdx, reason: 'prewarm' }
   entry.promise = proxyReady.then(() => resolvePrefetchPlay(show.id, nextIdx, { quality: params.quality, preferred: params.preferred }))
     .then((result) => {
       const ok = !!(result?.url && !result.error)
+      recordPlayTiming('prewarm_result', { reason: 'prewarm', targetEp: nextIdx, mode: 'next', ok, provider: result?.provider || '', label: result?.line || '', quality: result?.quality || 0, error: result?.error || '' })
       if (prefetchCache.get(nextIdx) === entry) {
         if (ok) prefetchCache.set(nextIdx, { at: Date.now(), pending: false, params, result, promise: Promise.resolve(result) })
         else prefetchCache.delete(nextIdx)
@@ -1076,10 +1081,14 @@ function maybePrefetchDetailStart(epIdx) {
   if (!ep) return
   const params = computePlayParams({ requestedLine: '', fromEpisode: null, sameEpisode: false })
   const entry = { epIdx: Number(ep.idx), at: Date.now(), result: null, params, promise: null }
+  entry.requestId = `detail-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  recordPlayTiming('prewarm_start', { reason: 'prewarm', targetEp: Number(ep.idx), mode: 'detail', preferred: params.preferred, quality: params.quality })
+  if (playTimingEnabled) window.__activePlayTimingRequest = { requestId: entry.requestId, targetEp: Number(ep.idx), reason: 'prewarm' }
   detailPrefetchEntry = entry
   entry.promise = proxyReady.then(() => resolvePrefetchPlay(show.id, ep.idx, { quality: params.quality, preferred: params.preferred }))
     .then((result) => {
       const ok = !!(result?.url && !result.error)
+      recordPlayTiming('prewarm_result', { reason: 'prewarm', targetEp: Number(ep.idx), mode: 'detail', ok, provider: result?.provider || '', label: result?.line || '', quality: result?.quality || 0, error: result?.error || '' })
       if (detailPrefetchEntry === entry) {
         if (ok) { entry.result = result; entry.at = Date.now() } else detailPrefetchEntry = null
       }
@@ -1579,7 +1588,21 @@ function attach(url, kind = '', onFatal = () => {}, onAttached = () => {}) {
         if (attempt !== playbackAttemptId) return
         if (!Hls?.isSupported()) throw new Error('HLS unsupported')
         hls = new Hls({ ...hlsBufferConfig(rate) })
-        hls.on(Hls.Events.ERROR, (_e, data) => { if (attempt === playbackAttemptId && data?.fatal) onFatal() })
+        hls.on(Hls.Events.ERROR, (_e, data) => {
+          const failedUrl = data?.url || data?.context?.url || currentSource?.url || ''
+          const expiry = (() => {
+            try {
+              const parsed = new URL(failedUrl)
+              return Object.fromEntries([...parsed.searchParams].filter(([key]) => /exp|expire|deadline|timestamp/i.test(key)).map(([key, value]) => [key, value]))
+            } catch { return {} }
+          })()
+          recordPlayTiming('hls_error', { fatal: !!data?.fatal, type: data?.type || '', details: data?.details || '', reason: data?.reason || '', responseCode: data?.response?.code || data?.networkDetails?.status || null, targetEp: activeEpisode, provider: currentProvider, label: currentSource?.label || '', hostname: (() => { try { return new URL(failedUrl).hostname } catch { return '' } })(), expires: expiry, sourceAgeMs: window.__playTimingEvents?.filter((event) => event.kind === 'source_ready' && event.targetEp === Number(activeEpisode)).slice(-1)[0] ? performance.timeOrigin + performance.now() - window.__playTimingEvents.filter((event) => event.kind === 'source_ready' && event.targetEp === Number(activeEpisode)).slice(-1)[0].at : null })
+          if (playTimingEnabled && failedUrl) {
+            window.__failedMediaSources ||= []
+            window.__failedMediaSources.push({ url: failedUrl, provider: currentProvider, label: currentSource?.label || '' })
+          }
+          if (attempt === playbackAttemptId && data?.fatal) onFatal()
+        })
         hls.on(Hls.Events.MEDIA_ATTACHED, () => {
           if (attempt !== playbackAttemptId) return
           applyRate()
@@ -1996,6 +2019,12 @@ let activeAttemptId = ''
 const MAX_AUTO_ALTERNATIVES = 4
 const nextCue = document.getElementById('nextCue')
 const nextCueText = document.getElementById('nextCueText')
+const playTimingEnabled = new URLSearchParams(location.search).get('debug_play_timing') === '1'
+function recordPlayTiming(kind, detail = {}) {
+  if (!playTimingEnabled) return
+  window.__playTimingEvents ||= []
+  window.__playTimingEvents.push({ kind, at: performance.timeOrigin + performance.now(), ...detail })
+}
 
 function clearNextCue() {
   nextTarget = null
@@ -2227,6 +2256,9 @@ function clearActiveFailureTimer() {
 
 async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = null, preferred = '' } = {}) {
   const ep = eps.find((e) => Number(e.idx) === Number(idx)) || eps[0]
+  const timingRequest = playTimingEnabled ? window.__activePlayTimingRequest : null
+  if (playTimingEnabled) window.__activePlayTimingRequest = null
+  recordPlayTiming('play_intent', { reason: fromEpisode == null ? 'user' : 'next', targetEp: Number(ep?.idx), fromEpisode: fromEpisode == null ? null : Number(fromEpisode), requestedLine: String(requestedLine || '') })
   if (!ep) return
   const sameEpisode = Number(ep.idx) === activeEpisode
   // 手选线路只在这一次播放内生效；换集或普通播放时清空，恢复自动选线。
@@ -2305,7 +2337,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     }
   }
   if (!fresh) {
-    fresh = await resolvePlay(show.id, ep.idx, requestedLine, {
+    fresh = await resolvePlayDeduped(resolvePlay, show.id, ep.idx, requestedLine, {
       // 手选线路严格按点的这一条解析，粤语失败就提示不可用，不回退到普通话。
       ...lineRequestOptions(requestedLine),
       quality: playQuality,
@@ -2337,6 +2369,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
     return
   }
   const url = fresh.url
+  recordPlayTiming('source_ready', { reason: fromEpisode == null ? 'user' : 'next', targetEp: Number(ep.idx), provider: fresh.provider || '', label: fresh.line || '', quality: Number(fresh.quality || 0), usedPrefetch, prewarmRequestId: timingRequest?.targetEp === Number(ep.idx) ? timingRequest.requestId : null })
   const manualLineLabel = requestedLine
     ? lineOptions(ep.idx).find((option) => lineKeyOf(option) === requestedLine)?.label || requestedLine.split('|').slice(1).join('|')
     : ''
@@ -2364,6 +2397,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
   renderLineList()
   clearPlayStatus()
   const sourceAttempt = playbackAttemptId + 1
+  recordPlayTiming('attach', { reason: fromEpisode == null ? 'user' : 'next', targetEp: Number(ep.idx), provider: fresh.provider || '', label: fresh.line || '' })
   attach(url, fresh.kind, () => {
     if (generation === playGeneration) {
       failedLines.add(currentLineKey || `${currentProvider}|`)
@@ -2407,6 +2441,7 @@ async function play(idx, autoplay = true, requestedLine = '', { fromEpisode = nu
       return
     }
     mediaStarted = true
+    recordPlayTiming('playing', { targetEp: Number(ep.idx), provider: fresh.provider || '', label: fresh.line || '', currentTime: video.currentTime })
     remember(ep.idx)
     if (!playbackAttemptResultSent) {
       playbackAttemptResultSent = true
@@ -2482,6 +2517,10 @@ video.addEventListener('error', () => {
   }
   if (pending) return
   void switchToNextLine(playGeneration)
+})
+video.addEventListener('error', () => {
+  if (video.error?.code === MediaError.MEDIA_ERR_ABORTED || !video.currentSrc || switchingAutomatically) return
+  recordPlayTiming('media_error', { targetEp: activeEpisode, code: video.error?.code || 0, message: video.error?.message || '', provider: currentProvider, label: currentSource?.label || '', switchingAutomatically })
 })
 video.addEventListener('waiting', () => {
   if (video.paused || document.visibilityState === 'hidden' || video.seeking || switchingAutomatically) return

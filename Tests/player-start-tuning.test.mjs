@@ -12,6 +12,53 @@ import {
   lineKeyOfOption,
 } from '../src/player-policy.js'
 import vm from 'node:vm'
+import { resolvePlayDeduped } from '../src/play-resolve-dedupe.js'
+
+test('播放解析在途去重：完整参数相同共享结果，线路/画质/preferred 任一变化分别解析', async () => {
+  const calls = []
+  const pending = []
+  const resolve = (...args) => {
+    calls.push(args)
+    return new Promise((done) => { pending.push(done) })
+  }
+  const options = { quality: 1080, preferred: 'official-o', strict: false }
+  const first = resolvePlayDeduped(resolve, 'show-a', 12, '', options)
+  const duplicate = resolvePlayDeduped(resolve, 'show-a', 12, '', { ...options })
+  const changedLine = resolvePlayDeduped(resolve, 'show-a', 12, 'iqiyi|国语', options)
+  const changedQuality = resolvePlayDeduped(resolve, 'show-a', 12, '', { ...options, quality: 720 })
+  const changedPreferred = resolvePlayDeduped(resolve, 'show-a', 12, '', { ...options, preferred: 'bytevod' })
+  await Promise.resolve()
+  assert.equal(calls.length, 4, '相同 key 只调用一次，换线、画质和 preferred 变化分别调用')
+  const value = { url: 'https://media.example/12.m3u8' }
+  for (const done of pending) done(value)
+  assert.deepEqual(await first, value)
+  assert.deepEqual(await duplicate, value)
+  assert.deepEqual(await changedLine, value)
+  assert.deepEqual(await changedQuality, value)
+  assert.deepEqual(await changedPreferred, value)
+})
+
+test('播放解析在途去重：取消一个等待者不会中止仍有消费者的底层解析', async () => {
+  let resolveShared
+  let callCount = 0
+  let sharedSignal
+  const resolve = (_show, _ep, _line, options) => {
+    callCount += 1
+    sharedSignal = options.signal
+    return new Promise((done) => { resolveShared = done })
+  }
+  const firstController = new AbortController()
+  const secondController = new AbortController()
+  const first = resolvePlayDeduped(resolve, 'show-a', 8, '', { quality: 1080, signal: firstController.signal })
+  const second = resolvePlayDeduped(resolve, 'show-a', 8, '', { quality: 1080, signal: secondController.signal })
+  await Promise.resolve()
+  firstController.abort()
+  assert.equal(await first, null)
+  assert.equal(sharedSignal.aborted, false, '仍有第二个消费者时共享请求应继续')
+  resolveShared({ url: 'https://media.example/8.m3u8' })
+  assert.equal((await second).url, 'https://media.example/8.m3u8')
+  assert.equal(callCount, 1)
+})
 
 const player = readFileSync(new URL('../src/pages/player.js', import.meta.url), 'utf8')
 const html = readFileSync(new URL('../player/index.html', import.meta.url), 'utf8')
@@ -112,6 +159,7 @@ async function loadRealRuntimeAndPrefetch(mockFetchImpl) {
     await rMod.proxyReady
     let pCode = readFileSync(new URL('../src/prefetch-play.js', import.meta.url), 'utf8')
       .replace("import { PROXY, proxyReady } from './runtime.js'", `const { PROXY, proxyReady } = await import(${JSON.stringify(rUrl)})`)
+      .replace("import { resolvePlayDeduped } from './play-resolve-dedupe.js'", `const { resolvePlayDeduped } = await import(${JSON.stringify('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('../src/play-resolve-dedupe.js', import.meta.url), 'utf8')).toString('base64'))})`)
     const pUrl = 'data:text/javascript;base64,' + Buffer.from(pCode).toString('base64')
     const pMod = await import(pUrl)
     return { rMod, pMod, restoreFetch: () => { globalThis.fetch = prevFetch } }
@@ -244,6 +292,9 @@ test('B 预取完成写回带 params：预取成功完成后，参数相同点�
     localStorage: { getItem: () => '' }, console, Promise, Number, String, Date, setTimeout,
     shouldPrefetchNext, nextEpisodeAfter, prefetchEntryMatches,
     resolvePrefetchPlay: (sid, epIdx, params) => { calls.push({ epIdx, params }); return Promise.resolve(nextRes) },
+    recordPlayTiming() {},
+    playTimingEnabled: false,
+    window: {},
     resolvePlay: (sid, epIdx, line, opts) => { calls.push({ normalPlay: true, epIdx, line, opts }); return Promise.resolve(nextRes) },
     cachedPrefetch: (idx) => {
       const hit = cache.get(Number(idx))

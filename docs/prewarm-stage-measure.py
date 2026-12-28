@@ -36,19 +36,28 @@ INIT = r"""(() => {
   }, true);
   const originalFetch = window.fetch;
   const requestEpisodes = new Map();
+  window.__lastResolvedSource = null;
   window.fetch = function (...args) {
     const raw = String(args[0]?.url || args[0]);
     const parsed = new URL(raw, location.href);
     const isPlay = parsed.pathname.endsWith('/api/play');
     const requestId = events.length;
     if (isPlay) {
-      requestEpisodes.set(requestId, parsed.searchParams.get('ep'));
-      stamp('play_request', { requestId, ep: parsed.searchParams.get('ep'), preferred: parsed.searchParams.get('preferred') || '', line: parsed.searchParams.get('line') || '' });
+      const ep = parsed.searchParams.get('ep');
+      const marks = window.__playTimingEvents || [];
+      const explicitMark = window.__activePlayTimingRequest;
+      const mark = explicitMark && String(explicitMark.targetEp) === String(ep) ? explicitMark : [...marks].reverse().find(item => String(item.targetEp) === String(ep) && item.kind === 'play_intent');
+      const reason = mark?.kind === 'prewarm_start' ? 'prewarm' : mark?.reason || 'unmarked';
+      requestEpisodes.set(requestId, ep);
+      stamp('play_request', { requestId, ep, targetEp: Number(ep), reason, preferred: parsed.searchParams.get('preferred') || '', line: parsed.searchParams.get('line') || '' });
     }
     const promise = originalFetch.apply(this, args);
     if (isPlay) promise.then(response => {
       stamp('play_headers', { requestId, ep: requestEpisodes.get(requestId), status: response.status });
-      response.clone().json().then(body => stamp('play_result', { requestId, ep: requestEpisodes.get(requestId), status: response.status, ok: !!body?.url && !body?.error, provider: body?.provider || '', label: body?.line || '', quality: body?.quality || 0, error: body?.error || '', retryable: !!body?.retryable })).catch(() => {});
+      response.clone().json().then(body => {
+        if (body?.url && !body?.error) window.__lastResolvedSource = { url: body.url, provider: body.provider || '', label: body.line || '', at: performance.timeOrigin + performance.now(), ep: requestEpisodes.get(requestId) };
+        stamp('play_result', { requestId, ep: requestEpisodes.get(requestId), status: response.status, ok: !!body?.url && !body?.error, provider: body?.provider || '', label: body?.line || '', quality: body?.quality || 0, error: body?.error || '', retryable: !!body?.retryable });
+      }).catch(() => {});
     }, error => stamp('play_fetch_error', { requestId, ep: requestEpisodes.get(requestId), error: String(error) }));
     return promise;
   };
@@ -56,9 +65,11 @@ INIT = r"""(() => {
   if (descriptor?.set && descriptor.configurable) Object.defineProperty(HTMLMediaElement.prototype, 'src', {
     ...descriptor, set(value) { if (this.id === 'video') stamp('attach', { hasSource: !!value }); return descriptor.set.call(this, value); }
   });
+  window.__failedMediaSources = [];
   for (const kind of ['loadstart', 'error', 'waiting', 'stalled', 'loadedmetadata', 'canplay', 'playing']) {
     document.addEventListener(kind, event => {
-      if (event.target?.tagName === 'VIDEO') stamp(kind, { readyState: event.target.readyState, currentTime: event.target.currentTime, errorCode: event.target.error?.code || 0 });
+      if (event.target?.tagName === 'VIDEO') stamp(kind, { readyState: event.target.readyState, currentTime: event.target.currentTime, errorCode: event.target.error?.code || 0, errorMessage: event.target.error?.message || '', targetEp: Number(document.querySelector('.ep.on')?.dataset.ep || 0), source: window.__lastResolvedSource ? { provider: window.__lastResolvedSource.provider, label: window.__lastResolvedSource.label, hostname: (() => { try { return new URL(window.__lastResolvedSource.url).hostname } catch { return '' } })(), expires: (() => { try { const u = new URL(window.__lastResolvedSource.url); return Object.fromEntries([...u.searchParams].filter(([k]) => /exp|expire|expires|deadline|timestamp|token/i.test(k)).map(([k,v]) => [k, /token|sign|auth/i.test(k) ? '[redacted]' : v])) } catch { return {} } })(), ageMs: performance.timeOrigin + performance.now() - window.__lastResolvedSource.at } : null });
+      if (event.target?.tagName === 'VIDEO' && kind === 'error' && event.target.currentSrc) window.__failedMediaSources.push({ at: performance.timeOrigin + performance.now(), url: event.target.currentSrc, provider: window.__lastResolvedSource?.provider || '', label: window.__lastResolvedSource?.label || '' });
     }, true);
   }
   const NativeXHR = window.XMLHttpRequest;
@@ -71,7 +82,7 @@ INIT = r"""(() => {
       if (isManifest || isSegment) {
         const kind = isManifest ? 'manifest' : 'segment';
         stamp(kind + '_request', { url: new URL(url, location.href).pathname });
-        this.addEventListener('loadend', () => stamp(kind + '_response', { status: this.status, url: new URL(url, location.href).pathname }));
+        this.addEventListener('loadend', () => stamp(kind + '_response', { status: this.status, url: new URL(url, location.href).pathname, source: window.__lastResolvedSource ? { provider: window.__lastResolvedSource.provider, label: window.__lastResolvedSource.label } : null }));
       }
       return super.send(...args);
     }
@@ -114,6 +125,17 @@ def cold_pairs():
         samples.append(item)
         if len(samples) == 20:
             return samples
+
+def page_next_episode(browser, server_url, sample):
+    context = browser.new_context(viewport={'width': 1280, 'height': 720}, service_workers='block')
+    context.add_init_script(INIT)
+    page = context.new_page()
+    try:
+        page.goto(f"{server_url}/player/?id={sample['id']}&ep={sample['current']}", wait_until='domcontentloaded', timeout=60_000)
+        page.wait_for_function("document.querySelectorAll('[data-ep]').length > 1", timeout=45_000)
+        return page.evaluate("() => { const current=Number(document.querySelector('.ep.on')?.dataset.ep); const rows=[...document.querySelectorAll('[data-ep]')]; const at=rows.findIndex((row)=>Number(row.dataset.ep)===current); return at>=0&&rows[at+1]?Number(rows[at+1].dataset.ep):null; }")
+    finally:
+        context.close()
     raise RuntimeError(f'Only {len(samples)} unique adjacent cold pairs found')
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -167,9 +189,17 @@ def measure_one(browser, server_url, sample, mode):
     session.on('Network.loadingFinished', finished)
     session.on('Network.loadingFailed', failed)
     try:
-        page.goto(f"{server_url}/player/?id={sample['id']}&ep={sample['current']}", wait_until='domcontentloaded', timeout=60_000)
+        page.goto(f"{server_url}/player/?id={sample['id']}&ep={sample['current']}&debug_play_timing=1", wait_until='domcontentloaded', timeout=60_000)
         page.wait_for_function("window.__stage?.some(e => e.kind === 'ui_ready')", timeout=45_000)
         if mode == 'detail':
+            initial = page.evaluate("() => ({ current: Number(document.querySelector('.ep.on')?.dataset.ep || 0), start: Number(window.__playTimingEvents?.find((event) => event.kind === 'prewarm_start' && event.mode === 'detail')?.targetEp || 0) })")
+            result['selectedStartEpisode'] = initial['start']
+            if initial['start'] != int(sample['current']):
+                sample = {**sample, 'current': initial['start']}
+                escaped = sample['id'].replace("'", "''")
+                cold_count = d1(f"SELECT COUNT(*) AS n FROM sources WHERE show_id='{escaped}' AND ep_idx={int(sample['current'])}")[0]['n']
+                if cold_count:
+                    raise RuntimeError(f"selected start ep {sample['current']} not cold ({cold_count} rows)")
             ready_at = page.evaluate("window.__stage.find(e => e.kind === 'ui_ready').t")
             page.wait_for_timeout(max(0, ready_at + 5000 - page.evaluate('performance.timeOrigin + performance.now()')))
             page.locator('[data-hbo-play]:visible').first.click(timeout=20_000)
@@ -186,13 +216,28 @@ def measure_one(browser, server_url, sample, mode):
             page.wait_for_function("!document.querySelector('#nextCue')?.hidden && !!document.querySelector('#nextPlayNow')", timeout=10_000)
             page.locator('#nextPlayNow').click()
             click_at = page.evaluate("performance.timeOrigin + performance.now()")
-            page.wait_for_function("window.__stage?.filter(e => e.kind === 'playing').length >= 2", timeout=TIMEOUT_MS)
+            page.wait_for_function(f"window.__playTimingEvents?.some(e => e.kind === 'playing' && e.targetEp === {target_ep})", timeout=TIMEOUT_MS)
         result['clickAt'] = click_at
+        failed_sources = page.evaluate('window.__failedMediaSources || []')
+        result['curlChecks'] = []
+        user_agent = page.evaluate('navigator.userAgent')
+        referer = page.url
+        for source in failed_sources:
+            check = subprocess.run(
+                ['curl.exe', '-sS', '-o', 'NUL', '-w', '%{http_code} %{size_download}', '-H', 'Range: bytes=0-1023', '-e', referer, '-A', user_agent, source['url']],
+                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=20)
+            result['curlChecks'].append({
+                'provider': source.get('provider', ''), 'label': source.get('label', ''),
+                'statusAndBytes': check.stdout.strip(), 'curlExit': check.returncode,
+                'stderr': check.stderr.strip()[:200],
+            })
     except Exception as error:
         result['error'] = str(error)[:600]
     finally:
         try:
             result['events'] = page.evaluate('window.__stage || []')
+            result['playTimingEvents'] = page.evaluate('window.__playTimingEvents || []')
+            result['activeEpisodeAtEnd'] = page.evaluate("Number(document.querySelector('.ep.on')?.dataset.ep || 0)")
         except Exception:
             pass
         context.close()
@@ -240,7 +285,17 @@ def main():
         try:
             for mode, group in [('detail', samples[:10]), ('next', samples[10:])]:
                 for index, sample in enumerate(group, 1):
-                    row = measure_one(browser, f'http://127.0.0.1:18764', sample, mode)
+                    if mode == 'next':
+                        actual_next = page_next_episode(browser, 'http://127.0.0.1:18764', sample)
+                        if not actual_next:
+                            row = {**sample, 'mode': mode, 'events': [], 'playTimingEvents': [], 'pageErrors': [], 'network': [], 'error': 'page has no next episode'}
+                        else:
+                            sample = {**sample, 'next': actual_next}
+                            escaped = sample['id'].replace("'", "''")
+                            cold_count = d1(f"SELECT COUNT(*) AS n FROM sources WHERE show_id='{escaped}' AND ep_idx={int(actual_next)}")[0]['n']
+                            row = measure_one(browser, 'http://127.0.0.1:18764', sample, mode) if cold_count == 0 else {**sample, 'mode': mode, 'events': [], 'playTimingEvents': [], 'pageErrors': [], 'network': [], 'error': f'page next ep {actual_next} not cold ({cold_count} rows)'}
+                    else:
+                        row = measure_one(browser, 'http://127.0.0.1:18764', sample, mode)
                     payload['results'].append(row)
                     OUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
                     metric = summarize(row)

@@ -14,13 +14,13 @@ spec.loader.exec_module(previous)
 
 INIT = r"""(() => {
  const events=window.__recheck=[];
- let serial=0, attached=null;
+ let serial=0, attached=null, mediaToken=0, activeMediaToken=0;
  const sources=new Map(), intents=new Map();
  const safe=raw=>{try {const u=new URL(raw,location.href);return {host:u.hostname,path:u.pathname,expiry:Object.fromEntries([...u.searchParams].filter(([k])=>/exp|deadline|timestamp/i.test(k)&&!/token|sign|auth/i.test(k)))};}catch{return {};}};
  const mark=window.__measureMark=(kind,detail={})=>{
    const row={kind,at:performance.timeOrigin+performance.now(),...detail};events.push(row);
    if(kind==='intent')intents.set(String(detail.targetEp),row);
-   if(kind==='attach_source'&&detail.url){const source=sources.get(detail.url);attached={...row,url:detail.url,...safe(detail.url),sourceAt:source?.at,requestId:source?.requestId,fromPrewarm:source?.reason==='prewarm'};Object.assign(row,attached);}
+   if(kind==='attach_source'&&detail.url){const source=sources.get(detail.url);attached={...row,url:detail.url,mediaToken:++mediaToken,...safe(detail.url),sourceAt:source?.at,requestId:source?.requestId,fromPrewarm:source?.reason==='prewarm'};activeMediaToken=attached.mediaToken;Object.assign(row,attached);}
    delete row.url;return row;
  };
  window.__curlSources=[];
@@ -47,7 +47,7 @@ INIT = r"""(() => {
  for(const kind of ['playing','error','loadedmetadata','waiting','stalled'])document.addEventListener(kind,event=>{
    if(event.target.id==='video'){
      const current=event.target.currentSrc||event.target.src||'';
-     const sameSource=Boolean(current&&attached?.url&&current===attached.url);
+     const sameSource=Boolean(attached?.mediaToken===activeMediaToken && attached?.url && (current && current===attached.url));
      mark(kind,{targetEp:sameSource?attached?.targetEp:null,generation:sameSource?attached?.generation:null,source:sameSource?attached:null,currentSrc:current,code:event.target.error?.code,message:event.target.error?.message,currentTime:event.target.currentTime});
    }
  },true);

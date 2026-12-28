@@ -44,7 +44,7 @@ internal interface TvPlayer {
 }
 
 @androidx.media3.common.util.UnstableApi
-internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) : TvPlayer {
+internal class ExoPlayback(context: Context, private val softwareDecoding: Boolean = false) : TvPlayer {
     // 0.1.18：自定义 DataSource 在同一请求内手动跟随重定向，收到 /play 首个响应头即回调（两段计时分界点）。
     private val httpDataSourceFactory = PlaybackHttpDataSourceFactory(
         userAgent = "ZhuijuTV/0.2.0",
@@ -81,6 +81,8 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
     private val statsHandler = if (BuildConfig.DEBUG) Handler(Looper.getMainLooper()) else null
     private var statsReleased = false
     private var statsDecoderName: String? = null
+    private var statsDecoderHardware: Boolean? = null
+    private var statsDecoderSoftwareOnly: Boolean? = null
     private var statsDroppedFrames = 0L
     private var statsStallCount = 0
     private var statsStallTotalMs = 0L
@@ -89,12 +91,27 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime, decoderName: String,
             initializedTimestampMs: Long, initializationDurationMs: Long,
-        ) { statsDecoderName = decoderName }
+        ) { recordDecoder(decoderName) }
 
         @Deprecated("Media3 legacy callback")
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long,
-        ) { statsDecoderName = decoderName }
+        ) { recordDecoder(decoderName) }
+
+        private fun recordDecoder(decoderName: String) {
+            statsDecoderName = decoderName
+            val decoderInfo = runCatching {
+                android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+                    .codecInfos.firstOrNull { it.name == decoderName }
+            }.getOrNull()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                statsDecoderHardware = runCatching { decoderInfo?.isHardwareAccelerated }.getOrNull()
+                statsDecoderSoftwareOnly = runCatching { decoderInfo?.isSoftwareOnly }.getOrNull()
+            } else {
+                statsDecoderHardware = null
+                statsDecoderSoftwareOnly = null
+            }
+        }
 
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             statsDroppedFrames += droppedFrames.toLong()
@@ -127,7 +144,8 @@ internal class ExoPlayback(context: Context, softwareDecoding: Boolean = false) 
             val stallMs = statsStallTotalMs + (statsOpenStallSinceMs?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
             val stallSec = String.format(Locale.US, "%.2f", stallMs / 1000.0)
             val speedStr = String.format(Locale.US, "%.2f", exoPlayer.playbackParameters.speed)
-            Log.i("ApuPlayStats", "speed=$speedStr bufferedSec=$bufferedSec stallCount=$statsStallCount stallSec=$stallSec droppedFrames=$statsDroppedFrames resolution=$resolution bitrate=$bitrate decoder=${statsDecoderName ?: "取不到"}")
+            val decoderFields = playStatsDecoderFields(statsDecoderName, statsDecoderHardware, statsDecoderSoftwareOnly, softwareDecoding)
+            Log.i("ApuPlayStats", "speed=$speedStr bufferedSec=$bufferedSec stallCount=$statsStallCount stallSec=$stallSec droppedFrames=$statsDroppedFrames resolution=$resolution bitrate=$bitrate $decoderFields")
             statsHandler?.postDelayed(this, 10_000L)
         }
     }

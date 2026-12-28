@@ -96,6 +96,32 @@ class TvPlaybackRulesTest {
         assertFalse(first === second)
     }
 
+    @Test fun lineAttemptLogsSoftwareFallbackFalseByDefaultAndTrueWhenTemporarySoftwareWasUsed() {
+        val session = LineSwitchSession(listOf("默认"))
+        session.start("默认", 0L)
+        assertTrue(session.attemptLog().endsWith("softwareFallback=false"))
+        assertTrue(session.attemptLog(softwareFallback = true).endsWith("softwareFallback=true"))
+    }
+
+    @Test fun failedLineAttemptLogCarriesTemporarySoftwareFallbackMarker() {
+        val session = LineSwitchSession(listOf("默认"))
+        session.start("默认", 0L)
+        session.markSoftwareFallbackUsed()
+        val failure = session.onImmediateFailure("decode_error", 100L)
+        assertTrue(failure.attemptLog.endsWith("softwareFallback=true"))
+    }
+
+    @Test fun playbackStatsReportDecoderAccelerationSoftwareAndPreferenceWithoutUnicodePlaceholder() {
+        assertEquals("hardware", decoderTypeLabel(true, false))
+        assertEquals("software", decoderTypeLabel(false, true))
+        assertEquals("n/a", decoderTypeLabel(null, null))
+        assertEquals("decoder=c2.android.avc.decoder decoderType=software hardwareAccelerated=false softwareOnly=true softwareDecodingSetting=false",
+            playStatsDecoderFields("c2.android.avc.decoder", false, true, false))
+        assertEquals("decoder=n/a decoderType=n/a hardwareAccelerated=n/a softwareOnly=n/a softwareDecodingSetting=true",
+            playStatsDecoderFields(null, null, null, true))
+        assertFalse(playStatsDecoderFields(null, null, null, false).contains("取不到"))
+    }
+
     @Test fun decodeAttemptUsesTemporarySoftwareOnlyForMatchingLineAndEpisode() {
         val key = "4K海外-官方C|3"
         val temp = decodeAttempt("4K海外-官方C", 3, softwarePreference = false, tempSoftwareFor = key)

@@ -146,6 +146,8 @@ internal class LineSwitchSession(
     val retried5xx: Boolean get() = stage1Retried5xx || stage2Retried5xx
     var mp4FallbackTried: Boolean = false
         private set
+    var softwareFallbackUsed: Boolean = false
+        private set
     var inMp4Fallback: Boolean = false
         private set
     var usingRememberedMp4: Boolean = false
@@ -178,6 +180,10 @@ internal class LineSwitchSession(
         beginAttempt(line.trim(), nowMs, resumePositionMs, markTried = true, rememberedMp4 = rememberedMp4)
     }
 
+    fun markSoftwareFallbackUsed() {
+        softwareFallbackUsed = true
+    }
+
     fun beginManual(line: String, nowMs: Long, resumePositionMs: Long = 0L, rememberedMp4: Boolean = false) {
         manual = true
         beginAttempt(line.trim(), nowMs, resumePositionMs, markTried = false, rememberedMp4 = rememberedMp4)
@@ -197,6 +203,7 @@ internal class LineSwitchSession(
         stage1Retried5xx = false
         stage2Retried5xx = false
         mp4FallbackTried = false
+        softwareFallbackUsed = false
         inMp4Fallback = false
         usingRememberedMp4 = rememberedMp4
         fallbackStartMs = null
@@ -277,14 +284,14 @@ internal class LineSwitchSession(
     fun remainingStage2Ms(nowMs: Long): Long = (stage2TimeoutMs - stage2Elapsed(nowMs)).coerceAtLeast(0L)
     fun stallDeadlineMs(): Long? = stallStartMs?.plus(stallTimeoutMs)
 
-    private fun snapshotAttemptLog(): String {
+    private fun snapshotAttemptLog(softwareFallback: Boolean = false): String {
         val s1 = stage1Events.joinToString(";").ifEmpty { "none" }
         val s2 = stage2Events.joinToString(";").ifEmpty { "none" }
-        return "lineAttempt line=${currentLine.ifEmpty { "?" }} stage1=$s1 stage2=$s2 mp4Fallback=$mp4FallbackTried"
+        return "lineAttempt line=${currentLine.ifEmpty { "?" }} stage1=$s1 stage2=$s2 mp4Fallback=$mp4FallbackTried softwareFallback=$softwareFallback"
     }
 
     private fun failCurrentAndNext(reason: String, nowMs: Long): LineSwitchDecision {
-        val log = snapshotAttemptLog()
+        val log = snapshotAttemptLog(softwareFallbackUsed)
         val resume = lastPositionMs
         val waited = (nowMs - requestStartMs).coerceAtLeast(0L)
         val hadRetried = retried5xx
@@ -301,7 +308,7 @@ internal class LineSwitchSession(
     }
 
     private fun manualFail(reason: String, nowMs: Long): LineSwitchDecision {
-        val log = snapshotAttemptLog()
+        val log = snapshotAttemptLog(softwareFallbackUsed)
         manualFailed = true
         phase = LinePhase.MANUAL_FAILED
         return LineSwitchDecision(LineSwitchDecisionType.MANUAL_LINE_FAILED, reason = reason, resumeMs = lastPositionMs, waitedMs = (nowMs - requestStartMs).coerceAtLeast(0L), previousLine = currentLine, attemptLog = log)
@@ -440,7 +447,7 @@ internal class LineSwitchSession(
         return LineSwitchDecision(LineSwitchDecisionType.MP4_FALLBACK, resumeMs = lastPositionMs, reason = reason, waitedMs = (nowMs - requestStartMs).coerceAtLeast(0L), previousLine = currentLine)
     }
 
-    fun attemptLog(): String = snapshotAttemptLog()
+    fun attemptLog(softwareFallback: Boolean = softwareFallbackUsed): String = snapshotAttemptLog(softwareFallback)
 }
 
 /** 从 ExoPlayer 异常链提取 HTTP 状态码（/play 网关或 CDN 返回 4xx/5xx），提取不到返回 null。 */

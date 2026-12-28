@@ -474,7 +474,8 @@ internal class PlaybackCoordinator(
             LineSwitchDecisionType.SWITCH_LINE -> {
                 val next = decision.nextLine ?: return
                 reportProgress()
-                logLineAttempt(decision.attemptLog)
+                val softwareFallback = s.softwareFallbackUsed
+                logLineAttempt(decision.attemptLog.removeSuffix(" softwareFallback=false").removeSuffix(" softwareFallback=true") + " softwareFallback=$softwareFallback")
                 Log.i("ApuLineSwitch", "lineSwitch switch from=$lineName to=$next waitedMs=${decision.waitedMs} retried5xx=${decision.previousLineRetried5xx} reason=${decision.reason} triedCount=${s.triedLines.size}/${s.candidatesCount}")
                 stage1Job?.cancel(); stage1Job = null
                 stage2Job?.cancel(); stage2Job = null
@@ -490,7 +491,8 @@ internal class PlaybackCoordinator(
             }
             LineSwitchDecisionType.ALL_FAILED -> {
                 reportProgress()
-                logLineAttempt(decision.attemptLog)
+                val softwareFallback = s.softwareFallbackUsed
+                logLineAttempt(decision.attemptLog.removeSuffix(" softwareFallback=false").removeSuffix(" softwareFallback=true") + " softwareFallback=$softwareFallback")
                 Log.i("ApuLineSwitch", "lineSwitch allFailed lastLine=$lineName waitedMs=${decision.waitedMs} triedLines=${s.triedLines.joinToString(",")}")
                 stage1Job?.cancel(); stage1Job = null
                 stage2Job?.cancel(); stage2Job = null
@@ -503,7 +505,8 @@ internal class PlaybackCoordinator(
             }
             LineSwitchDecisionType.MANUAL_LINE_FAILED -> {
                 reportProgress()
-                logLineAttempt(decision.attemptLog)
+                val softwareFallback = s.softwareFallbackUsed
+                logLineAttempt(decision.attemptLog.removeSuffix(" softwareFallback=false").removeSuffix(" softwareFallback=true") + " softwareFallback=$softwareFallback")
                 Log.i("ApuLineSwitch", "lineSwitch manualLineFailed line=$lineName waitedMs=${decision.waitedMs} reason=${decision.reason}")
                 stage1Job?.cancel(); stage1Job = null
                 stage2Job?.cancel(); stage2Job = null
@@ -582,6 +585,7 @@ internal class PlaybackCoordinator(
     ) {
         val epIdx = episode.index
         val decode = decodeAttempt(lineName, epIdx, softwareDecoding, tempSoftwareFor)
+        if (decode.temporary) s.markSoftwareFallbackUsed()
         val attempt = PlaybackAttempt(lineName, decode.software, decode.reason, show.id, epIdx)
         currentAttempt = attempt
         val previousPlayer = player
@@ -681,8 +685,8 @@ internal class PlaybackCoordinator(
                     if (first) {
                         // 只有真正出了第一帧才写线路缓存（保持原有 SharedPreferences lastLine:<showId> 按剧存储）。
                         data.saveLastLine(show.id, lineName)
-                        logLineAttempt(s.attemptLog())
-                        Log.i("ApuLineSwitch", "lineSwitch firstFrame line=$lineName stage1=${s.headersAtMs?.let { it - s.requestStartMs } ?: -1}ms retried5xx=${s.retried5xx} mp4Fallback=${s.mp4FallbackTried}")
+                        logLineAttempt(s.attemptLog(softwareFallback = decode.temporary))
+                        Log.i("ApuLineSwitch", "lineSwitch firstFrame line=$lineName stage1=${s.headersAtMs?.let { it - s.requestStartMs } ?: -1}ms retried5xx=${s.retried5xx} mp4Fallback=${s.mp4FallbackTried} softwareFallback=${decode.temporary}")
                     }
                     stage1Job?.cancel(); stage1Job = null
                     stage2Job?.cancel(); stage2Job = null

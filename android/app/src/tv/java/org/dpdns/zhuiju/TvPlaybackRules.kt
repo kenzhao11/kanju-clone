@@ -71,6 +71,21 @@ internal fun isFourKLine(lineName: String): Boolean = lineName.contains("4K", ig
 internal fun tvAttemptLog(line: String, software: Boolean, reason: String, result: String): String =
     "attempt line=$line decode=${if (software) "software" else "hardware"} reason=$reason result=$result"
 
+internal fun decoderTypeLabel(hardwareAccelerated: Boolean?, softwareOnly: Boolean?): String = when {
+    hardwareAccelerated == true -> "hardware"
+    softwareOnly == true -> "software"
+    else -> "n/a"
+}
+
+internal fun playStatsDecoderFields(
+    decoderName: String?,
+    hardwareAccelerated: Boolean?,
+    softwareOnly: Boolean?,
+    softwareDecodingSetting: Boolean,
+): String = "decoder=${decoderName ?: "n/a"} decoderType=${decoderTypeLabel(hardwareAccelerated, softwareOnly)} " +
+    "hardwareAccelerated=${hardwareAccelerated?.toString() ?: "n/a"} " +
+    "softwareOnly=${softwareOnly?.toString() ?: "n/a"} softwareDecodingSetting=$softwareDecodingSetting"
+
 /** 同时包含「官方」和「1080P」（P 不分大小写）。 */
 internal fun isOfficial1080PLine(name: String): Boolean =
     name.contains("官方") && name.contains("1080P", ignoreCase = true)

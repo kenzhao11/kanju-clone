@@ -2056,3 +2056,11 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **修复**：移除 Android `prepareLayout()` 和 `installMineAndCastUI()` 启动阶段的电影下载按钮挂载。两端均保留 document capture `play` 事件挂载，Android 定时初始化只重装我的/投屏 UI。
 - **回归测试**：`bootstrap-sync.test.mjs` 增加两端检查，确保初始化挂载路径不调用 `mountMovieDownload()`，且 play 事件仍负责挂载。
 - **验证**：播放时机专项通过；原同步脚本锚点 `startbatch-android-path` 仍按 main 基线失败。
+
+## APP-REG-002 iOS 与安卓播放器剧集下载入口（fix/app-movie-download-v2，2026-12-28）
+
+- **复现**：App 里播放控制栏没有剧集下载入口（站点 `src/pages/player.js:317` 在非浏览器宿主删掉 `#btnDownload`），bootstrap 只在电影播放时挂下载按钮；剧集下载点击被 bootstrap 截获后直接打开下载页，没有先释放详情守卫，`/api/play` 解析会被挂起。
+- **修复**：`AppBootstrap.js` 的 `mountMovieDownload` 不再只对电影生效，播放时电影与剧集都在 `#plCtrl .pl-btns-r` 挂 `data-pw-act="dl"` 的下载按钮（电影 aria-label 为「下载电影」，剧集为「下载剧集」）；电影保持单版本直下、多版本选集网格；剧集点击弹出与详情页一致的选集下载网格，`syncDownloadPage` 用 `currentEpNode()` 给当前在播那集加 `cur` 类与「正在播」标记（电影版本不标）；点击下载入口时对电影与剧集都调用 `releaseDownloadGuard()` 释放详情守卫再解析入队；缺 `data-cat` 时 `isMovieDownload()` 为 false，按剧集处理。安卓由 `scripts/sync-android-bootstrap.mjs` 同步。未改 `src/episode-download.js` 的 `shouldShowControlBarDownload`，未改旧断言。
+- **回归测试**：`ios/Tests/bootstrap.test.mjs` 新增 5 条（iOS 与安卓都跑）：剧集播放中挂唯一下载按钮且重复 `play` 不重复挂、点按钮弹选集网格并只标当前集且不自动入队、点网格里一集入队、重复点按钮/格子只入队一次、缺 `data-cat` 按剧集处理并释放详情守卫；`android/app/src/testPhone/js/bootstrap-sync.test.mjs` 新增 3 条源码约束检查。
+- **验证**：Web 全量 522/522；iOS JS 212 条中 207 通过、5 条既有 Windows 符号链接 EPERM；Android bootstrap 同步套件 10/10；`sync --check` 通过；Phone JVM 22 类 259/259、TV 23 类 250/250（TV 分批跑，未改 TV 代码）；`git diff --diff-filter=D origin/main HEAD` 为空。Android 调试包 0.1.36/code48 已覆盖 `C:/Users/kenzh/hark_tasks/movie-dl-debug.apk`。iOS 测试包 GitHub Actions run 52323753969 / 52327780022 / 52332536216 均因 macOS runner 排队 15 分钟未分配而失败，待重跑；S20 未在线，未做真机实测。
+- **停点**：未合并 main、未部署 web、未发布，等审核与 Ken 决定。上线顺序：先部署 web（data-cat），再装 App。

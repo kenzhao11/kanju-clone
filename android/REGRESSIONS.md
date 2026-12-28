@@ -1,5 +1,19 @@
 # Android 回归记录
 
+## 0.1.34/code46 我的下载漏显示、完成后残留排队卡片与长集名溢出（本地待审）
+- 复现与根因：S20 的 phone-downloads.db 有 24 条 done 但页面只显示部分。原生快照入口 `window.__zhuijuDownloads` 执行 `queueTasks = mergeSnapshotTasks(tasks)` 时抛 `ReferenceError`：iOS main 正本已不再定义 `mergeSnapshotTasks`，分支提交 `dcf7651` 把同步补丁 `find` 刷新为 `tasks.filter` 时，`replace` 仍调用 `mergeSnapshotTasks` 却未补函数定义（`dcf7651` 前生成物有 1 处函数定义，`dcf7651` 起为 0 处；问题由 `dcf7651` 直接引入）。快照赋值中断导致原生 24 条 done 不进网页片库，同时本地 optimistic `queued` 行不被替换，重进后仍渲染「排队中 / 继续」。长集名溢出源于 `.ip-cell` 缺 `min-width:0` 与文本省略约束。
+- 修复：同步补丁 `android-merge-native-download-snapshot` 注入 `mergeSnapshotTasks`（原生快照优先、同集已 done 丢弃残留非 done 状态、仅保留未进原生快照且未超 5 分钟的 optimistic pending），`snapshot-record-downloaded` 据此把全部带 path 的 done 入库；CSS 补丁 `android-download-cell-label-fit` 增加 `.ip-cell{min-width:0;overflow:hidden}` 与首行 label 省略。iOS `AppBootstrap.js` 未改。
+- 测试：`download-snapshot-regression.cjs` 4/4（Node 直接运行先红后绿），并挂入 `PhoneActivityTest.nativeDownloadSnapshotPreservesTwentyFourDoneFilesAndSettlesQueue` 随 JVM 门禁执行；`bootstrap-sync.test.mjs` 4/4、`node scripts/sync-android-bootstrap.mjs --check` 通过；Chrome 实测 6 宫格 360px 宽下 6 格长标签均在各自格内、0 重叠、省略号生效。
+- 版本：Phone versionName 0.1.34、versionCode 46。不合 main；HLS 下载格式拦截（第 5 项）仅排查不改代码。
+## 0.1.33/code45 对齐 iOS build36–38 与 12-23/24 bootstrap 改动（本地待审）
+- 合入基线：分支 feat/android-sync-ios-b38 从 main 创建，合入 tag v0.1.32-code43；合并时保留 main 的 Android TV manifest 与回归记录。未改 iOS 文件，2619dea 的 keepalive 由 Android 同步补丁生成且只出现一次。
+- 同步修复：scripts/sync-android-bootstrap.mjs 的批量下载锚点跟进 iOS syncNowPlaying()；下载快照锚点迁移到 main 当前的 tasks.filter(...) 结构；REG-046 补丁锚点改为 prepareLayout()，从安卓 bootstrap 单独注入镜像暂停豁免与 playbackActive 保活。
+- 回归：bootstrap-sync.test.mjs 增加 keepalive 唯一性及 iOS 正本隔离断言；node --test android/app/src/testPhone/js/bootstrap-sync.test.mjs 3/3 通过，node scripts/sync-android-bootstrap.mjs --check 通过，memcap.py 2048 MB 执行。
+- iOS 对照：build36 下载库与 DLNA 在线投屏由 PhoneActivity.java、PhoneCastActivity.java、PhoneCastService.java 实现；AirPlay 仅适用于 iOS。build37 离线投屏由 PhoneOfflinePlayerActivity.java 的 offline-cast 按钮与 PhoneCastActivity.java 本地文件分支实现；build38 锁屏保活由 PhoneCastService.java WakeLock/WifiLock 与 PhoneOfflinePlayerActivity.java syncKeepScreenOn() 实现。12-23/24 播放页下载复用 bootstrap resolveEpisodeUrl() /api/play，按页面来源执行；1080P 官方优先仅见于下载 PhoneDownloadLinePolicy.java，普通播放排序属于 fix/official-v-play 排除范围。
+- 版本：Phone versionName 0.1.33、versionCode 45（44 留给 perf/instant-play-s1）。不合 main、不部署、不跑云端 CI；真机验收由 Hark 在 S20 执行。
+- 本机验证：JDK 17（仅本次命令设置 JAVA_HOME）下 Phone JVM **253/253**（失败/错误/跳过 0）；`lintPhoneDebug` 通过（38 warnings、0 errors）。lint 发现 `PhoneDownloadLinePolicy` 使用 API 24 的 `List.sort`，改为 API 23 可用的 `Collections.sort` 并保留稳定排序。`assemblePhoneDebug` 成功；APK 内版本核验为 0.1.33/code45。
+- **代码审核与交付包**：审核开发二通过提交 8d42873 与 09c5be5，代码审核通过但未独立重跑 Gradle。本机在 09c5be5 上复跑组合任务 BUILD SUCCESSFUL，Phone JVM 253/253，lint 0 errors、38 warnings，assemblePhoneDebug 成功。debug APK 为 阿噗影视-Phone-0.1.33-45-09c5be5-debug.apk，SHA-256 0728FDCD6A913944A9B2AE2C2C7DD0BC1F9E27168AE4320273D4BEB7B4942326。
+
 ## TV 下一集导航修复合入 main（2026-12-23，合并提交待推送）
 - **审核**：审核开发复审通过；确认自动完播末集保留完成记录且不跳集，并确认首集“上一集”、末集“下一集”按钮不重播。
 - **合并内容**：`fix/tv-next-episode` 的数值集索引导航与首末集 `null` 边界修复；未改后端、未碰密钥文件、未做真机测试。
@@ -341,3 +355,7 @@
   - **#8 首线路 EXTM3U 解析错误**：用线上真实地址抓取默认线路：302 后 `Content-Type: video/mp4`、正文以 `ftypisom` 开头（实际是 MP4，不是 m3u8），URL 以 `.m3u8` 结尾导致 ExoPlayer 用 HLS 解析失败。App 侧修复：`TvPlaybackRules.isMalformedHlsError` 增加识别 `androidx.media3.common.ParserException` / `UnrecognizedInputFormatException`（Media3 对「m3u8 实为 MP4」常只报 `Unrecognized input format`）并加 `@OptIn(UnstableApi)`；命中后走既有同线路渐进式 MP4 重试，可首线路直接播；未改自动换线逻辑。服务端 `/play` 的 `.m3u8` 后缀与真实 MP4 不一致属服务端/片源问题，未改服务端。
   - **测试与旧断言**：新增 `TvTask015RegressionTest`（12 条覆盖 #1–#8）。全量 TV JVM **216/216**（failures/errors=0）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过。因本轮契约/文案变更更新旧断言：`TvComposeUiTest`/`TvHboStyleUiTest`/`TvPlaybackRulesTest` 的「本集线路都在失败」→「本集所有线路播放失败」（#6）；`TvDataLayerTest.searchRanksExactPrefixInitialsAndDeduplicatesById` 期望服务端结果在前（`[s4,s1,s2]`）且「两京/ljsw」服务端 `other` 在前、本地结果仍命中（#4）；测试桩 `FakeTvData.calls` 改 `CopyOnWriteArrayList` 消除既有并发遍历 CME。`verifyTvBoxKey` 保留：`-PTVBOX_KEY=" "` 实测 `:app:packageTvDebug` exit=1 BUILD FAILED，正常 `verifyTvBoxKey` 通过。未跑模拟器验收（按本轮要求统一测）。
 - **TV 0.1.16/code16（2026-12-26，详情页评分显示）**：基于 `feat/netflix-badge` 的 `46fb97d`（不合并 main）。详情接口新增可选字段 `vod_score`；App 在详情页标题（`detail-title`）下方显示「评分 x.x」，仅当 `vod_score` 能解析为 >0 的有限数字时显示，字段缺失/空串/0/负数/非数字（服务端上线前后）一律不显示该行（`tvScoreText` + `detail-score` testTag）。测试：`TvScoreDisplayTest`（解析规则 12 种输入 + UI 显示位置与 4 类隐藏场景共 7 条）；TV 单测 **222/222**（0 失败 0 错误）、`lintTvDebug`、`assembleTvDebug`、`git diff --check` 通过；`verifyTvBoxKey` 空密钥实测失败退出 1，正常构建通过。不删旧测试、不改既有断言。
+# Phone 0.1.35/code47 下载库与 HLS 修复（2026-12-27）
+
+- `ecc0140` 修复长集名下载选集布局，短集名保持六列，长集名切三列并最多两行省略。修复删除按网页旧 id 找不到原生 done 记录的问题，原生按 `showId+epKey` 兜底定位后用真实任务 id 删除文件和 SQLite 记录，失败仍回滚网页墓碑。Node 回归 `download-snapshot-regression.cjs` 5/5。
+- `a2fedee`、`2ecdb52` 放行 HTTPS 公网非 443 端口，忽略 `EXT-X-DISCONTINUITY` 标签，并在 HLS finalize 使用 `MediaExtractor`/`MediaMuxer` passthrough 输出 MP4。HLS 清单回归覆盖 discontinuity 接受与初始化段切换拒绝。当前未运行 Android Gradle 测试，工作环境缺少 gradle wrapper/gradle 命令。

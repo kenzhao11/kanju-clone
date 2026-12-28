@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:20:52" hostname="KEN的ROG幻14" time="1.023">
+  <properties/>
+  <testcase name="bridgeHasOnlyNeededDownloadActionsAndKeepsOriginAwareMessaging" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.033"/>
+  <testcase name="rejectsMismatchedWebAndPageSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="deleteRemovesOnlyFilesInsidePrivateDownloadsAndQueueRecord" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.051"/>
+  <testcase name="deletionRechecksDownloadsRootDuringTraversal" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.047"/>
+  <testcase name="phoneManifestDeclaresForegroundDownloadService" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.041"/>
+  <testcase name="foregroundDownloadServiceBuildsOngoingDownloadNotification" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.049"/>
+  <testcase name="acceptsOnlyMatchingVerifiedHttpsHlsSources" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.034"/>
+  <testcase name="startedForegroundServiceCompletesQueuedHlsWithoutActivityWorker" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.096"/>
+  <testcase name="serviceDeleteUsesStoredTaskPathAndPreservesAnotherTasksFile" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.08"/>
+  <testcase name="phoneDeclaresRuntimeNotificationPermissionForFirstDownloadPrompt" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="deletionRefusesSymlinkWithoutFollowingIt" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.087"/>
+  <testcase name="phoneLauncherIdentityUsesAdaptiveIconAndBuild31Version" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.128"/>
+  <testcase name="downloadsAreNotDeclaredAvailableUntilQueueAndResolverAreWired" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.037"/>
+  <testcase name="queueSupportsRetryAndPermanentDeletionWithoutResurrection" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.039"/>
+  <testcase name="deletionRefusesDownloadsRootSymlinkWithoutTouchingItsContents" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.04"/>
+  <testcase name="deletingCompletedHlsTaskRemovesWholePackageDirectory" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.095"/>
+  <testcase name="deleteServiceRejectsTraversalAndMissingTaskWithoutTouchingVictim" classname="org.dpdns.zhuiju.PhoneDownloadIntegrationTest" time="0.09"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadIntegrationTest$1@1d200a31], context=[android.app.ContextImpl@726f1060], intentFilter=[android.content.IntentFilter@6abadf86]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: [Wrapper[receiver=[org.dpdns.zhuiju.PhoneDownloadIntegrationTest$1@1d200a31], context=[android.app.ContextImpl@726f1060], intentFilter=[android.content.IntentFilter@6abadf86]]]
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+Intent = Intent { act=org.dpdns.zhuiju.DOWNLOAD_EVENT pkg=org.dpdns.zhuiju (has extras) }; Matching wrappers: []
+]]></system-err>
+</testsuite>

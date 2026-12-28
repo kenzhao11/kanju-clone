@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.dpdns.zhuiju.TvPlaybackValidationTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T08:21:46" hostname="KEN的ROG幻14" time="0.224">
+  <properties/>
+  <testcase name="varietyLabelsNeedNotMatchIndexPlusOne" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.023"/>
+  <testcase name="acceptsVerifiedEpisode19AndOpaqueHlsAddress" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.021"/>
+  <testcase name="rejectsMissingEpisodeNumber" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.024"/>
+  <testcase name="rejectsWrongShow" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.024"/>
+  <testcase name="rejectsWrongEpisodeNumber" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.027"/>
+  <testcase name="rejectsPlainHttpAndMalformedUrls" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.019"/>
+  <testcase name="hugeEpisodeLabelsDoNotCrashIntegerParser" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.024"/>
+  <testcase name="rejectsUnverifiedSource" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.02"/>
+  <testcase name="rejectsWrongIndex" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.02"/>
+  <testcase name="rejectsWebPagesAndUnknownFormats" classname="org.dpdns.zhuiju.TvPlaybackValidationTest" time="0.019"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

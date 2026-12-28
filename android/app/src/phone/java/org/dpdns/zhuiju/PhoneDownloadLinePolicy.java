@@ -3,6 +3,7 @@ package org.dpdns.zhuiju;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -35,7 +36,11 @@ final class PhoneDownloadLinePolicy {
             if (line != null) lines.add(line);
         }
         // Java's List.sort is stable: equal categories retain endpoint order.
-        lines.sort(Comparator.comparingInt(PhoneDownloadLinePolicy::category));
+        Collections.sort(lines, new Comparator<JSONObject>() {
+            @Override public int compare(JSONObject left, JSONObject right) {
+                return Integer.compare(category(left), category(right));
+            }
+        });
         return lines;
     }
 

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { attachFixtureInspect, withDOM } from './fixture-dom.mjs';
 
 const source = await readFile(new URL('../ZhuijuAI/AppBootstrap.js', import.meta.url), 'utf8');
+const androidSource = await readFile(new URL('../../android/app/src/phone/assets/app-bootstrap.js', import.meta.url), 'utf8');
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function node(tag = 'div') {
@@ -51,6 +52,9 @@ function node(tag = 'div') {
         : element[name];
       return value === undefined ? null : value;
     },
+    cloneNode() { return { textContent: element.textContent, querySelectorAll: () => [] }; },
+    querySelectorAll() { return []; },
+    remove() { if (element.parentNode) { const index = element.parentNode.children.indexOf(element); if (index >= 0) element.parentNode.children.splice(index, 1); } },
     removeAttribute(name) { if (name === 'hidden') element.hidden = false; else delete element[name]; },
     get nextSibling() {
       const siblings = element.parentNode ? element.parentNode.children : [];
@@ -110,7 +114,7 @@ function node(tag = 'div') {
 /* 夹具默认把「默认用第三方播放器」关掉（seed 成 '0'）：按钮/菜单类用例关心的是菜单本身，
    每次都先点两下很啰嗦。新用例要验「默认就是第三方播放器」时传 externalPlayerDefault: true，
    此时不写这条偏好，和真机上第一次安装的默认值一致。 */
-function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, landscape = false, keyword = '', search = '?id=fixture', episodes = [], playRejects = false, maxRate = 0, bridge = true, signedIn = false, noSelectedEpisode = false, homePage = false, externalPlayerDefault = false, newDownloadUI = false, noElementFullscreen = false, detailCat = '', seed = {} } = {}) {
+function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storageThrows = false, landscape = false, keyword = '', search = '?id=fixture', episodes = [], playRejects = false, maxRate = 0, bridge = true, signedIn = false, noSelectedEpisode = false, homePage = false, externalPlayerDefault = false, newDownloadUI = false, noElementFullscreen = false, detailCat = '', seed = {} } = {}) {
   const shared = [];
   const listeners = {};
   const replies = [];
@@ -486,12 +490,18 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
   }
   const context = vm.createContext({ window, document, navigator, URL, URLSearchParams, Request, Response, AbortSignal, AbortController, DOMException,
     MutationObserver: MockMutationObserver,
+    setInterval(callback, delay) { const timer = setInterval(callback, delay); timer.unref(); return timer; },
+    clearInterval,
     setTimeout, clearTimeout, localStorage: {
       getItem(key) { if (storageThrows) throw Error('denied'); return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null; },
       setItem(key, value) { if (storageThrows) throw Error('denied'); storage[key] = String(value); },
       removeItem(key) { if (storageThrows) throw Error('denied'); delete storage[key]; },
     } });
-  vm.runInContext(source, context);
+  if (android) {
+    window.__zhuijuAndroidHost = true;
+    window.__zhuijuAndroidNativeActions = { downloadBatch: true };
+  }
+  vm.runInContext(android ? androidSource : source, context);
   return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player, playerControls,
     hint, epButtons, epGrid, epMore, mediaProto, days, dayButtons, observers, loginTrigger, storage,
     elementProto, get elementFullscreenCalls() { return elementFullscreenCalls; },
@@ -1075,6 +1085,44 @@ test('download page opens without an app login and queues the tapped episode', a
     '新站没有 App 登录态，点下载就该直接入队');
   assert.equal(state.messages.at(-1).items.length, 1);
   assert.equal(state.loginTrigger.opens, 0, '不该再拿旧登录态拦人');
+});
+
+test('Android movie queues one native request across control and detail taps', () => {
+  const state = fixture({ android: true, episodes: [0], detailCat: 'movie', newDownloadUI: true });
+  state.ready();
+  state.emit('play', { target: state.video });
+  state.emit('play', { target: state.video });
+  const buttons = state.playerControls.children.filter(child => child.id === 'iosMovieDownload');
+  assert.equal(buttons.length, 1);
+  state.click(buttons[0]);
+  state.click(state.siteDownload);
+  const batches = state.messages.filter(message => message.action === 'downloadBatch');
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].items[0].epKey, '0');
+  assert.equal(batches[0].show.title, '测试剧');
+  assert.equal(batches[0].show.cover, 'https://zhuiju.dpdns.org/posters/fixture.jpg');
+});
+
+test('movie detail without live playback resolves and saves library metadata', async () => {
+  const state = fixture({ episodes: [0], detailCat: 'movie', newDownloadUI: true });
+  state.ready();
+  state.window.__hboDetailGuard = { enabled: true, allow: false };
+  let released = false;
+  state.window.__hboReleasePlay = () => { released = true; };
+  const fetch = state.window.fetch;
+  state.window.fetch = (...args) => released && state.window.__hboDetailGuard.allow
+    ? fetch(...args) : new Promise(() => {});
+  state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+  state.click(state.siteDownload);
+  await settle();
+  const batch = state.messages.find(message => message.action === 'downloadBatch');
+  assert.equal(batch.items[0].epKey, '0');
+  state.window.__zhuijuDownload({ event: 'done', id: batch.items[0].id, showId: 'fixture', epKey: '0',
+    title: '测试电影', epLabel: '正片', path: 'Downloads/movie.mp4', size: 1024 });
+  const [movie] = JSON.parse(state.storage['kj-ios-downloads']).shows;
+  assert.equal(movie.title, '测试电影');
+  assert.equal(movie.cover, 'https://zhuiju.dpdns.org/posters/fixture.jpg');
+  assert.equal(movie.eps[0].path, 'Downloads/movie.mp4');
 });
 
 test('a movie with one downloadable entry queues it directly from the visible app download button', async () => {

@@ -110,7 +110,7 @@ function node(tag = 'div') {
 /* 夹具默认把「默认用第三方播放器」关掉（seed 成 '0'）：按钮/菜单类用例关心的是菜单本身，
    每次都先点两下很啰嗦。新用例要验「默认就是第三方播放器」时传 externalPlayerDefault: true，
    此时不写这条偏好，和真机上第一次安装的默认值一致。 */
-function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, landscape = false, keyword = '', search = '?id=fixture', episodes = [], playRejects = false, maxRate = 0, bridge = true, signedIn = false, noSelectedEpisode = false, homePage = false, externalPlayerDefault = false, newDownloadUI = false, noElementFullscreen = false, seed = {} } = {}) {
+function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, landscape = false, keyword = '', search = '?id=fixture', episodes = [], playRejects = false, maxRate = 0, bridge = true, signedIn = false, noSelectedEpisode = false, homePage = false, externalPlayerDefault = false, newDownloadUI = false, noElementFullscreen = false, detailCat = '', seed = {} } = {}) {
   const shared = [];
   const listeners = {};
   const replies = [];
@@ -138,6 +138,12 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
   });
   const player = node('section');
   player.id = 'player';
+  const playerControls = node('div');
+  playerControls.className = 'pl-btns-r';
+  player.appendChild(playerControls);
+  const detailRoot = node('section');
+  detailRoot.setAttribute('data-cat', detailCat);
+  detailRoot.appendChild(player);
   player.style.aspectRatio = '16 / 9';
   player.getBoundingClientRect = () => ({ width: 390, height: 219 });
   player.appendChild(video);
@@ -305,7 +311,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
   episodeCast.textContent = '投屏';
   episodeHead.appendChild(episodeCast);
   body.appendChild(episodeHead);
-  const document = { readyState: 'loading', visibilityState: 'visible', head, body,
+  const document = { readyState: 'loading', visibilityState: 'visible', head, body, documentElement: node('html'),
     title: '测试剧 - 看剧AI',
     addEventListener(name, listener, capture) {
       (listeners[name] ||= []).push(name === 'click' ? { listener, capture: capture === true } : listener);
@@ -328,6 +334,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
       if (id === 'epGrid') return epGrid;
       if (id === 'days') return days;
       if (id === 'player') return homePage ? null : player;
+      if (id === 'iosMovieDownload') return player.children.flatMap((child) => [child, ...(child.children || [])]).find((child) => child.id === id) || null;
       if (id === 'ppCtrl') return player.children.find((child) => child.id === 'ppCtrl') || null;
       const walk = (element) => {
         for (const child of element.children || []) {
@@ -355,10 +362,12 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
       const attribute = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(selector);
       if (selector === '[data-action="login"]') return loginTrigger;
       if (selector === '[data-pw-act="dl"]') return siteDownload;
+      if (selector === '[data-cat]') return detailCat ? detailRoot : null;
       if (attribute) return document.querySelectorAll(selector)[0] || null;
       if (selector === '.ep.on') return noSelectedEpisode ? null : selected;
       if (selector === '.detail-info h1') return homePage ? null : detailTitle;
       if (selector === '.detail-poster img') return homePage ? null : posterImage;
+      if (selector === '#plCtrl .pl-btns-r') return playerControls;
       if (selector === '.pp-tabs') return tabRow;
       if (selector === '[data-action="settings"]') return settingsTrigger;
       return null;
@@ -384,6 +393,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
       if (selector === 'button,a,[role="button"]') return [loginTrigger, settingsTrigger, ...toolbar.children, ...player.children];
       if (selector === '.detail-info h1') return homePage ? [] : [detailTitle];
       if (selector === '.detail-poster img') return homePage ? [] : [posterImage];
+      if (selector === '#plCtrl .pl-btns-r') return [playerControls];
       if (selector === '.pp-tabs') return [tabRow];
       if (selector === '.ep-head [data-action="cast"]') return [episodeCast];
       if (selector === '.pp-tab') return tabButtons;
@@ -486,7 +496,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
     hint, epButtons, epGrid, epMore, mediaProto, days, dayButtons, observers, loginTrigger, storage,
     elementProto, get elementFullscreenCalls() { return elementFullscreenCalls; },
     settingsPanel, lineBar, tabRow, tabButtons, clicked, sbName, sbSub, acctName, tabbar, settingsTrigger,
-    pageHead, dmButton, phTitle, siteDownload,
+     pageHead, dmButton, phTitle, siteDownload, detailRoot,
     /* 下载进度控件由注入层自己建（0.1.9 之后不再依赖站点预设的节点），
        所以按 id 现取，不让夹具自己造一份同名节点。 */
     get downloadLabel() { return document.getElementById('iosDownloadLabel'); },
@@ -521,7 +531,7 @@ function fixture({ origin = 'https://zhuiju.dpdns.org', storageThrows = false, l
         if (stopped) break;
       }
     },
-    emit(name, event) { for (const listener of listeners[name] || []) listener(event); } };
+    emit(name, event) { for (const listener of listeners[name] || []) listener(event); for (const listener of listeners['window:' + name] || []) listener(event); } };
 }
 const valid = { showId: 'fixture', idx: 18, episodeNumber: 19, verified: true, kind: 'mp4', url: 'https://media.example/19.mp4' };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -1065,6 +1075,61 @@ test('download page opens without an app login and queues the tapped episode', a
     '新站没有 App 登录态，点下载就该直接入队');
   assert.equal(state.messages.at(-1).items.length, 1);
   assert.equal(state.loginTrigger.opens, 0, '不该再拿旧登录态拦人');
+});
+
+test('a movie with one downloadable entry queues it directly from the visible app download button', async () => {
+  const state = fixture({ episodes: [0], detailCat: 'movie', newDownloadUI: true }); state.ready();
+  state.emit('play', { target: state.video });
+  const button = state.document.getElementById('iosMovieDownload');
+  assert.ok(button, '电影播放页要有可见的 App 下载入口');
+  state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+  state.click(button);
+  await settle();
+  assert.equal(state.messages.at(-1).action, 'downloadBatch');
+  assert.equal(state.messages.at(-1).items.length, 1);
+  assert.equal(state.document.getElementById('iosDlPage').hidden, true, '单条电影不打开选集网格');
+});
+
+test('a movie with multiple versions opens the download selection grid', () => {
+  const state = fixture({ episodes: [0, 1], detailCat: 'movie', newDownloadUI: true }); state.ready();
+  state.click(state.siteDownload);
+  assert.equal(state.document.getElementById('iosDlPage').hidden, false);
+  assert.ok(state.document.getElementById('iosDlCell6-0'));
+  assert.ok(state.document.getElementById('iosDlCell6-1'));
+});
+
+test('repeated taps on a single movie do not enqueue it twice', async () => {
+  const state = fixture({ episodes: [0], detailCat: 'movie', newDownloadUI: true }); state.ready();
+  state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+  const button = state.document.getElementById('iosMovieDownload');
+  state.click(button);
+  state.click(button);
+  await settle();
+  assert.equal(state.messages.filter((message) => message.action === 'downloadBatch').length, 1);
+});
+
+test('a movie download releases the detail play guard before resolving /api/play', async () => {
+  const state = fixture({ episodes: [0], detailCat: 'movie', newDownloadUI: true }); state.ready();
+  const pending = [];
+  state.window.__hboDetailGuard = { enabled: true, allow: false };
+  state.window.__hboReleasePlay = () => pending.splice(0).forEach((resolve) => resolve());
+  const nativeFetch = state.window.fetch;
+  state.window.fetch = (input, options) => state.window.__hboDetailGuard.enabled && !state.window.__hboDetailGuard.allow
+    ? new Promise((resolve) => pending.push(() => nativeFetch(input, options).then(resolve)))
+    : nativeFetch(input, options);
+  state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+  state.emit('play', { target: state.video });
+  state.click(state.document.getElementById('iosMovieDownload'));
+  await settle();
+  assert.equal(state.window.__hboDetailGuard.allow, true);
+  assert.ok(state.calls.some((call) => String(call.input).includes('/api/play?show=fixture&ep=0')));
+  assert.equal(state.messages.at(-1).action, 'downloadBatch');
+});
+
+test('a one-episode series continues to open the download grid', () => {
+  const state = fixture({ episodes: [0], newDownloadUI: true }); state.ready();
+  state.click(state.siteDownload);
+  assert.equal(state.document.getElementById('iosDlPage').hidden, false);
 });
 
 test('the site own download menu row opens the native download page', () => {

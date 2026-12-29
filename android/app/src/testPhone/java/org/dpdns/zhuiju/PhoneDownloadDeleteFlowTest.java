@@ -89,6 +89,13 @@ public class PhoneDownloadDeleteFlowTest {
         JSONObject result=lastDeleteResult();assertNotNull(result);assertTrue(result.getBoolean("ok"));
         assertEquals("17",result.getString("deleteGen"));
         assertEquals(item.getString("id"),result.getString("id"));
+        /* 原生片库直接删（没有网页代次）：原生生成 native- 前缀 token，网页据此只清片库行。 */
+        JSONObject other=completed("gen-show","5");
+        service.get().onStartCommand(new Intent(context,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",other.getString("id")).putExtra("showId","gen-show").putExtra("epKey","5"),0,2);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(new File(other.getString("path")).exists());
+        JSONObject second=lastDeleteResult();assertNotNull(second);assertTrue(second.getBoolean("ok"));
+        assertTrue("native delete must carry a native- token: "+second.getString("deleteGen"),second.getString("deleteGen").startsWith("native-"));
     }
 
     /* 启动对账：原生快照给 done 行标 fileMissing，网页才能把文件没了的集标成「文件丢失」。 */

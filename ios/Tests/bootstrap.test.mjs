@@ -2183,6 +2183,38 @@ test('a late delete success never removes a newer download of the same episode',
     assert.equal(saved.shows[0].eps[0].id, 'native-new');
     assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 1, '新下载的行还在');
     assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') < 0, true, '不能给新下载重新写墓碑');
+    /* 无代次的旧回执（旧原生/旧回执）同样不能删掉新下载。 */
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0' });
+    saved = JSON.parse(state.storage['kj-ios-downloads']);
+    assert.equal(saved.shows.length, 1, '无代次旧回执不能无条件清行');
+    assert.equal(saved.shows[0].eps[0].id, 'native-new');
+  }
+});
+
+test('an ack without a delete token never settles a tokenised delete or clears a downloaded row', () => {
+  for (const android of [false, true]) {
+    /* 没有待删请求、也没结算记录：无代次 ok 回执不能动片库里的行。 */
+    const state = fixture({ android, episodes: [0], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    if (android) state.window.__zhuijuAndroidNativeActions.deleteDownload = true;
+    state.ready();
+    seededDoneRow(state);
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0' });
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    assert.equal(saved.shows.length, 1, '无代次旧回执不能删掉片库记录');
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 1);
+    /* 有 token 的 pending 删除：无代次 ok 回执不能当成这次删除成功。 */
+    state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+    const gen = state.messages.at(-1).deleteGen;
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0' });
+    assert.doesNotMatch(state.toastText(), /已删除/, '缺代次的成功回执不能结算带 token 的删除');
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: gen });
+    assert.match(state.toastText(), /已删除/);
+    assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 0);
   }
 });
 

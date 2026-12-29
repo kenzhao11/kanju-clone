@@ -1148,7 +1148,8 @@
   }
 
   /* 迟到成功（超时/失败已把那一行放回片库，原生这才回 ok）：只清掉这次删除当时恢复回去的
-     那条旧记录（deleteGen 对得上）并重新写墓碑；超时后用户重新下载的新记录不能动。 */
+     那条旧记录（deleteGen 对得上）并重新写墓碑；超时后用户重新下载的新记录不能动。
+     没有代次的回执不许无条件清行（旧原生/旧回执分不清是新下载还是旧记录）。 */
   function settleLateDeleteOk(pendingKey, resultGen) {
     var parts = String(pendingKey).split('|');
     var showId = parts.shift() || '';
@@ -1156,8 +1157,22 @@
     if (!showId || !key) return;
     var settled = settledDeletes[pendingKey] || null;
     var gen = resultGen || (settled && settled.gen) || '';
-    if (settled && (!gen || settled.gen === gen)) delete settledDeletes[pendingKey];
+    if (settled && gen && settled.gen === gen) delete settledDeletes[pendingKey];
+    if (!gen) return;
     if (!libraryRemoveEpisode(showId, key, gen)) return;
+    markDeletedEpisode(showId, key);
+    renderDownloadLibrary();
+    renderMinePageIfOpen();
+    syncDownloadPage();
+  }
+
+  /* 原生片库直接删的（原生生成的 native- 前缀 token，不是网页待删请求）：按 showId+epKey 清掉网页片库那一行。 */
+  function settleNativeDelete(pendingKey, payload) {
+    var parts = String(pendingKey).split('|');
+    var showId = parts.shift() || String((payload && payload.showId) || '');
+    var key = parts.join('|') || String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
+    if (!showId || !key) return;
+    if (!libraryRemoveEpisode(showId, key, '')) return;
     markDeletedEpisode(showId, key);
     renderDownloadLibrary();
     renderMinePageIfOpen();
@@ -1166,11 +1181,18 @@
 
   function finishPendingDelete(pendingKey, ok, reason, payload) {
     var pending = pendingDeletes[pendingKey];
-    var resultGen = payload && payload.deleteGen !== undefined && payload.deleteGen !== null ? String(payload.deleteGen) : '';
-    /* 回执带着另一次删除的代次：不是本次待删请求的结果，只按旧请求的迟到成功处理。 */
-    if (pending && resultGen && resultGen !== pending.gen) {
-      if (ok) settleLateDeleteOk(pendingKey, resultGen);
+    var hasResultGen = !!(payload && payload.deleteGen !== undefined && payload.deleteGen !== null && String(payload.deleteGen) !== '');
+    var resultGen = hasResultGen ? String(payload.deleteGen) : '';
+    /* 原生片库直接发起的删除：只清网页片库那一行，不动网页待删状态。 */
+    if (resultGen.indexOf('native-') === 0) {
+      if (ok) { settleNativeDelete(pendingKey, payload); announce('已删除这一集和它的文件'); }
       return !!ok;
+    }
+    /* 成功回执没有代次（旧原生/旧回执），或代次是另一次删除的：都不能当作本次待删请求的成功。
+       失败回执不会删数据（只会把行放回），缺代次时照旧按本次删除失败处理。 */
+    if (pending && ok && (!hasResultGen || resultGen !== pending.gen)) {
+      if (hasResultGen) settleLateDeleteOk(pendingKey, resultGen);
+      return false;
     }
     if (pending) {
       if (pending.timer) clearTimeout(pending.timer);
@@ -1185,6 +1207,12 @@
     }
     var showId = pending ? pending.showId : String((payload && payload.showId) || '');
     var key = pending ? pending.key : String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
+    if (!pending) {
+      /* 没有待删请求的失败回执（迟到/旧代次）：只清掉对应的已结算记录，不改片库和墓碑。 */
+      var settledEntry = settledDeletes[pendingKey];
+      if (hasResultGen && settledEntry && settledEntry.gen === resultGen) delete settledDeletes[pendingKey];
+      return false;
+    }
     clearDeletedEpisode(showId, key);
     /* 记住这次删除没成：原生之后若又回成功，靠代次认出它只对应恢复回去的这条旧记录。 */
     if (pending && pending.gen) {

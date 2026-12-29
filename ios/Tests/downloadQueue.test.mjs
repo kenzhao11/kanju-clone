@@ -663,7 +663,9 @@ test('a deleted row is only reported gone after the native confirms the file is 
   button.setAttribute('data-dl-key', '0');
   state.click(button);
   assert.match(state.toastText(), /正在删除/, '点删除先说正在删，不能先报成功');
-  state.window.__zhuijuDownloads('deleteResult', { ok: true, id: 'a', showId: 'fixture', epKey: '0' });
+  /* 新协议：原生把这次 deleteDownload 的 deleteGen 原样回传（只补夹具字段，断言不变）。 */
+  const deleteGen = state.messages.at(-1).deleteGen;
+  state.window.__zhuijuDownloads('deleteResult', { ok: true, id: 'a', showId: 'fixture', epKey: '0', deleteGen });
   assert.match(state.toastText(), /已删除/, '原生确认后才报删除成功');
   assert.equal(state.document.getElementById('iosMineBody').querySelectorAll('.ip-eprow').length, 0);
 });

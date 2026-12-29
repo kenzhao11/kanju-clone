@@ -22,6 +22,7 @@ const OUT = arg('--out', 'docs/dl-resolve-measure.json');
 const PER = Number(arg('--per', '10'));
 const PROXY = arg('--proxy', process.env.HTTPS_PROXY || 'http://127.0.0.1:8202');
 const STRATEGIES = arg('--strategies', 'app,web').split(',').map((x) => x.trim()).filter(Boolean);
+const ONLY = arg('--only', '');
 const API = arg('--api', 'https://kanju-api.kenzhao123.workers.dev');
 const API_DIR = new URL('../worker/api', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const RETRY_DELAYS = [5000, 15000];
@@ -97,8 +98,10 @@ async function resolveWeb(showId, ep) {
   const stat = { playRequests: 0, retries: 0, probes: 0, http: 0, requests: [], lines: [] };
   const started = Date.now();
   const linesRes = httpGet(`${API}/api/lines?show=${encodeURIComponent(showId)}&ep=${encodeURIComponent(ep)}`, { timeoutMs: 30000 });
+  stat.linesHttp = linesRes.status;
   let options = [];
   try { options = JSON.parse(linesRes.body).options || []; } catch { options = []; }
+  stat.linesOptions = options.length;
   const candidates = rankDownloadLines(options).filter((o) => o.status !== 'dead' && o.status !== 'dup' && o.status !== 'member');
   stat.lines = candidates.map((o) => String(o.label || o.lineKey || o.key || ''));
   for (const candidate of candidates) {
@@ -124,8 +127,10 @@ async function resolveApp(showId, ep) {
   const stat = { playRequests: 0, retries: 0, probes: 0, http: 0, requests: [], lines: [] };
   const started = Date.now();
   const linesRes = httpGet(`${API}/api/lines?show=${encodeURIComponent(showId)}&ep=${encodeURIComponent(ep)}`, { timeoutMs: 30000 });
+  stat.linesHttp = linesRes.status;
   let options = [];
   try { options = JSON.parse(linesRes.body).options || []; } catch { options = []; }
+  stat.linesOptions = options.length;
   // App 的线路来自页面 .pl-line 按钮：按标签四档排序，不过滤 dead/dup/member。
   const ordered = options.map((line, index) => ({ line, index })).sort((a, b) => appLineRank(a.line) - appLineRank(b.line) || a.index - b.index).map((x) => x.line);
   stat.lines = ordered.map((o) => String(o.label || o.lineKey || o.key || ''));
@@ -262,8 +267,9 @@ function summarize(rows) {
 
 async function main() {
   const perStrategy = PER;
-  const candidates = await pickCold(perStrategy * 2);
-  if (candidates.length < perStrategy * 2) console.error(`only ${candidates.length} cold candidates found`);
+  let candidates = await pickCold(perStrategy * 2);
+  if (ONLY) candidates = ONLY.split(',').map((pair) => { const [id, ep] = pair.split(':'); return { id, ep: Number(ep), title: '' }; });
+  if (candidates.length < perStrategy * 2 && !ONLY) console.error(`only ${candidates.length} cold candidates found`);
   const casesByStrategy = {};
   STRATEGIES.forEach((name, index) => { casesByStrategy[name] = candidates.filter((_, i) => i % STRATEGIES.length === index).slice(0, perStrategy); });
   const payload = {

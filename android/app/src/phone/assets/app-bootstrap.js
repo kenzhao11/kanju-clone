@@ -2220,7 +2220,7 @@
       if (!requests.length) return Promise.resolve(0);
             for (var o = 0; o < requests.length; o++) { var pendingTask = null; for (var w = 0; w < queueTasks.length; w++) { if (String(queueTasks[w].showId || '') === String(id) && String(queueTasks[w].epKey) === String(requests[o].epKey)) { pendingTask = queueTasks[w]; break; } } if (!pendingTask) { pendingTask = {id: 'dl-' + (id || 'ep') + '-' + requests[o].epKey + '-pending-' + o, showId: id, epKey: requests[o].epKey}; queueTasks.push(pendingTask); } pendingTask.pending = true; pendingTask.pendingAt = Date.now(); pendingTask.status = 'queued'; pendingTask.epLabel = requests[o].epLabel; pendingTask.title = String(meta.title || ''); pendingTask.name = safeName(String(meta.title || '未命名') + ' ' + requests[o].epLabel) + '.mp4'; pendingTask.received = 0; pendingTask.total = 0; pendingTask.path = ''; pendingTask.size = 0; pendingTask.reason = ''; } saveQueue(); renderDownloadLibrary(); syncDownloadPage();
       /* 新版网页提供统一解析入口时：和 iOS 一样先走 resolveDownloadEpisode（当前集复用正在播地址、其它集走网页线路过滤/排序），再把解析好的地址交给原生；旧网页没有入口就保持原生自行解析。 */
-      if (typeof window.__zhuijuDownloadSource === 'function') {
+      if (typeof window !== 'undefined' && typeof window.__zhuijuDownloadSource === 'function') {
         announce('正在解析所选剧集…');
         return Promise.all(requests.map(function (request) {
           return resolveDownloadEpisode(id, request.epKey, request.line).then(function (result) { return { request: request, result: result }; });

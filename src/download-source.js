@@ -14,13 +14,13 @@ export function selectDownloadLines(options = []) {
    - 当前集且正在播的地址可用：直接复用 currentSource，不再发 /api/play；
    - 其它集：走 resolveSource（网页下载同一套：ensureLines 线路缓存 + selectDownloadLines + strict 解析）；
    - 失败时返回 { reason }（resolveSource 抛错也转成 reason，不把异常抛给 App）。 */
-export async function resolveAppDownloadSource(epIdx, { currentIdx, currentSource, currentLine = '', showId = '', isUsableMediaUrl, resolveSource } = {}) {
+export async function resolveAppDownloadSource(epIdx, { currentIdx, activeEpisode, mediaStarted = false, currentSource, currentLine = '', showId = '', isUsableMediaUrl, resolveSource } = {}) {
   const idx = Number(epIdx)
   if (!Number.isFinite(idx)) return null
   const usable = typeof isUsableMediaUrl === 'function'
     ? isUsableMediaUrl
     : (url) => typeof url === 'string' && /^https?:\/\//.test(url)
-  if (idx === Number(currentIdx) && currentSource && usable(currentSource.url)) {
+  if (idx === Number(currentIdx) && idx === Number(activeEpisode) && mediaStarted && currentSource && usable(currentSource.url)) {
     const url = currentSource.url
     const kind = currentSource.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(url) ? 'hls' : 'mp4'
     return { url, kind, showId, idx, line: currentLine || '', label: currentSource.label || '', verified: true, via: 'current' }
@@ -30,7 +30,7 @@ export async function resolveAppDownloadSource(epIdx, { currentIdx, currentSourc
     const source = await resolveSource({ epIdx: idx })
     if (!source || !source.url) return null
     const kind = source.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(source.url) ? 'hls' : 'mp4'
-    return { url: source.url, kind, showId, idx, line: source.lineKey || '', label: source.label || '', verified: true, via: 'lines' }
+    return { url: source.url, kind, showId, idx, line: source.lineKey || '', label: source.label || '', verified: source.verified === true, via: 'lines' }
   } catch (error) {
     return { reason: String((error && error.message) || '本集暂无可下载线路') }
   }

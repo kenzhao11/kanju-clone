@@ -1723,6 +1723,7 @@ async function resolveEpisodeSource(task) {
       return {
         url: resolved.url,
         kind: resolved.kind || '',
+        verified: resolved.verified === true,
         label: candidate.label || resolved.provider || task.lineLabel || '',
         lineKey: downloadLineKey(candidate),
       }
@@ -1740,6 +1741,8 @@ async function resolveEpisodeSource(task) {
 window.__zhuijuDownloadSource = function (epIdx) {
   return resolveAppDownloadSource(epIdx, {
     currentIdx: currentEpIdx(),
+    activeEpisode,
+    mediaStarted,
     currentSource,
     currentLine: currentLineKey,
     showId: show.id,

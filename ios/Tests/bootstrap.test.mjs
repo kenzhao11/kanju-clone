@@ -2163,7 +2163,8 @@ test('a late delete success never removes a newer download of the same episode',
     state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
     const message = state.messages.at(-1);
     assert.equal(message.action, 'deleteDownload');
-    assert.equal(typeof message.deleteGen, 'number', '删除请求要带代次');
+    assert.equal(typeof message.deleteGen, 'string', '删除请求要带跨重载不复用的代次 token');
+    assert.ok(message.deleteGen.length > 0);
     return { state, gen: message.deleteGen };
   });
   await new Promise((resolve) => setTimeout(resolve, 5300));
@@ -2198,11 +2199,42 @@ test('a delete result carrying another delete generation does not settle the cur
     seededDoneRow(state);
     state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
     const gen = state.messages.at(-1).deleteGen;
-    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: gen + 7 });
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: gen + '-other' });
     assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0);
     assert.doesNotMatch(state.toastText(), /已删除/, '代次对不上不能当成这次删除成功');
     state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: gen });
     assert.match(state.toastText(), /已删除/);
     assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 0);
+  }
+});
+
+test('delete generation tokens never collide across a page reload', () => {
+  const make = (android) => {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    if (android) state.window.__zhuijuAndroidNativeActions.deleteDownload = true;
+    state.ready();
+    seededDoneRow(state);
+    state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+    return state;
+  };
+  for (const android of [false, true]) {
+    /* 旧页面删过一次（还没回结果），页面重载成新页面后再删同一集。 */
+    const first = make(android);
+    const oldGen = first.messages.at(-1).deleteGen;
+    const second = make(android);
+    const newGen = second.messages.at(-1).deleteGen;
+    assert.notEqual(oldGen, newGen, '重载后新旧删除代次不能相同');
+    /* 旧删除的迟到成功回执（带旧代次）不能当成新页面这次删除的确认。 */
+    second.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: oldGen });
+    assert.doesNotMatch(second.toastText(), /已删除/, '旧代次的回执不能结算新页面的待删');
+    assert.equal((second.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') >= 0, true, '新页面这次删除还在等自己的回执，墓碑不能被旧回执改掉');
+    second.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: newGen });
+    assert.match(second.toastText(), /已删除/);
+    assert.equal(JSON.parse(second.storage['kj-ios-downloads']).shows.length, 0);
   }
 });

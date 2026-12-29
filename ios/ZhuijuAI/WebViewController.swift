@@ -1059,8 +1059,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         let showId = body["showId"] as? String ?? ""
         let epKey = body["epKey"] as? String ?? ""
         let fileURL = body["path"] as? String
-        /* 删除请求代次：网页靠它认出迟到的成功回执只对应当时那条旧记录。 */
-        let deleteGen = (body["deleteGen"] as? NSNumber)?.intValue ?? Int(body["deleteGen"] as? String ?? "") ?? 0
+        /* 删除请求代次（跨页面重载不复用的 token，原样回传）：网页靠它认出迟到的成功回执只对应当时那条旧记录。 */
+        let deleteGen = body["deleteGen"] as? String ?? ""
         /* 删的就是正在播的那一集：先停播，否则播放器还占着文件，删了也白删。 */
         if let target = MediaDownloader.fileURL(forStoredPath: fileURL) {
             stopLocalPlayback(of: target)
@@ -1201,7 +1201,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     }
 
     /// 删除结果回给网页：成功才让那一行消失；失败时网页清掉自己的墓碑，把这一行放回去。
-    private func sendDeleteResult(ok: Bool, id: String?, showId: String, epKey: String, reason: String, record: [String: Any]?, deleteGen: Int) {
+    private func sendDeleteResult(ok: Bool, id: String?, showId: String, epKey: String, reason: String, record: [String: Any]?, deleteGen: String) {
         var payload: [String: Any] = [
             "ok": ok,
             "id": id ?? "",

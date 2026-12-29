@@ -221,3 +221,37 @@ test('a cancelled job callback never writes a deleted record back', () => {
   );
   assert.match(section, /current\.status == "running", !Self\.isDeleted\(current\)/, '只有还在下载且没被删的记录才写终态');
 });
+
+/* 删除下载后文件还在：iOS 原生同一条路要能删「空 id + 有 path」「空 id + 空 path（排队行）」，
+   快照还要把文件已不在的 done 行标成 fileMissing，网页才能标「文件丢失」。 */
+test('iOS delete survives an empty task id and an empty path, and snapshot flags missing files', () => {
+  const snapshotStart = downloaderSource.indexOf('private static func snapshot()');
+  const snapshotEnd = downloaderSource.indexOf('下载目录里所有普通文件的大小之和', snapshotStart);
+  assert.ok(snapshotStart > 0 && snapshotEnd > snapshotStart, '找不到 snapshot()');
+  const snapshotSection = downloaderSource.slice(snapshotStart, snapshotEnd);
+  assert.match(snapshotSection, /"fileMissing": fileMissing/, '快照要带 fileMissing');
+  assert.match(snapshotSection, /FileManager\.default\.fileExists\(atPath:/, '按真实文件判断文件还在不在');
+  assert.match(snapshotSection, /record\.status == "done"/, '只对 done 行判断');
+
+  const removeStart = downloaderSource.indexOf('static func removeDownloadedFile(at path: String?)');
+  const removeEnd = downloaderSource.indexOf('private static func deleteEpisode(id: String?', removeStart);
+  assert.ok(removeStart > 0 && removeEnd > removeStart, '找不到 removeDownloadedFile');
+  const removeSection = downloaderSource.slice(removeStart, removeEnd);
+  assert.match(removeSection, /!raw\.isEmpty else \{ return true \}/, 'path 为空时没有文件要删，按成功处理（排队行取消）');
+
+  const deleteStart = downloaderSource.indexOf('private static func deleteEpisode(id: String?, showId: String, epKey: String)');
+  const deleteEnd = downloaderSource.indexOf('暂停一整部剧', deleteStart);
+  assert.ok(deleteStart > 0 && deleteEnd > deleteStart, '找不到 deleteEpisode');
+  const deleteSection = downloaderSource.slice(deleteStart, deleteEnd);
+  assert.match(deleteSection, /let sameId = !\(id \?\? ""\)\.isEmpty && record\.id == id/, '空 id 不匹配任何记录，但不拦删除');
+  assert.match(deleteSection, /let sameEpisode = !showId\.isEmpty && !epKey\.isEmpty/, 'id 为空时按 showId+epKey 删记录');
+
+  const handlerStart = source.indexOf('fileprivate func deleteDownloadedEpisode');
+  const handlerEnd = source.indexOf('private func downloadRecord', handlerStart);
+  assert.ok(handlerStart > 0 && handlerEnd > handlerStart, '找不到 deleteDownloadedEpisode');
+  const handler = source.slice(handlerStart, handlerEnd);
+  assert.match(handler, /let taskId = body\["id"\] as\? String/, '空 id 照样接');
+  assert.doesNotMatch(handler, /taskId\.isEmpty|id\.isEmpty/, 'id 为空不能拦删除');
+  assert.match(handler, /removeDownloadedFile\(at: fileURL\)/, '按 path 删文件（path 为空由 removeDownloadedFile 当成功）');
+  assert.match(handler, /deleteEpisode\(id: taskId, showId: showId, epKey: epKey\)/, '按 showId+epKey 兜底删记录');
+});

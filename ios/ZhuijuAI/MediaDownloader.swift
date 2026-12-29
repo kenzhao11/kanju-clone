@@ -1327,6 +1327,10 @@ final class MediaDownloader: NSObject {
         records = loadRecords()
         return records.filter { !Self.isDeleted($0) }.map { record -> [String: Any] in
             let showId = record.showId ?? ""
+            /* 库里写着 done、文件却已经不在：标上 fileMissing，网页据此标成「文件丢失」而不是已下载。 */
+            let storedURL = fileURL(forStoredPath: record.path)
+            let fileMissing = record.status == "done"
+                && (storedURL.map { !FileManager.default.fileExists(atPath: $0.path) } ?? true)
             return [
                 "id": record.id,
                 "showId": showId,
@@ -1344,6 +1348,7 @@ final class MediaDownloader: NSObject {
                 "showTotal": record.meta["total"] ?? "",
                 "line": record.meta["line"] ?? "",
                 "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
+                "fileMissing": fileMissing,
             ]
         }
     }

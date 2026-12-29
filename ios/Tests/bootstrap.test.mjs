@@ -488,8 +488,10 @@ function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storage
     storage['kj-auth-token'] = 'test-token';
     storage['kj-auth-user'] = JSON.stringify({ id: 7, username: 'kenzhao11' });
   }
+  const logs = [];
   const context = vm.createContext({ window, document, navigator, URL, URLSearchParams, Request, Response, AbortSignal, AbortController, DOMException,
     MutationObserver: MockMutationObserver,
+    console: { info(...args) { logs.push(args.map(String).join(' ')); }, warn() {}, error() {}, log() {} },
     setInterval(callback, delay) { const timer = setInterval(callback, delay); timer.unref(); return timer; },
     clearInterval,
     setTimeout, clearTimeout, localStorage: {
@@ -502,7 +504,7 @@ function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storage
     window.__zhuijuAndroidNativeActions = { downloadBatch: true };
   }
   vm.runInContext(android ? androidSource : source, context);
-  return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player, playerControls,
+  return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player, playerControls, logs,
     hint, epButtons, epGrid, epMore, mediaProto, days, dayButtons, observers, loginTrigger, storage,
     elementProto, get elementFullscreenCalls() { return elementFullscreenCalls; },
     settingsPanel, lineBar, tabRow, tabButtons, clicked, sbName, sbSub, acctName, tabbar, settingsTrigger,
@@ -2114,4 +2116,35 @@ test('a done record whose file is gone is marked missing and no longer counts as
     assert.equal(lost.querySelector('.ip-epbody').getAttribute('data-ios-act'), null);
     assert.equal(state.messages.filter((message) => message.action === 'deleteDownload').length, 0, '文件丢失不等于标记删除，不许删文件');
   }
+});
+
+/* 下载解析计时日志（[dl-resolve]）：真机排查要能看出每条线花了多久、重试几次、有没有去探。 */
+test('download resolve logs one [dl-resolve] record per line with timing, retries, probe and result', async () => {
+  const state = fixture({ episodes: [0], newDownloadUI: true });
+  state.window.__zhuijuResolveRetryDelaysMs = [1, 1];
+  state.ready();
+  state.click(state.siteDownload);
+  state.replies.push(json({ error: 'busy', retryable: true }, 503));
+  state.replies.push(json({ showId: 'fixture', idx: 0, kind: 'mp4', url: 'https://media.example/0.mp4', verified: false }));
+  state.replies.push(new Response('', { status: 403 }));
+  state.replies.push(json({ showId: 'fixture', idx: 0, kind: 'mp4', url: 'https://media.example/strict-0.mp4', verified: true }));
+  state.click(state.document.getElementById('iosDlCell6-0'));
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  const lines = state.logs.filter((text) => text.startsWith('[dl-resolve] ')).map((text) => JSON.parse(text.slice('[dl-resolve] '.length)));
+  const lineLogs = lines.filter((entry) => entry.stage === 'line');
+  assert.equal(lineLogs.length, 1, '每条线一条日志');
+  const record = lineLogs[0];
+  assert.equal(record.ep, '0');
+  assert.equal(typeof record.label, 'string');
+  assert.equal(record.strict, true, '探到死链后走了 strict');
+  assert.equal(record.http, 200, '记录最后一次 HTTP 状态');
+  assert.equal(record.requests, 3, '503 重试一次 + 非 strict 一次 + strict 一次');
+  assert.equal(record.retries, 1, '重试次数只数重试的那次');
+  assert.equal(record.probed, true, 'verified=false 要去探一次');
+  assert.equal(record.ok, true, '最后成功');
+  assert.equal(typeof record.ms, 'number');
+  const episode = lines.find((entry) => entry.stage === 'episode');
+  assert.ok(episode, '每集还要有一条汇总');
+  assert.equal(episode.ok, true);
+  assert.equal(typeof episode.strategy, 'string');
 });

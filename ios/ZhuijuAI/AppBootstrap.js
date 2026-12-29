@@ -1872,13 +1872,26 @@
       }).catch(function () { return [{ lineKey: fallbackLine, label: fallbackLine }]; });
   }
   function resolveDownloadEpisode(showIdValue, key, fallbackLine, failedLine) {
+    var startedAt = Date.now();
+    var lineAttempts = 0;
+    /* 每集一条汇总日志：走了哪条路、总共几轮、最后成没成、花了多久。真机排查用。 */
+    function finish(result, strategy) {
+      dlResolveLog({
+        stage: 'episode', show: String(showIdValue || ''), ep: String(key), strategy: strategy, attempts: lineAttempts,
+        ok: !!(result && result.url), line: String((result && (result.line || result.lineLabel)) || ''),
+        reason: String((result && result.reason) || ''), ms: Date.now() - startedAt
+      });
+      return result;
+    }
     function tryLines(lines, initialFailures) {
       function attempt(index, failures) {
         if (index >= lines.length) return Promise.resolve({ reason: failures.length ? failures.join('；') : '本集暂无可下载线路' });
         var candidate = lines[index];
         var line = downloadLineId(candidate);
-        return resolveEpisodeUrl(showIdValue, key, line).then(function (result) {
-          if (result && result.url) return Object.assign({}, result, { line: line, lineLabel: String(candidate.label || line) });
+        var lineLabel = String(candidate.label || line);
+        lineAttempts += 1;
+        return resolveEpisodeUrl(showIdValue, key, line, lineLabel).then(function (result) {
+          if (result && result.url) return Object.assign({}, result, { line: line, lineLabel: lineLabel });
           failures.push(String(candidate.label || line || '其他线路') + '：' + String(result && result.reason || '解析失败'));
           return attempt(index + 1, failures);
         });
@@ -1886,18 +1899,22 @@
       return attempt(0, initialFailures || []);
     }
     if (failedLine) {
-      return resolveEpisodeUrl(showIdValue, key, failedLine).then(function (result) {
+      lineAttempts += 1;
+      return resolveEpisodeUrl(showIdValue, key, failedLine, failedLine).then(function (result) {
         if (result && result.url) return Object.assign({}, result, { line: failedLine, lineLabel: result.lineLabel || failedLine });
         var failure = String(result && result.reason || '解析失败');
         return downloadLinesForEpisode(showIdValue, key, '').then(function (lines) {
           return tryLines(lines.filter(function (candidate) { return downloadLineId(candidate) !== String(failedLine); }), [failedLine + '：' + failure]);
         });
-      });
+      }).then(function (result) { return finish(result, 'legacy-refresh'); });
     }
     return downloadLinesForEpisode(showIdValue, key, fallbackLine).then(function (lines) {
-      if (!lines.length) return resolveEpisodeUrl(showIdValue, key, fallbackLine);
+      if (!lines.length) {
+        lineAttempts += 1;
+        return resolveEpisodeUrl(showIdValue, key, fallbackLine, fallbackLine);
+      }
       return tryLines(lines, []);
-    });
+    }).then(function (result) { return finish(result, 'legacy'); });
   }
 
   /* 每集都向站点接口要真实片源（show + ep + 线路），并核对 showId/集号；
@@ -1945,10 +1962,23 @@
       else resolveWaiters.push(start);
     });
   }
-  function resolveEpisodeUrl(showIdValue, key, line) {
-    return runResolvesLimited(function () { return resolveEpisodeUrlUnlimited(showIdValue, key, line); });
+  /* ---------- 下载解析计时日志（[dl-resolve]，真机排查用，始终输出） ----------
+     每条线一条：线路标签、是否 strict、HTTP 状态、耗时、重试次数、是否去探了、最后结果。 */
+  function dlResolveLog(entry) {
+    try {
+      if (typeof console !== 'undefined' && console.info) console.info('[dl-resolve] ' + JSON.stringify(entry));
+    } catch (error) { /* 日志失败不影响解析 */ }
   }
-  function resolveEpisodeUrlUnlimited(showIdValue, key, line) {
+  function resolveEpisodeUrl(showIdValue, key, line, lineLabel) {
+    return runResolvesLimited(function () { return resolveEpisodeUrlUnlimited(showIdValue, key, line, lineLabel); });
+  }
+  function resolveEpisodeUrlUnlimited(showIdValue, key, line, lineLabel) {
+    var logStartedAt = Date.now();
+    var log = {
+      stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(line || ''),
+      label: String(lineLabel || line || ''), strict: false, http: 0, requests: 0, retries: 0,
+      probed: false, ok: false, reason: '', ms: 0
+    };
     /* /api/play 退避重试：402/429/500/502/503 或网络错误时，最多再试 2 次（5 秒、15 秒），
        还失败才标失败。延时可被测试夹具覆盖（window.__zhuijuResolveRetryDelaysMs），生产默认 5s/15s。 */
     function retryDelay(retriesLeft) {
@@ -1957,6 +1987,8 @@
       return new Promise(function (resolve) { setTimeout(resolve, delays[index]); });
     }
     function attempt(strict, retriesLeft) {
+      log.requests += 1;
+      if (strict) log.strict = true;
       var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
         + (line ? '&line=' + encodeURIComponent(line) : '') + (strict ? '&strict=1' : '');
       function validate(data) {
@@ -1973,9 +2005,11 @@
         return { url: media.href, kind: isHls ? 'hls' : 'mp4', verified: data.verified === true, reason: '' };
       }
       return window.fetch(query).then(function (response) {
+        if (response) log.http = response.status;
         if (!response || !response.ok) {
           var code = response ? response.status : 0;
           if (retriesLeft > 0 && (code === 402 || code === 429 || code === 500 || code === 502 || code === 503)) {
+            log.retries += 1;
             return retryDelay(retriesLeft).then(function () { return attempt(strict, retriesLeft - 1); });
           }
           return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
@@ -1984,13 +2018,17 @@
       }).catch(function () {
         /* fetch/读 JSON 失败（超时、断网）：退避后重试，还失败才标失败。
            自己造出的 {reason} 对象是正常返回、不是抛错，不会走进这里。 */
-        if (retriesLeft > 0) return retryDelay(retriesLeft).then(function () { return attempt(strict, retriesLeft - 1); });
+        if (retriesLeft > 0) {
+          log.retries += 1;
+          return retryDelay(retriesLeft).then(function () { return attempt(strict, retriesLeft - 1); });
+        }
         return { reason: '第' + key + '集解析失败' };
       });
     }
     batchResolving += 1;
     return attempt(false, 2).then(function (result) {
       if (!result.url || result.verified) return result;
+      log.probed = true;
       return probeTentativeUrl(result).then(function (alive) {
         if (alive !== false) return result;
         return attempt(true, 2).then(function (strictResult) {
@@ -2000,9 +2038,17 @@
       });
     }).catch(function () { return { reason: '第' + key + '集解析失败' }; }).then(function (result) {
       batchResolving = Math.max(0, batchResolving - 1);
+      log.ok = !!(result && result.url);
+      log.reason = String((result && result.reason) || '');
+      log.ms = Date.now() - logStartedAt;
+      dlResolveLog(log);
       return result;
     }, function (error) {
       batchResolving = Math.max(0, batchResolving - 1);
+      log.ok = false;
+      log.reason = String((error && error.message) || '解析失败');
+      log.ms = Date.now() - logStartedAt;
+      dlResolveLog(log);
       return { reason: '第' + key + '集解析失败' };
     });
   }

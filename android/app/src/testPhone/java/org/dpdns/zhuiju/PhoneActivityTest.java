@@ -331,6 +331,68 @@ public class PhoneActivityTest {
         assertTrue(output, output.contains("tests 5") && output.contains("pass 5"));
     }
 
+    /* 网页入口（window.__zhuijuDownloadSource）已解析好的地址：原生校验通过就直接入队，不再自己解析；
+       地址不合法（站点页面地址）才退回原生解析器。 */
+    @Test public void downloadBatchUsesProvidedWebSourceAndFallsBackWhenInvalid() throws Exception {
+        AtomicInteger resolverCalls = new AtomicInteger();
+        Field resolverField = PhoneActivity.class.getDeclaredField("episodeResolver");
+        resolverField.setAccessible(true);
+        resolverField.set(activity, (PhoneActivity.EpisodeResolver) (show, episode, line, title, label) -> {
+            resolverCalls.incrementAndGet();
+            return new JSONObject().put("showId", show).put("epKey", episode).put("url", "https://media.example/native-" + episode + ".mp4").put("kind", "mp4");
+        });
+        java.lang.reflect.Method handle = PhoneActivity.class.getDeclaredMethod("handleDownloadMessage", JSONObject.class);
+        handle.setAccessible(true);
+        Field queueField = PhoneActivity.class.getDeclaredField("downloadQueue");
+        queueField.setAccessible(true);
+        PhoneDownloadQueue queue = (PhoneDownloadQueue) queueField.get(activity);
+        JSONObject valid = new JSONObject().put("epKey", "0").put("epLabel", "第1集")
+                .put("url", "https://media.example/web-0.mp4").put("kind", "mp4").put("verified", "1")
+                .put("line", "official-v|1080P-官方V").put("lineLabel", "1080P-官方V");
+        JSONObject payload = new JSONObject().put("action", "downloadBatch")
+                .put("show", new JSONObject().put("id", "web-show").put("title", "测试剧").put("total", 2))
+                .put("items", new org.json.JSONArray().put(valid));
+        handle.invoke(activity, payload);
+        JSONObject stored = null;
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            org.json.JSONArray rows = queue.snapshot();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && "web-show".equals(row.optString("showId")) && "0".equals(row.optString("epKey"))) stored = row;
+            }
+            if (stored != null) break;
+            Thread.sleep(50);
+        }
+        assertNotNull("web-resolved item must be enqueued", stored);
+        assertEquals("https://media.example/web-0.mp4", stored.getString("url"));
+        assertEquals("1080P-官方V", stored.getString("lineLabel"));
+        assertEquals("native resolver must not run for a valid web source", 0, resolverCalls.get());
+        /* 页面地址不是媒体地址：校验不过，退回原生解析器。 */
+        JSONObject invalid = new JSONObject().put("epKey", "1").put("epLabel", "第2集")
+                .put("url", "https://zhuiju.dpdns.org/player/?id=web-show").put("kind", "mp4");
+        JSONObject second = new JSONObject().put("action", "downloadBatch")
+                .put("show", new JSONObject().put("id", "web-show").put("title", "测试剧").put("total", 2))
+                .put("items", new org.json.JSONArray().put(invalid));
+        handle.invoke(activity, second);
+        JSONObject fallback = null;
+        deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            org.json.JSONArray rows = queue.snapshot();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && "web-show".equals(row.optString("showId")) && "1".equals(row.optString("epKey"))) fallback = row;
+            }
+            if (fallback != null) break;
+            Thread.sleep(50);
+        }
+        assertNotNull("invalid web source must fall back to native resolver", fallback);
+        assertEquals("https://media.example/native-1.mp4", fallback.getString("url"));
+        assertEquals(1, resolverCalls.get());
+        queue.delete(stored.getString("id"));
+        queue.delete(fallback.getString("id"));
+    }
+
     @Test public void destroyClosesFullscreenAndRestoresCallback() {
         AtomicInteger hidden = new AtomicInteger();
         chrome.onShowCustomView(new View(activity), hidden::incrementAndGet);

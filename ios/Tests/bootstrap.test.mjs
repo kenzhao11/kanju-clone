@@ -2298,3 +2298,77 @@ test('a late native-origin delete ack only removes the row with the same native 
     assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 1);
   }
 });
+
+/* ---------- App 下载复用网页解析入口 window.__zhuijuDownloadSource ---------- */
+
+test('the download entry supplies the source and the app stops calling /api/play for the current episode', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true });
+    state.ready();
+    state.click(state.siteDownload);
+    state.window.__zhuijuDownloadSource = async (epIdx) => ({
+      url: 'https://media.example/live-0.mp4', kind: 'mp4', showId: 'fixture', idx: Number(epIdx),
+      line: 'official-v|1080P-官方V', label: '1080P-官方V', verified: true, via: 'current',
+    });
+    state.click(state.document.getElementById('iosDlCell6-0'));
+    await settle();
+    assert.equal(state.calls.filter((c) => String(c.input).includes('/api/play')).length, 0, '当前集复用正在播地址，不再发 /api/play: android=' + android);
+    assert.equal(state.calls.filter((c) => String(c.input).includes('/api/lines')).length, 0, '也不再拉 /api/lines');
+    const batch = state.messages.filter((m) => m.action === 'downloadBatch').at(-1);
+    assert.ok(batch, '解析结果要入队: android=' + android);
+    assert.equal(batch.items[0].url, 'https://media.example/live-0.mp4');
+    assert.equal(batch.items[0].kind, 'mp4');
+    assert.equal(batch.items[0].lineLabel, '1080P-官方V');
+    assert.equal(batch.items[0].epKey, '0');
+  }
+});
+
+test('an invalid address from the download entry is never enqueued', async () => {
+  const badCases = [
+    { name: '页面地址', url: 'https://zhuiju.dpdns.org/player/?id=fixture', kind: 'mp4' },
+    { name: '非 https', url: 'http://media.example/0.mp4', kind: 'mp4' },
+    { name: 'showId 不匹配', url: 'https://media.example/0.mp4', kind: 'mp4', showId: 'other-show' },
+    { name: '集号不匹配', url: 'https://media.example/0.mp4', kind: 'mp4', idx: 9 },
+    { name: 'kind 不支持', url: 'https://media.example/0.mp4', kind: 'flv' },
+    { name: '带用户名密码', url: 'https://user:pw@media.example/0.mp4', kind: 'mp4' },
+  ];
+  for (const android of [false, true]) {
+    for (const bad of badCases) {
+      const state = fixture({ android, episodes: [0], newDownloadUI: true });
+      state.ready();
+      state.click(state.siteDownload);
+      state.window.__zhuijuDownloadSource = async (epIdx) => ({ showId: 'fixture', idx: Number(epIdx), line: 'l', label: 'L', verified: true, ...bad });
+      state.click(state.document.getElementById('iosDlCell6-0'));
+      await settle();
+      assert.equal(state.messages.filter((m) => m.action === 'downloadBatch').length, 0, bad.name + ' 不能入队: android=' + android);
+      assert.equal(state.calls.filter((c) => String(c.input).includes('/api/play')).length, 0, '入口存在时不再自己解析: ' + bad.name);
+    }
+  }
+});
+
+test('without the web entry the app falls back to its own /api/play resolution', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true });
+    state.ready();
+    state.click(state.siteDownload);
+    assert.equal(typeof state.window.__zhuijuDownloadSource, 'undefined', '夹具模拟旧网页：没有入口');
+    if (android) {
+      /* 旧网页 + 安卓：仍旧只把 epKey 交给原生解析（不自己发 /api/play）。 */
+      state.click(state.document.getElementById('iosDlCell6-0'));
+      await settle();
+      const batch = state.messages.filter((m) => m.action === 'downloadBatch').at(-1);
+      assert.ok(batch, '安卓旧网页仍走原生解析');
+      assert.equal(batch.items[0].epKey, '0');
+      assert.equal(batch.items[0].url, undefined);
+      assert.equal(state.calls.filter((c) => String(c.input).includes('/api/play')).length, 0);
+    } else {
+      state.replies.push(json({ showId: 'fixture', idx: 0, kind: 'mp4', url: 'https://media.example/legacy-0.mp4', verified: true }));
+      state.click(state.document.getElementById('iosDlCell6-0'));
+      await settle();
+      assert.ok(state.calls.some((c) => String(c.input).includes('/api/play')), '没有入口时 iOS 退回旧的 /api/play 解析');
+      const batch = state.messages.filter((m) => m.action === 'downloadBatch').at(-1);
+      assert.ok(batch, '旧逻辑解析成功照样入队');
+      assert.equal(batch.items[0].url, 'https://media.example/legacy-0.mp4');
+    }
+  }
+});

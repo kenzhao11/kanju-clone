@@ -10,6 +10,7 @@ import { recordWatchedShow } from '../watch-history.js'
 import { proxyReady, proxyShowFresh, resolvePlay, reportPlaybackResult, fetchLines, fetchDanmaku, sendDanmaku, PROXY } from '../runtime.js'
 import { downloadEpisode, detectDownloadHost, episodeDownloadName, isUsableMediaUrl, EpisodeDownloadQueue, createSegmentLimiter, createDirectorySinkFactory, pickDownloadDirectory, isDownloadableEpisode, planEpisodeDownload, shouldShowControlBarDownload, directDownloadAction } from '../episode-download.js'
 import { iosDownloadMessage, rankDownloadLines, downloadLineKey } from '../download-line-policy.js'
+import { selectDownloadLines, resolveAppDownloadSource } from '../download-source.js'
 import { authReady, fetchShowProgress, flushSavedProgress, saveProgress } from '../auth.js'
 import { getSaved, setSaved, upsertDownloadRecord } from '../download-store.js'
 import { openSettings } from '../settings-panel.js'
@@ -1699,8 +1700,8 @@ function dlTaskState(epIdx) {
 async function nextSourceForEpisode(epIdx, triedLines) {
   await ensureLines(epIdx).catch(() => null)
   const tried = triedLines instanceof Set ? triedLines : new Set(triedLines || [])
-  const options = rankDownloadLines(lineOptions(epIdx))
-    .filter((o) => o.status !== 'dead' && o.status !== 'dup' && !tried.has(downloadLineKey(o)) && !tried.has(o.label))
+  const options = selectDownloadLines(lineOptions(epIdx))
+    .filter((o) => !tried.has(downloadLineKey(o)) && !tried.has(o.label))
   for (const candidate of options) {
     const resolved = await resolvePlay(show.id, epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
     if (resolved?.url && !resolved.error) {
@@ -1712,9 +1713,8 @@ async function nextSourceForEpisode(epIdx, triedLines) {
 
 async function resolveEpisodeSource(task) {
   await ensureLines(task.epIdx).catch(() => null)
-  const options = rankDownloadLines(lineOptions(task.epIdx))
-    .filter((o) => o.status !== 'dead' && o.status !== 'dup' && o.status !== 'member')
-  const candidates = options
+  /* 排序用 rankDownloadLines（旧断言钉住这个调用形态），过滤 dead/dup/member 用共享的 selectDownloadLines。 */
+  const candidates = selectDownloadLines(rankDownloadLines(lineOptions(task.epIdx)))
   const failures = []
   let needsLogin = false
   for (const candidate of candidates) {
@@ -1734,6 +1734,20 @@ async function resolveEpisodeSource(task) {
   throw new Error(failures.length ? `本集暂无可下载线路；试过线路：${failures.join('；')}` : '本集暂无可下载线路')
 }
 
+/* App 下载统一解析入口（bootstrap 优先调它，旧网页没有这个入口就自己解析）：
+   逻辑在 src/download-source.js：当前集且正在播的地址可用时直接复用 currentSource（不发 /api/play）；
+   其它集走网页下载同一套 resolveEpisodeSource（ensureLines 线路缓存 + selectDownloadLines 过滤/排序 + strict 解析）。 */
+window.__zhuijuDownloadSource = function (epIdx) {
+  return resolveAppDownloadSource(epIdx, {
+    currentIdx: currentEpIdx(),
+    currentSource,
+    currentLine: currentLineKey,
+    showId: show.id,
+    isUsableMediaUrl,
+    resolveSource: resolveEpisodeSource,
+  })
+}
+
 async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimiter, onSourceLabel }) {
   const result = await downloadEpisode(source, {
     title: show.title,
@@ -1745,8 +1759,7 @@ async function runQueuedEpisode(task, { signal, source, onProgress, resolveLimit
     confirmLargeDownload: (size) => window.confirm(`这一集约 ${(size / 1048576).toFixed(0)} MB，下载可能占用较多内存，继续吗？`),
     nextSource: (tried) => nextSourceForEpisode(task.epIdx, tried),
     reResolve: async () => {
-      const candidates = rankDownloadLines(lineOptions(task.epIdx))
-        .filter((o) => o.status !== 'dead' && o.status !== 'dup' && o.status !== 'member')
+      const candidates = selectDownloadLines(lineOptions(task.epIdx))
       for (const candidate of candidates) {
         const resolved = await resolvePlay(show.id, task.epIdx, lineKeyOf(candidate), { strict: true }).catch(() => null)
         if (resolved?.url && !resolved.error) return { url: resolved.url, kind: resolved.kind || '', label: candidate.label, lineKey: downloadLineKey(candidate) }

@@ -2009,6 +2009,25 @@
       });
       return result;
     }
+    /* 新版网页（player.js）提供统一解析入口：当前集直接复用正在播的地址（不发 /api/play），
+       其它集走网页下载的线路过滤/排序/缓存。入口不存在（旧网页）时退回下面的旧逻辑。 */
+    var webEntry = typeof window.__zhuijuDownloadSource === 'function' ? window.__zhuijuDownloadSource : null;
+    if (webEntry) {
+      return Promise.resolve().then(function () { return webEntry(Number(key)); }).then(function (result) {
+        if (!result || !result.url) return { reason: String((result && (result.reason || result.error)) || ('第' + key + '集暂无可下载线路')) };
+        /* 入口返回的地址仍然要过现有校验：showId/idx/kind/https/不是网页地址。 */
+        var checked = validatePlaySource(showIdValue, key, { showId: result.showId, idx: result.idx, kind: result.kind, url: result.url, verified: result.verified === true });
+        if (!checked.url) {
+          dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: false, reason: checked.reason, ms: Date.now() - startedAt, via: result.via || 'web-entry' });
+          return { reason: checked.reason };
+        }
+        lineAttempts += 1;
+        dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.lineLabel || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: true, reason: '', ms: Date.now() - startedAt, via: result.via || 'web-entry' });
+        return { url: checked.url, kind: checked.kind, verified: checked.verified, line: String(result.line || ''), lineLabel: String(result.label || result.lineLabel || '') };
+      }).catch(function (error) {
+        return { reason: (error && error.message) || ('第' + key + '集解析失败') };
+      }).then(function (result) { return finish(result, 'web-entry'); });
+    }
     function tryLines(lines, initialFailures) {
       function attempt(index, failures) {
         if (index >= lines.length) return Promise.resolve({ reason: failures.length ? failures.join('；') : '本集暂无可下载线路' });
@@ -2098,6 +2117,21 @@
   function resolveEpisodeUrl(showIdValue, key, line, lineLabel) {
     return runResolvesLimited(function () { return resolveEpisodeUrlUnlimited(showIdValue, key, line, lineLabel); });
   }
+  /* /api/play（或网页入口）返回的地址校验：showId/idx 必须对得上，kind 只认 mp4/hls，
+     必须是 https（allowedMediaOrigin）、不带用户名密码、不是站点页面地址。 */
+  function validatePlaySource(showIdValue, key, data) {
+    if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
+    if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key)) {
+      return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
+    }
+    if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
+    var media;
+    try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
+    if (!allowedMediaOrigin(media) || media.username || media.password || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
+    /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
+    var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
+    return { url: media.href, kind: isHls ? 'hls' : 'mp4', verified: data.verified === true, reason: '' };
+  }
   function resolveEpisodeUrlUnlimited(showIdValue, key, line, lineLabel) {
     var logStartedAt = Date.now();
     var log = {
@@ -2117,19 +2151,6 @@
       if (strict) log.strict = true;
       var query = '/api/play?show=' + encodeURIComponent(showIdValue) + '&ep=' + encodeURIComponent(key)
         + (line ? '&line=' + encodeURIComponent(line) : '') + (strict ? '&strict=1' : '');
-      function validate(data) {
-        if (!data || data.error) return { reason: '第' + key + '集没有可用片源' };
-        if (String(data.showId) !== String(showIdValue) || Number(data.idx) !== Number(key)) {
-          return { reason: '第' + key + '集片源与选集不匹配，已跳过' };
-        }
-        if (data.kind !== 'mp4' && data.kind !== 'hls') return { reason: '第' + key + '集线路类型不支持下载' };
-        var media;
-        try { media = new URL(data.url); } catch (error) { return { reason: '第' + key + '集地址无效' }; }
-        if (!allowedMediaOrigin(media) || media.username || media.password || isPageUrl(media.href)) return { reason: '第' + key + '集没有解析到真实视频地址' };
-        /* HLS 清单（kind=hls 或以 .m3u8 结尾）交给原生逐片下载；MP4 直链走原来的整文件下载。 */
-        var isHls = data.kind === 'hls' || /\.m3u8(?:[?#]|$)/i.test(media.href);
-        return { url: media.href, kind: isHls ? 'hls' : 'mp4', verified: data.verified === true, reason: '' };
-      }
       return window.fetch(query).then(function (response) {
         if (response) log.http = response.status;
         if (!response || !response.ok) {
@@ -2140,7 +2161,7 @@
           }
           return { reason: '第' + key + '集解析失败（' + (response ? response.status : '无响应') + '）' };
         }
-        return response.json().then(validate);
+        return response.json().then(function (data) { return validatePlaySource(showIdValue, key, data); });
       }).catch(function () {
         /* fetch/读 JSON 失败（超时、断网）：退避后重试，还失败才标失败。
            自己造出的 {reason} 对象是正常返回、不是抛错，不会走进这里。 */
@@ -2198,6 +2219,29 @@
       }
       if (!requests.length) return Promise.resolve(0);
             for (var o = 0; o < requests.length; o++) { var pendingTask = null; for (var w = 0; w < queueTasks.length; w++) { if (String(queueTasks[w].showId || '') === String(id) && String(queueTasks[w].epKey) === String(requests[o].epKey)) { pendingTask = queueTasks[w]; break; } } if (!pendingTask) { pendingTask = {id: 'dl-' + (id || 'ep') + '-' + requests[o].epKey + '-pending-' + o, showId: id, epKey: requests[o].epKey}; queueTasks.push(pendingTask); } pendingTask.pending = true; pendingTask.pendingAt = Date.now(); pendingTask.status = 'queued'; pendingTask.epLabel = requests[o].epLabel; pendingTask.title = String(meta.title || ''); pendingTask.name = safeName(String(meta.title || '未命名') + ' ' + requests[o].epLabel) + '.mp4'; pendingTask.received = 0; pendingTask.total = 0; pendingTask.path = ''; pendingTask.size = 0; pendingTask.reason = ''; } saveQueue(); renderDownloadLibrary(); syncDownloadPage();
+      /* 新版网页提供统一解析入口时：和 iOS 一样先走 resolveDownloadEpisode（当前集复用正在播地址、其它集走网页线路过滤/排序），再把解析好的地址交给原生；旧网页没有入口就保持原生自行解析。 */
+      if (typeof window.__zhuijuDownloadSource === 'function') {
+        announce('正在解析所选剧集…');
+        return Promise.all(requests.map(function (request) {
+          return resolveDownloadEpisode(id, request.epKey, request.line).then(function (result) { return { request: request, result: result }; });
+        })).then(function (rows) {
+          var items = [];
+          for (var i = 0; i < rows.length; i++) {
+            var request = rows[i].request, result = rows[i].result;
+            if (!result || !result.url) {
+              for (var f = 0; f < queueTasks.length; f++) {
+                if (queueTasks[f] && String(queueTasks[f].showId || '') === String(id) && String(queueTasks[f].epKey) === String(request.epKey)) { queueTasks[f].status = 'failed'; queueTasks[f].reason = (result && result.reason) || '片源解析失败'; break; }
+              }
+              continue;
+            }
+            items.push({ id: 'dl-' + (id || 'ep') + '-' + request.epKey + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), showId: id, epKey: request.epKey, epLabel: request.epLabel, title: meta.title || '', url: result.url, kind: result.kind || 'mp4', verified: result.verified === true ? '1' : '', referer: window.location.origin, line: result.line || request.line || '', lineLabel: result.lineLabel || '', resolvedAt: String(Math.round(Date.now() / 1000)), name: safeName(String(meta.title || '未命名') + ' ' + request.epLabel) + (result.kind === 'hls' ? '.mp4' : extensionOf(result.url)) });
+          }
+          saveQueue(); renderDownloadLibrary(); syncDownloadPage();
+          if (items.length) postNative({ action: 'downloadBatch', show: { id: id, title: meta.title || '', cover: meta.cover || '', total: total }, items: items });
+          announce(items.length ? ('已加入下载队列：' + items.length + ' 集') : '这些集都没有可下载的片源');
+          return items.length;
+        });
+      }
       postNative({action:'downloadBatch',show:{id:id,title:meta.title || '',cover:meta.cover || '',total:total},items:requests});
       announce('正在向本站核验所选剧集…');
       return Promise.resolve(requests.length);

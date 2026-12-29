@@ -252,7 +252,28 @@ public final class PhoneActivity extends Activity {
                     if (item == null) continue;
                     String ep = item.optString("epKey", "");
                     try {
-                        JSONObject resolved = episodeResolver.resolve(showId, ep, item.optString("line", ""), title, item.optString("epLabel"));
+                        /* 网页入口（window.__zhuijuDownloadSource）已解析好的地址：过同一套 validateResolution 校验
+                           （showId/idx/kind/https/无用户信息/不是站点页面）后直接用，不再自己重新解析；
+                           旧网页没带 url 或校验不过，仍由原生解析器解析。 */
+                        JSONObject resolved = null;
+                        String providedUrl = item.optString("url", "");
+                        if (!providedUrl.isEmpty()) {
+                            try {
+                                JSONObject source = new JSONObject();
+                                source.put("showId", showId); source.put("idx", Integer.parseInt(ep)); source.put("epKey", ep);
+                                source.put("kind", item.optString("kind", "")); source.put("url", providedUrl);
+                                source.put("verified", "1".equals(item.optString("verified", "")) || "true".equals(item.optString("verified", "")));
+                                JSONObject checked = PhoneDownloadResolver.validateResolution(showId, ep, source.toString());
+                                if (checked != null) {
+                                    checked.put("title", title == null ? "" : title);
+                                    checked.put("epLabel", item.optString("epLabel", ""));
+                                    checked.put("line", item.optString("line", ""));
+                                    checked.put("lineLabel", item.optString("lineLabel", item.optString("line", "")));
+                                    resolved = checked;
+                                }
+                            } catch (Exception ignoredProvided) { resolved = null; }
+                        }
+                        if (resolved == null) resolved = episodeResolver.resolve(showId, ep, item.optString("line", ""), title, item.optString("epLabel"));
                         resolved.put("cover", show == null ? "" : show.optString("cover", ""));
                         resolved.put("showTotal", show == null ? 0 : show.optInt("total", 0));
                         synchronized (downloadLifecycleLock) {

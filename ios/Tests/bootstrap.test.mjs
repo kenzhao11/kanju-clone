@@ -2027,22 +2027,34 @@ test('a failed delete puts the row back with its native id and name intact', () 
 });
 
 test('a delete with no native answer within a few seconds puts the row back and reports failure', async () => {
-  const state = fixture({ episodes: [0], newDownloadUI: true, seed: {
-    'kj-ios-downloads': JSON.stringify({ shows: [{
-      id: 'fixture', title: '测试剧', total: 2,
-      eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
-    }] }),
-  } });
-  state.ready();
-  seededDoneRow(state);
-  state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
-  assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0);
+  const states = [false, true].map((android) => {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    if (android) state.window.__zhuijuAndroidNativeActions.deleteDownload = true;
+    state.ready();
+    seededDoneRow(state);
+    state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0);
+    return state;
+  });
   await new Promise((resolve) => setTimeout(resolve, 5300));
-  assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 1, '超时没回结果必须把这一行放回来');
-  assert.match(state.toastText(), /删除失败/, '要提示删除失败');
-  const saved = JSON.parse(state.storage['kj-ios-downloads']);
-  assert.equal(saved.shows[0].eps[0].id, 'native-a');
-  assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') < 0, true, '超时也要撤掉墓碑');
+  for (const state of states) {
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 1, '超时没回结果必须把这一行放回来');
+    assert.match(state.toastText(), /删除失败/, '要提示删除失败');
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    assert.equal(saved.shows[0].eps[0].id, 'native-a');
+    assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') < 0, true, '超时也要撤掉墓碑');
+    /* 迟到成功：超时已把行放回片库，原生随后回 ok=true——文件确实删了，恢复回去的记录必须再拿掉并重新写墓碑。 */
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0' });
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0, '迟到成功要把恢复的行清掉');
+    assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 0, '片库里不能留下「已下载」但文件已删的记录');
+    assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') >= 0, true, '迟到成功要重新写墓碑挡住旧回调');
+    assert.match(state.toastText(), /已删除/);
+  }
 });
 
 test('startup snapshot re-issues a delete once for tombstoned leftovers and never touches other files', () => {

@@ -1105,6 +1105,26 @@
     pendingDeletes[pendingKey] = entry;
   }
 
+  /* 从片库里去掉这一集（删掉空壳剧名）；返回是否真的删掉了记录。 */
+  function libraryRemoveEpisode(showId, key) {
+    var library = readLibrary();
+    var shows = library.shows;
+    var removed = false;
+    for (var s = 0; s < shows.length; s++) {
+      if (String(shows[s].id) !== String(showId)) continue;
+      var keep = [];
+      for (var e = 0; e < shows[s].eps.length; e++) {
+        if (String(shows[s].eps[e].key) === String(key)) removed = true;
+        else keep.push(shows[s].eps[e]);
+      }
+      shows[s].eps = keep;
+    }
+    var next = [];
+    for (var i = 0; i < shows.length; i++) if (shows[i].eps.length) next.push(shows[i]);
+    if (removed) writeLibrary({ shows: next });
+    return removed;
+  }
+
   function finishPendingDelete(pendingKey, ok, reason, payload) {
     var pending = pendingDeletes[pendingKey];
     if (pending) {
@@ -1114,6 +1134,21 @@
     if (ok) {
       var reissued = readReissuedDeletes();
       if (reissued[pendingKey]) { delete reissued[pendingKey]; writeReissuedDeletes(reissued); }
+      /* 迟到成功（超时/失败已把那一行放回片库，原生这才回 ok）：文件真的删掉了，
+         必须把恢复回去的记录再拿掉并重新写墓碑，否则会显示「已下载」但文件已删。 */
+      if (!pending) {
+        var parts = String(pendingKey).split('|');
+        var lateShow = parts.shift() || String((payload && payload.showId) || '');
+        var lateKey = parts.join('|') || String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
+        if (lateShow && lateKey) {
+          markDeletedEpisode(lateShow, lateKey);
+          if (libraryRemoveEpisode(lateShow, lateKey)) {
+            renderDownloadLibrary();
+            renderMinePageIfOpen();
+            syncDownloadPage();
+          }
+        }
+      }
       announce('已删除这一集和它的文件');
       return true;
     }

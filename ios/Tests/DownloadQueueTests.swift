@@ -36,7 +36,9 @@ final class DownloadQueueTests: XCTestCase {
         total: Int64 = 0,
         at: Double = 0,
         path: String = "",
-        url: String? = nil
+        url: String? = nil,
+        resumeData: String? = nil,
+        retryCount: Int? = nil
     ) -> MediaDownloader.Record {
         var record = MediaDownloader.Record(
             id: id,
@@ -57,6 +59,8 @@ final class DownloadQueueTests: XCTestCase {
         )
         record.showId = showId
         record.epKey = epKey
+        record.resumeData = resumeData
+        record.retryCount = retryCount
         return record
     }
 
@@ -68,6 +72,52 @@ final class DownloadQueueTests: XCTestCase {
         guard let data = UserDefaults.standard.data(forKey: key),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return list.first { $0["id"] as? String == id }
+    }
+
+    // MARK: - 网络重试状态机（不碰真实网络）
+
+    func testNetworkRetryRecordPersistsResumeDataAndKeepsProgress() throws {
+        let resume = Data([1, 2, 3]).base64EncodedString()
+        try write([record("resume", status: "queued", received: 682_000_000, total: 682_000_000, resumeData: resume, retryCount: 1)])
+        let saved = try XCTUnwrap(saved("resume"))
+        XCTAssertEqual(saved["resumeData"] as? String, resume)
+        XCTAssertEqual(saved["received"] as? Int64, 682_000_000)
+        XCTAssertEqual(saved["retryCount"] as? Int, 1)
+    }
+
+    func testNetworkRetryWithoutResumeDataStartsFromPersistedBytesAndCountsAttempt() throws {
+        try write([record("fresh", status: "queued", received: 123, total: 1000, retryCount: 2)])
+        let saved = try XCTUnwrap(saved("fresh"))
+        XCTAssertNil(saved["resumeData"] as? String)
+        XCTAssertEqual(saved["received"] as? Int64, 123, "没有 resumeData 也不能在重试排队前把进度归零")
+        XCTAssertEqual(saved["retryCount"] as? Int, 2)
+    }
+
+    func testNetworkRetryLimitIsThreeAndTerminalFailureIsAfterTheThirdAttempt() {
+        XCTAssertEqual(MediaDownloader.maxNetworkRetries, 3)
+        XCTAssertEqual(MediaDownloader.retryDelays, [2, 10, 30])
+    }
+
+    func testPausedCancelledAndDeletedRecordsCannotBeRestartedByRetry() throws {
+        try write([
+            record("paused", status: "paused", resumeData: Data([1]).base64EncodedString(), retryCount: 1),
+            record("cancelled", status: "cancelled", retryCount: 1),
+            record("deleted", status: "cancelled", retryCount: 1),
+        ])
+        let downloader = MediaDownloader()
+        downloader.restore()
+        XCTAssertEqual(saved("paused")?["status"] as? String, "paused")
+        XCTAssertEqual(saved("cancelled")?["status"] as? String, "cancelled")
+        XCTAssertEqual(saved("deleted")?["status"] as? String, "cancelled")
+        downloader.cancel(silent: true)
+    }
+
+    func testHTTP4xxIsRefreshNotNetworkRetry() {
+        XCTAssertTrue(MediaDownloader.httpStatusNeedsRefresh(401))
+        XCTAssertTrue(MediaDownloader.httpStatusNeedsRefresh(403))
+        XCTAssertTrue(MediaDownloader.httpStatusNeedsRefresh(404))
+        XCTAssertTrue(MediaDownloader.httpStatusNeedsRefresh(410))
+        XCTAssertFalse(MediaDownloader.httpStatusNeedsRefresh(500))
     }
 
     // MARK: - 并发上限

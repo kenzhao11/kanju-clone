@@ -83,6 +83,11 @@ final class MediaDownloader: NSObject {
         /// 这部剧封面在本机的相对路径（相对 Documents，形如 `DownloadCovers/cover-1a2b.img`）。
         /// 同一部剧的每一集写的是同一份，旧记录没有这个字段，解码时按缺省处理。
         var coverPath: String? = nil
+        /// 网络自动重连状态（最多 3 次），持久化以便重启后继续。
+        var retryCount: Int? = nil
+        var averageSpeed: Double? = nil
+        var lastSpeedAt: Double? = nil
+        var lastSpeedBytes: Int64? = nil
     }
 
     /// 同一时刻最多跑几条：用户要的是「两集一起下」，不是把整部剧一起拉满。
@@ -147,6 +152,9 @@ final class MediaDownloader: NSObject {
     private static var movedFiles: [Int: [String: Any]] = [:]
     private static var lastProgressEventAt: [String: TimeInterval] = [:]
     private static var lastPersistAt: TimeInterval = 0
+    private static var retryWork: [String: DispatchWorkItem] = [:]
+    static let maxNetworkRetries = 3
+    static let retryDelays: [TimeInterval] = [2, 10, 30]
 
     var isBusy: Bool {
         Self.freshRecords().contains { $0.status == "running" || $0.status == "queued" }
@@ -1060,6 +1068,9 @@ final class MediaDownloader: NSObject {
             current.resumeData = nil
             current.reason = ""
             current.generation = (current.generation ?? 0) + 1
+            if current.retryCount == nil { current.retryCount = 0 }
+            if current.lastSpeedAt == nil { current.lastSpeedAt = Date().timeIntervalSince1970 }
+            if current.lastSpeedBytes == nil { current.lastSpeedBytes = current.received }
         }
         downloadTask.resume()
     }
@@ -1273,6 +1284,7 @@ final class MediaDownloader: NSObject {
                 events.append([
                     "event": "progress", "id": record.id,
                     "received": record.received, "total": record.total,
+                    "averageSpeed": record.averageSpeed ?? 0, "retryCount": record.retryCount ?? 0,
                     "showId": record.showId ?? "", "epKey": record.epKey ?? "",
                 ])
                 continue
@@ -1348,6 +1360,8 @@ final class MediaDownloader: NSObject {
                 "showTotal": record.meta["total"] ?? "",
                 "line": record.meta["line"] ?? "",
                 "lineLabel": record.meta["lineLabel"] ?? record.meta["line"] ?? "",
+                "averageSpeed": record.averageSpeed ?? 0,
+                "retryCount": record.retryCount ?? 0,
                 "fileMissing": fileMissing,
             ]
         }
@@ -1635,6 +1649,10 @@ final class MediaDownloader: NSObject {
             record.delivered = false
             record.resumeData = nil
             record.reason = ""
+            record.retryCount = 0
+            record.averageSpeed = nil
+            record.lastSpeedAt = nil
+            record.lastSpeedBytes = nil
         }
         if let finished = record(id) { notifyFinished(finished) }
         tasks.removeValue(forKey: id)
@@ -1791,7 +1809,50 @@ final class MediaDownloader: NSObject {
         }
     }
 
+    private static func shouldRetryNetwork(_ error: NSError) -> Bool {
+        guard error.domain == NSURLErrorDomain else { return false }
+        let nonRetryable = [NSURLErrorCancelled, NSURLErrorBadURL, NSURLErrorUnsupportedURL]
+        if nonRetryable.contains(error.code) { return false }
+        if let response = error.userInfo[NSURLErrorFailingURLErrorKey] as? HTTPURLResponse,
+           !(200...399).contains(response.statusCode) { return false }
+        if let response = error.userInfo["NSHTTPURLResponse"] as? HTTPURLResponse,
+           !(200...399).contains(response.statusCode) { return false }
+        return error.code != NSURLErrorUserAuthenticationRequired && error.code != NSURLErrorResourceUnavailable
+    }
+
+    private static func scheduleNetworkRetry(id: String, generation: Int, resumeData: Data?, error: NSError) {
+        guard let current = record(id), current.status == "running", !isDeleted(current) else { return }
+        let retry = current.retryCount ?? 0
+        guard retry < maxNetworkRetries else {
+            fail(id: id, failure: .network("网络中断（\(error.domain) \(error.code)），已重试 \(maxNetworkRetries) 次"))
+            return
+        }
+        let nextRetry = retry + 1
+        let foreground = UIApplication.shared.applicationState == .active ? "yes" : "no"
+        NSLog("[ApuDownload] id=%@ error=%@/%ld retry=%d resume=%@ foreground=%@", id, error.domain, error.code, nextRetry, resumeData != nil ? "yes" : "no", foreground)
+        let text = resumeData?.base64EncodedString()
+        update(id) { record in
+            record.retryCount = nextRetry
+            record.resumeData = text
+            record.reason = "网络中断，正在重连（\(nextRetry)/\(maxNetworkRetries)）"
+            record.status = "queued"
+        }
+        persist(force: true)
+        emitStateEvents()
+        retryWork[id]?.cancel()
+        let work = DispatchWorkItem {
+            records = loadRecords()
+            guard let current = record(id), current.status == "queued", !isDeleted(current), (current.generation ?? 0) == generation else { return }
+            retryWork.removeValue(forKey: id)
+            pump()
+        }
+        retryWork[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + retryDelays[min(nextRetry - 1, retryDelays.count - 1)], execute: work)
+    }
+
     private static func fail(id: String, failure: Failure) {
+        retryWork[id]?.cancel()
+        retryWork.removeValue(forKey: id)
         if let current = record(id), Self.isDeleted(current) { return }
         let before = record(id)
         let codeToRefresh = before.flatMap { refreshCode(for: failure, meta: $0.meta) }
@@ -1837,9 +1898,19 @@ extension MediaDownloader: URLSessionDownloadDelegate {
         totalBytesExpectedToWrite: Int64
     ) {
         guard let id = downloadTask.taskDescription, let current = Self.record(id), current.status == "running", !Self.isDeleted(current) else { return }
+        let now = Date().timeIntervalSince1970
         Self.update(id, force: false) { record in
             record.received = totalBytesWritten
             record.total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : record.total
+            let lastAt = record.lastSpeedAt ?? now
+            let lastBytes = record.lastSpeedBytes ?? totalBytesWritten
+            if now - lastAt >= 10 {
+                let speed = Double(max(0, totalBytesWritten - lastBytes)) / max(0.001, now - lastAt)
+                record.averageSpeed = speed
+                record.lastSpeedAt = now
+                record.lastSpeedBytes = totalBytesWritten
+                NSLog("[ApuDownload] id=%@ avgSpeed=%.0fB/s received=%lld total=%lld retry=%d foreground=%@", id, speed, totalBytesWritten, totalBytesExpectedToWrite, record.retryCount ?? 0, UIApplication.shared.applicationState == .active ? "yes" : "no")
+            }
         }
         Self.progressHandlers[id]?(totalBytesWritten, totalBytesExpectedToWrite)
         let now = Date().timeIntervalSince1970
@@ -1898,9 +1969,10 @@ extension MediaDownloader: URLSessionDownloadDelegate {
         if let error = error as NSError? {
             if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled {
                 Self.fail(id: id, failure: .cancelled)
+            } else if Self.shouldRetryNetwork(error), let current = Self.record(id) {
+                let resume = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+                Self.scheduleNetworkRetry(id: id, generation: current.generation ?? 0, resumeData: resume, error: error)
             } else {
-                /* 带上 domain/code：模拟器里 4097（nsurlsessiond 没起来）和真正的网络错误
-                   在设置面板里长得一样，排查时必须有据可依。 */
                 Self.fail(id: id, failure: .network("网络中断（\(error.domain) \(error.code)）: \(error.localizedDescription)"))
             }
             return

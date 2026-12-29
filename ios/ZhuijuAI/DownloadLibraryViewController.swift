@@ -29,6 +29,7 @@ struct DownloadLibraryItem {
     let path: String
     /// 这部剧封面在本机的相对路径（快照里的 `coverPath`），空串 = 还没有本地封面。
     let coverPath: String
+    let averageSpeed: Double
 
     init?(_ raw: [String: Any]) {
         guard let status = raw["status"] as? String, !status.isEmpty else { return nil }
@@ -45,6 +46,7 @@ struct DownloadLibraryItem {
         size = (raw["size"] as? NSNumber)?.int64Value ?? 0
         path = raw["path"] as? String ?? ""
         coverPath = raw["coverPath"] as? String ?? ""
+        averageSpeed = (raw["averageSpeed"] as? NSNumber)?.doubleValue ?? 0
     }
 
     /// 本机封面图：只认下载器落盘的 `DownloadCovers` 直接子项，读不出来就当没有。
@@ -90,8 +92,9 @@ struct DownloadLibraryItem {
     var statusText: String {
         switch status {
         case "running":
-            if let progress = fraction { return "下载中 " + DownloadLibraryFormat.percent(progress) }
-            return "下载中 · 已收 " + DownloadLibraryFormat.bytes(received)
+            let speed = averageSpeed > 0 ? " · " + DownloadLibraryFormat.bytes(Int64(averageSpeed)) + "/s" : ""
+            if let progress = fraction { return "下载中 " + DownloadLibraryFormat.percent(progress) + speed }
+            return "下载中 · 已收 " + DownloadLibraryFormat.bytes(received) + speed
         case "queued": return "排队中"
         case "paused":
             if let progress = fraction { return "已暂停 " + DownloadLibraryFormat.percent(progress) }

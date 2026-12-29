@@ -2372,3 +2372,20 @@ test('without the web entry the app falls back to its own /api/play resolution',
     }
   }
 });
+
+test('verified=false from the web entry is preserved so native keeps probe/strict validation', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true });
+    state.ready();
+    state.click(state.siteDownload);
+    state.window.__zhuijuDownloadSource = async () => ({
+      url: 'https://media.example/tentative.mp4', kind: 'mp4', showId: 'fixture', idx: 0,
+      line: 'official-v|1080P-官方V', label: '1080P-官方V', verified: false, via: 'lines',
+    });
+    state.click(state.document.getElementById('iosDlCell6-0'));
+    await settle();
+    const batch = state.messages.filter((m) => m.action === 'downloadBatch').at(-1);
+    assert.ok(batch, '入口结果应入队: android=' + android);
+    assert.notEqual(batch.items[0].verified, '1', 'verified=false 不能被写成 true: android=' + android);
+  }
+});

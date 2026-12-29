@@ -2270,3 +2270,31 @@ test('delete generation tokens never collide across a page reload', () => {
     assert.equal(JSON.parse(second.storage['kj-ios-downloads']).shows.length, 0);
   }
 });
+
+test('a late native-origin delete ack only removes the row with the same native task id', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', id: 'native-old', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    state.ready();
+    seededDoneRow(state);
+    /* 原生片库删除的权威回执（native- 前缀）带原生任务 id：对得上的那一行被清掉。 */
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', id: 'native-old', deleteGen: 'native-1111' });
+    assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 0, '对得上 id 的原生删除要清掉片库行');
+    /* 同集重新下载（新 id；点下载时 startBatch 会清墓碑，这里直接清掉模拟），旧 native- 回执（旧 id）迟到：不能删新记录。 */
+    delete state.storage['kj-ios-deleted-episodes'];
+    const base = android ? '/data/user/0/org.dpdns.zhuiju/files/Downloads' : '/var/mobile/Containers/Data/Application/TEST/Documents/Downloads';
+    state.window.__zhuijuDownload({ id: 'native-new', event: 'done', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧',
+      path: base + '/测试剧 第1集.mp4', name: '测试剧 第1集.mp4', size: 12 });
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', id: 'native-old', deleteGen: 'native-1111' });
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    assert.equal(saved.shows.length, 1, '旧 native- 回执不能删掉同集重新下载的新记录');
+    assert.equal(saved.shows[0].eps[0].id, 'native-new');
+    /* 没有原生任务 id 的 native- 回执也不清行。 */
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0', deleteGen: 'native-2222' });
+    assert.equal(JSON.parse(state.storage['kj-ios-downloads']).shows.length, 1);
+  }
+});

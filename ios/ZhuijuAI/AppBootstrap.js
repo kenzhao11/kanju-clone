@@ -1120,7 +1120,7 @@
 
   /* 从片库里去掉这一集（删掉空壳剧名）；返回是否真的删掉了记录。
      gen 非空时只删带同一删除代次的记录（超时/失败恢复回去的那条旧记录），新下载的记录不动。 */
-  function libraryRemoveEpisode(showId, key, gen) {
+  function libraryRemoveEpisode(showId, key, gen, expectId) {
     var library = readLibrary();
     var shows = library.shows;
     var removed = false;
@@ -1129,7 +1129,8 @@
       var keep = [];
       for (var e = 0; e < shows[s].eps.length; e++) {
         var entry = shows[s].eps[e];
-        if (String(entry.key) === String(key) && (!gen || String(entry.deleteGen || '') === String(gen))) removed = true;
+        var sameId = !expectId || String(entry.id || '') === String(expectId);
+        if (String(entry.key) === String(key) && sameId && (!gen || String(entry.deleteGen || '') === String(gen))) removed = true;
         else keep.push(entry);
       }
       shows[s].eps = keep;
@@ -1166,13 +1167,17 @@
     syncDownloadPage();
   }
 
-  /* 原生片库直接删的（原生生成的 native- 前缀 token，不是网页待删请求）：按 showId+epKey 清掉网页片库那一行。 */
+  /* 原生片库直接删的（原生生成的 native- 前缀 token，不是网页待删请求）：只清掉片库里
+     原生任务 id 和回执 id 对得上的那一行——同集重新下载的新记录（新 id）不能动。
+     回执没有可验证的原生任务 id 时不清片库行。 */
   function settleNativeDelete(pendingKey, payload) {
     var parts = String(pendingKey).split('|');
     var showId = parts.shift() || String((payload && payload.showId) || '');
     var key = parts.join('|') || String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
     if (!showId || !key) return;
-    if (!libraryRemoveEpisode(showId, key, '')) return;
+    var taskId = String((payload && payload.id) || '');
+    if (!taskId) return;
+    if (!libraryRemoveEpisode(showId, key, '', taskId)) return;
     markDeletedEpisode(showId, key);
     renderDownloadLibrary();
     renderMinePageIfOpen();

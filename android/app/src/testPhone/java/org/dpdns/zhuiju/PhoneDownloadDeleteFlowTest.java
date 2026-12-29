@@ -80,6 +80,17 @@ public class PhoneDownloadDeleteFlowTest {
         worker.close();
     }
 
+    /* 删除回执要原样带回网页发来的删除代次，网页才能认出迟到的成功只对应哪一次删除。 */
+    @Test public void deleteResultEchoesDeleteGeneration()throws Exception{
+        JSONObject item=completed("gen-show","4");launch();
+        service.get().onStartCommand(new Intent(context,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id","").putExtra("showId","gen-show").putExtra("epKey","4").putExtra("deleteGen","17"),0,1);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0,queue.snapshot().length());assertFalse(new File(item.getString("path")).exists());
+        JSONObject result=lastDeleteResult();assertNotNull(result);assertTrue(result.getBoolean("ok"));
+        assertEquals("17",result.getString("deleteGen"));
+        assertEquals(item.getString("id"),result.getString("id"));
+    }
+
     /* 启动对账：原生快照给 done 行标 fileMissing，网页才能把文件没了的集标成「文件丢失」。 */
     @Test public void snapshotMarksDoneRowsWhoseFileIsGone()throws Exception{
         JSONObject present=completed("snap-show","1");JSONObject gone=completed("snap-show","2");

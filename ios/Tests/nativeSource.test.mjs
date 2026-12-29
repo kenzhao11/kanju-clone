@@ -254,4 +254,8 @@ test('iOS delete survives an empty task id and an empty path, and snapshot flags
   assert.doesNotMatch(handler, /taskId\.isEmpty|id\.isEmpty/, 'id 为空不能拦删除');
   assert.match(handler, /removeDownloadedFile\(at: fileURL\)/, '按 path 删文件（path 为空由 removeDownloadedFile 当成功）');
   assert.match(handler, /deleteEpisode\(id: taskId, showId: showId, epKey: epKey\)/, '按 showId+epKey 兜底删记录');
+  /* 删除代次：网页靠回执里的 deleteGen 认出迟到的成功只对应当时那条旧记录。 */
+  assert.match(handler, /let deleteGen = .*body\["deleteGen"\]/, '要读出网页发来的删除代次');
+  assert.match(handler, /sendDeleteResult\(ok: true, id: taskId, showId: showId, epKey: epKey, reason: "", record: nil, deleteGen: deleteGen\)/, '成功回执要带回删除代次');
+  assert.match(source, /"deleteGen": deleteGen,/, 'deleteResult payload 要带 deleteGen');
 });

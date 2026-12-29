@@ -1059,6 +1059,8 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         let showId = body["showId"] as? String ?? ""
         let epKey = body["epKey"] as? String ?? ""
         let fileURL = body["path"] as? String
+        /* 删除请求代次：网页靠它认出迟到的成功回执只对应当时那条旧记录。 */
+        let deleteGen = (body["deleteGen"] as? NSNumber)?.intValue ?? Int(body["deleteGen"] as? String ?? "") ?? 0
         /* 删的就是正在播的那一集：先停播，否则播放器还占着文件，删了也白删。 */
         if let target = MediaDownloader.fileURL(forStoredPath: fileURL) {
             stopLocalPlayback(of: target)
@@ -1066,13 +1068,13 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         guard downloader.removeDownloadedFile(at: fileURL) else {
             sendDeleteResult(ok: false, id: taskId, showId: showId, epKey: epKey,
                              reason: "删除本地文件失败，这一集还留在下载列表里",
-                             record: downloadRecord(id: taskId, showId: showId, epKey: epKey))
+                             record: downloadRecord(id: taskId, showId: showId, epKey: epKey), deleteGen: deleteGen)
             sendDownloadSnapshot()
             return
         }
         downloader.deleteEpisode(id: taskId, showId: showId, epKey: epKey)
         sendDownloadSnapshot()
-        sendDeleteResult(ok: true, id: taskId, showId: showId, epKey: epKey, reason: "", record: nil)
+        sendDeleteResult(ok: true, id: taskId, showId: showId, epKey: epKey, reason: "", record: nil, deleteGen: deleteGen)
     }
 
     /// 原生「我的下载」：设置面板最上方的入口和断网页的入口都走这里。
@@ -1199,13 +1201,14 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
     }
 
     /// 删除结果回给网页：成功才让那一行消失；失败时网页清掉自己的墓碑，把这一行放回去。
-    private func sendDeleteResult(ok: Bool, id: String?, showId: String, epKey: String, reason: String, record: [String: Any]?) {
+    private func sendDeleteResult(ok: Bool, id: String?, showId: String, epKey: String, reason: String, record: [String: Any]?, deleteGen: Int) {
         var payload: [String: Any] = [
             "ok": ok,
             "id": id ?? "",
             "showId": showId,
             "epKey": epKey,
             "reason": reason,
+            "deleteGen": deleteGen,
         ]
         if let record = record {
             payload["path"] = record["path"] ?? ""

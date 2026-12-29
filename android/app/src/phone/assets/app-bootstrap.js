@@ -901,6 +901,8 @@
           at: Number(ep.at) || 0,
           /* 原生对账发现 done 记录对应的文件已经不在了：标成文件丢失，不再当成已下载。 */
           missing: ep.missing === true,
+          /* 删除超时/失败恢复回来的那条旧记录带删除代次；新下载的记录是 0。 */
+          deleteGen: Number(ep.deleteGen) || 0,
         });
       }
       if (!eps.length) continue;
@@ -1047,6 +1049,8 @@
       size: Number(payload && payload.size) || 0,
       at: Date.now(),
       missing: false,
+      /* 新下载的记录没有删除代次：迟到的旧删除成功不能把它删掉。 */
+      deleteGen: 0,
     };
     var replaced = false;
     for (var e = 0; e < show.eps.length; e++) {
@@ -1086,7 +1090,12 @@
   /* ---------- 删除确认：失败或超时要把那一行放回列表 ---------- */
   var DELETE_RESULT_TIMEOUT_MS = 5000;
   var DELETE_REISSUED_STORE = 'kj-ios-delete-reissued';
+  var DELETE_SETTLED_TTL_MS = 10 * 60 * 1000;
+  var deleteSeq = 0;
   var pendingDeletes = {};
+  /* 已经超时/失败、还没收到原生确认的删除请求：保留代次，用来判断迟到回执该不该动片库。 */
+  var settledDeletes = {};
+  function nextDeleteGen() { deleteSeq += 1; return deleteSeq; }
 
   function readReissuedDeletes() {
     var parsed = null;
@@ -1143,8 +1152,9 @@
     pendingDeletes[pendingKey] = entry;
   }
 
-  /* 从片库里去掉这一集（删掉空壳剧名）；返回是否真的删掉了记录。 */
-  function libraryRemoveEpisode(showId, key) {
+  /* 从片库里去掉这一集（删掉空壳剧名）；返回是否真的删掉了记录。
+     gen>0 时只删带同一删除代次的记录（超时/失败恢复回去的那条旧记录），新下载的记录不动。 */
+  function libraryRemoveEpisode(showId, key, gen) {
     var library = readLibrary();
     var shows = library.shows;
     var removed = false;
@@ -1152,8 +1162,9 @@
       if (String(shows[s].id) !== String(showId)) continue;
       var keep = [];
       for (var e = 0; e < shows[s].eps.length; e++) {
-        if (String(shows[s].eps[e].key) === String(key)) removed = true;
-        else keep.push(shows[s].eps[e]);
+        var entry = shows[s].eps[e];
+        if (String(entry.key) === String(key) && (!gen || Number(entry.deleteGen) === Number(gen))) removed = true;
+        else keep.push(entry);
       }
       shows[s].eps = keep;
     }
@@ -1163,8 +1174,38 @@
     return removed;
   }
 
+  function pruneSettledDeletes() {
+    var now = Date.now();
+    for (var marker in settledDeletes) {
+      if (Object.prototype.hasOwnProperty.call(settledDeletes, marker) && now - Number(settledDeletes[marker].at || 0) > DELETE_SETTLED_TTL_MS) delete settledDeletes[marker];
+    }
+  }
+
+  /* 迟到成功（超时/失败已把那一行放回片库，原生这才回 ok）：只清掉这次删除当时恢复回去的
+     那条旧记录（deleteGen 对得上）并重新写墓碑；超时后用户重新下载的新记录不能动。 */
+  function settleLateDeleteOk(pendingKey, resultGen) {
+    var parts = String(pendingKey).split('|');
+    var showId = parts.shift() || '';
+    var key = parts.join('|');
+    if (!showId || !key) return;
+    var settled = settledDeletes[pendingKey] || null;
+    var gen = resultGen || (settled && settled.gen) || 0;
+    if (settled && (!gen || settled.gen === gen)) delete settledDeletes[pendingKey];
+    if (!libraryRemoveEpisode(showId, key, gen)) return;
+    markDeletedEpisode(showId, key);
+    renderDownloadLibrary();
+    renderMinePageIfOpen();
+    syncDownloadPage();
+  }
+
   function finishPendingDelete(pendingKey, ok, reason, payload) {
     var pending = pendingDeletes[pendingKey];
+    var resultGen = payload && payload.deleteGen !== undefined && payload.deleteGen !== null ? Number(payload.deleteGen) || 0 : 0;
+    /* 回执带着另一次删除的代次：不是本次待删请求的结果，只按旧请求的迟到成功处理。 */
+    if (pending && resultGen && resultGen !== pending.gen) {
+      if (ok) settleLateDeleteOk(pendingKey, resultGen);
+      return !!ok;
+    }
     if (pending) {
       if (pending.timer) clearTimeout(pending.timer);
       delete pendingDeletes[pendingKey];
@@ -1172,28 +1213,22 @@
     if (ok) {
       var reissued = readReissuedDeletes();
       if (reissued[pendingKey]) { delete reissued[pendingKey]; writeReissuedDeletes(reissued); }
-      /* 迟到成功（超时/失败已把那一行放回片库，原生这才回 ok）：文件真的删掉了，
-         必须把恢复回去的记录再拿掉并重新写墓碑，否则会显示「已下载」但文件已删。 */
-      if (!pending) {
-        var parts = String(pendingKey).split('|');
-        var lateShow = parts.shift() || String((payload && payload.showId) || '');
-        var lateKey = parts.join('|') || String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
-        if (lateShow && lateKey) {
-          markDeletedEpisode(lateShow, lateKey);
-          if (libraryRemoveEpisode(lateShow, lateKey)) {
-            renderDownloadLibrary();
-            renderMinePageIfOpen();
-            syncDownloadPage();
-          }
-        }
-      }
+      if (!pending) settleLateDeleteOk(pendingKey, resultGen);
       announce('已删除这一集和它的文件');
       return true;
     }
     var showId = pending ? pending.showId : String((payload && payload.showId) || '');
     var key = pending ? pending.key : String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
     clearDeletedEpisode(showId, key);
-    if (pending && pending.saved) libraryPutRecord(pending.saved);
+    /* 记住这次删除没成：原生之后若又回成功，靠代次认出它只对应恢复回去的这条旧记录。 */
+    if (pending && pending.gen) {
+      pruneSettledDeletes();
+      settledDeletes[pendingKey] = { gen: pending.gen, at: Date.now() };
+    }
+    if (pending && pending.saved) {
+      pending.saved.ep.deleteGen = pending.gen || 0;
+      libraryPutRecord(pending.saved);
+    }
     else if (payload && payload.path) recordDownloaded(payload, metaFromDone(payload));
     if (pending && pending.queued && pending.task) {
       var exists = false;
@@ -1253,14 +1288,16 @@
         missing: false,
       },
     };
-    trackPendingDelete({ showId: saved.showId, key: saved.ep.key, saved: saved, queued: false });
+    var gen = nextDeleteGen();
+    trackPendingDelete({ gen: gen, showId: saved.showId, key: saved.ep.key, saved: saved, queued: false });
     postNative({
       action: 'deleteDownload',
       id: String(record.id || ''),
       showId: String(showId || ''),
       epKey: String(key || ''),
       path: String(record.path || ''),
-      name: String(record.name || '')
+      name: String(record.name || ''),
+      deleteGen: gen
     });
     /* 先等原生回「文件真的删掉了」再报成功：删失败或几秒内没回结果，就把这一行放回列表。 */
     announce('正在删除这一集…');
@@ -1289,14 +1326,16 @@
     renderMinePageIfOpen();
     var pendingShow = String(showId || (removed && removed.showId) || '');
     var pendingKey = String(key || (removed && removed.epKey) || '');
-    trackPendingDelete({ showId: pendingShow, key: pendingKey, saved: null, queued: true, task: removed || null });
+    var queueGen = nextDeleteGen();
+    trackPendingDelete({ gen: queueGen, showId: pendingShow, key: pendingKey, saved: null, queued: true, task: removed || null });
     postNative({
       action: 'deleteDownload',
       id: String((removed && removed.id) || taskId || ''),
       showId: pendingShow,
       epKey: pendingKey,
       path: '',
-      name: ''
+      name: '',
+      deleteGen: queueGen
     });
     announce('正在取消这一集…');
     return true;
@@ -2448,7 +2487,7 @@
     var key = payload.epKey === undefined || payload.epKey === null ? '' : String(payload.epKey);
     var pendingKey = deletedEpisodeKey(showId, key);
     if (payload.ok) {
-      return finishPendingDelete(pendingKey, true);
+      return finishPendingDelete(pendingKey, true, '', payload);
     }
     return finishPendingDelete(pendingKey, false, String(payload.reason || '删除失败，这一集还在下载列表里'), payload);
   }
@@ -2484,14 +2523,16 @@
     if (reissued[pendingKey]) return;
     reissued[pendingKey] = true;
     writeReissuedDeletes(reissued);
-    trackPendingDelete({ showId: showId, key: key, saved: snapshotSavedRecord(task), queued: false });
+    var reissueGen = nextDeleteGen();
+    trackPendingDelete({ gen: reissueGen, showId: showId, key: key, saved: snapshotSavedRecord(task), queued: false });
     postNative({
       action: 'deleteDownload',
       id: String(task.id || ''),
       showId: showId,
       epKey: key,
       path: String(task.path || ''),
-      name: String(task.name || '')
+      name: String(task.name || ''),
+      deleteGen: reissueGen
     });
   }
 

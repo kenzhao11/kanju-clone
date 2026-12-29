@@ -274,7 +274,7 @@ public final class PhoneActivity extends Activity {
             return;
         }
         String id = payload.optString("id", "");
-        if ("deleteDownload".equals(action)) { String path=payload.optString("path", ""); Intent delete=new Intent(this,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",id).putExtra("path",path).putExtra("showId",payload.optString("showId")).putExtra("epKey",payload.optString("epKey"));try{if(Build.VERSION.SDK_INT>=26)startForegroundService(delete);else startService(delete);}catch(RuntimeException denied){sendDeleteResult(false,payload.optString("showId"),payload.optString("epKey"),path,"删除服务启动失败");}sendDownloadSnapshot();return; }
+        if ("deleteDownload".equals(action)) { String path=payload.optString("path", ""); String deleteGen=payload.optString("deleteGen", ""); Intent delete=new Intent(this,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",id).putExtra("path",path).putExtra("showId",payload.optString("showId")).putExtra("epKey",payload.optString("epKey")).putExtra("deleteGen",deleteGen);try{if(Build.VERSION.SDK_INT>=26)startForegroundService(delete);else startService(delete);}catch(RuntimeException denied){sendDeleteResult(false,payload.optString("showId"),payload.optString("epKey"),path,"删除服务启动失败",deleteGen);}sendDownloadSnapshot();return; }
         if ("downloadControl".equals(action)) {
             String command = payload.optString("command", "");
             if ("retry".equals(command)) { retryDownload(id); return; }
@@ -423,8 +423,8 @@ public final class PhoneActivity extends Activity {
         }
     }
 
-    private void sendDeleteResult(boolean ok,String showId,String epKey,String path,String reason) {
-        JSONObject event=new JSONObject();try{event.put("event","deleteResult");event.put("ok",ok);event.put("showId",showId);event.put("epKey",epKey);event.put("path",path);event.put("reason",reason);}catch(Exception ignored){return;}sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('deleteResult',JSON.parse("+JSONObject.quote(event.toString())+"))");
+    private void sendDeleteResult(boolean ok,String showId,String epKey,String path,String reason,String deleteGen) {
+        JSONObject event=new JSONObject();try{event.put("event","deleteResult");event.put("ok",ok);event.put("showId",showId);event.put("epKey",epKey);event.put("path",path);event.put("reason",reason);event.put("deleteGen",deleteGen==null?"":deleteGen);}catch(Exception ignored){return;}sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('deleteResult',JSON.parse("+JSONObject.quote(event.toString())+"))");
     }
 
     private void sendDownloadSnapshot() { sendDownloadSnapshot(false); }
@@ -700,7 +700,7 @@ public final class PhoneActivity extends Activity {
                 synchronized (downloadLifecycleLock) { if (destroyed) return; }
                 String event=intent.getStringExtra("event"), raw=intent.getStringExtra("task");
                 if (event==null||raw==null) return;
-                try { JSONObject task=new JSONObject(raw); if ("snapshot".equals(event)) sendDownloadSnapshot(); else if ("deleteResult".equals(event)) { sendDeleteResult(task.optBoolean("ok"),task.optString("showId"),task.optString("epKey"),task.optString("path"),task.optString("reason"));sendDownloadSnapshot(true); } else { task.put("event",event); sendDownloadPayload(task); sendDownloadSnapshot("done".equals(event)); } }
+                try { JSONObject task=new JSONObject(raw); if ("snapshot".equals(event)) sendDownloadSnapshot(); else if ("deleteResult".equals(event)) { sendDeleteResult(task.optBoolean("ok"),task.optString("showId"),task.optString("epKey"),task.optString("path"),task.optString("reason"),task.optString("deleteGen"));sendDownloadSnapshot(true); } else { task.put("event",event); sendDownloadPayload(task); sendDownloadSnapshot("done".equals(event)); } }
                 catch (Exception invalid) { android.util.Log.w("PhoneDownloadService","Invalid task event",invalid); }
             }
         };

@@ -890,12 +890,17 @@
         if (!ep) continue;
         eps.push({
           key: ep.key === undefined || ep.key === null ? '' : String(ep.key),
+          /* 原生任务 id 必须原样保留：以前这里没带 id，每次读片库再写回都会把 id 抹掉，
+             删除时就只能靠 showId+epKey 兜底。 */
+          id: ep.id === undefined || ep.id === null ? '' : String(ep.id),
           label: String(ep.label || ''),
           name: String(ep.name || ''),
           /* 老版本存的沙盒绝对路径在这里就迁成相对路径：只改写法，不动文件。 */
           path: relativeDownloadPath(ep.path),
           size: Number(ep.size) || 0,
           at: Number(ep.at) || 0,
+          /* 原生对账发现 done 记录对应的文件已经不在了：标成文件丢失，不再当成已下载。 */
+          missing: ep.missing === true,
         });
       }
       if (!eps.length) continue;
@@ -1041,12 +1046,16 @@
       path: relativeDownloadPath(savedPath),
       size: Number(payload && payload.size) || 0,
       at: Date.now(),
+      missing: false,
     };
     var replaced = false;
     for (var e = 0; e < show.eps.length; e++) {
       if (show.eps[e].key === record.key) {
         /* 重复回传（换页/重启/again）只更新一次：同集同路径同大小直接跳过 */
-        if (show.eps[e].path === record.path && Number(show.eps[e].size) === record.size) return;
+        if (show.eps[e].path === record.path && Number(show.eps[e].size) === record.size && show.eps[e].missing !== true) return;
+        /* 新回传没带原生任务 id（例如旧版事件）时保留原来那条记录的 id，不能把它冲掉。 */
+        if (!record.id && show.eps[e].id) record.id = String(show.eps[e].id);
+        if (!record.name && show.eps[e].name) record.name = String(show.eps[e].name);
         show.eps[e] = record;
         replaced = true;
         break;
@@ -1074,12 +1083,105 @@
     if (page && !page.hidden) renderMinePage();
     return true;
   }
+  /* ---------- 删除确认：失败或超时要把那一行放回列表 ---------- */
+  var DELETE_RESULT_TIMEOUT_MS = 5000;
+  var DELETE_REISSUED_STORE = 'kj-ios-delete-reissued';
+  var pendingDeletes = {};
+
+  function readReissuedDeletes() {
+    var parsed = null;
+    try { parsed = JSON.parse(readStore(DELETE_REISSUED_STORE) || '[]'); } catch (error) { parsed = null; }
+    var map = {};
+    if (!parsed || typeof parsed.length !== 'number') return map;
+    for (var i = 0; i < parsed.length; i++) if (typeof parsed[i] === 'string') map[parsed[i]] = true;
+    return map;
+  }
+  function writeReissuedDeletes(map) {
+    var list = [];
+    for (var marker in map) if (Object.prototype.hasOwnProperty.call(map, marker) && map[marker]) list.push(marker);
+    if (!list.length) {
+      try { localStorage.removeItem(DELETE_REISSUED_STORE); } catch (error) { /* 隐私模式 */ }
+      return;
+    }
+    writeStore(DELETE_REISSUED_STORE, JSON.stringify(list.slice(-300)));
+  }
+
+  /* 把被删掉的那一集原样放回片库（失败/超时恢复用，id 不能丢）。 */
+  function libraryPutRecord(saved) {
+    if (!saved || !saved.showId || !saved.ep || !saved.ep.key) return;
+    var library = readLibrary();
+    var shows = library.shows;
+    var show = null;
+    for (var i = 0; i < shows.length; i++) if (String(shows[i].id) === String(saved.showId)) { show = shows[i]; break; }
+    if (!show) {
+      show = { id: String(saved.showId), title: String(saved.title || saved.showId), cover: String(saved.cover || ''), total: Number(saved.total) || 0, eps: [] };
+      shows.push(show);
+    }
+    var replaced = false;
+    for (var e = 0; e < show.eps.length; e++) {
+      if (String(show.eps[e].key) === String(saved.ep.key)) { show.eps[e] = saved.ep; replaced = true; break; }
+    }
+    if (!replaced) show.eps.push(saved.ep);
+    show.eps.sort(function (a, b) {
+      var left = Number(a.key), right = Number(b.key);
+      if (isFinite(left) && isFinite(right) && left !== right) return left - right;
+      return (a.at || 0) - (b.at || 0);
+    });
+    shows.sort(function (a, b) { return latestAt(b) - latestAt(a); });
+    writeLibrary({ shows: shows });
+  }
+
+  function trackPendingDelete(entry) {
+    var pendingKey = deletedEpisodeKey(entry.showId, entry.key);
+    var previous = pendingDeletes[pendingKey];
+    if (previous && previous.timer) clearTimeout(previous.timer);
+    entry.timer = setTimeout(function () {
+      var still = pendingDeletes[pendingKey];
+      if (!still || still !== entry) return;
+      finishPendingDelete(pendingKey, false, '删除失败：App 没有确认删除，这一集已放回列表');
+    }, DELETE_RESULT_TIMEOUT_MS);
+    pendingDeletes[pendingKey] = entry;
+  }
+
+  function finishPendingDelete(pendingKey, ok, reason, payload) {
+    var pending = pendingDeletes[pendingKey];
+    if (pending) {
+      if (pending.timer) clearTimeout(pending.timer);
+      delete pendingDeletes[pendingKey];
+    }
+    if (ok) {
+      var reissued = readReissuedDeletes();
+      if (reissued[pendingKey]) { delete reissued[pendingKey]; writeReissuedDeletes(reissued); }
+      announce('已删除这一集和它的文件');
+      return true;
+    }
+    var showId = pending ? pending.showId : String((payload && payload.showId) || '');
+    var key = pending ? pending.key : String(payload && payload.epKey !== undefined && payload.epKey !== null ? payload.epKey : '');
+    clearDeletedEpisode(showId, key);
+    if (pending && pending.saved) libraryPutRecord(pending.saved);
+    else if (payload && payload.path) recordDownloaded(payload, metaFromDone(payload));
+    if (pending && pending.queued && pending.task) {
+      var exists = false;
+      for (var q = 0; q < queueTasks.length; q++) {
+        if (queueTasks[q] && String(queueTasks[q].id) === String(pending.task.id)) { exists = true; break; }
+      }
+      if (!exists) queueTasks.push(pending.task);
+      saveQueue();
+    }
+    renderDownloadLibrary();
+    renderMinePageIfOpen();
+    syncDownloadPage();
+    announce(String(reason || '删除失败，这一集还在下载列表里'));
+    return false;
+  }
+
   /// 真的删除：先把记录从片库里去掉，再让原生删掉那个文件（只删这一行）
   function deleteDownloaded(showId, key) {
     markDeletedEpisode(showId, key);
     var library = readLibrary();
     var shows = library.shows;
     var removed = [];
+    var showMeta = null;
     for (var s = 0; s < shows.length; s++) {
       if (String(shows[s].id) !== String(showId)) continue;
       var keep = [];
@@ -1088,6 +1190,7 @@
         else keep.push(shows[s].eps[e]);
       }
       shows[s].eps = keep;
+      if (removed.length) showMeta = { id: String(shows[s].id || ''), title: String(shows[s].title || ''), cover: String(shows[s].cover || ''), total: Number(shows[s].total) || 0 };
     }
     var next = [];
     for (var i = 0; i < shows.length; i++) if (shows[i].eps.length) next.push(shows[i]);
@@ -1097,16 +1200,34 @@
       announce('这条记录已经不在了');
       return false;
     }
-    var path = String(removed[0].path || '');
+    var record = removed[0];
+    /* 先记住被删的整条记录（含原生任务 id）：原生回失败或超时就把这一行原样放回去。 */
+    var saved = {
+      showId: String(showId || ''),
+      title: String((showMeta && showMeta.title) || ''),
+      cover: String((showMeta && showMeta.cover) || ''),
+      total: Number(showMeta && showMeta.total) || 0,
+      ep: {
+        key: String(record.key === undefined || record.key === null ? key : record.key),
+        id: String(record.id || ''),
+        label: String(record.label || ''),
+        name: String(record.name || ''),
+        path: String(record.path || ''),
+        size: Number(record.size) || 0,
+        at: Number(record.at) || Date.now(),
+        missing: false,
+      },
+    };
+    trackPendingDelete({ showId: saved.showId, key: saved.ep.key, saved: saved, queued: false });
     postNative({
       action: 'deleteDownload',
-      id: String(removed[0].id || ''),
+      id: String(record.id || ''),
       showId: String(showId || ''),
       epKey: String(key || ''),
-      path: path,
-      name: String(removed[0].name || '')
+      path: String(record.path || ''),
+      name: String(record.name || '')
     });
-    /* 先等原生回「文件真的删掉了」再报成功：删失败时原生会把这一行放回列表。 */
+    /* 先等原生回「文件真的删掉了」再报成功：删失败或几秒内没回结果，就把这一行放回列表。 */
     announce('正在删除这一集…');
     return true;
   }
@@ -1131,11 +1252,14 @@
     renderDownloadLibrary();
     syncDownloadPage();
     renderMinePageIfOpen();
+    var pendingShow = String(showId || (removed && removed.showId) || '');
+    var pendingKey = String(key || (removed && removed.epKey) || '');
+    trackPendingDelete({ showId: pendingShow, key: pendingKey, saved: null, queued: true, task: removed || null });
     postNative({
       action: 'deleteDownload',
       id: String((removed && removed.id) || taskId || ''),
-      showId: String(showId || (removed && removed.showId) || ''),
-      epKey: String(key || (removed && removed.epKey) || ''),
+      showId: pendingShow,
+      epKey: pendingKey,
       path: '',
       name: ''
     });
@@ -2235,23 +2359,80 @@
   };
 
   /* 原生队列快照：整部剧的进度、排队/暂停/失败状态都从这份快照来（重启后也一样） */
-  /* 原生删除结果：只有文件真删掉了才让那一行消失；删失败就撤掉网页墓碑、
-     把这一集放回片库并说明原因，不能装作删成功。 */
+  /* 原生删除结果：只有文件真删掉了才让那一行消失；删失败或超时就撤掉网页墓碑、
+     把这一集放回片库并说明原因，不能装作删成功、也不能永久藏起来。 */
   function handleDeleteResult(payload) {
     if (!payload || typeof payload !== 'object') return false;
     var showId = String(payload.showId || '');
     var key = payload.epKey === undefined || payload.epKey === null ? '' : String(payload.epKey);
+    var pendingKey = deletedEpisodeKey(showId, key);
     if (payload.ok) {
-      announce('已删除这一集和它的文件');
-      return true;
+      return finishPendingDelete(pendingKey, true);
     }
-    clearDeletedEpisode(showId, key);
-    if (payload.path) recordDownloaded(payload, metaFromDone(payload));
+    return finishPendingDelete(pendingKey, false, String(payload.reason || '删除失败，这一集还在下载列表里'), payload);
+  }
+
+  /* 启动对账用：把原生任务行还原成一条片库记录（补删失败时好把这一行放回去）。 */
+  function snapshotSavedRecord(task) {
+    return {
+      showId: String(task.showId || ''),
+      title: String(task.title || ''),
+      cover: String(task.cover || ''),
+      total: Number(task.showTotal) || 0,
+      ep: {
+        key: String(task.epKey === undefined || task.epKey === null ? '' : task.epKey),
+        id: String(task.id || ''),
+        label: String(task.epLabel || ''),
+        name: String(task.name || ''),
+        path: relativeDownloadPath(String(task.path || '')),
+        size: Number(task.size) || Number(task.received) || 0,
+        at: Number(task.updated) || Date.now(),
+        missing: false,
+      },
+    };
+  }
+
+  /* 已标记删除、原生却还留着记录：重新发一次删除。同一集只补发一次（跨重启也不重复）。 */
+  function reissueDeletedTask(task) {
+    var showId = String(task.showId || '');
+    var key = task.epKey === undefined || task.epKey === null ? '' : String(task.epKey);
+    if (!showId || !key) return;
+    var pendingKey = deletedEpisodeKey(showId, key);
+    if (pendingDeletes[pendingKey]) return;
+    var reissued = readReissuedDeletes();
+    if (reissued[pendingKey]) return;
+    reissued[pendingKey] = true;
+    writeReissuedDeletes(reissued);
+    trackPendingDelete({ showId: showId, key: key, saved: snapshotSavedRecord(task), queued: false });
+    postNative({
+      action: 'deleteDownload',
+      id: String(task.id || ''),
+      showId: showId,
+      epKey: key,
+      path: String(task.path || ''),
+      name: String(task.name || '')
+    });
+  }
+
+  /* 库里写着 done、文件却没了：标成文件丢失，不再当成已下载。不删任何文件。 */
+  function markDownloadMissing(showId, key) {
+    var library = readLibrary();
+    var changed = false;
+    for (var s = 0; s < library.shows.length; s++) {
+      if (String(library.shows[s].id) !== String(showId)) continue;
+      for (var e = 0; e < library.shows[s].eps.length; e++) {
+        var entry = library.shows[s].eps[e];
+        if (String(entry.key) !== String(key)) continue;
+        if (entry.missing === true) return;
+        entry.missing = true;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    writeLibrary(library);
     renderDownloadLibrary();
     renderMinePageIfOpen();
     syncDownloadPage();
-    announce(String(payload.reason || '删除失败，这一集还在下载列表里'));
-    return false;
   }
 
   window.__zhuijuOpenDownloads = function () { openMinePage(); };
@@ -2289,11 +2470,22 @@
       return;
     }
     if (kind !== 'snapshot' || !tasks || typeof tasks.length !== 'number') return;
+    for (var r = 0; r < tasks.length; r++) {
+      var row = tasks[r];
+      if (!row) continue;
+      var rowShow = String(row.showId || '');
+      var rowKey = row.epKey === undefined || row.epKey === null ? '' : String(row.epKey);
+      if (!rowShow || !rowKey) continue;
+      /* 已被标记删除、原生却还有记录或文件：补发一次删除，只补一次，不碰没被标记删除的文件。 */
+      if (isDeletedEpisode(rowShow, rowKey)) { reissueDeletedTask(row); continue; }
+      /* 原生对账说文件已不在（status=done 但文件丢失）：标成文件丢失。 */
+      if (row.status === 'done' && row.fileMissing === true) markDownloadMissing(rowShow, rowKey);
+    }
     queueTasks = mergeSnapshotTasks(tasks);
     if (androidHost) {
       for (var i = 0; i < queueTasks.length; i++) {
         var task = queueTasks[i];
-        if (task.status === 'done' && task.path) recordDownloaded({
+        if (task.status === 'done' && task.path && task.fileMissing !== true) recordDownloaded({
           id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0
         }, {
           id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,
@@ -2338,7 +2530,9 @@
   }
 
   function dlDownloaded(showId, key) {
-    return !!dlDownloadedEntry(showId, key);
+    var entry = dlDownloadedEntry(showId, key);
+    /* 文件丢失的那一集不再当成已下载。 */
+    return !!entry && entry.missing !== true;
   }
 
   /// 每集那一行的状态文字：先看队列（在跑/排队优先于历史完成），再看片库。
@@ -2357,6 +2551,8 @@
     if (status === 'failed') return '失败 · 点一下重试';
     if (status === 'cancelled') return '已取消';
     if (dlDownloaded(showId, key)) return '已下载';
+    var entry = dlDownloadedEntry(showId, key);
+    if (entry && entry.missing === true) return '文件丢失';
     if (status === 'done') return '已下载';
     return '未下载';
   }
@@ -2373,7 +2569,7 @@
       if (epKeyOf(nodes[i]) !== key) continue;
       var existing = dlTaskState(dlShowId(), key);
       var saved = dlDownloadedEntry(dlShowId(), key);
-      if (saved && saved.path) {
+      if (saved && saved.path && saved.missing !== true) {
         postNative({ action: 'playLocal', path: saved.path });
         return true;
       }
@@ -2707,7 +2903,12 @@
     for (var i = 0; i < shows.length; i++) {
       var show = shows[i];
       var size = 0;
-      for (var e = 0; e < show.eps.length; e++) size += Number(show.eps[e].size) || 0;
+      var downloadedCount = 0;
+      for (var e = 0; e < show.eps.length; e++) {
+        if (show.eps[e].missing === true) continue;
+        downloadedCount += 1;
+        size += Number(show.eps[e].size) || 0;
+      }
       var block = document.createElement('div');
       block.setAttribute('data-show', show.id);
       var head = document.createElement('div');
@@ -2726,7 +2927,7 @@
       main.appendChild(name);
       var meta = document.createElement('div');
       meta.className = 'ips-meta';
-      meta.textContent = '已下载 ' + show.eps.length + ' 集 · ' + megabyte(size);
+      meta.textContent = '已下载 ' + downloadedCount + ' 集 · ' + megabyte(size);
       main.appendChild(meta);
       head.appendChild(main);
       block.appendChild(head);
@@ -2736,12 +2937,14 @@
           epRow.className = 'ip-eprow';
           epRow.setAttribute('data-dl-show', show.id);
           epRow.setAttribute('data-dl-key', String(ep.key));
-          epRow.setAttribute('aria-label', (ep.label || ('第' + ep.key + '集')) + ' 已下载，左滑可删除');
+          var missingFile = ep.missing === true;
+          var playable = !!ep.path && !missingFile;
+          epRow.setAttribute('aria-label', (ep.label || ('第' + ep.key + '集')) + (missingFile ? ' 文件丢失' : ' 已下载，左滑可删除'));
           var body2 = document.createElement('button');
           body2.type = 'button';
           body2.className = 'ip-epbody';
-          body2.disabled = !ep.path;
-          if (ep.path) {
+          body2.disabled = !playable;
+          if (playable) {
             body2.setAttribute('data-ios-act', 'play-local');
             body2.setAttribute('data-dl-path', ep.path);
             body2.setAttribute('aria-label', '离线播放 ' + (ep.label || ('第' + ep.key + '集')));
@@ -2753,7 +2956,7 @@
           /* 已完成的一集：除了 App 内播放，还能交给系统「打开方式」里的其他播放器。
              下载中 / 没下完的集没有 path，压根不出现这个入口。
              用 span 而不是 button：body2 本身是 button，按钮不能套按钮。 */
-          if (ep.path) {
+          if (playable) {
             var ext = document.createElement('span');
             ext.className = 'ip-epext';
             ext.setAttribute('role', 'button');
@@ -2765,7 +2968,7 @@
           }
           var sizeNode = document.createElement('span');
           sizeNode.className = 'ip-epsize';
-          sizeNode.textContent = ep.size ? megabyte(ep.size) : '';
+          sizeNode.textContent = missingFile ? '文件丢失' : (ep.size ? megabyte(ep.size) : '');
           body2.appendChild(sizeNode);
           epRow.appendChild(body2);
           var del = document.createElement('button');

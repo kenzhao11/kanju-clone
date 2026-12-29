@@ -96,7 +96,7 @@ const PATCHES = [
   {
     "name": "snapshot-record-downloaded",
     "find": "    queueTasks = tasks.filter(function (task) {\n      return task && !isDeletedEpisode(task.showId, task.epKey);\n    });\n    saveQueue();",
-    "replace": "    queueTasks = mergeSnapshotTasks(tasks);\n    if (androidHost) {\n      for (var i = 0; i < queueTasks.length; i++) {\n        var task = queueTasks[i];\n        if (task.status === 'done' && task.path) recordDownloaded({\n          id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0\n        }, {\n          id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,\n          epKey: task.epKey, epLabel: task.epLabel\n        });\n      }\n    }\n    saveQueue();"
+    "replace": "    queueTasks = mergeSnapshotTasks(tasks);\n    if (androidHost) {\n      for (var i = 0; i < queueTasks.length; i++) {\n        var task = queueTasks[i];\n        if (task.status === 'done' && task.path && task.fileMissing !== true) recordDownloaded({\n          id: task.id, path: task.path, name: task.name || '', size: Number(task.size) || Number(task.received) || 0\n        }, {\n          id: task.showId, title: task.title, cover: task.cover || '', total: Number(task.showTotal) || 0,\n          epKey: task.epKey, epLabel: task.epLabel\n        });\n      }\n    }\n    saveQueue();"
   },
   {
     "name": "failed-retry-control",

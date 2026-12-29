@@ -1946,3 +1946,160 @@ test('deleting a running row asks native for that task only and lets the queue m
   assert.equal(message.id, 'dl-a', '按任务 id 取消底层任务，不能按剧把整部都删了');
   assert.equal(message.path, '');
 });
+
+/* ---------- 删除下载后文件还在（fix/download-delete） ---------- */
+
+function findAllByClass(root, className) {
+  const found = [];
+  const walk = (node) => {
+    for (const child of node.children || []) {
+      if (String(child.className || '').split(/\s+/).includes(className)) found.push(child);
+      walk(child);
+    }
+  };
+  walk(root);
+  return found;
+}
+
+test('a finished download is written into the library with its native task id and keeps it across later writes', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true });
+    state.ready();
+    state.click(state.siteDownload);
+    const base = android ? '/data/user/0/org.dpdns.zhuiju/files/Downloads' : '/var/mobile/Containers/Data/Application/TEST/Documents/Downloads';
+    state.window.__zhuijuDownload({ id: 'native-a', event: 'done', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧',
+      path: base + '/a.mp4', name: 'a.mp4', size: 10 });
+    state.window.__zhuijuDownload({ id: 'native-b', event: 'done', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧',
+      path: base + '/b.mp4', name: 'b.mp4', size: 20 });
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    const eps = saved.shows[0].eps;
+    assert.equal(eps.find((e) => e.key === '0').id, 'native-a', '第二条写完以后第一条的 id 不能被读片库抹掉: android=' + android);
+    assert.equal(eps.find((e) => e.key === '1').id, 'native-b');
+  }
+});
+
+test('deleting a row whose stored id is empty still sends showId and epKey, and only drops it after native confirms', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    if (android) state.window.__zhuijuAndroidNativeActions.deleteDownload = true;
+    state.ready();
+    seededDoneRow(state);
+    state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+    const message = state.messages.at(-1);
+    assert.equal(message.action, 'deleteDownload');
+    assert.equal(message.id, '', '旧记录没有 id 就如实传空串');
+    assert.equal(message.showId, 'fixture', 'id 为空时靠 showId+epKey 让原生找到记录: android=' + android);
+    assert.equal(message.epKey, '0');
+    assert.equal(message.path, 'Downloads/测试剧 第1集.mp4');
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0, '原生确认前先隐藏');
+    state.window.__zhuijuDownloads('deleteResult', { ok: true, showId: 'fixture', epKey: '0' });
+    assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0, '原生确认后这一行不回来');
+  }
+});
+
+test('a failed delete puts the row back with its native id and name intact', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+      }] }),
+    } });
+    state.ready();
+    seededDoneRow(state);
+    state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+    state.window.__zhuijuDownloads('deleteResult', { ok: false, showId: 'fixture', epKey: '0', reason: '删除文件失败' });
+    const rows = findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow');
+    assert.equal(rows.length, 1, '删失败要把这一行放回来: android=' + android);
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    const restored = saved.shows[0].eps.find((e) => e.key === '0');
+    assert.equal(restored.id, 'native-a', '放回来时原生任务 id 不能丢');
+    assert.equal(restored.name, '测试剧 第1集.mp4');
+    assert.equal(restored.path, 'Downloads/测试剧 第1集.mp4');
+    assert.equal(state.storage['kj-ios-deleted-episodes'] || '[]'.includes('fixture|0'), false);
+    assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') < 0, true, '删失败要撤掉墓碑');
+  }
+});
+
+test('a delete with no native answer within a few seconds puts the row back and reports failure', async () => {
+  const state = fixture({ episodes: [0], newDownloadUI: true, seed: {
+    'kj-ios-downloads': JSON.stringify({ shows: [{
+      id: 'fixture', title: '测试剧', total: 2,
+      eps: [{ key: '0', id: 'native-a', label: '第1集', name: '测试剧 第1集.mp4', path: 'Downloads/测试剧 第1集.mp4', size: 10, at: 1 }],
+    }] }),
+  } });
+  state.ready();
+  seededDoneRow(state);
+  state.click(state.document.getElementById('iosMineBody').querySelector('.ip-epdel'));
+  assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 5300));
+  assert.equal(findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow').length, 1, '超时没回结果必须把这一行放回来');
+  assert.match(state.toastText(), /删除失败/, '要提示删除失败');
+  const saved = JSON.parse(state.storage['kj-ios-downloads']);
+  assert.equal(saved.shows[0].eps[0].id, 'native-a');
+  assert.equal((state.storage['kj-ios-deleted-episodes'] || '[]').indexOf('fixture|0') < 0, true, '超时也要撤掉墓碑');
+});
+
+test('startup snapshot re-issues a delete once for tombstoned leftovers and never touches other files', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true, seed: {
+      'kj-ios-deleted-episodes': JSON.stringify(['fixture|0']),
+    } });
+    if (android) state.window.__zhuijuAndroidNativeActions.deleteDownload = true;
+    state.ready();
+    state.click(state.siteDownload);
+    const base = android ? '/data/user/0/org.dpdns.zhuiju/files/Downloads' : '/var/mobile/Containers/Data/Application/TEST/Documents/Downloads';
+    const snapshot = [
+      { id: 'native-0', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧', status: 'done', path: base + '/a.mp4', size: 10, name: 'a.mp4', updated: 1 },
+      { id: 'native-1', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', status: 'done', path: base + '/b.mp4', size: 20, name: 'b.mp4', updated: 2 },
+    ];
+    state.window.__zhuijuDownloads('snapshot', snapshot);
+    let deletes = state.messages.filter((message) => message.action === 'deleteDownload');
+    assert.equal(deletes.length, 1, '只补删被标记删除的那一集: android=' + android);
+    assert.equal(deletes[0].id, 'native-0');
+    assert.equal(deletes[0].showId, 'fixture');
+    assert.equal(deletes[0].epKey, '0');
+    assert.equal(deletes[0].path, base + '/a.mp4');
+    state.window.__zhuijuDownloads('snapshot', snapshot);
+    deletes = state.messages.filter((message) => message.action === 'deleteDownload');
+    assert.equal(deletes.length, 1, '同一集只补发一次删除: android=' + android);
+    assert.equal(state.messages.filter((message) => message.action === 'deleteDownload' && message.epKey === '1').length, 0, '没被标记删除的文件不许碰');
+  }
+});
+
+test('a done record whose file is gone is marked missing and no longer counts as downloaded', () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true, seed: {
+      'kj-ios-downloads': JSON.stringify({ shows: [{
+        id: 'fixture', title: '测试剧', total: 2,
+        eps: [
+          { key: '0', id: 'native-0', label: '第1集', name: 'a.mp4', path: 'Downloads/a.mp4', size: 10, at: 1 },
+          { key: '1', id: 'native-1', label: '第2集', name: 'b.mp4', path: 'Downloads/b.mp4', size: 20, at: 2 },
+        ],
+      }] }),
+    } });
+    state.ready();
+    seededDoneRow(state);
+    const base = android ? '/data/user/0/org.dpdns.zhuiju/files/Downloads' : '/var/mobile/Containers/Data/Application/TEST/Documents/Downloads';
+    state.window.__zhuijuDownloads('snapshot', [
+      { id: 'native-0', showId: 'fixture', epKey: '0', epLabel: '第1集', title: '测试剧', status: 'done', path: base + '/a.mp4', size: 10, name: 'a.mp4', fileMissing: true },
+      { id: 'native-1', showId: 'fixture', epKey: '1', epLabel: '第2集', title: '测试剧', status: 'done', path: base + '/b.mp4', size: 20, name: 'b.mp4', fileMissing: false },
+    ]);
+    const saved = JSON.parse(state.storage['kj-ios-downloads']);
+    const eps = saved.shows[0].eps;
+    assert.equal(eps.find((e) => e.key === '0').missing, true, '文件没了要标成丢失: android=' + android);
+    assert.equal(eps.find((e) => e.key === '1').missing, false, '文件还在的集不受影响');
+    const rows = findAllByClass(state.document.getElementById('iosMineBody'), 'ip-eprow');
+    const lost = rows.find((row) => row.getAttribute('data-dl-key') === '0');
+    assert.ok(lost, '文件丢失的那一行还在（可以删掉记录）');
+    assert.match(lost.querySelector('.ip-epsize').textContent, /文件丢失/);
+    assert.equal(lost.querySelector('.ip-epbody').disabled, true, '文件丢失的集不能当成已下载离线播放');
+    assert.equal(lost.querySelector('.ip-epbody').getAttribute('data-ios-act'), null);
+    assert.equal(state.messages.filter((message) => message.action === 'deleteDownload').length, 0, '文件丢失不等于标记删除，不许删文件');
+  }
+});

@@ -26,6 +26,8 @@ test('the app entry returns the playing source for the current episode without r
   let resolved = 0
   const result = await resolveAppDownloadSource(3, {
     currentIdx: 3,
+    activeEpisode: 3,
+    mediaStarted: true,
     currentSource: { url: 'https://media.example/live-3.m3u8?token=x', kind: '', label: '1080P-官方V' },
     currentLine: 'official-v|1080P-官方V',
     showId: 'show-1',
@@ -46,6 +48,8 @@ test('other episodes go through the web resolver and keep its line key and label
   const asked = []
   const result = await resolveAppDownloadSource(4, {
     currentIdx: 3,
+    activeEpisode: 3,
+    mediaStarted: false,
     currentSource: { url: 'https://media.example/live-3.mp4', kind: 'mp4', label: '1080P-官方V' },
     showId: 'show-1',
     resolveSource: async (task) => { asked.push(task.epIdx); return { url: 'https://media.example/4.mp4', kind: 'mp4', label: '1080P-官方S', lineKey: 'bytevod-lv3|1080P-官方S' } },
@@ -62,6 +66,8 @@ test('an unusable current source falls back to the web resolver, and resolver fa
   let called = 0
   const fallback = await resolveAppDownloadSource(3, {
     currentIdx: 3,
+    activeEpisode: 3,
+    mediaStarted: true,
     currentSource: { url: 'blob:https://zhuiju.dpdns.org/abc', kind: 'mp4', label: 'x' },
     showId: 'show-1',
     isUsableMediaUrl: (url) => /^https?:\/\//.test(String(url || '')),
@@ -86,4 +92,31 @@ test('player.js exposes window.__zhuijuDownloadSource wired to currentSource and
   assert.match(playerSrc, /resolveSource: resolveEpisodeSource/)
   assert.match(playerSrc, /selectDownloadLines\(rankDownloadLines\(lineOptions\(task\.epIdx\)\)\)/, '网页下载解析用共享的线路过滤（死线/重复/会员线不试）')
   assert.match(playerSrc, /import \{ selectDownloadLines, resolveAppDownloadSource \} from '\.\.\/download-source\.js'/)
+})
+
+test('loading, switching and errored current source never bypass normal resolve', async () => {
+  for (const state of [
+    { mediaStarted: false, activeEpisode: 3 },
+    { mediaStarted: true, activeEpisode: 2 },
+  ]) {
+    let calls = 0
+    const result = await resolveAppDownloadSource(3, {
+      currentIdx: 3, ...state,
+      currentSource: { url: 'https://media.example/tentative.mp4', kind: 'mp4' },
+      showId: 'show-1',
+      resolveSource: async () => { calls += 1; return { url: 'https://media.example/fresh.mp4', kind: 'mp4', verified: false } },
+    })
+    assert.equal(calls, 1)
+    assert.equal(result.via, 'lines')
+    assert.equal(result.verified, false)
+  }
+})
+
+test('verified from resolveSource is passed through instead of forced true', async () => {
+  const result = await resolveAppDownloadSource(4, {
+    currentIdx: 3, activeEpisode: 3, mediaStarted: true,
+    currentSource: { url: 'https://media.example/live.mp4', kind: 'mp4' }, showId: 'show-1',
+    resolveSource: async () => ({ url: 'https://media.example/fresh.mp4', kind: 'mp4', verified: false, lineKey: 'l', label: 'L' }),
+  })
+  assert.equal(result.verified, false)
 })

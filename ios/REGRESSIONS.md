@@ -2088,3 +2088,9 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **回归测试**：`Tests/web-download-source.test.mjs` 5/5（当前集复用、其它集入口、无入口回退、线路过滤、非法地址不入队）；`ios/Tests/bootstrap.test.mjs` 增加双端当前集 0 `/api/play`、非法入口拒绝、旧网页回退用例；`PhoneActivityTest` 增加合法网页地址直入队/非法地址回退原生解析。
 - **验证**：Web 全量 **527/527**；iOS JS **228 条 / 222 通过**，6 条均为既有 Windows 符号链接 EPERM（原基线 5 条 + 本分支已有 1 条 HLS 夹具断言与本改动无关）；bootstrap sync 10/10、`sync --check` 通过；`npm run build` 通过；本地未部署、未合 main、未启动模拟器/未碰 S20。
 - **边界**：未改 `shouldShowControlBarDownload`、`src/runtime.js`、`worker/api/src/probe-budget.js`，旧断言未修改（仅新增协议字段/测试）。待补跑 Phone 全量 JVM、lint、assemble，出包覆盖 `C:/Users/kenzh/hark_tasks/download-delete-debug.apk`，再送审核。
+
+## APP-REG-005 当前源仅真实起播后复用（fix/download-delete，2026-12-29）
+
+- **审核阻塞与修复**：`currentSource` 在 `play()` 解析成功、真正 `playing` 前就会写入，旧入口只看 URL 可用就把 tentative 地址硬标 `verified=true`，loading/换线/报错时可能绕过 App probe/strict。现入口增加 `mediaStarted === true`、`activeEpisode === epIdx`、当前源可用三重条件；其它情况正常解析。解析结果 `verified` 原样传递，不再写死 true。
+- **回归**：新增 loading、换线中、verified=false 解析结果、当前真实起播复用测试；iOS/安卓 bootstrap 继续把 verified=false 作为非 verified 传给原生。
+- **验证**：Web 529/529；iOS JS 224/229（5 条既有 Windows 符号链接 EPERM）；Android bootstrap sync 10/10；TV JVM 254/254；lintPhoneDebug 0 errors/38 warnings；assemblePhoneDebug 通过。未合 main、未部署、未启动模拟器/未碰真机。

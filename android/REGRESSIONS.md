@@ -1,5 +1,11 @@
 # Android 回归记录
 
+## 0.1.36/code48 删除下载空 id 被丢弃与启动对账（fix/download-delete，2026-12-29）
+- **根因**：网页片库 `readLibrary()` 丢掉原生任务 id，`deleteDownload` 以空 id 发出；安卓桥 `bridgeRejectionReason` 见空 id 判 `invalid-download-delete` 直接丢弃、不回 deleteResult，网页已先隐藏并写墓碑，文件与 done 记录残留。详见 `ios/REGRESSIONS.md` 的 APP-REG-003。
+- **修复**：`PhoneActivity.bridgeRejectionReason` 与 `PhoneDownloadWorker.delete` 只在 id/showId/epKey 全空时拒绝，空 id 按 showId+epKey 定位记录删文件删行并回 deleteResult（带匹配到的原生 id）；`sendDownloadSnapshot` 给 done 且文件不在的行标 `fileMissing`；网页侧（iOS 正本 + sync 生成安卓）保留 id、删除失败/超时放回行、启动快照对墓碑残留只补删一次、`fileMissing` 标成「文件丢失」。
+- **测试**：`PhoneDownloadDeleteFlowTest` 新增 3 条（空 id 按 showId+epKey 删并回结果、三个都空才拒绝、快照标 fileMissing）；`ios/Tests/bootstrap.test.mjs` 新增 6 条双端用例；`ios/Tests/nativeSource.test.mjs` 新增 1 条钉住 iOS 删除路径与 fileMissing。Phone JVM 22 类 262/262、TV 23 类 250/250（分批）、lintPhoneDebug 0 errors / 38 warnings、assemblePhoneDebug 通过。
+- **边界**：未改版本号；调试包 `C:/Users/kenzh/hark_tasks/download-delete-debug.apk`（SHA-256 1338151092b7c9400bf2c6f6b19018cb4dd17b9a4eaf6e62e858e12b83fa0220）；未合并 main、未部署、未发布。
+
 ## 0.1.34/code46 我的下载漏显示、完成后残留排队卡片与长集名溢出（本地待审）
 - 复现与根因：S20 的 phone-downloads.db 有 24 条 done 但页面只显示部分。原生快照入口 `window.__zhuijuDownloads` 执行 `queueTasks = mergeSnapshotTasks(tasks)` 时抛 `ReferenceError`：iOS main 正本已不再定义 `mergeSnapshotTasks`，分支提交 `dcf7651` 把同步补丁 `find` 刷新为 `tasks.filter` 时，`replace` 仍调用 `mergeSnapshotTasks` 却未补函数定义（`dcf7651` 前生成物有 1 处函数定义，`dcf7651` 起为 0 处；问题由 `dcf7651` 直接引入）。快照赋值中断导致原生 24 条 done 不进网页片库，同时本地 optimistic `queued` 行不被替换，重进后仍渲染「排队中 / 继续」。长集名溢出源于 `.ip-cell` 缺 `min-width:0` 与文本省略约束。
 - 修复：同步补丁 `android-merge-native-download-snapshot` 注入 `mergeSnapshotTasks`（原生快照优先、同集已 done 丢弃残留非 done 状态、仅保留未进原生快照且未超 5 分钟的 optimistic pending），`snapshot-record-downloaded` 据此把全部带 path 的 done 入库；CSS 补丁 `android-download-cell-label-fit` 增加 `.ip-cell{min-width:0;overflow:hidden}` 与首行 label 省略。iOS `AppBootstrap.js` 未改。

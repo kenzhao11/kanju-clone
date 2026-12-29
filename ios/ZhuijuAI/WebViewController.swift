@@ -972,9 +972,9 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         let enabled = UserDefaults.standard.bool(forKey: MediaDownloader.debugForegroundSessionKey)
         let enabledLiteral = enabled ? "true" : "false"
         let script = "window.__zhuijuDebugForegroundDownload=true;window.__zhuijuDebugForegroundDownloadEnabled=\(enabledLiteral);window.__zhuijuIOSReady && window.__zhuijuSettingsSync && window.__zhuijuSettingsSync();"
-        sendToPage(script)
+        webView.evaluateJavaScript(script, completionHandler: nil)
         #else
-        sendToPage("window.__zhuijuDebugForegroundDownload=false;")
+        webView.evaluateJavaScript("window.__zhuijuDebugForegroundDownload=false;", completionHandler: nil)
         #endif
     }
 

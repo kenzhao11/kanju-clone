@@ -1176,7 +1176,7 @@ final class MediaDownloader: NSObject {
         records = loadRecords()
         guard let current = record(id), current.status == "failed", !isDeleted(current) else { return }
         if let code = Int(current.meta["refreshHttp"] ?? ""), httpStatusNeedsRefresh(code) {
-            current.meta["needsRefresh"] = "1"
+            update(id) { $0.meta["needsRefresh"] = "1" }
             emitNeedsRefresh(for: current, reason: current.reason)
             return
         }
@@ -2043,7 +2043,6 @@ extension MediaDownloader: URLSessionDownloadDelegate {
             }
         }
         Self.progressHandlers[id]?(totalBytesWritten, totalBytesExpectedToWrite)
-        let now = Date().timeIntervalSince1970
         let isLastChunk = totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite
         let shouldSendEvent = isLastChunk || now - (Self.lastProgressEventAt[id] ?? 0) >= 0.25
         if shouldSendEvent, let record = Self.record(id) {

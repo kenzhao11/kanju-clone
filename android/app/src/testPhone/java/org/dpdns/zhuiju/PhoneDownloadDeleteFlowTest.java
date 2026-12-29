@@ -52,6 +52,47 @@ public class PhoneDownloadDeleteFlowTest {
     private ListView visibleList(){for(int i=0;i<root().getChildCount();i++)if(root().getChildAt(i) instanceof ListView)return (ListView)root().getChildAt(i);throw new AssertionError("visible list missing");}
     private void openShow(){ListView list=visibleList();list.performItemClick(list.getAdapter().getView(0,null,list),0,0);}
     private void delete(JSONObject item,int startId)throws Exception{service.get().onStartCommand(new Intent(context,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",item.getString("id")).putExtra("showId",item.getString("showId")).putExtra("epKey",item.getString("epKey")),0,startId);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+    private void delete(String id,String showId,String epKey,int startId)throws Exception{service.get().onStartCommand(new Intent(context,PhoneDownloadService.class).setAction(PhoneDownloadService.ACTION_DELETE).putExtra("id",id).putExtra("showId",showId).putExtra("epKey",epKey),0,startId);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+    private JSONObject lastDeleteResult()throws Exception{JSONObject found=null;for(Intent broadcast:Shadows.shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents())if("deleteResult".equals(broadcast.getStringExtra("event")))found=new JSONObject(broadcast.getStringExtra("task"));return found;}
+
+    /* 网页片库里的旧记录没有原生任务 id：空 id 时安卓按 showId+epKey 找到那一行，删文件、删记录并回 deleteResult。 */
+    @Test public void emptyIdDeleteFindsRowByShowAndEpisodeAndReportsResult()throws Exception{
+        JSONObject item=completed("legacy-show","3");launch();delete("","legacy-show","3",1);
+        assertEquals(0,queue.snapshot().length());assertFalse(new File(item.getString("path")).exists());
+        JSONObject result=lastDeleteResult();assertNotNull("空 id 也要回 deleteResult",result);
+        assertTrue(result.getBoolean("ok"));assertEquals(item.getString("id"),result.getString("id"));
+        assertEquals("legacy-show",result.getString("showId"));assertEquals("3",result.getString("epKey"));
+    }
+
+    /* id、showId、epKey 三个都为空才拒绝；只要有一个能定位就不拒。 */
+    @Test public void deleteWithoutIdShowOrEpisodeIsRejected()throws Exception{
+        java.lang.reflect.Method reason=PhoneActivity.class.getDeclaredMethod("bridgeRejectionReason",String.class,boolean.class,JSONObject.class);reason.setAccessible(true);
+        assertEquals("invalid-download-delete",reason.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","deleteDownload")));
+        assertEquals("invalid-download-delete",reason.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","deleteDownload").put("id","").put("showId","").put("epKey","")));
+        assertNull(reason.invoke(null,"https://zhuiju.dpdns.org",true,new JSONObject().put("action","deleteDownload").put("showId","s").put("epKey","1")));
+        JSONObject item=completed("empty-show","2");
+        PhoneDownloadWorker worker=new PhoneDownloadWorker(context,queue,(event,task)->{});
+        assertFalse(worker.delete("","","",""));
+        assertFalse(worker.delete("","","empty-show",""));
+        assertTrue("拒绝时文件不能被删",new File(item.getString("path")).exists());
+        assertTrue(worker.delete("","","empty-show","2"));
+        assertFalse(new File(item.getString("path")).exists());
+        worker.close();
+    }
+
+    /* 启动对账：原生快照给 done 行标 fileMissing，网页才能把文件没了的集标成「文件丢失」。 */
+    @Test public void snapshotMarksDoneRowsWhoseFileIsGone()throws Exception{
+        JSONObject present=completed("snap-show","1");JSONObject gone=completed("snap-show","2");
+        assertTrue(new File(gone.getString("path")).delete());
+        ActivityController<PhoneActivity> host=Robolectric.buildActivity(PhoneActivity.class).create().start().resume().visible();PhoneActivity screen=host.get();
+        android.webkit.WebView view=(android.webkit.WebView)fieldOf(screen,"webView");view.loadUrl("https://zhuiju.dpdns.org/");Shadows.shadowOf(Looper.getMainLooper()).idle();
+        java.lang.reflect.Method send=PhoneActivity.class.getDeclaredMethod("sendDownloadSnapshot",boolean.class);send.setAccessible(true);send.invoke(screen,false);Shadows.shadowOf(Looper.getMainLooper()).idle();
+        String js=Shadows.shadowOf(view).getLastEvaluatedJavascript();assertNotNull(js);
+        assertTrue("done 但文件不在要标 fileMissing: "+js,js.contains("snap-show")&&js.contains("fileMissing\\\":true"));
+        assertTrue("文件还在的 done 行不能被标成丢失: "+js,js.contains("fileMissing\\\":false"));
+        host.destroy();
+    }
+    private static Object fieldOf(Object target,String name)throws Exception{java.lang.reflect.Field field=target.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(target);}
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag") // This suite explicitly runs on API 28.
     @Test public void serviceBroadcastRefreshesEpisodesAndCleansCoverOnlyAfterLastDelete()throws Exception{
         JSONObject one=completed("flow-show","1"),two=completed("flow-show","2");

@@ -124,7 +124,8 @@ public final class PhoneActivity extends Activity {
         }
         if ("downloadControl".equals(action) && (payload.optString("id", "").isEmpty()
                 || !java.util.Arrays.asList("pause","resume","retry","cancel").contains(payload.optString("command", "")))) return "invalid-download-control";
-        if ("deleteDownload".equals(action) && payload.optString("id", "").isEmpty()) return "invalid-download-delete";
+        if ("deleteDownload".equals(action) && payload.optString("id", "").isEmpty()
+                && payload.optString("showId", "").isEmpty() && payload.optString("epKey", "").isEmpty()) return "invalid-download-delete";
         if (("playLocal".equals(action) || "openInOtherPlayer".equals(action)) && payload.optString("path", "").isEmpty()) return "invalid-local-playback";
         if ("castOnline".equals(action)) {
             String url = payload.optString("url", "");
@@ -434,6 +435,14 @@ public final class PhoneActivity extends Activity {
        快照，顺带重算就是把整棵下载目录重扫一遍烧磁盘 I/O。 */
     private void sendDownloadSnapshot(boolean refreshStorage) {
         JSONArray rows = downloadQueue == null ? new JSONArray() : downloadQueue.snapshot();
+        /* 库里写着 done、文件却已经不在：给每一行标上 fileMissing，网页据此标成「文件丢失」。 */
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null || !"done".equals(row.optString("status"))) continue;
+            String path = row.optString("path", "");
+            boolean missing = path.isEmpty() || !new java.io.File(path).isFile();
+            taskSafePut(row, "fileMissing", missing);
+        }
         JSONObject event = new JSONObject();
         try { event.put("kind", "snapshot"); event.put("tasks", rows); } catch (Exception ignored) { return; }
         sendToPage("window.__zhuijuDownloads && window.__zhuijuDownloads('snapshot',JSON.parse(" + JSONObject.quote(rows.toString()) + "))");

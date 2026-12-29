@@ -29,7 +29,7 @@ public final class PhoneDownloadService extends Service {
             org.json.JSONObject before=null,beforeId=null;org.json.JSONArray prior=queue.snapshot();for(int n=0;n<prior.length();n++){org.json.JSONObject row=prior.optJSONObject(n);if(row==null)continue;boolean sameEpisode=showId!=null&&showId.equals(row.optString("showId"))&&epKey!=null&&epKey.equals(row.optString("epKey"));if(sameEpisode){before=row;break;}if(id!=null&&id.equals(row.optString("id")))beforeId=row;}if(before==null)before=beforeId;
             boolean deleted=worker.delete(id,path,showId,epKey);
             if(deleted&&before!=null)PhoneDownloadCoverCache.cleanupIfUnused(this,before.optString("showId"),queue.snapshot());
-            org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}
+            org.json.JSONObject payload=new org.json.JSONObject();try{payload.put("event","deleteResult");payload.put("ok",deleted);payload.put("id",before==null?"":before.optString("id"));payload.put("showId",intent.getStringExtra("showId"));payload.put("epKey",intent.getStringExtra("epKey"));payload.put("path",path);payload.put("reason",deleted?"":"删除文件失败");}catch(org.json.JSONException ignored){}
             Intent result=new Intent("org.dpdns.zhuiju.DOWNLOAD_EVENT").setPackage(getPackageName()).putExtra("event","deleteResult").putExtra("task",payload.toString());sendBroadcast(result);
             if(!deleted)android.util.Log.w("PhoneDownloadService","private download deletion failed");
         }

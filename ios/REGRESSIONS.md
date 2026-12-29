@@ -2094,3 +2094,12 @@ testToolbarDownloadButtonReplacesTheDanmakuSlot → missing-button
 - **审核阻塞与修复**：`currentSource` 在 `play()` 解析成功、真正 `playing` 前就会写入，旧入口只看 URL 可用就把 tentative 地址硬标 `verified=true`，loading/换线/报错时可能绕过 App probe/strict。现入口增加 `mediaStarted === true`、`activeEpisode === epIdx`、当前源可用三重条件；其它情况正常解析。解析结果 `verified` 原样传递，不再写死 true。
 - **回归**：新增 loading、换线中、verified=false 解析结果、当前真实起播复用测试；iOS/安卓 bootstrap 继续把 verified=false 作为非 verified 传给原生。
 - **验证**：Web 529/529；iOS JS 224/229（5 条既有 Windows 符号链接 EPERM）；Android bootstrap sync 10/10；TV JVM 254/254；lintPhoneDebug 0 errors/38 warnings；assemblePhoneDebug 通过。未合 main、未部署、未启动模拟器/未碰真机。
+
+## APP-REG-006 App 网页解析入口批量下载的 fetch 保护与并发（fix/app-dl-entry-guard，2026-12-29）
+
+- **现象**：播放器中下载同剧其他集会被 bootstrap fetch 包装按非当前播放集 abort；详情页入口下载会被 `__hboDetailGuard` 挂起；多集入口解析可同时全部发出。
+- **根因**：`resolveDownloadEpisode()` 的 `webEntry` 分支没有进入 `batchResolving` 计数，且未使用 `runResolvesLimited()`；包装器因此将入口的 `/api/play` 当作播放请求。
+- **修复**：仅修改 `webEntry` 分支，使用 `runResolvesLimited()`，调用前使用现有 `releaseDownloadGuard()` 并增加 `batchResolving`，Promise `finally` 中以 `Math.max(0, ...)` 减计数；Android 通过 `sync-android-bootstrap.mjs` 同步。当前集网页入口仍可直接返回已播 URL，不发 `/api/play`，也经过同一计数保护。
+- **回归测试**：iOS 与 Android bootstrap 均通过真实 `window.fetch` 包装覆盖播放器下载第 3 集、详情页下载第 2/3 集、6 集入口并发上限 3、入口成功/失败/抛错后计数恢复、当前集 0 次 `/api/play`。修复前专项输出为 4 失败 / 1 通过，其中第 3 集被 abort、详情入口不入队、并发峰值 6、入口异常后包装行为不符；修复后专项 5/5。
+- **验证**：iOS bootstrap 234/234；全量 iOS JS 234 项，229 通过、5 项 Windows symlink `EPERM`；Android bootstrap 10/10；`sync-android-bootstrap.mjs --check`、JS 语法和 `git diff --check` 通过。Web 全量唯一失败为既有 CRLF 敏感断言 `player.js exposes window.__zhuijuDownloadSource wired to currentSource and resolveEpisodeSource`，按要求未改 `src/` 或旧断言。无 Java/Gradle wrapper，Phone JVM 与本机 APK 未运行/打包。
+- **真机边界**：未在 S20/iPhone 实测；仍由 Hark 在 S20 验证三集均启动、详情页下一集可下且下载不中断正在播放的视频。

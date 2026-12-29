@@ -1963,19 +1963,25 @@
        其它集走网页下载的线路过滤/排序/缓存。入口不存在（旧网页）时退回下面的旧逻辑。 */
     var webEntry = typeof window.__zhuijuDownloadSource === 'function' ? window.__zhuijuDownloadSource : null;
     if (webEntry) {
-      return Promise.resolve().then(function () { return webEntry(Number(key)); }).then(function (result) {
-        if (!result || !result.url) return { reason: String((result && (result.reason || result.error)) || ('第' + key + '集暂无可下载线路')) };
-        /* 入口返回的地址仍然要过现有校验：showId/idx/kind/https/不是网页地址。 */
-        var checked = validatePlaySource(showIdValue, key, { showId: result.showId, idx: result.idx, kind: result.kind, url: result.url, verified: result.verified === true });
-        if (!checked.url) {
-          dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: false, reason: checked.reason, ms: Date.now() - startedAt, via: result.via || 'web-entry' });
-          return { reason: checked.reason };
-        }
-        lineAttempts += 1;
-        dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.lineLabel || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: true, reason: '', ms: Date.now() - startedAt, via: result.via || 'web-entry' });
-        return { url: checked.url, kind: checked.kind, verified: checked.verified, line: String(result.line || ''), lineLabel: String(result.label || result.lineLabel || '') };
-      }).catch(function (error) {
-        return { reason: (error && error.message) || ('第' + key + '集解析失败') };
+      return runResolvesLimited(function () {
+        releaseDownloadGuard();
+        batchResolving += 1;
+        return Promise.resolve().then(function () { return webEntry(Number(key)); }).then(function (result) {
+          if (!result || !result.url) return { reason: String((result && (result.reason || result.error)) || ('第' + key + '集暂无可下载线路')) };
+          /* 入口返回的地址仍然要过现有校验：showId/idx/kind/https/不是网页地址。 */
+          var checked = validatePlaySource(showIdValue, key, { showId: result.showId, idx: result.idx, kind: result.kind, url: result.url, verified: result.verified === true });
+          if (!checked.url) {
+            dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: false, reason: checked.reason, ms: Date.now() - startedAt, via: result.via || 'web-entry' });
+            return { reason: checked.reason };
+          }
+          lineAttempts += 1;
+          dlResolveLog({ stage: 'line', show: String(showIdValue || ''), ep: String(key), line: String(result.line || ''), label: String(result.label || result.lineLabel || result.line || ''), strict: true, http: 200, requests: 1, retries: 0, probed: false, ok: true, reason: '', ms: Date.now() - startedAt, via: result.via || 'web-entry' });
+          return { url: checked.url, kind: checked.kind, verified: checked.verified, line: String(result.line || ''), lineLabel: String(result.label || result.lineLabel || '') };
+        }).catch(function (error) {
+          return { reason: (error && error.message) || ('第' + key + '集解析失败') };
+        }).finally(function () {
+          batchResolving = Math.max(0, batchResolving - 1);
+        });
       }).then(function (result) { return finish(result, 'web-entry'); });
     }
     function tryLines(lines, initialFailures) {

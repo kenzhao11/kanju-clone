@@ -124,6 +124,7 @@ function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storage
   const attributes = {};
   const selected = { dataset: { ep: '18' }, textContent: '第19集' };
   let videoRate = 1;
+  let playbackAborts = 0;
   const video = { id: 'video', tagName: 'VIDEO', style: {}, readyState: 2, currentSrc: 'https://media.example/19.mp4',
     controls: true, paused: true, duration: 120, currentTime: 0, videoWidth: 1920, videoHeight: 1080, removed: [],
     attributes: {},
@@ -466,6 +467,7 @@ function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storage
     Element: { prototype: elementProto },
     async fetch(input, options) {
       calls.push({ input, options });
+      if (options && options.signal && String(input).includes('/api/play')) options.signal.addEventListener('abort', () => { playbackAborts += 1; }, { once: true });
       return await (replies.shift() || new Response('{}', { headers: { 'content-type': 'application/json' } }));
     } };
   window.top = window;
@@ -505,6 +507,7 @@ function fixture({ android = false, origin = 'https://zhuiju.dpdns.org', storage
   }
   vm.runInContext(android ? androidSource : source, context);
   return { window, document, replies, calls, redirects, selected, video, messages, attributes, head, toolbar, searchInput, shared, player, playerControls, logs,
+    get playbackAborts() { return playbackAborts; },
     hint, epButtons, epGrid, epMore, mediaProto, days, dayButtons, observers, loginTrigger, storage,
     elementProto, get elementFullscreenCalls() { return elementFullscreenCalls; },
     settingsPanel, lineBar, tabRow, tabButtons, clicked, sbName, sbSub, acctName, tabbar, settingsTrigger,
@@ -2387,5 +2390,110 @@ test('verified=false from the web entry is preserved so native keeps probe/stric
     const batch = state.messages.filter((m) => m.action === 'downloadBatch').at(-1);
     assert.ok(batch, '入口结果应入队: android=' + android);
     assert.notEqual(batch.items[0].verified, '1', 'verified=false 不能被写成 true: android=' + android);
+  }
+});
+
+/* These regression cases call the real bootstrap fetch wrapper through the real download entry. */
+test('web entry download of another episode does not abort current playback (iOS and Android)', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1, 2], newDownloadUI: true }); state.ready();
+    state.window.__zhuijuDownloadSource = async (epIdx) => {
+      const response = await state.window.fetch('/api/play?show=fixture&ep=' + epIdx);
+      return response.json();
+    };
+    state.selected.dataset.ep = '0';
+    state.selected.textContent = '第1集';
+    state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+    await state.window.fetch('/api/play?show=fixture&ep=0');
+    state.replies.push(json({ ...valid, idx: 2, episodeNumber: 3, url: 'https://media.example/3.mp4' }));
+    state.click(state.siteDownload);
+    state.click(state.document.getElementById('iosDlCell6-2'));
+    await settle();
+    const batch = state.messages.filter((message) => message.action === 'downloadBatch').at(-1);
+    assert.ok(batch, '第3集应入队，android=' + android);
+    assert.equal(batch.items[0].epKey, '2');
+    assert.equal(state.playbackAborts, 0, '下载解析不能 abort 当前播放 controller，android=' + android);
+  }
+});
+
+test('detail guard is released before web-entry downloads episodes 2 and 3 (iOS and Android)', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1, 2], newDownloadUI: true }); state.ready();
+    state.window.__hboDetailGuard = { enabled: true, allow: false };
+    state.window.__hboReleasePlay = () => { state.window.__hboDetailGuard.allow = true; };
+    const wrappedFetch = state.window.fetch;
+    state.window.fetch = (...args) => state.window.__hboDetailGuard.allow ? wrappedFetch(...args) : new Promise(() => {});
+    state.window.__zhuijuDownloadSource = async (epIdx) => (await state.window.fetch('/api/play?show=fixture&ep=' + epIdx)).json();
+    state.replies.push(json({ ...valid, idx: 1, episodeNumber: 2 }), json({ ...valid, idx: 2, episodeNumber: 3 }));
+    state.click(state.siteDownload);
+    state.click(state.document.getElementById('iosDlCell6-1'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    state.click(state.document.getElementById('iosDlCell6-2'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(state.window.__hboDetailGuard.allow, true, '需使用现有 releaseDownloadGuard，android=' + android);
+    const queued = state.messages.filter((message) => message.action === 'downloadBatch').flatMap((message) => message.items);
+    assert.equal(Array.from(queued, (item) => item.epKey).sort().join(','), '1,2');
+  }
+});
+
+test('six web-entry episode resolves share the three-request concurrency limit (iOS and Android)', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1, 2, 3, 4, 5], newDownloadUI: true }); state.ready();
+    let active = 0, peak = 0;
+    state.window.__zhuijuDownloadSource = async (epIdx) => {
+      const request = state.window.fetch('/api/play?show=fixture&ep=' + epIdx);
+      active += 1; peak = Math.max(peak, active);
+      try { return await request.then((response) => response.json()); } finally { active -= 1; }
+    };
+    for (let ep = 0; ep < 6; ep++) state.replies.push(json({ ...valid, idx: ep, episodeNumber: ep + 1, url: 'https://media.example/' + ep + '.mp4' }));
+    state.click(state.siteDownload);
+    const jobs = [];
+    for (let ep = 0; ep < 6; ep++) {
+      state.click(state.document.getElementById('iosDlCell6-' + ep));
+      jobs.push(settle());
+    }
+    await Promise.all(jobs);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(peak <= 3, '入口解析并发峰值应 <= 3，实际 ' + peak + ', android=' + android);
+    const queued = state.messages.filter((message) => message.action === 'downloadBatch').flatMap((message) => message.items);
+    assert.equal(new Set(queued.map((item) => item.epKey)).size, 6);
+  }
+});
+
+test('web-entry failures and throws settle without leaving the fetch wrapper in playback mode (iOS and Android)', async () => {
+  for (const android of [false, true]) {
+    for (const mode of ['success', 'failure', 'throw']) {
+      const state = fixture({ android, episodes: [0, 1, 2], newDownloadUI: true }); state.ready();
+      state.window.__zhuijuDownloadSource = async (epIdx) => {
+        if (mode === 'throw' && Number(epIdx) === 1) throw new Error('entry failed');
+        const response = await state.window.fetch('/api/play?show=fixture&ep=' + epIdx);
+        return response.json();
+      };
+      if (mode === 'failure') {
+        state.window.__zhuijuDownloadSource = async () => ({ reason: 'network failure' });
+      } else if (mode === 'success') state.replies.push(json({ ...valid, idx: 1, episodeNumber: 2 }));
+      if (mode === 'throw') state.window.__zhuijuDownloadSource = async () => { throw new Error('entry failed'); };
+      state.click(state.siteDownload);
+      state.click(state.document.getElementById('iosDlCell6-1'));
+      await settle();
+      state.selected.dataset.ep = '0';
+      state.selected.textContent = '第1集';
+      state.replies.push(json({ ...valid, idx: 0, episodeNumber: 1 }));
+      const playbackResponse = await state.window.fetch('/api/play?show=fixture&ep=0');
+      assert.equal(playbackResponse.status, 200);
+      assert.ok(state.calls.some((call) => String(call.input).includes('/api/play?show=fixture&ep=0')), '随后播放请求成功通过包装 fetch');
+    }
+  }
+});
+
+test('current web-entry episode reuses its URL and makes zero /api/play calls (iOS and Android)', async () => {
+  for (const android of [false, true]) {
+    const state = fixture({ android, episodes: [0, 1], newDownloadUI: true }); state.ready();
+    state.window.__zhuijuDownloadSource = async (epIdx) => ({ showId: 'fixture', idx: epIdx, kind: 'mp4', url: 'https://media.example/live.mp4', verified: true });
+    state.click(state.siteDownload);
+    state.click(state.document.getElementById('iosDlCell6-0'));
+    await settle();
+    assert.equal(state.calls.filter((call) => String(call.input).includes('/api/play')).length, 0);
+    assert.equal(state.messages.filter((message) => message.action === 'downloadBatch').at(-1).items[0].epKey, '0');
   }
 });

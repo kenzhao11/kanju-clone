@@ -30,6 +30,8 @@ struct DownloadLibraryItem {
     /// 这部剧封面在本机的相对路径（快照里的 `coverPath`），空串 = 还没有本地封面。
     let coverPath: String
     let averageSpeed: Double
+    let retryCount: Int
+    let retrying: Bool
 
     init?(_ raw: [String: Any]) {
         guard let status = raw["status"] as? String, !status.isEmpty else { return nil }
@@ -47,6 +49,8 @@ struct DownloadLibraryItem {
         path = raw["path"] as? String ?? ""
         coverPath = raw["coverPath"] as? String ?? ""
         averageSpeed = (raw["averageSpeed"] as? NSNumber)?.doubleValue ?? 0
+        retryCount = (raw["retryCount"] as? NSNumber)?.intValue ?? 0
+        retrying = raw["retrying"] as? Bool ?? false
     }
 
     /// 本机封面图：只认下载器落盘的 `DownloadCovers` 直接子项，读不出来就当没有。
@@ -90,6 +94,7 @@ struct DownloadLibraryItem {
     }
 
     var statusText: String {
+        if retrying { return "网络中断，正在重连（\(retryCount)/3）" }
         switch status {
         case "running":
             let speed = averageSpeed > 0 ? " · " + DownloadLibraryFormat.bytes(Int64(averageSpeed)) + "/s" : ""
@@ -329,9 +334,9 @@ final class DownloadLibraryViewController: UITableViewController {
 
     private static func signature(_ items: [DownloadLibraryItem]) -> String {
         return items.map { item in
-            /* 进度只按 1% 取整进签名：百分比没动就不重画。封面到位也算变化。 */
+            /* 进度只按 1% 取整进签名：百分比没动就不重画。重试/测速字段变化也要更新列表。 */
             let bucket = item.total > 0 ? Int((Double(item.received) / Double(item.total)) * 100) : -1
-            return item.id + "|" + item.status + "|" + String(bucket) + "|" + item.path + "|" + item.coverPath
+            return item.id + "|" + item.status + "|" + String(bucket) + "|" + String(item.retryCount) + "|" + String(item.retrying) + "|" + String(Int(item.averageSpeed)) + "|" + item.path + "|" + item.coverPath
         }.joined(separator: ";")
     }
 
@@ -671,6 +676,15 @@ final class DownloadEpisodesViewController: UITableViewController {
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
         let item = items[indexPath.row]
+        if item.status == "failed" {
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                guard let self = self else { return nil }
+                let retry = UIAction(title: "失败 · 重试", image: UIImage(systemName: "arrow.clockwise")) { _ in
+                    self.downloader.retry(id: item.id)
+                }
+                return UIMenu(title: item.episodeTitle, children: [retry])
+            }
+        }
         guard item.isDone else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             guard let self = self else { return nil }
@@ -701,6 +715,18 @@ final class DownloadEpisodesViewController: UITableViewController {
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
         let item = items[indexPath.row]
+        if item.status == "failed" {
+            let retry = UIContextualAction(style: .normal, title: "重试") { [weak self] _, _, done in
+                self?.downloader.retry(id: item.id)
+                done(true)
+            }
+            let deleteFailed = UIContextualAction(style: .destructive, title: "删除") { [weak self] _, _, done in
+                guard let self = self else { done(false); return }
+                self.delete(item)
+                done(true)
+            }
+            return UISwipeActionsConfiguration(actions: [deleteFailed, retry])
+        }
         let delete = UIContextualAction(style: .destructive, title: "删除") { [weak self] _, _, done in
             guard let self = self else {
                 done(false)

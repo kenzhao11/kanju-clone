@@ -78,19 +78,43 @@ final class DownloadQueueTests: XCTestCase {
 
     func testNetworkRetryRecordPersistsResumeDataAndKeepsProgress() throws {
         let resume = Data([1, 2, 3]).base64EncodedString()
-        try write([record("resume", status: "queued", received: 682_000_000, total: 682_000_000, resumeData: resume, retryCount: 1)])
+        var item = record("resume", status: "queued", received: 682_000_000, total: 682_000_000, resumeData: resume, retryCount: 1)
+        item.retrying = true
+        item.meta[MediaDownloader.retryDueKey] = String(Date().timeIntervalSince1970 + 25)
+        try write([item])
         let saved = try XCTUnwrap(saved("resume"))
         XCTAssertEqual(saved["resumeData"] as? String, resume)
         XCTAssertEqual(saved["received"] as? Int64, 682_000_000)
         XCTAssertEqual(saved["retryCount"] as? Int, 1)
+        XCTAssertEqual(saved["retrying"] as? Bool, true)
+        let savedMeta = try XCTUnwrap(saved["meta"] as? [String: String])
+        XCTAssertEqual(Double(savedMeta[MediaDownloader.retryDueKey] ?? "") ?? 0, Double(item.meta[MediaDownloader.retryDueKey] ?? "") ?? 1)
     }
 
     func testNetworkRetryWithoutResumeDataStartsFromPersistedBytesAndCountsAttempt() throws {
-        try write([record("fresh", status: "queued", received: 123, total: 1000, retryCount: 2)])
+        var item = record("fresh", status: "queued", received: 123, total: 1000, retryCount: 2)
+        item.retrying = true
+        item.meta[MediaDownloader.retryDueKey] = String(Date().timeIntervalSince1970 + 25)
+        try write([item])
         let saved = try XCTUnwrap(saved("fresh"))
         XCTAssertNil(saved["resumeData"] as? String)
         XCTAssertEqual(saved["received"] as? Int64, 123, "没有 resumeData 也不能在重试排队前把进度归零")
         XCTAssertEqual(saved["retryCount"] as? Int, 2)
+        XCTAssertEqual(saved["retrying"] as? Bool, true)
+        let starts = MediaDownloader.planStarts([item])
+        XCTAssertTrue(starts.isEmpty, "重连计时期间通用 pump 不能绕过退避直接启动")
+    }
+
+    func testRetryingStatusTextShowsNetworkReconnectInsteadOfFailedOrQueued() {
+        var item = record("reconnecting", status: "queued", received: 93, total: 100, retryCount: 2)
+        item.retrying = true
+        let libraryItem = DownloadLibraryItem([
+            "id": item.id, "showId": item.showId ?? "", "epKey": item.epKey ?? "", "epLabel": item.ep,
+            "title": item.title, "name": item.name, "status": item.status, "reason": item.reason,
+            "received": item.received, "total": item.total, "size": item.size, "path": item.path,
+            "coverPath": "", "retrying": true, "averageSpeed": 0,
+        ])
+        XCTAssertEqual(libraryItem?.statusText, "网络中断，正在重连（3/3）")
     }
 
     func testNetworkRetryLimitIsThreeAndTerminalFailureIsAfterTheThirdAttempt() {

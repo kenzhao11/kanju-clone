@@ -249,6 +249,11 @@
       event.stopImmediatePropagation();
       return;
     }
+    var foregroundDownloadToggle = event.target && event.target.closest ? event.target.closest('#iosDebugForegroundDownloadToggle') : null;
+    if (foregroundDownloadToggle) {
+      postNative({ action: 'downloadDebugForegroundSession', enabled: !!foregroundDownloadToggle.checked });
+      return;
+    }
     if (settingsTriggerHit(event.target)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1384,7 +1389,8 @@
     var content = document.createElement('div');
     content.id = 'iosSettingsBody';
     content.innerHTML = '<section class="ios-set-group"><h3><span aria-hidden="true">↓</span>下载</h3><div class="ios-set-card">'
-      + '<button class="ios-set-row" data-ios-act="open-native-library"><span><b>我的下载</b><small>原生列表 · 断网也能看、离线播放和分享</small></span><span>›</span></button></div></section>'
+      + '<button class="ios-set-row" data-ios-act="open-native-library"><span><b>我的下载</b><small>原生列表 · 断网也能看、离线播放和分享</small></span><span>›</span></button>'
+      + '</div></section>'
       + '<section class="ios-set-group"><h3><span aria-hidden="true">♙</span>账号</h3><div class="ios-set-card">'
       + '<button class="ios-set-row" data-setting-action="profile"><span><b>个人资料</b><small id="iosSettingAccount">即将上线</small></span><span>›</span></button>'
       + '<button class="ios-set-row" data-setting-action="security"><span><b>账号安全</b><small>修改密码 · 即将上线</small></span><span>›</span></button></div></section>'
@@ -1402,10 +1408,22 @@
       + '<label>速度 <input type="range" min="4" max="14" step="1" data-dm-setting="kj-dm-speed"></label>'
       + '<label>显示区域 <select data-dm-setting="kj-dm-area"><option value="25">1/4 画面</option><option value="50">1/2 画面</option><option value="75">3/4 画面</option><option value="100">全画面</option></select></label></div></div></section>';
     card.appendChild(content);
+    if (window.__zhuijuDebugForegroundDownload === true) {
+      var downloadGroup = content.querySelector('.ios-set-group');
+      var downloadCard = downloadGroup && downloadGroup.querySelector('.ios-set-card');
+      if (downloadCard) {
+        var debugRow = document.createElement('label');
+        debugRow.className = 'ios-set-row';
+        debugRow.id = 'iosDebugForegroundDownload';
+        debugRow.innerHTML = '<span><b>前台下载对比</b><small>调试测量：前台用普通 URLSession，默认关闭</small></span><input type="checkbox" id="iosDebugForegroundDownloadToggle">';
+        downloadCard.appendChild(debugRow);
+      }
+    }
     sheet.appendChild(card);
     document.body.appendChild(sheet);
     settingsSheet = sheet;
     syncSettingsSheet();
+    postNative({ action: 'downloadSync' });
     return sheet;
   }
 
@@ -1416,6 +1434,7 @@
     if (typeof sheet.removeAttribute === 'function') sheet.removeAttribute('hidden');
     sheet.className = 'ios-settings-sheet on';
     syncSettingsSheet();
+    postNative({ action: 'downloadSync' });
     return true;
   }
 
@@ -1447,6 +1466,10 @@
   function syncSettingsSheet() {
     var body = document.getElementById('iosSettingsBody');
     if (!body) return;
+    var debugRow = document.getElementById('iosDebugForegroundDownload');
+    if (debugRow) debugRow.hidden = window.__zhuijuDebugForegroundDownload !== true;
+    var debugToggle = document.getElementById('iosDebugForegroundDownloadToggle');
+    if (debugToggle) debugToggle.checked = window.__zhuijuDebugForegroundDownloadEnabled === true;
     var account = document.getElementById('iosSettingAccount');
     var user = cachedUser();
     if (account) account.textContent = (user ? (user.nickname || user.username) + ' · ' : '') + '即将上线';
@@ -1467,6 +1490,7 @@
     var sliders = body.querySelectorAll('[data-dm-setting]');
     for (var s = 0; s < sliders.length; s++) sliders[s].value = settingValue(sliders[s].getAttribute('data-dm-setting'));
   }
+  window.__zhuijuSettingsSync = syncSettingsSheet;
 
   function applyEnhancePreference(video) {
     if (video && video.style) video.style.filter = settingValue('kj-hq') === '1' ? 'contrast(1.08) saturate(1.08)' : '';

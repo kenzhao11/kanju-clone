@@ -74,6 +74,7 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         case playEpisode
         /// 网页要「已使用」空间：返回下载目录普通文件大小之和与剩余空间。
         case downloadStorage
+        case downloadDebugForegroundSession
         case cast
         case castLocal
     }
@@ -128,7 +129,14 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
             case PlayerAction.downloadCancel.rawValue:
                 target?.cancelDownloads(showId: body["showId"] as? String)
             case PlayerAction.downloadSync.rawValue:
+                target?.sendDownloadSyncSettings()
                 target?.flushDownloadEvents()
+            case PlayerAction.downloadDebugForegroundSession.rawValue:
+                #if DEBUG
+                let enabled = body["enabled"] as? Bool ?? false
+                UserDefaults.standard.set(enabled, forKey: MediaDownloader.debugForegroundSessionKey)
+                target?.sendDownloadSyncSettings()
+                #endif
             case PlayerAction.cancelDownload.rawValue:
                 target?.cancelDownload()
             case PlayerAction.openLocal.rawValue:
@@ -957,6 +965,17 @@ final class WebViewController: UIViewController, UIDocumentInteractionController
         let data = (try? JSONSerialization.data(withJSONObject: [value])) ?? Data("[]".utf8)
         let text = String(data: data, encoding: .utf8) ?? "[]"
         return String(text.dropFirst().dropLast())
+    }
+
+    private func sendDownloadSyncSettings() {
+        #if DEBUG
+        let enabled = UserDefaults.standard.bool(forKey: MediaDownloader.debugForegroundSessionKey)
+        let enabledLiteral = enabled ? "true" : "false"
+        let script = "window.__zhuijuDebugForegroundDownload=true;window.__zhuijuDebugForegroundDownloadEnabled=\(enabledLiteral);window.__zhuijuIOSReady && window.__zhuijuSettingsSync && window.__zhuijuSettingsSync();"
+        sendToPage(script)
+        #else
+        sendToPage("window.__zhuijuDebugForegroundDownload=false;")
+        #endif
     }
 
     /// 队列快照：网页侧用它算整剧进度、恢复暂停/排队状态。

@@ -1977,11 +1977,13 @@ final class MediaDownloader: NSObject {
         if let current = record(id), Self.isDeleted(current) { return }
         let before = record(id)
         let codeToRefresh = before.flatMap { refreshCode(for: failure, meta: $0.meta) }
+        let retryCount = before?.retryCount ?? 0
+        let hasResumeData = before?.resumeData != nil
+        Self.downloadLogger.error("id=\(id, privacy: .private) finalFailure type=\(String(describing: failure), privacy: .public) retries=\(retryCount) resume=\(hasResumeData) foreground=\(UIApplication.shared.applicationState == .active)")
         update(id) { record in
             record.status = failure.isCancellation ? "cancelled" : "failed"
             record.reason = failure.message
             record.delivered = false
-            Self.downloadLogger.error("id=\(id, privacy: .private) finalFailure type=\(String(describing: failure), privacy: .public) retries=\(record.retryCount ?? 0) resume=\(record.resumeData != nil) foreground=\(UIApplication.shared.applicationState == .active)")
             if failure.isCancellation || !failure.isNetworkInterruption { record.resumeData = nil }
             if let codeToRefresh = codeToRefresh {
                 record.meta["needsRefresh"] = "1"
@@ -2029,6 +2031,7 @@ extension MediaDownloader: URLSessionDownloadDelegate {
         guard let id = downloadTask.taskDescription, let current = Self.record(id), current.status == "running",
               current.taskIdentifier == downloadTask.taskIdentifier, !Self.isDeleted(current) else { return }
         let now = Date().timeIntervalSince1970
+        var speedLog: (speed: Int, retryCount: Int)?
         Self.update(id, force: false) { record in
             record.received = totalBytesWritten
             record.total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : record.total
@@ -2039,8 +2042,11 @@ extension MediaDownloader: URLSessionDownloadDelegate {
                 record.averageSpeed = speed
                 record.lastSpeedAt = now
                 record.lastSpeedBytes = totalBytesWritten
-                Self.downloadLogger.info("id=\(id, privacy: .private) avgSpeed=\(Int(speed))B/s received=\(totalBytesWritten) total=\(totalBytesExpectedToWrite) retry=\(record.retryCount ?? 0) foreground=\(UIApplication.shared.applicationState == .active)")
+                speedLog = (Int(speed), record.retryCount ?? 0)
             }
+        }
+        if let speedLog {
+            Self.downloadLogger.info("id=\(id, privacy: .private) avgSpeed=\(speedLog.speed)B/s received=\(totalBytesWritten) total=\(totalBytesExpectedToWrite) retry=\(speedLog.retryCount) foreground=\(UIApplication.shared.applicationState == .active)")
         }
         Self.progressHandlers[id]?(totalBytesWritten, totalBytesExpectedToWrite)
         let isLastChunk = totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite
